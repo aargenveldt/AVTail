@@ -106,48 +106,72 @@ Release-EXE hängt dadurch nachweislich nur noch von `KERNEL32.dll` und
 Windows-Installation. Ergebnis: 330 KB Release-EXE ohne jede externe
 Abhängigkeit.
 
-## 6. Datei-Zugriff: Memory-Mapped Files mit gleitendem Fenster
+## 6. Datei-Zugriff: gleitendes Fenster per ReadFile
 
-**Entscheidung:** Zugriff auf die überwachten Textdateien über
-`CreateFileMapping`/`MapViewOfFile` mit einem gleitenden Fenster um die
-aktuell sichtbare Position, statt die Datei vollständig in den Speicher zu
-laden. Für die Volltext-Filterung wird ein separater, im Hintergrund-Thread
-aufgebauter Zeilen-Offset-Index verwendet (noch offen).
+**Entscheidung:** Zugriff auf die überwachten Textdateien über ein
+gleitendes Fenster um die aktuell sichtbare Position, das per `ReadFile` an
+einem expliziten 64-Bit-Offset in einen app-eigenen Puffer gelesen wird –
+statt die Datei vollständig in den Speicher zu laden. Für die
+Volltext-Filterung wird ein separater, im Hintergrund-Thread aufgebauter
+Zeilen-Offset-Index verwendet (noch offen).
+
+**Verworfene Alternative – Memory-Mapped Files
+(`CreateFileMapping`/`MapViewOfFile`):** ursprünglich die gewählte
+Umsetzung dieses Fenster-Designs, nachträglich verworfen. Grund: Solange
+irgendeine Sicht (`MapViewOfFile`) auf eine Datei besteht – unabhängig von
+ihrer Größe oder Haltedauer –, schlägt ein `SetEndOfFile`-Aufruf eines
+Schreibers, der die Datei *verkleinert* (In-Place-Truncate-and-Rewrite statt
+Rename-Rotation), mit `ERROR_USER_MAPPED_FILE` (1224) fehl. Das ist eine
+Eigenschaft des Mapping-**Objekts** selbst, nicht der Sicht-Größe/-Dauer,
+bestätigt per gezieltem Test (`GetLastError()` nach fehlgeschlagenem
+`SetEndOfFile`) – keine `CreateFileMapping`/`MapViewOfFile`-Variante
+vermeidet das. Das widerspricht der Vorgabe "der schreibende Prozess darf zu
+keinem Zeitpunkt behindert werden" (bei diesem einen, selteneren
+Rotationsmuster), unabhängig davon, wie kurz die Sicht gehalten wird –
+"Expositionsfenster verkleinern" wurde deshalb explizit auch verworfen, nicht
+nur die ursprüngliche Umsetzung.
+
+**Nie den schreibenden Prozess behindern:** Die Datei wird mit
+`FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE` geöffnet, es werden
+nirgends `LockFile`/`LockFileEx` oder ähnliche Sperren verwendet.
+`ReadFile`/`WriteFile`/`SetEndOfFile` blockieren sich unter diesen
+Sharing-Flags nicht gegenseitig – es gibt dadurch keinen Mechanismus mehr,
+über den AVTail einen Schreiber behindern könnte (im Gegensatz zum
+Memory-Mapping-Ansatz oben). Per Test bestätigt: ein `SetEndOfFile`-Aufruf
+eines Schreibers gelingt jetzt auch dann, wenn `FileWindow` gerade ein
+Fenster gelesen hat. Ein gleichzeitig schreibender Prozess bleibt für AVTail
+weiterhin nur ggf. mit Verzögerung oder als unvollständige Zeile sichtbar
+(`ReadFile` liefert dann schlicht weniger Bytes als angefragt, kein Fehler);
+diese Unschärfe wird bewusst in Kauf genommen.
+
+**Warum ein Fenster statt der ganzen Datei:** Kernanforderung ist ein
+Speicherverbrauch, der "unwesentlich mehr als der Anzeigepuffer pro Datei"
+beträgt – bei potenziell sehr großen Log-Dateien verbietet das ein
+vollständiges Laden in den Speicher. Diese Entscheidung ist die Grundlage
+dafür, warum "keine Mikro-Optimierung nötig, um Performance/Speicherverbrauch
+zu erreichen" gilt: Das Ressourcenziel wird durch dieses Architektur-Design
+erreicht, nicht durch getrickten Code (siehe Coding-Leitlinien).
 
 **Umsetzungsstand:** Die Kernklasse `avtail::FileWindow`
 (`src/FileWindow.h/.cpp`) ist implementiert und per Smoke-Test
 (`src/SmokeTests.cpp`, ausführbar über `AVTailSmokeTests.exe`/`ctest`)
-verifiziert, u.a. mit einem gezielten Test bei einem Datei-Offset deutlich
+verifiziert – u.a. mit einem gezielten Test bei einem Datei-Offset deutlich
 über 4 GiB (Sparse-Datei, kein realer Plattenplatzverbrauch), um eine
-stille 32-Bit-Kappung auszuschließen. Noch offen: Erkennung von
-Datei-Wachstum (neue Zeilen) und Rotation/Ersetzung der Datei – das ist ein
-bewusst separater, nächster Schritt. Der Zeilen-Offset-Index (siehe oben)
-ist ebenfalls noch nicht begonnen.
-
-**Nie den schreibenden Prozess behindern:** Die Datei wird mit
-`FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE` geöffnet, das
-Mapping ist reine `PAGE_READONLY`-Sicht, es werden nirgends `LockFile`/
-`LockFileEx` oder ähnliche Sperren verwendet. Windows führt regulären
-`WriteFile`-Zugriff und Memory-Mapped-Zugriff über denselben Cache-Manager –
-ein gleichzeitig schreibender Prozess wird dadurch nicht blockiert, seine
-Schreibvorgänge werden für AVTail nur ggf. mit Verzögerung oder als
-unvollständige Zeile sichtbar. Diese Unschärfe wird bewusst in Kauf
-genommen, statt sie durch Sperren zu verhindern.
-
-**Warum:** Kernanforderung ist ein Speicherverbrauch, der "unwesentlich mehr
-als der Anzeigepuffer pro Datei" beträgt – bei potenziell sehr großen
-Log-Dateien verbietet das ein vollständiges Laden in den Speicher. Diese
-Entscheidung ist die Grundlage dafür, warum "keine Mikro-Optimierung nötig,
-um Performance/Speicherverbrauch zu erreichen" gilt: Das Ressourcenziel wird
-durch dieses Architektur-Design erreicht, nicht durch getrickten Code (siehe
-Coding-Leitlinien).
+stille 32-Bit-Kappung auszuschließen, und mit `Refresh()`
+(Wachstums-/Schrumpf-/Rotationserkennung: Datei-Identität via
+`GetFileInformationByHandle` vergleichen, reines Polling – *wann* `Refresh()`
+aufgerufen wird, ist Sache eines künftigen Aufrufers/Timers, `FileWindow`
+selbst hat keinen Hintergrund-Thread). Noch offen: der Zeilen-Offset-Index
+(siehe oben) und eine Handler-Klasse, die `Refresh()` zyklisch aufruft und
+Automatik-/Manuell-Modus der GUI bedient – beide bewusst eigene, spätere
+Schritte.
 
 **Verbindliche Regel – Datei-Offsets sind immer 64-Bit, unabhängig von der
 Zielarchitektur:** Zu überwachende Dateien können >2GB bzw. >4GB groß werden.
 Die Win32-API unterstützt große Dateien bereits seit Langem unabhängig von
-der Prozessbreite (`SetFilePointerEx`, `GetFileSizeEx`,
-`CreateFileMapping`/`MapViewOfFile` arbeiten intern mit 64-Bit-Offsets, auch
-im 32-Bit-Prozess) – das Datei-Fenster-Design selbst ist also nicht das
+der Prozessbreite (`SetFilePointerEx`, `GetFileSizeEx`, `ReadFile` mit
+`OVERLAPPED::Offset/OffsetHigh` arbeiten intern mit 64-Bit-Offsets, auch im
+32-Bit-Prozess) – das Datei-Fenster-Design selbst ist also nicht das
 Problem. Das Risiko liegt in eigenem Code: `size_t` ist auf x86 nur 32 Bit,
 und `long`/`DWORD` sind unter Windows *auf beiden Architekturen* nur 32 Bit
 (LLP64-Modell) – jede dieser Typen würde einen Offset >4GB stillschweigend
@@ -155,7 +179,9 @@ kappen, ohne Compile-Fehler, und sich erst als falsch positionierter
 Suchtreffer bemerkbar machen. Deshalb: **jeder Datei-Offset, jeder
 Zeilen-Index-Eintrag und jede Suchtreffer-Position wird als `std::int64_t`
 geführt**, nie als `size_t`, `long` oder `DWORD` – konsequent auf x86 und
-x64 gleichermaßen.
+x64 gleichermaßen. Die Fenster-*Länge* selbst (wie viele Bytes gelesen
+werden) bleibt bewusst `size_t`/`DWORD`-groß, da sie immer klein/
+viewport-groß ist – die Regel betrifft Positionen, nicht Längen.
 
 ## 7. 32-Bit-Build für Windows 7
 

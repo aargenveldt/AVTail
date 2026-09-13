@@ -206,6 +206,195 @@ bool RunFileWindowSmokeTest(std::vector<std::wstring>& log) {
     return allPassed;
 }
 
+bool RunFileWindowRefreshSmokeTest(std::vector<std::wstring>& log) {
+    constexpr std::string_view kInitialContent = "AAAAAAAA";
+    constexpr std::string_view kAppendedContent = "BBBB";
+    constexpr std::string_view kRotatedContent = "ROTATED-CONTENT";
+
+    wchar_t tempDirBuffer[4096];
+    const DWORD tempDirLength =
+        GetTempPathW(static_cast<DWORD>(std::size(tempDirBuffer)), tempDirBuffer);
+    if (tempDirLength == 0 || tempDirLength >= std::size(tempDirBuffer)) {
+        Report(log, false, L"FileWindow::Refresh: could not determine a temp directory");
+        return false;
+    }
+    const std::wstring tempDir(tempDirBuffer, tempDirLength);
+    const std::wstring path = tempDir + L"AVTail_FileWindow_RefreshSmokeTest.tmp";
+    const std::wstring rotatedAsidePath =
+        tempDir + L"AVTail_FileWindow_RefreshSmokeTest.rotated.tmp";
+
+    bool allPassed = true;
+
+    {
+        HANDLE writeHandle = CreateFileW(
+            path.c_str(), GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (writeHandle == INVALID_HANDLE_VALUE) {
+            Report(log, false, L"FileWindow::Refresh: could not create temp test file");
+            return false;
+        }
+        DWORD written = 0;
+        WriteFile(writeHandle, kInitialContent.data(), static_cast<DWORD>(kInitialContent.size()),
+                   &written, nullptr);
+        CloseHandle(writeHandle);
+    }
+
+    FileWindow fileWindow;
+    if (!fileWindow.Open(path)) {
+        Report(log, false, L"FileWindow::Refresh: Open() failed on the temp test file");
+        DeleteFileW(path.c_str());
+        return false;
+    }
+
+    const bool initialOk = fileWindow.SetWindow(0, kInitialContent.size()) &&
+                            BytesEqual(fileWindow.Data(), fileWindow.Size(), kInitialContent);
+    Report(log, initialOk, L"FileWindow::Refresh: initial content reads back correctly");
+    allPassed &= initialOk;
+
+    // Nothing changed yet - Refresh() should say so and touch nothing.
+    const bool unchangedOk = fileWindow.Refresh() == RefreshResult::Unchanged;
+    Report(log, unchangedOk, L"FileWindow::Refresh: reports Unchanged when nothing changed");
+    allPassed &= unchangedOk;
+
+    // Growth: append via a second handle, simulating the actual writer.
+    {
+        HANDLE appendHandle = CreateFileW(
+            path.c_str(), GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (appendHandle != INVALID_HANDLE_VALUE) {
+            SetFilePointer(appendHandle, 0, nullptr, FILE_END);
+            DWORD written = 0;
+            WriteFile(appendHandle, kAppendedContent.data(),
+                       static_cast<DWORD>(kAppendedContent.size()), &written, nullptr);
+            CloseHandle(appendHandle);
+        }
+    }
+
+    const RefreshResult growthResult = fileWindow.Refresh();
+    const bool growthOk =
+        growthResult == RefreshResult::SizeChanged &&
+        fileWindow.FileSize() ==
+            static_cast<std::int64_t>(kInitialContent.size() + kAppendedContent.size());
+    Report(log, growthOk, L"FileWindow::Refresh: reports SizeChanged and the new size after growth");
+    allPassed &= growthOk;
+
+    const std::int64_t appendOffset = static_cast<std::int64_t>(kInitialContent.size());
+    const bool growthWindowMoved = fileWindow.SetWindow(appendOffset, kAppendedContent.size());
+    const std::int64_t appendRelativeOffset = appendOffset - fileWindow.WindowStart();
+    const bool growthReadOk =
+        growthWindowMoved && appendRelativeOffset >= 0 &&
+        static_cast<std::size_t>(appendRelativeOffset) <= fileWindow.Size() &&
+        BytesEqual(fileWindow.Data() + appendRelativeOffset,
+                   fileWindow.Size() - static_cast<std::size_t>(appendRelativeOffset),
+                   kAppendedContent);
+    Report(log, growthReadOk,
+           L"FileWindow::Refresh: appended content reads back correctly after growth");
+    allPassed &= growthReadOk;
+
+    // In-place shrink (some loggers truncate-and-rewrite instead of
+    // rotating) via SetEndOfFile through a second handle, while fileWindow
+    // still has a window read from the pre-shrink content (from the growth
+    // check above). This must succeed for the writer: an earlier,
+    // memory-mapped version of FileWindow made exactly this SetEndOfFile
+    // call fail with ERROR_USER_MAPPED_FILE as long as any view was mapped
+    // - see docs/Decisions.md #6. Proving it now succeeds is the direct
+    // counter-test to that finding.
+    bool truncateSucceeded = false;
+    {
+        HANDLE truncateHandle = CreateFileW(
+            path.c_str(), GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (truncateHandle != INVALID_HANDLE_VALUE) {
+            LARGE_INTEGER truncatedSize{};
+            truncatedSize.QuadPart = static_cast<LONGLONG>(kInitialContent.size());
+            SetFilePointerEx(truncateHandle, truncatedSize, nullptr, FILE_BEGIN);
+            truncateSucceeded = SetEndOfFile(truncateHandle) != 0;
+            CloseHandle(truncateHandle);
+        }
+    }
+    Report(log, truncateSucceeded,
+           L"FileWindow::Refresh: a writer's in-place SetEndOfFile shrink succeeds while "
+           L"FileWindow has a window open (no ERROR_USER_MAPPED_FILE - see Decisions.md #6)");
+    allPassed &= truncateSucceeded;
+
+    const RefreshResult shrinkResult = fileWindow.Refresh();
+    const bool shrinkOk = shrinkResult == RefreshResult::SizeChanged &&
+                           fileWindow.FileSize() == static_cast<std::int64_t>(kInitialContent.size());
+    Report(log, shrinkOk, L"FileWindow::Refresh: reports SizeChanged after an in-place shrink");
+    allPassed &= shrinkOk;
+
+    // Graceful degradation: delete the file outright (no replacement) -
+    // Refresh() must report Error and leave the existing state untouched.
+    const std::int64_t sizeBeforeDeletion = fileWindow.FileSize();
+    if (!DeleteFileW(path.c_str())) {
+        log.push_back(L"NOTE - could not delete the temp test file to exercise the missing-file case");
+    }
+    const RefreshResult missingResult = fileWindow.Refresh();
+    const bool missingOk = missingResult == RefreshResult::Error &&
+                            fileWindow.FileSize() == sizeBeforeDeletion;
+    Report(log, missingOk,
+           L"FileWindow::Refresh: reports Error and leaves state untouched when the file is gone");
+    allPassed &= missingOk;
+
+    fileWindow.Close();
+
+    // Rotation: recreate the file (fileWindow above deleted it), open a
+    // fresh FileWindow against it ("already watching"), then rename that
+    // file aside and create a new one with different content at the same
+    // path - the classic rename-and-recreate log rotation.
+    {
+        HANDLE recreateHandle = CreateFileW(
+            path.c_str(), GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (recreateHandle != INVALID_HANDLE_VALUE) {
+            DWORD written = 0;
+            WriteFile(recreateHandle, kInitialContent.data(),
+                       static_cast<DWORD>(kInitialContent.size()), &written, nullptr);
+            CloseHandle(recreateHandle);
+        }
+    }
+
+    FileWindow rotationWindow;
+    bool rotationOk = false;
+    if (rotationWindow.Open(path)) {
+        MoveFileExW(path.c_str(), rotatedAsidePath.c_str(), MOVEFILE_REPLACE_EXISTING);
+
+        HANDLE newFileHandle = CreateFileW(
+            path.c_str(), GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (newFileHandle != INVALID_HANDLE_VALUE) {
+            DWORD written = 0;
+            WriteFile(newFileHandle, kRotatedContent.data(),
+                       static_cast<DWORD>(kRotatedContent.size()), &written, nullptr);
+            CloseHandle(newFileHandle);
+        }
+
+        const RefreshResult rotationResult = rotationWindow.Refresh();
+        rotationOk = rotationResult == RefreshResult::Rotated &&
+                     rotationWindow.FileSize() == static_cast<std::int64_t>(kRotatedContent.size()) &&
+                     rotationWindow.SetWindow(0, kRotatedContent.size()) &&
+                     BytesEqual(rotationWindow.Data(), rotationWindow.Size(), kRotatedContent);
+        rotationWindow.Close();
+    }
+    Report(log, rotationOk,
+           L"FileWindow::Refresh: reports Rotated and reads the new file's content after rotation");
+    allPassed &= rotationOk;
+
+    if (!DeleteFileW(path.c_str())) {
+        log.push_back(L"NOTE - could not delete " + path);
+    }
+    if (!DeleteFileW(rotatedAsidePath.c_str())) {
+        log.push_back(L"NOTE - could not delete " + rotatedAsidePath);
+    }
+
+    return allPassed;
+}
+
 namespace {
 
 // A local class so __FUNCTION__ at the AVTAIL_LOG_* call sites below yields

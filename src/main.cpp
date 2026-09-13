@@ -63,11 +63,12 @@ void CheckFileWindowSmokeTest() {
     std::vector<std::wstring> log;
     const bool longPathOk = avtail::RunLongPathSmokeTest(log);
     const bool fileWindowOk = avtail::RunFileWindowSmokeTest(log);
+    const bool fileWindowRefreshOk = avtail::RunFileWindowRefreshSmokeTest(log);
 
     for (const std::wstring& line : log) {
         OutputDebugStringW((line + L"\n").c_str());
     }
-    OutputDebugStringW(longPathOk && fileWindowOk
+    OutputDebugStringW(longPathOk && fileWindowOk && fileWindowRefreshOk
                             ? L"AVTail: FileWindow smoke test OK\n"
                             : L"AVTail: FileWindow smoke test FAILED\n");
 }
