@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include "FileWindow.h"
+#include "Logging.h"
 #include "LongPath.h"
 
 namespace avtail {
@@ -24,6 +25,50 @@ void Report(std::vector<std::wstring>& log, bool ok, const wchar_t* what) {
 bool BytesEqual(const std::byte* data, std::size_t availableLength, std::string_view expected) {
     return availableLength >= expected.size() &&
            std::memcmp(data, expected.data(), expected.size()) == 0;
+}
+
+bool ReadFileFully(const std::wstring& path, std::string& contents) {
+    HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(handle, &size)) {
+        CloseHandle(handle);
+        return false;
+    }
+    contents.resize(static_cast<std::size_t>(size.QuadPart));
+    bool ok = true;
+    if (!contents.empty()) {
+        DWORD bytesRead = 0;
+        ok = ReadFile(handle, contents.data(), static_cast<DWORD>(contents.size()), &bytesRead,
+                       nullptr) &&
+             bytesRead == contents.size();
+    }
+    CloseHandle(handle);
+    return ok;
+}
+
+// Structural check for a "yyyy-MM-dd HH:mm:ss,fff" prefix, without a regex
+// dependency - the smoke-test console target doesn't link PCRE2.
+bool LooksLikeTimestampPrefix(std::string_view text) {
+    constexpr std::string_view kPattern = "dddd-dd-dd dd:dd:dd,ddd";
+    if (text.size() < kPattern.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < kPattern.size(); ++i) {
+        const char expected = kPattern[i];
+        const char actual = text[i];
+        if (expected == 'd') {
+            if (actual < '0' || actual > '9') {
+                return false;
+            }
+        } else if (actual != expected) {
+            return false;
+        }
+    }
+    return true;
 }
 
 }  // namespace
@@ -156,6 +201,131 @@ bool RunFileWindowSmokeTest(std::vector<std::wstring>& log) {
 
     if (!DeleteFileW(tempPath.c_str())) {
         log.push_back(L"NOTE - could not delete the temp test file (" + tempPath + L")");
+    }
+
+    return allPassed;
+}
+
+namespace {
+
+// A local class so __FUNCTION__ at the AVTAIL_LOG_* call sites below yields
+// a "Class::Method"-shaped signature, exercising Logging's class/method
+// split the same way real call sites would.
+class LoggingProbe {
+public:
+    void Run() {
+        AVTAIL_LOG_ERR(L"err message");
+        AVTAIL_LOG_WRN(L"wrn message");
+        AVTAIL_LOG_INF(L"inf message");
+        AVTAIL_LOG_DBG(L"dbg message");
+        AVTAIL_LOG_VBS(L"vbs message");
+        Traced();
+    }
+
+    void Traced() { AVTAIL_LOG_TRC_SCOPE(); }
+};
+
+}  // namespace
+
+bool RunLoggingSmokeTest(std::vector<std::wstring>& log) {
+    wchar_t tempDirBuffer[4096];
+    const DWORD tempDirLength =
+        GetTempPathW(static_cast<DWORD>(std::size(tempDirBuffer)), tempDirBuffer);
+    if (tempDirLength == 0 || tempDirLength >= std::size(tempDirBuffer)) {
+        Report(log, false, L"Logging: could not determine a temp directory");
+        return false;
+    }
+    const std::wstring tempDir(tempDirBuffer, tempDirLength);
+    const std::wstring allLevelsPath = tempDir + L"AVTail_Logging_SmokeTest_AllLevels.tmp";
+    const std::wstring filteredPath = tempDir + L"AVTail_Logging_SmokeTest_Filtered.tmp";
+
+    bool allPassed = true;
+
+    {
+        const bool initOk = avtail::log::Initialize(allLevelsPath, avtail::log::Level::Vbs);
+        Report(log, initOk, L"Logging: Initialize() succeeds with minLevel Vbs");
+        allPassed &= initOk;
+
+        if (initOk) {
+            LoggingProbe probe;
+            probe.Run();
+            avtail::log::Shutdown();
+
+            std::string contents;
+            const bool readOk = ReadFileFully(allLevelsPath, contents);
+            Report(log, readOk, L"Logging: log file can be read back");
+            allPassed &= readOk;
+
+            if (readOk) {
+                const bool timestampOk = LooksLikeTimestampPrefix(contents);
+                Report(log, timestampOk, L"Logging: line starts with yyyy-MM-dd HH:mm:ss,fff");
+                allPassed &= timestampOk;
+
+                const bool errOk =
+                    contents.find("| ERR | ") != std::string::npos &&
+                    contents.find("LoggingProbe | Run | err message") != std::string::npos;
+                Report(log, errOk, L"Logging: ERR line has level, class/method and text");
+                allPassed &= errOk;
+
+                const bool wrnOk =
+                    contents.find("| WRN | ") != std::string::npos &&
+                    contents.find("LoggingProbe | Run | wrn message") != std::string::npos;
+                Report(log, wrnOk, L"Logging: WRN line present");
+                allPassed &= wrnOk;
+
+                const bool infOk =
+                    contents.find("| INF | ") != std::string::npos &&
+                    contents.find("LoggingProbe | Run | inf message") != std::string::npos;
+                Report(log, infOk, L"Logging: INF line present");
+                allPassed &= infOk;
+
+                const bool dbgOk =
+                    contents.find("| DBG | ") != std::string::npos &&
+                    contents.find("LoggingProbe | Run | dbg message") != std::string::npos;
+                Report(log, dbgOk, L"Logging: DBG line present");
+                allPassed &= dbgOk;
+
+                const bool vbsOk =
+                    contents.find("| VBS | ") != std::string::npos &&
+                    contents.find("LoggingProbe | Run | vbs message") != std::string::npos;
+                Report(log, vbsOk, L"Logging: VBS line present");
+                allPassed &= vbsOk;
+
+                const bool traceOk =
+                    contents.find("| TRC | ") != std::string::npos &&
+                    contents.find("LoggingProbe | Traced | Enter") != std::string::npos &&
+                    contents.find("LoggingProbe | Traced | Exit") != std::string::npos;
+                Report(log, traceOk, L"Logging: AVTAIL_LOG_TRC_SCOPE() logs both Enter and Exit");
+                allPassed &= traceOk;
+            }
+        }
+    }
+
+    {
+        const bool initOk = avtail::log::Initialize(filteredPath, avtail::log::Level::Wrn);
+        Report(log, initOk, L"Logging: Initialize() succeeds with minLevel Wrn");
+        allPassed &= initOk;
+
+        if (initOk) {
+            AVTAIL_LOG_INF(L"should be filtered out");
+            avtail::log::Shutdown();
+
+            std::string contents;
+            const bool readOk = ReadFileFully(filteredPath, contents);
+            allPassed &= readOk;
+
+            const bool filteredOk =
+                readOk && contents.find("should be filtered out") == std::string::npos;
+            Report(log, filteredOk, L"Logging: minLevel Wrn filters out an INF message");
+            allPassed &= filteredOk;
+        }
+    }
+
+    if (!DeleteFileW(allLevelsPath.c_str())) {
+        log.push_back(L"NOTE - could not delete " + allLevelsPath);
+    }
+    if (!DeleteFileW(filteredPath.c_str())) {
+        log.push_back(L"NOTE - could not delete " + filteredPath);
     }
 
     return allPassed;

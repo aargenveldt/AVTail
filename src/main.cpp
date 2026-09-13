@@ -72,6 +72,20 @@ void CheckFileWindowSmokeTest() {
                             : L"AVTail: FileWindow smoke test FAILED\n");
 }
 
+// Smoke test for the diagnostic-logging module (docs/Decisions.md). Only
+// logs - the module itself is not activated here; that is left to the
+// later config/CLI-driven activation step.
+void CheckLoggingSmokeTest() {
+    std::vector<std::wstring> log;
+    const bool loggingOk = avtail::RunLoggingSmokeTest(log);
+
+    for (const std::wstring& line : log) {
+        OutputDebugStringW((line + L"\n").c_str());
+    }
+    OutputDebugStringW(loggingOk ? L"AVTail: Logging smoke test OK\n"
+                                  : L"AVTail: Logging smoke test FAILED\n");
+}
+
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_DESTROY:
@@ -108,6 +122,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     EnablePerMonitorV2DpiAwareness();
     CheckPcre2Linkage();
     CheckFileWindowSmokeTest();
+    CheckLoggingSmokeTest();
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);

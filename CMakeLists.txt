@@ -25,6 +25,8 @@ add_executable(AVTail WIN32
     src/FileWindow.cpp
     src/LongPath.h
     src/LongPath.cpp
+    src/Logging.h
+    src/Logging.cpp
     src/SmokeTests.h
     src/SmokeTests.cpp
     resources/AVTail.rc
@@ -73,6 +75,8 @@ add_executable(AVTailSmokeTests
     src/FileWindow.cpp
     src/LongPath.h
     src/LongPath.cpp
+    src/Logging.h
+    src/Logging.cpp
     src/SmokeTests.h
     src/SmokeTests.cpp
 )

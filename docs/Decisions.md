@@ -293,3 +293,42 @@ zur Verfügung steht, und ist ohnehin die von Microsoft dokumentierte Methode
 erster Wahl). **Weiterhin offen:** warum das Manifest allein nicht griff, und
 ein echter Mehr-Monitor-Test mit gemischter DPI, sobald Hardware dafür
 verfügbar ist.
+
+## 10. Diagnose-Logging in eine eigene Logdatei
+
+**Entscheidung:** AVTail kann optional in eine eigene Logdatei schreiben
+(`avtail::log`, `src/Logging.h/.cpp`). Zweck: Fehleranalyse auf
+Produktivsystemen ohne Debugger-Zugriff, wenn sich ein Problem in der
+Entwicklungsumgebung nicht reproduzieren lässt.
+
+**Level (zunehmend verbos):** `ERR` (Fehler), `WRN` (Warnung), `INF` (Info),
+`DBG` (Debugmeldung), `TRC` (Tracing – Methoden-Ein-/Ausprung), `VBS`
+(Verbose – Zusatzmeldungen, die nicht in DBG passen). Ein konfigurierter
+Mindest-Level lässt nur Meldungen bis zu dieser Verbositätsstufe durch.
+
+**Zeilenformat (Pipe-getrennt):**
+`yyyy-MM-dd HH:mm:ss,fff | LEVEL | Thread-Nummer | Klasse | Methode | Text`,
+z.B. `2026-09-13 14:32:07,123 | INF | 12345 | FileWindow | Open | Datei
+geöffnet`. Klasse/Methode werden automatisch aus `__FUNCTION__` am Aufrufort
+gewonnen (`AVTAIL_LOG_*`-Makros) – kein manuelles, tippfehler- und
+rename-anfälliges Mitführen von Klasse/Methode-Strings pro Aufruf.
+
+**TRC-Scope-Helfer:** `AVTAIL_LOG_TRC_SCOPE()` am Methodenanfang loggt
+Eintritt sofort und Austritt automatisch beim Verlassen des Scopes (RAII) –
+auch bei frühem `return` oder einer Exception, damit Eintritt/Austritt nicht
+auseinanderlaufen können.
+
+**Persistenz:** `ERR`/`WRN` werden sofort per `FlushFileBuffers` auf die
+Platte durchgeschrieben, die übrigen Level bleiben im schnelleren,
+OS-gepufferten Modus. Anders als bei Abschnitt 6 (Zugriff auf fremde,
+überwachte Dateien) geht es hier nicht um Rücksicht auf einen fremden
+Schreiber, sondern um Persistenz bei einem Absturz/Hang von AVTail selbst –
+deshalb der bewusst andere Trade-off (Durchschreiben statt reinem
+Lesezugriff ohne Sperren).
+
+**Umsetzungsstand:** Das Modul (Level-Filterung, Zeilenformat,
+Thread-Sicherheit, TRC-Scope-Helfer) ist implementiert und per Smoke-Test
+(`src/SmokeTests.cpp`, über `AVTailSmokeTests.exe`/`ctest`) verifiziert.
+**Noch offen:** die eigentliche Aktivierung – ob/wohin geloggt wird, ist
+aktuell nirgends fest verdrahtet und wird erst über eine spätere
+Konfigurations- und/oder Kommandozeilenparameter-Anbindung eingeschaltet.
