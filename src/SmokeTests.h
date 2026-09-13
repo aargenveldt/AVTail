@@ -13,6 +13,7 @@ namespace avtail {
 bool RunLongPathSmokeTest(std::vector<std::wstring>& log);
 bool RunFileWindowSmokeTest(std::vector<std::wstring>& log);
 bool RunFileWindowRefreshSmokeTest(std::vector<std::wstring>& log);
+bool RunFileWatchHandlerSmokeTest(std::vector<std::wstring>& log);
 bool RunLoggingSmokeTest(std::vector<std::wstring>& log);
 
 }  // namespace avtail

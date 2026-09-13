@@ -381,3 +381,103 @@ Thread-Sicherheit, TRC-Scope-Helfer) ist implementiert und per Smoke-Test
 **Noch offen:** die eigentliche Aktivierung – ob/wohin geloggt wird, ist
 aktuell nirgends fest verdrahtet und wird erst über eine spätere
 Konfigurations- und/oder Kommandozeilenparameter-Anbindung eingeschaltet.
+
+## 11. FileWatchHandler: Hintergrund-Thread über FileWindow
+
+**Entscheidung:** `avtail::FileWatchHandler` (`src/FileWatchHandler.h/.cpp`)
+überwacht eine Zieldatei auf einem **echten eigenen Hintergrund-Thread**
+(nicht vom Client per Timer/Nachrichtenschleife angestoßen), zyklisch alle
+`pollInterval` (Standard 100ms, Konstruktor-Parameter). Der Client greift nie
+direkt auf `FileWindow` zu – das ist explizit nicht thread-sicher (siehe
+Abschnitt 6); `FileWatchHandler` ist die Schicht, die das für einen
+Hintergrund-Thread sicher macht, während Client-Threads lesend zugreifen.
+
+**Warum ein echter Thread statt client-getriebenem Tick():** Bewusst
+entschieden, damit die Datei-Überwachung unabhängig von einer ggf.
+blockierten GUI-Nachrichtenschleife weiterläuft – genau das Szenario, das
+vermieden werden sollte. Konsequenz: der Event-Callback feuert auf
+`FileWatchHandler`s eigenem Thread, nie auf dem des Aufrufers.
+`FileWatchHandler` kennt keine Win32-GUI-Spezifika (kein `HWND`, keine
+Nachrichtenschleife) – Marshalling auf den UI-Thread (z.B. `PostMessage`) ist
+Sache des Clients.
+
+**Unveränderliche Snapshots statt mutierbarem Puffer:**
+`std::shared_ptr<const FileWindowSnapshot>` statt eines Zeigers in einen
+Puffer, den der Hintergrund-Thread jederzeit überschreiben könnte. Löst
+strukturell: ein Client, der einen Snapshot hält (z.B. für die Anzeige),
+behält ihn automatisch gültig, solange er ihn nicht durch einen neueren
+ersetzt – kein eigener "Freeze"-Zustand, kein manuelles doppeltes Puffern
+im Handler nötig.
+
+**Zwei `FileWindow`-Instanzen:** eine "Verfolgungs"-Instanz, die jeden Zyklus
+ans Dateiende gehalten wird (`FollowSnapshot()` – für Auto-Modus-Anzeige und
+künftig Streaming-Filterung), und eine "Anzeige"-Instanz, die nur bei
+explizitem `RequestDisplayWindow()` bewegt wird (manueller Modus,
+`DisplaySnapshot()`). Beide werden ausschließlich vom Hintergrund-Thread
+berührt. So verliert die Verfolgung nie den Anschluss ans Dateiende, während
+der Nutzer manuell woanders schaut, und umgekehrt.
+
+**Events (`FileChangeKind`):** `Loaded` (erster Read nach `Start()`),
+`Unchanged` (**Alive-Beacon** – feuert jeden Zyklus ohne Änderung; ohne das
+kann ein Client "keine Änderung" nicht von "Hintergrund-Thread reagiert
+nicht mehr" unterscheiden), `Appended`, `TruncatedInPlace`, `Rotated`,
+`Deleted` (entprellt über mehrere Zyklen, siehe unten), `Overload` (siehe
+unten). `Appended` trägt `rapidGrowth`, `Rotated` trägt `rotatedFromPath`
+(aus `FileWindow::RotatedFromPath()`, Abschnitt 6).
+
+**Rapides Wachstum – keine Lücke für künftige Filterung:** Wächst die Datei
+innerhalb eines Zyklus um mehr als `followWindowSize`, wird der komplette
+neue Bereich in fenstergroßen Häppchen nachgelesen und für jeden Häppchen
+ein eigenes `Appended`-Event (`rapidGrowth = true`) gefeuert – lückenlos, in
+Schreibreihenfolge, damit eine künftige Filter-/Suchkomponente jedes Byte
+sieht. Nur der letzte (ggf. kürzere) Häppchen wird anschließend durch einen
+zusätzlichen Lesevorgang zu einem sauberen, anzeigegroßen Fenster ergänzt.
+
+**Overload-Status:** Kann ein solcher Aufhol-Vorgang nicht innerhalb einer
+Zykluszeit abgeschlossen werden, wird er **zeitbasiert** (nicht
+Häppchen-Zahl-basiert) abgebrochen – der aktuelle Stand wird nicht verworfen,
+sondern der nächste Zyklus setzt exakt dort fort (`Refresh()` meldet für eine
+Dateigröße, die es schon kennt, nur `Unchanged`, nicht erneut `SizeChanged` –
+`FileWatchHandler` prüft deshalb bei `Unchanged` zusätzlich selbst, ob noch
+ein Rückstand offen ist, statt sich allein auf den `Refresh()`-Rückgabewert
+zu verlassen). `IsOverloaded()` bleibt `true`, bis der Rückstand vollständig
+aufgeholt ist. Begründung (Projektverantwortlicher): ein einzelner Zyklus,
+der beliebig lange läuft, ist entweder ein insgesamt ausgelastetes System
+oder eine zu knapp gewählte Zykluszeit – in beiden Fällen soll der Zyklus
+enden, nicht blockieren.
+
+**Fehlerbehandlung im Thread:** Jede Zyklus-Iteration steht in einem
+`try`/`catch(...)` – eine Exception, die aus der Einstiegsfunktion eines
+`std::thread` entkommt, ruft `std::terminate()` und reißt den *gesamten*
+Prozess mit, nicht nur diesen Thread. Ein Fehler im Client-Callback oder eine
+`bad_alloc` beim Snapshot-Kopieren darf AVTail nicht abschießen; im Fangfall
+wird `AVTAIL_LOG_ERR(...)` gerufen (Abschnitt 10) und weitergemacht.
+
+**Umsetzungsstand:** Implementiert und per Smoke-Test verifiziert
+(`src/SmokeTests.cpp`, `RunFileWatchHandlerSmokeTest`), inklusive
+Alive-Beacon, gap-freiem rapidem Wachstum mit Byte-für-Byte-Rekonstruktion,
+In-Place-Shrink (erneut mit Gegentest, dass der Schreiber nicht behindert
+wird), Rename-Rotation samt `rotatedFromPath`, entprellter `Deleted`-Erkennung
+und manuellem Anzeigefenster unabhängig vom Verfolgungspuffer.
+**Ausnahme:** Der Overload-Test ist – anders als alle übrigen Tests in dieser
+Datei – **nicht deterministisch**: er verlässt sich auf echtes
+Wand-Uhr-Timing (dass sehr viele Häppchen-Lesevorgänge nicht innerhalb eines
+sehr kurzen Zyklus-Intervalls fertig werden), nicht nur auf Programmlogik.
+Großzügig bemessen (winziges Intervall, hohe Häppchen-Zahl), damit er auf
+praktisch jeder realistischen Maschine zuverlässig auslöst, aber auf
+ungewöhnlicher Hardware oder unter starker Systemlast grundsätzlich anders
+ausfallen könnte.
+
+**Noch offen (spätere, eigenständige Schritte – geplante Manager-Klasse
+oberhalb von `FileWatchHandler`):**
+- Zyklus-Aufruf ist vorhanden, aber niemand aktiviert `FileWatchHandler` in
+  der echten Anwendung – wie bei Logging (Abschnitt 10) bewusst noch nicht
+  verdrahtet, solange es keine GUI/Manager-Schicht gibt, die es konsumiert.
+- **Byte→Textzeilen-Konvertierung** (Zeichenkodierung, Zeilenende-Erkennung):
+  `FileWatchHandler` liefert rohe Bytes, keine Zeilen – das ist Sache der
+  Manager-Klasse.
+- **Filterung/Suche:** künftiger Konsument des Event-Stroms, bewusst nicht
+  Teil von `FileWatchHandler` selbst.
+- **Rotation per Rename tatsächlich folgen** (nicht nur `rotatedFromPath`
+  kennen, sondern dem Nutzer erlauben, aktiv bei der alten Datei zu
+  bleiben) – Baustein vorhanden (Abschnitt 6), Feature selbst noch nicht.

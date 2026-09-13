@@ -73,6 +73,20 @@ void CheckFileWindowSmokeTest() {
                             : L"AVTail: FileWindow smoke test FAILED\n");
 }
 
+// Smoke test for the background file-watch handler (docs/Decisions.md).
+// Only logs - the handler is not activated here; that is left to whatever
+// future code actually needs to watch a file (GUI/Manager layer).
+void CheckFileWatchHandlerSmokeTest() {
+    std::vector<std::wstring> log;
+    const bool fileWatchHandlerOk = avtail::RunFileWatchHandlerSmokeTest(log);
+
+    for (const std::wstring& line : log) {
+        OutputDebugStringW((line + L"\n").c_str());
+    }
+    OutputDebugStringW(fileWatchHandlerOk ? L"AVTail: FileWatchHandler smoke test OK\n"
+                                           : L"AVTail: FileWatchHandler smoke test FAILED\n");
+}
+
 // Smoke test for the diagnostic-logging module (docs/Decisions.md). Only
 // logs - the module itself is not activated here; that is left to the
 // later config/CLI-driven activation step.
@@ -123,6 +137,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     EnablePerMonitorV2DpiAwareness();
     CheckPcre2Linkage();
     CheckFileWindowSmokeTest();
+    CheckFileWatchHandlerSmokeTest();
     CheckLoggingSmokeTest();
 
     WNDCLASSEXW wc{};
