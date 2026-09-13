@@ -1,0 +1,570 @@
+#include "TextDecoder.h"
+
+#include <windows.h>
+
+#include <initializer_list>
+
+#include "FileWindow.h"
+
+namespace avtail {
+
+namespace {
+
+constexpr wchar_t kReplacementChar = static_cast<wchar_t>(0xFFFD);  // U+FFFD REPLACEMENT CHARACTER.
+constexpr std::size_t kProbeSize = 4096;
+
+bool StartsWith(const std::byte* data, std::size_t length,
+                 std::initializer_list<unsigned char> pattern) {
+    if (length < pattern.size()) {
+        return false;
+    }
+    std::size_t i = 0;
+    for (unsigned char expected : pattern) {
+        if (data[i] != std::byte{expected}) {
+            return false;
+        }
+        ++i;
+    }
+    return true;
+}
+
+// Longest patterns first - a UTF-16LE BOM (FF FE) is a strict byte prefix of
+// a UTF-32LE BOM (FF FE 00 00); checking the shorter pattern first would
+// misdetect every UTF-32LE file as UTF-16LE (docs/Decisions.md #12).
+bool TryDetectBom(const std::byte* data, std::size_t length, Encoding& outEncoding,
+                   std::size_t& outBomLength) {
+    if (StartsWith(data, length, {0xFF, 0xFE, 0x00, 0x00})) {
+        outEncoding = Encoding::Utf32LE;
+        outBomLength = 4;
+        return true;
+    }
+    if (StartsWith(data, length, {0x00, 0x00, 0xFE, 0xFF})) {
+        outEncoding = Encoding::Utf32BE;
+        outBomLength = 4;
+        return true;
+    }
+    if (StartsWith(data, length, {0xFF, 0xFE})) {
+        outEncoding = Encoding::Utf16LE;
+        outBomLength = 2;
+        return true;
+    }
+    if (StartsWith(data, length, {0xFE, 0xFF})) {
+        outEncoding = Encoding::Utf16BE;
+        outBomLength = 2;
+        return true;
+    }
+    if (StartsWith(data, length, {0xEF, 0xBB, 0xBF})) {
+        outEncoding = Encoding::Utf8;
+        outBomLength = 3;
+        return true;
+    }
+    return false;
+}
+
+// Heuristic used only when no BOM is present (docs/Decisions.md #12): if the
+// probed bytes form valid UTF-8, assume UTF-8; a single invalid byte
+// anywhere rejects it in favor of the configured fallback. A possibly
+// incomplete sequence right at the very end of the probe is not evaluated
+// (not an error - the probe is just a prefix of the file) rather than
+// rejected.
+bool LooksLikeValidUtf8(const std::byte* data, std::size_t length) {
+    std::size_t i = 0;
+    while (i < length) {
+        const unsigned char b = static_cast<unsigned char>(data[i]);
+        if (b < 0x80) {
+            ++i;
+            continue;
+        }
+        std::size_t extra;
+        unsigned char minSecond = 0x80;
+        unsigned char maxSecond = 0xBF;
+        if ((b & 0xE0) == 0xC0) {
+            if (b < 0xC2) {
+                return false;  // overlong 2-byte sequence.
+            }
+            extra = 1;
+        } else if ((b & 0xF0) == 0xE0) {
+            extra = 2;
+            if (b == 0xE0) {
+                minSecond = 0xA0;  // overlong guard.
+            } else if (b == 0xED) {
+                maxSecond = 0x9F;  // surrogate-range guard.
+            }
+        } else if ((b & 0xF8) == 0xF0) {
+            if (b > 0xF4) {
+                return false;  // beyond U+10FFFF.
+            }
+            extra = 3;
+            if (b == 0xF0) {
+                minSecond = 0x90;  // overlong guard.
+            } else if (b == 0xF4) {
+                maxSecond = 0x8F;  // beyond U+10FFFF guard.
+            }
+        } else {
+            return false;  // stray continuation byte or otherwise invalid leading byte.
+        }
+
+        if (i + extra >= length) {
+            return true;  // incomplete trailing sequence - not evaluated, everything else was valid.
+        }
+        for (std::size_t k = 1; k <= extra; ++k) {
+            const unsigned char cont = static_cast<unsigned char>(data[i + k]);
+            const unsigned char lo = (k == 1) ? minSecond : 0x80;
+            const unsigned char hi = (k == 1) ? maxSecond : 0xBF;
+            if (cont < lo || cont > hi) {
+                return false;
+            }
+        }
+        i += extra + 1;
+    }
+    return true;
+}
+
+void AppendCodepoint(std::wstring& out, char32_t codepoint) {
+    if (codepoint <= 0xFFFF) {
+        out.push_back(static_cast<wchar_t>(codepoint));
+    } else {
+        const char32_t value = codepoint - 0x10000;
+        out.push_back(static_cast<wchar_t>(0xD800 + (value >> 10)));
+        out.push_back(static_cast<wchar_t>(0xDC00 + (value & 0x3FF)));
+    }
+}
+
+std::wstring DecodeUtf8(const std::byte* data, std::size_t length) {
+    std::wstring result;
+    std::size_t i = 0;
+    while (i < length) {
+        const unsigned char b = static_cast<unsigned char>(data[i]);
+        if (b < 0x80) {
+            result.push_back(static_cast<wchar_t>(b));
+            ++i;
+            continue;
+        }
+        std::size_t extra;
+        char32_t codepoint;
+        unsigned char minSecond = 0x80;
+        unsigned char maxSecond = 0xBF;
+        if ((b & 0xE0) == 0xC0 && b >= 0xC2) {
+            extra = 1;
+            codepoint = b & 0x1F;
+        } else if ((b & 0xF0) == 0xE0) {
+            extra = 2;
+            codepoint = b & 0x0F;
+            if (b == 0xE0) {
+                minSecond = 0xA0;
+            } else if (b == 0xED) {
+                maxSecond = 0x9F;
+            }
+        } else if ((b & 0xF8) == 0xF0 && b <= 0xF4) {
+            extra = 3;
+            codepoint = b & 0x07;
+            if (b == 0xF0) {
+                minSecond = 0x90;
+            } else if (b == 0xF4) {
+                maxSecond = 0x8F;
+            }
+        } else {
+            result.push_back(kReplacementChar);
+            ++i;
+            continue;
+        }
+
+        if (i + extra >= length) {
+            result.push_back(kReplacementChar);
+            ++i;
+            continue;
+        }
+        bool ok = true;
+        char32_t value = codepoint;
+        for (std::size_t k = 1; k <= extra; ++k) {
+            const unsigned char cont = static_cast<unsigned char>(data[i + k]);
+            const unsigned char lo = (k == 1) ? minSecond : 0x80;
+            const unsigned char hi = (k == 1) ? maxSecond : 0xBF;
+            if (cont < lo || cont > hi) {
+                ok = false;
+                break;
+            }
+            value = (value << 6) | (cont & 0x3F);
+        }
+        if (!ok) {
+            result.push_back(kReplacementChar);
+            ++i;
+            continue;
+        }
+        AppendCodepoint(result, value);
+        i += extra + 1;
+    }
+    return result;
+}
+
+std::wstring DecodeUtf16(const std::byte* data, std::size_t length, bool bigEndian) {
+    const std::size_t count = length / 2;
+    std::vector<std::uint16_t> units(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto b0 = static_cast<unsigned char>(data[i * 2]);
+        const auto b1 = static_cast<unsigned char>(data[i * 2 + 1]);
+        units[i] = bigEndian ? static_cast<std::uint16_t>((b0 << 8) | b1)
+                              : static_cast<std::uint16_t>((b1 << 8) | b0);
+    }
+
+    std::wstring result;
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::uint16_t unit = units[i];
+        if (unit >= 0xD800 && unit <= 0xDBFF) {
+            if (i + 1 < count && units[i + 1] >= 0xDC00 && units[i + 1] <= 0xDFFF) {
+                result.push_back(static_cast<wchar_t>(unit));
+                result.push_back(static_cast<wchar_t>(units[i + 1]));
+                ++i;
+            } else {
+                result.push_back(kReplacementChar);  // unpaired high surrogate.
+            }
+        } else if (unit >= 0xDC00 && unit <= 0xDFFF) {
+            result.push_back(kReplacementChar);  // unpaired low surrogate.
+        } else {
+            result.push_back(static_cast<wchar_t>(unit));
+        }
+    }
+    return result;
+}
+
+std::wstring DecodeUtf32(const std::byte* data, std::size_t length, bool bigEndian) {
+    const std::size_t count = length / 4;
+    std::wstring result;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto b0 = static_cast<std::uint32_t>(static_cast<unsigned char>(data[i * 4]));
+        const auto b1 = static_cast<std::uint32_t>(static_cast<unsigned char>(data[i * 4 + 1]));
+        const auto b2 = static_cast<std::uint32_t>(static_cast<unsigned char>(data[i * 4 + 2]));
+        const auto b3 = static_cast<std::uint32_t>(static_cast<unsigned char>(data[i * 4 + 3]));
+        const std::uint32_t value =
+            bigEndian ? (b0 << 24) | (b1 << 16) | (b2 << 8) | b3 : (b3 << 24) | (b2 << 16) | (b1 << 8) | b0;
+        if (value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF)) {
+            result.push_back(kReplacementChar);
+        } else {
+            AppendCodepoint(result, static_cast<char32_t>(value));
+        }
+    }
+    return result;
+}
+
+std::wstring DecodeAnsi(const std::byte* data, std::size_t length, unsigned int codePage) {
+    if (length == 0) {
+        return {};
+    }
+    const UINT cp = codePage == 0 ? CP_ACP : static_cast<UINT>(codePage);
+    const int needed = MultiByteToWideChar(cp, 0, reinterpret_cast<const char*>(data),
+                                            static_cast<int>(length), nullptr, 0);
+    if (needed <= 0) {
+        return std::wstring(length, kReplacementChar);  // last-resort fallback - should not happen
+                                                          // for a real single-byte code page.
+    }
+    std::wstring result(static_cast<std::size_t>(needed), L'\0');
+    MultiByteToWideChar(cp, 0, reinterpret_cast<const char*>(data), static_cast<int>(length),
+                         result.data(), needed);
+    return result;
+}
+
+std::wstring DecodeBytesToWide(const std::byte* data, std::size_t length, const DecoderConfig& config) {
+    switch (config.encoding) {
+        case Encoding::Utf8:
+            return DecodeUtf8(data, length);
+        case Encoding::Utf16LE:
+            return DecodeUtf16(data, length, /*bigEndian=*/false);
+        case Encoding::Utf16BE:
+            return DecodeUtf16(data, length, /*bigEndian=*/true);
+        case Encoding::Utf32LE:
+            return DecodeUtf32(data, length, /*bigEndian=*/false);
+        case Encoding::Utf32BE:
+            return DecodeUtf32(data, length, /*bigEndian=*/true);
+        case Encoding::Ansi:
+            return DecodeAnsi(data, length, config.ansiCodePage);
+    }
+    return {};
+}
+
+bool IsLineFeedUnit(const std::byte* p, Encoding encoding) {
+    switch (encoding) {
+        case Encoding::Utf16LE:
+            return p[0] == std::byte{0x0A} && p[1] == std::byte{0x00};
+        case Encoding::Utf16BE:
+            return p[0] == std::byte{0x00} && p[1] == std::byte{0x0A};
+        case Encoding::Utf32LE:
+            return p[0] == std::byte{0x0A} && p[1] == std::byte{0} && p[2] == std::byte{0} &&
+                   p[3] == std::byte{0};
+        case Encoding::Utf32BE:
+            return p[0] == std::byte{0} && p[1] == std::byte{0} && p[2] == std::byte{0} &&
+                   p[3] == std::byte{0x0A};
+        default:
+            return *p == std::byte{'\n'};
+    }
+}
+
+bool IsCarriageReturnUnit(const std::byte* p, Encoding encoding) {
+    switch (encoding) {
+        case Encoding::Utf16LE:
+            return p[0] == std::byte{0x0D} && p[1] == std::byte{0x00};
+        case Encoding::Utf16BE:
+            return p[0] == std::byte{0x00} && p[1] == std::byte{0x0D};
+        case Encoding::Utf32LE:
+            return p[0] == std::byte{0x0D} && p[1] == std::byte{0} && p[2] == std::byte{0} &&
+                   p[3] == std::byte{0};
+        case Encoding::Utf32BE:
+            return p[0] == std::byte{0} && p[1] == std::byte{0} && p[2] == std::byte{0} &&
+                   p[3] == std::byte{0x0D};
+        default:
+            return *p == std::byte{'\r'};
+    }
+}
+
+struct LineBoundary {
+    std::size_t contentStart;
+    std::size_t contentEnd;  // exclusive, terminator(s) excluded.
+};
+
+struct ScanResult {
+    std::vector<LineBoundary> lines;
+    std::size_t remainderStart = 0;  // where the next (not yet terminated) line begins.
+};
+
+// Core, encoding/mode-aware line-terminator scan - shared by
+// DecodeWindowedLines() and StreamingTextDecoder::Feed(). `data`/`length`
+// must already be aligned to a code-unit boundary of `encoding` (callers'
+// responsibility - see AlignmentSkip()).
+ScanResult FindLineBoundaries(const std::byte* data, std::size_t length, Encoding encoding,
+                               LineEndingMode mode) {
+    const std::size_t unit = CodeUnitSize(encoding);
+    const std::size_t scanLimit = length - (length % unit);
+    const bool checkLf = mode != LineEndingMode::Cr;
+    const bool checkCr = mode != LineEndingMode::Lf;
+
+    ScanResult result;
+    std::size_t lineStart = 0;
+    std::size_t pos = 0;
+    while (pos < scanLimit) {
+        if (checkLf && IsLineFeedUnit(data + pos, encoding)) {
+            std::size_t contentEnd = pos;
+            // A CR immediately preceding a triggering LF is always stripped,
+            // regardless of mode - see LineEndingMode's comment.
+            if (contentEnd >= lineStart + unit && IsCarriageReturnUnit(data + contentEnd - unit, encoding)) {
+                contentEnd -= unit;
+            }
+            result.lines.push_back({lineStart, contentEnd});
+            lineStart = pos + unit;
+            pos = lineStart;
+            continue;
+        }
+        if (checkCr && IsCarriageReturnUnit(data + pos, encoding)) {
+            std::size_t afterTerminator = pos + unit;
+            // In CrAndLf mode, a following LF is part of the same CRLF
+            // terminator, not a second (empty) line.
+            if (mode == LineEndingMode::CrAndLf && afterTerminator + unit <= scanLimit &&
+                IsLineFeedUnit(data + afterTerminator, encoding)) {
+                afterTerminator += unit;
+            }
+            result.lines.push_back({lineStart, pos});
+            lineStart = afterTerminator;
+            pos = lineStart;
+            continue;
+        }
+        pos += unit;
+    }
+    result.remainderStart = lineStart;
+    return result;
+}
+
+// How many leading bytes of a buffer starting at `offset` must be skipped
+// before real content begins - either because `offset` lands before
+// `contentStartOffset` itself (the buffer still overlaps the BOM, e.g. a
+// display window jumped to file offset 0 - those bytes must never leak into
+// a line as content, regardless of encoding), or because it lands after it
+// but not on a valid code-unit boundary of `encoding` (relevant only for
+// multi-byte encodings - see docs/Decisions.md #12). 0 if neither applies.
+std::size_t AlignmentSkip(std::int64_t offset, std::size_t contentStartOffset, std::size_t unit) {
+    if (offset < static_cast<std::int64_t>(contentStartOffset)) {
+        return static_cast<std::size_t>(static_cast<std::int64_t>(contentStartOffset) - offset);
+    }
+    if (unit <= 1) {
+        return 0;
+    }
+    const std::int64_t relative = offset - static_cast<std::int64_t>(contentStartOffset);
+    const std::size_t remainder = static_cast<std::size_t>(relative) % unit;
+    return remainder == 0 ? 0 : unit - remainder;
+}
+
+}  // namespace
+
+std::size_t CodeUnitSize(Encoding encoding) {
+    switch (encoding) {
+        case Encoding::Utf16LE:
+        case Encoding::Utf16BE:
+            return 2;
+        case Encoding::Utf32LE:
+        case Encoding::Utf32BE:
+            return 4;
+        default:
+            return 1;
+    }
+}
+
+DetectedEncoding DetectEncoding(const std::wstring& path, const EncodingConfig& config) {
+    if (config.mode == EncodingConfig::Mode::Static) {
+        return DetectedEncoding{config.staticEncoding, 0};
+    }
+
+    FileWindow probe;
+    if (probe.Open(path) && probe.SetWindow(0, kProbeSize) && probe.Size() > 0) {
+        Encoding bomEncoding;
+        std::size_t bomLength;
+        if (TryDetectBom(probe.Data(), probe.Size(), bomEncoding, bomLength)) {
+            return DetectedEncoding{bomEncoding, bomLength};
+        }
+        if (LooksLikeValidUtf8(probe.Data(), probe.Size())) {
+            return DetectedEncoding{Encoding::Utf8, 0};
+        }
+    }
+    return DetectedEncoding{config.fallbackEncoding, 0};
+}
+
+DetectedEncoding RedetectEncodingOnRotation(const std::wstring& path, const EncodingConfig& config,
+                                             Encoding previousEncoding) {
+    if (config.mode == EncodingConfig::Mode::Static) {
+        return DetectedEncoding{config.staticEncoding, 0};
+    }
+
+    FileWindow probe;
+    if (probe.Open(path) && probe.SetWindow(0, kProbeSize) && probe.Size() > 0) {
+        Encoding bomEncoding;
+        std::size_t bomLength;
+        if (TryDetectBom(probe.Data(), probe.Size(), bomEncoding, bomLength)) {
+            return DetectedEncoding{bomEncoding, bomLength};
+        }
+    }
+    // No BOM (or an unreadable/empty file) - keep the previous encoding
+    // rather than re-running the heuristic or falling back; see
+    // docs/Decisions.md #12.
+    return DetectedEncoding{previousEncoding, 0};
+}
+
+std::wstring DecodeLineText(const TextLine& line, const DecoderConfig& config) {
+    std::wstring text = DecodeBytesToWide(line.bytes.data(), line.bytes.size(), config);
+    if (line.isLeftover) {
+        text += L"...";
+    }
+    return text;
+}
+
+std::vector<TextLine> DecodeWindowedLines(std::int64_t windowStartOffset, const std::byte* data,
+                                           std::size_t length, const DecoderConfig& config) {
+    const std::size_t unit = CodeUnitSize(config.encoding);
+    const std::size_t skip = AlignmentSkip(windowStartOffset, config.contentStartOffset, unit);
+    if (skip >= length) {
+        return {};
+    }
+    const std::byte* alignedData = data + skip;
+    const std::size_t alignedLength = length - skip;
+    const std::int64_t alignedStart = windowStartOffset + static_cast<std::int64_t>(skip);
+
+    const ScanResult scan = FindLineBoundaries(alignedData, alignedLength, config.encoding,
+                                                config.lineEndingMode);
+
+    // Not a confirmed real line start unless this window happens to begin
+    // exactly at the file's actual content start - so the first found line
+    // (a fragment of one we cannot see the start of) is dropped, same as
+    // the trailing remainder (see this function's header comment).
+    const bool dropFirst = alignedStart != static_cast<std::int64_t>(config.contentStartOffset);
+
+    std::vector<TextLine> result;
+    result.reserve(scan.lines.size());
+    for (std::size_t i = 0; i < scan.lines.size(); ++i) {
+        if (i == 0 && dropFirst) {
+            continue;
+        }
+        const LineBoundary& boundary = scan.lines[i];
+        TextLine line;
+        line.fileOffset = alignedStart + static_cast<std::int64_t>(boundary.contentStart);
+        line.bytes.assign(alignedData + boundary.contentStart, alignedData + boundary.contentEnd);
+        result.push_back(std::move(line));
+    }
+    return result;
+}
+
+StreamingTextDecoder::StreamingTextDecoder(DecoderConfig config) : config_(config) {}
+
+std::vector<TextLine> StreamingTextDecoder::Feed(std::int64_t fileOffset, const std::byte* data,
+                                                  std::size_t length) {
+    const std::int64_t nextExpected = pendingStartOffset_ + static_cast<std::int64_t>(pendingBytes_.size());
+    if (fileOffset > nextExpected) {
+        // A gap - should not happen given FileWatchHandler's gap-free
+        // design (docs/Decisions.md #11/#12), but recover rather than stay
+        // mis-aligned forever: the pending leftover can never be completed
+        // now, so drop it and start fresh here.
+        pendingBytes_.clear();
+        pendingStartOffset_ = fileOffset;
+        aligned_ = false;
+    } else if (fileOffset < nextExpected) {
+        // Overlap with what has already been processed - the common case
+        // for an ordinary (non-rapid-growth) follow update, whose window is
+        // almost entirely a repeat of the previous one (docs/Decisions.md
+        // #12). Only the genuinely new tail beyond nextExpected matters.
+        const std::int64_t skip = nextExpected - fileOffset;
+        if (skip >= static_cast<std::int64_t>(length)) {
+            return {};  // entirely within what has already been processed.
+        }
+        data += skip;
+        length -= static_cast<std::size_t>(skip);
+        fileOffset = nextExpected;
+    }
+
+    if (pendingBytes_.empty()) {
+        pendingStartOffset_ = fileOffset;
+    }
+    pendingBytes_.insert(pendingBytes_.end(), data, data + length);
+
+    const std::size_t unit = CodeUnitSize(config_.encoding);
+    if (!aligned_) {
+        const std::size_t skip = AlignmentSkip(pendingStartOffset_, config_.contentStartOffset, unit);
+        if (skip > pendingBytes_.size()) {
+            return {};  // not enough bytes yet even to reach a code-unit boundary.
+        }
+        pendingBytes_.erase(pendingBytes_.begin(), pendingBytes_.begin() + static_cast<std::ptrdiff_t>(skip));
+        pendingStartOffset_ += static_cast<std::int64_t>(skip);
+        aligned_ = true;
+    }
+
+    const ScanResult scan =
+        FindLineBoundaries(pendingBytes_.data(), pendingBytes_.size(), config_.encoding, config_.lineEndingMode);
+
+    std::vector<TextLine> result;
+    result.reserve(scan.lines.size());
+    for (const LineBoundary& boundary : scan.lines) {
+        TextLine line;
+        line.fileOffset = pendingStartOffset_ + static_cast<std::int64_t>(boundary.contentStart);
+        line.bytes.assign(pendingBytes_.begin() + static_cast<std::ptrdiff_t>(boundary.contentStart),
+                           pendingBytes_.begin() + static_cast<std::ptrdiff_t>(boundary.contentEnd));
+        result.push_back(std::move(line));
+    }
+
+    pendingBytes_.erase(pendingBytes_.begin(),
+                         pendingBytes_.begin() + static_cast<std::ptrdiff_t>(scan.remainderStart));
+    pendingStartOffset_ += static_cast<std::int64_t>(scan.remainderStart);
+    return result;
+}
+
+std::optional<TextLine> StreamingTextDecoder::PendingLeftover() const {
+    if (pendingBytes_.empty()) {
+        return std::nullopt;
+    }
+    TextLine line;
+    line.fileOffset = pendingStartOffset_;
+    line.bytes = pendingBytes_;
+    line.isLeftover = true;
+    return line;
+}
+
+void StreamingTextDecoder::Reset(std::int64_t newBaseOffset, DecoderConfig newConfig) {
+    config_ = newConfig;
+    pendingBytes_.clear();
+    pendingStartOffset_ = newBaseOffset;
+    aligned_ = false;
+}
+
+}  // namespace avtail

@@ -29,6 +29,10 @@ add_executable(AVTail WIN32
     src/Logging.cpp
     src/FileWatchHandler.h
     src/FileWatchHandler.cpp
+    src/TextDecoder.h
+    src/TextDecoder.cpp
+    src/FileViewManager.h
+    src/FileViewManager.cpp
     src/SmokeTests.h
     src/SmokeTests.cpp
     resources/AVTail.rc
@@ -81,6 +85,10 @@ add_executable(AVTailSmokeTests
     src/Logging.cpp
     src/FileWatchHandler.h
     src/FileWatchHandler.cpp
+    src/TextDecoder.h
+    src/TextDecoder.cpp
+    src/FileViewManager.h
+    src/FileViewManager.cpp
     src/SmokeTests.h
     src/SmokeTests.cpp
 )

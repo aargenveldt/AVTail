@@ -15,10 +15,12 @@
 #include <string>
 #include <string_view>
 
+#include "FileViewManager.h"
 #include "FileWatchHandler.h"
 #include "FileWindow.h"
 #include "Logging.h"
 #include "LongPath.h"
+#include "TextDecoder.h"
 
 namespace avtail {
 
@@ -165,6 +167,139 @@ bool LooksLikeTimestampPrefix(std::string_view text) {
     }
     return true;
 }
+
+std::vector<std::byte> BytesOf(std::initializer_list<unsigned char> values) {
+    std::vector<std::byte> result;
+    result.reserve(values.size());
+    for (unsigned char v : values) {
+        result.push_back(std::byte{v});
+    }
+    return result;
+}
+
+std::vector<std::byte> StrBytes(std::string_view s) {
+    std::vector<std::byte> result;
+    result.reserve(s.size());
+    for (char c : s) {
+        result.push_back(std::byte{static_cast<unsigned char>(c)});
+    }
+    return result;
+}
+
+void AppendBytesVec(std::vector<std::byte>& dst, const std::vector<std::byte>& src) {
+    dst.insert(dst.end(), src.begin(), src.end());
+}
+
+std::vector<std::byte> AsciiToUtf16Bytes(std::string_view ascii, bool bigEndian) {
+    std::vector<std::byte> result;
+    result.reserve(ascii.size() * 2);
+    for (char c : ascii) {
+        const auto b = static_cast<unsigned char>(c);
+        if (bigEndian) {
+            result.push_back(std::byte{0});
+            result.push_back(std::byte{b});
+        } else {
+            result.push_back(std::byte{b});
+            result.push_back(std::byte{0});
+        }
+    }
+    return result;
+}
+
+std::vector<std::byte> AsciiToUtf32Bytes(std::string_view ascii, bool bigEndian) {
+    std::vector<std::byte> result;
+    result.reserve(ascii.size() * 4);
+    for (char c : ascii) {
+        const auto b = static_cast<unsigned char>(c);
+        if (bigEndian) {
+            result.push_back(std::byte{0});
+            result.push_back(std::byte{0});
+            result.push_back(std::byte{0});
+            result.push_back(std::byte{b});
+        } else {
+            result.push_back(std::byte{b});
+            result.push_back(std::byte{0});
+            result.push_back(std::byte{0});
+            result.push_back(std::byte{0});
+        }
+    }
+    return result;
+}
+
+bool WriteAllBytes(const std::wstring& path, const std::vector<std::byte>& bytes) {
+    HANDLE handle = CreateFileW(path.c_str(), GENERIC_WRITE,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                 CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    bool ok = true;
+    if (!bytes.empty()) {
+        DWORD written = 0;
+        ok = WriteFile(handle, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) != 0 &&
+             written == bytes.size();
+    }
+    CloseHandle(handle);
+    return ok;
+}
+
+// Collects LineChangeEvents from FileViewManager's background-thread
+// callback - analogous to EventCollector above, for tests that need to wait
+// for a specific number of (non-heartbeat) events.
+class LineEventCollector {
+public:
+    void operator()(const LineChangeEvent& event) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        events_.push_back(event);
+        cv_.notify_all();
+    }
+
+    std::vector<LineChangeEvent> WaitForAtLeast(std::size_t count, std::chrono::milliseconds timeout) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        cv_.wait_for(lock, timeout, [&] { return events_.size() >= count; });
+        return events_;
+    }
+
+    std::vector<LineChangeEvent> WaitForAtLeastNonUnchanged(std::size_t from, std::size_t count,
+                                                             std::chrono::milliseconds timeout) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        cv_.wait_for(lock, timeout, [&] {
+            std::size_t nonUnchanged = 0;
+            for (std::size_t i = from; i < events_.size(); ++i) {
+                if (events_[i].kind != FileChangeKind::Unchanged) {
+                    ++nonUnchanged;
+                }
+            }
+            return nonUnchanged >= count;
+        });
+        return events_;
+    }
+
+    // Waits until an event of exactly `kind` exists at or after index `from`
+    // - needed because a stray heartbeat (Unchanged) can otherwise satisfy a
+    // plain "at least N events" wait before the awaited kind has actually
+    // arrived (e.g. a client-triggered encoding change is only applied on
+    // the background thread's *next* cycle, which may race with one already
+    // in flight).
+    std::vector<LineChangeEvent> WaitForKind(std::size_t from, FileChangeKind kind,
+                                              std::chrono::milliseconds timeout) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        cv_.wait_for(lock, timeout, [&] {
+            for (std::size_t i = from; i < events_.size(); ++i) {
+                if (events_[i].kind == kind) {
+                    return true;
+                }
+            }
+            return false;
+        });
+        return events_;
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    std::vector<LineChangeEvent> events_;
+};
 
 }  // namespace
 
@@ -1001,6 +1136,519 @@ bool RunLoggingSmokeTest(std::vector<std::wstring>& log) {
     }
     if (!DeleteFileW(filteredPath.c_str())) {
         log.push_back(L"NOTE - could not delete " + filteredPath);
+    }
+
+    return allPassed;
+}
+
+bool RunTextDecoderSmokeTest(std::vector<std::wstring>& log) {
+    wchar_t tempDirBuffer[4096];
+    const DWORD tempDirLength =
+        GetTempPathW(static_cast<DWORD>(std::size(tempDirBuffer)), tempDirBuffer);
+    if (tempDirLength == 0 || tempDirLength >= std::size(tempDirBuffer)) {
+        Report(log, false, L"TextDecoder: could not determine a temp directory");
+        return false;
+    }
+    const std::wstring tempDir(tempDirBuffer, tempDirLength);
+    const std::wstring path = tempDir + L"AVTail_TextDecoder_SmokeTest.tmp";
+
+    bool allPassed = true;
+
+    // --- BOM detection, longest pattern first (UTF-32LE's BOM has UTF-16LE's as a prefix) ---
+    {
+        std::vector<std::byte> content = BytesOf({0xFF, 0xFE, 0x00, 0x00});
+        AppendBytesVec(content, AsciiToUtf32Bytes("hi", /*bigEndian=*/false));
+        WriteAllBytes(path, content);
+        const DetectedEncoding detected = DetectEncoding(path, EncodingConfig{});
+        const bool ok = detected.encoding == Encoding::Utf32LE && detected.contentStartOffset == 4;
+        Report(log, ok, L"TextDecoder: UTF-32LE BOM is not misdetected as UTF-16LE (prefix collision)");
+        allPassed &= ok;
+    }
+    {
+        WriteAllBytes(path, BytesOf({0xFF, 0xFE}));
+        const DetectedEncoding detected = DetectEncoding(path, EncodingConfig{});
+        const bool ok = detected.encoding == Encoding::Utf16LE && detected.contentStartOffset == 2;
+        Report(log, ok, L"TextDecoder: plain UTF-16LE BOM is detected correctly");
+        allPassed &= ok;
+    }
+    {
+        WriteAllBytes(path, BytesOf({0xFE, 0xFF}));
+        const DetectedEncoding detected = DetectEncoding(path, EncodingConfig{});
+        const bool ok = detected.encoding == Encoding::Utf16BE && detected.contentStartOffset == 2;
+        Report(log, ok, L"TextDecoder: UTF-16BE BOM is detected correctly");
+        allPassed &= ok;
+    }
+    {
+        WriteAllBytes(path, BytesOf({0x00, 0x00, 0xFE, 0xFF}));
+        const DetectedEncoding detected = DetectEncoding(path, EncodingConfig{});
+        const bool ok = detected.encoding == Encoding::Utf32BE && detected.contentStartOffset == 4;
+        Report(log, ok, L"TextDecoder: UTF-32BE BOM is detected correctly");
+        allPassed &= ok;
+    }
+    {
+        std::vector<std::byte> content = BytesOf({0xEF, 0xBB, 0xBF});
+        AppendBytesVec(content, StrBytes("hi"));
+        WriteAllBytes(path, content);
+        const DetectedEncoding detected = DetectEncoding(path, EncodingConfig{});
+        const bool ok = detected.encoding == Encoding::Utf8 && detected.contentStartOffset == 3;
+        Report(log, ok, L"TextDecoder: UTF-8 BOM is detected correctly");
+        allPassed &= ok;
+    }
+
+    // --- No BOM: UTF-8 heuristic, then fallback ---
+    {
+        WriteAllBytes(path, StrBytes("plain ascii utf-8 content\nline2\n"));
+        const DetectedEncoding detected = DetectEncoding(path, EncodingConfig{});
+        const bool ok = detected.encoding == Encoding::Utf8 && detected.contentStartOffset == 0;
+        Report(log, ok, L"TextDecoder: no BOM, valid UTF-8 content -> heuristic picks UTF-8");
+        allPassed &= ok;
+    }
+    {
+        WriteAllBytes(path, BytesOf({0x41, 0x80, 0x42}));  // 'A', stray continuation byte, 'B' - invalid UTF-8.
+        EncodingConfig config;
+        config.fallbackEncoding = Encoding::Ansi;
+        const DetectedEncoding detected = DetectEncoding(path, config);
+        const bool ok = detected.encoding == Encoding::Ansi && detected.contentStartOffset == 0;
+        Report(log, ok, L"TextDecoder: no BOM, invalid UTF-8 -> falls back to the configured encoding");
+        allPassed &= ok;
+    }
+    {
+        std::vector<std::byte> content = BytesOf({0xEF, 0xBB, 0xBF});
+        AppendBytesVec(content, StrBytes("hi"));
+        WriteAllBytes(path, content);
+        EncodingConfig config;
+        config.mode = EncodingConfig::Mode::Static;
+        config.staticEncoding = Encoding::Utf16BE;
+        const DetectedEncoding detected = DetectEncoding(path, config);
+        const bool ok = detected.encoding == Encoding::Utf16BE && detected.contentStartOffset == 0;
+        Report(log, ok, L"TextDecoder: Static mode ignores content entirely, even a BOM");
+        allPassed &= ok;
+    }
+
+    // --- Rotation re-detection: BOM found -> new encoding; no BOM -> keep previous ---
+    {
+        WriteAllBytes(path, BytesOf({0xFE, 0xFF}));
+        const DetectedEncoding redetected =
+            RedetectEncodingOnRotation(path, EncodingConfig{}, Encoding::Utf8);
+        const bool ok = redetected.encoding == Encoding::Utf16BE;
+        Report(log, ok, L"TextDecoder: rotation re-detection picks up a new BOM");
+        allPassed &= ok;
+    }
+    {
+        WriteAllBytes(path, StrBytes("plain ascii, would heuristically be UTF-8\n"));
+        const DetectedEncoding redetected =
+            RedetectEncodingOnRotation(path, EncodingConfig{}, Encoding::Ansi);
+        const bool ok = redetected.encoding == Encoding::Ansi;
+        Report(log, ok,
+               L"TextDecoder: rotation re-detection without a BOM keeps the previous encoding "
+               L"(no heuristic re-attempt)");
+        allPassed &= ok;
+    }
+    DeleteFileW(path.c_str());
+
+    // --- Line-ending modes, via the stateless windowed decoder (windowStart == 0, so no
+    // leading-fragment drop interferes with reading the boundaries) ---
+    {
+        const std::string content = "line1\r\nline2\rstillline2\nline3";
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
+        const auto lines = DecodeWindowedLines(0, reinterpret_cast<const std::byte*>(content.data()),
+                                                content.size(), config);
+        const bool ok =
+            lines.size() == 2 &&
+            BytesEqual(lines[0].bytes.data(), lines[0].bytes.size(), "line1") &&
+            BytesEqual(lines[1].bytes.data(), lines[1].bytes.size(), "line2\rstillline2");
+        Report(log, ok,
+               L"TextDecoder: Lf mode strips a CRLF's \\r, leaves a lone \\r as literal content");
+        allPassed &= ok;
+    }
+    {
+        const std::string content = "line1\r\nline2\rstillline2\nline3";
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Cr, 0};
+        const auto lines = DecodeWindowedLines(0, reinterpret_cast<const std::byte*>(content.data()),
+                                                content.size(), config);
+        const bool ok = lines.size() == 2 &&
+                        BytesEqual(lines[0].bytes.data(), lines[0].bytes.size(), "line1") &&
+                        BytesEqual(lines[1].bytes.data(), lines[1].bytes.size(), "\nline2");
+        Report(log, ok, L"TextDecoder: Cr mode triggers only on \\r, LF is not special-cased");
+        allPassed &= ok;
+    }
+    {
+        const std::string content = "line1\r\nline2\rstillline2\nline3";
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::CrAndLf, 0};
+        const auto lines = DecodeWindowedLines(0, reinterpret_cast<const std::byte*>(content.data()),
+                                                content.size(), config);
+        const bool ok = lines.size() == 3 &&
+                        BytesEqual(lines[0].bytes.data(), lines[0].bytes.size(), "line1") &&
+                        BytesEqual(lines[1].bytes.data(), lines[1].bytes.size(), "line2") &&
+                        BytesEqual(lines[2].bytes.data(), lines[2].bytes.size(), "stillline2");
+        Report(log, ok,
+               L"TextDecoder: CrAndLf mode treats CR and LF as independent triggers, pairs CRLF "
+               L"into one terminator (no empty line)");
+        allPassed &= ok;
+    }
+
+    // --- DecodeWindowedLines: leading fragment and trailing leftover are dropped ---
+    {
+        const std::string content = "fragment\nclean line\ntrailing partial";
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
+        // windowStartOffset = 5 (> contentStartOffset 0) - the window does not begin at a
+        // confirmed line start, so the leading fragment must be dropped, and the trailing
+        // unterminated remainder must be dropped too.
+        const auto lines = DecodeWindowedLines(5, reinterpret_cast<const std::byte*>(content.data()) + 5,
+                                                content.size() - 5, config);
+        const bool ok = lines.size() == 1 &&
+                        BytesEqual(lines[0].bytes.data(), lines[0].bytes.size(), "clean line");
+        Report(log, ok,
+               L"TextDecoder: DecodeWindowedLines() drops a leading fragment and a trailing "
+               L"leftover, keeping only confirmed complete lines");
+        allPassed &= ok;
+    }
+    {
+        // A window starting exactly at file offset 0 (== contentStartOffset) must NOT have its
+        // first line dropped - it is a genuine, confirmed line start.
+        const std::string content = "first\nsecond\n";
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
+        const auto lines = DecodeWindowedLines(0, reinterpret_cast<const std::byte*>(content.data()),
+                                                content.size(), config);
+        const bool ok = lines.size() == 2 &&
+                        BytesEqual(lines[0].bytes.data(), lines[0].bytes.size(), "first") &&
+                        BytesEqual(lines[1].bytes.data(), lines[1].bytes.size(), "second");
+        Report(log, ok, L"TextDecoder: a window starting at the true file start keeps its first line");
+        allPassed &= ok;
+    }
+    {
+        // A window that starts before a multi-byte BOM's end (e.g. a display window jumped to
+        // file offset 0) must not leak the BOM bytes into the first line's content.
+        std::vector<std::byte> content = BytesOf({0xEF, 0xBB, 0xBF});
+        AppendBytesVec(content, StrBytes("first\nsecond\n"));
+        const DecoderConfig config{Encoding::Utf8, /*contentStartOffset=*/3, LineEndingMode::Lf, 0};
+        const auto lines = DecodeWindowedLines(0, content.data(), content.size(), config);
+        const bool ok = lines.size() == 2 &&
+                        BytesEqual(lines[0].bytes.data(), lines[0].bytes.size(), "first") &&
+                        BytesEqual(lines[1].bytes.data(), lines[1].bytes.size(), "second");
+        Report(log, ok, L"TextDecoder: a window overlapping a BOM never leaks BOM bytes into a line");
+        allPassed &= ok;
+    }
+
+    // --- StreamingTextDecoder: seam continuity across Feed() calls ---
+    {
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
+        StreamingTextDecoder decoder(config);
+        decoder.Reset(0, config);
+
+        const std::string chunk1 = "hello wor";
+        const std::string chunk2 = "ld\nsecond line\nthir";
+        const auto lines1 =
+            decoder.Feed(0, reinterpret_cast<const std::byte*>(chunk1.data()), chunk1.size());
+        const auto lines2 = decoder.Feed(static_cast<std::int64_t>(chunk1.size()),
+                                          reinterpret_cast<const std::byte*>(chunk2.data()), chunk2.size());
+        const auto leftover = decoder.PendingLeftover();
+
+        const bool ok = lines1.empty() && lines2.size() == 2 && lines2[0].fileOffset == 0 &&
+                        BytesEqual(lines2[0].bytes.data(), lines2[0].bytes.size(), "hello world") &&
+                        BytesEqual(lines2[1].bytes.data(), lines2[1].bytes.size(), "second line") &&
+                        leftover.has_value() && leftover->isLeftover &&
+                        BytesEqual(leftover->bytes.data(), leftover->bytes.size(), "thir");
+        Report(log, ok,
+               L"TextDecoder: StreamingTextDecoder completes a line split across two Feed() calls "
+               L"and exposes the trailing remainder as a leftover");
+        allPassed &= ok;
+
+        if (leftover) {
+            const std::wstring leftoverText = DecodeLineText(*leftover, config);
+            const bool ellipsisOk = leftoverText == L"thir...";
+            Report(log, ellipsisOk, L"TextDecoder: DecodeLineText() appends an ellipsis for a leftover line");
+            allPassed &= ellipsisOk;
+        }
+    }
+
+    // --- StreamingTextDecoder: a chunk boundary splitting a UTF-16 code unit ---
+    {
+        const DecoderConfig config{Encoding::Utf16LE, 0, LineEndingMode::Lf, 0};
+        StreamingTextDecoder decoder(config);
+        decoder.Reset(0, config);
+
+        const std::vector<std::byte> allBytes = AsciiToUtf16Bytes("ab\ncd\n", /*bigEndian=*/false);
+        const auto lines1 = decoder.Feed(0, allBytes.data(), 3);  // splits 'b's code unit in half.
+        const auto lines2 = decoder.Feed(3, allBytes.data() + 3, allBytes.size() - 3);
+
+        const bool ok = lines1.empty() && lines2.size() == 2 &&
+                        DecodeLineText(lines2[0], config) == L"ab" &&
+                        DecodeLineText(lines2[1], config) == L"cd";
+        Report(log, ok,
+               L"TextDecoder: a Feed() chunk boundary splitting a UTF-16 code unit is handled "
+               L"correctly (no corruption, no false line break)");
+        allPassed &= ok;
+    }
+
+    // --- StreamingTextDecoder: initial alignment when the base offset is not code-unit-aligned ---
+    {
+        const DecoderConfig config{Encoding::Utf16LE, 0, LineEndingMode::Lf, 0};
+        StreamingTextDecoder decoder(config);
+        decoder.Reset(5, config);  // odd absolute offset relative to contentStartOffset 0.
+
+        std::vector<std::byte> buffer = BytesOf({0x00});  // one stray byte to be skipped.
+        AppendBytesVec(buffer, AsciiToUtf16Bytes("x\n", /*bigEndian=*/false));
+        const auto lines = decoder.Feed(5, buffer.data(), buffer.size());
+
+        const bool ok = lines.size() == 1 && lines[0].fileOffset == 6 &&
+                        DecodeLineText(lines[0], config) == L"x";
+        Report(log, ok,
+               L"TextDecoder: Feed() re-aligns to a code-unit boundary when the base offset is odd, "
+               L"dropping the stray leading byte");
+        allPassed &= ok;
+    }
+
+    // --- StreamingTextDecoder: overlap and gap recovery ---
+    {
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
+        StreamingTextDecoder decoder(config);
+        decoder.Reset(0, config);
+
+        const std::string full = "aaa\nbbb\n";
+        decoder.Feed(0, reinterpret_cast<const std::byte*>(full.data()), full.size());
+
+        // Ordinary (non-rapid-growth) follow updates overlap heavily with what was already
+        // processed - re-delivering "bbb\n" (already consumed) plus "ccc\n" (new) must not
+        // duplicate "bbb".
+        const std::string overlapping = "bbb\nccc\n";
+        const auto lines =
+            decoder.Feed(4, reinterpret_cast<const std::byte*>(overlapping.data()), overlapping.size());
+        const bool ok =
+            lines.size() == 1 && BytesEqual(lines[0].bytes.data(), lines[0].bytes.size(), "ccc");
+        Report(log, ok, L"TextDecoder: an overlapping Feed() only yields the genuinely new tail");
+        allPassed &= ok;
+    }
+    {
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
+        StreamingTextDecoder decoder(config);
+        decoder.Reset(0, config);
+
+        const std::string partial = "no newline yet";
+        decoder.Feed(0, reinterpret_cast<const std::byte*>(partial.data()), partial.size());
+        const bool hadLeftoverBefore = decoder.PendingLeftover().has_value();
+
+        // A gap (fileOffset far beyond what was expected) should not happen given
+        // FileWatchHandler's gap-free design, but must be recovered from rather than corrupt
+        // state forever.
+        const std::string freshContent = "freshline\n";
+        const auto lines = decoder.Feed(1000, reinterpret_cast<const std::byte*>(freshContent.data()),
+                                         freshContent.size());
+        const bool ok = hadLeftoverBefore && lines.size() == 1 &&
+                        BytesEqual(lines[0].bytes.data(), lines[0].bytes.size(), "freshline") &&
+                        !decoder.PendingLeftover().has_value();
+        Report(log, ok,
+               L"TextDecoder: a gap in Feed() offsets is recovered from (old leftover dropped, "
+               L"resumes fresh) instead of staying permanently mis-aligned");
+        allPassed &= ok;
+    }
+
+    // --- Decoding: replacement character on error, and each supported encoding round-trips ---
+    {
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
+        TextLine line;
+        line.bytes = BytesOf({0x41, 0x80, 0x42});
+        const std::wstring text = DecodeLineText(line, config);
+        const bool ok = text.size() == 3 && text[0] == L'A' &&
+                        text[1] == static_cast<wchar_t>(0xFFFD) && text[2] == L'B';
+        Report(log, ok, L"TextDecoder: an invalid UTF-8 byte decodes to one U+FFFD, not an abort");
+        allPassed &= ok;
+    }
+    {
+        const DecoderConfig config{Encoding::Utf16BE, 0, LineEndingMode::Lf, 0};
+        TextLine line;
+        line.bytes = AsciiToUtf16Bytes("hey", /*bigEndian=*/true);
+        const bool ok = DecodeLineText(line, config) == L"hey";
+        Report(log, ok, L"TextDecoder: UTF-16BE round-trips correctly");
+        allPassed &= ok;
+    }
+    {
+        const DecoderConfig config{Encoding::Utf32LE, 0, LineEndingMode::Lf, 0};
+        TextLine line;
+        line.bytes = AsciiToUtf32Bytes("yo", /*bigEndian=*/false);
+        const bool ok = DecodeLineText(line, config) == L"yo";
+        Report(log, ok, L"TextDecoder: UTF-32LE round-trips correctly");
+        allPassed &= ok;
+    }
+    {
+        const DecoderConfig config{Encoding::Utf32BE, 0, LineEndingMode::Lf, 0};
+        TextLine line;
+        line.bytes = AsciiToUtf32Bytes("zz", /*bigEndian=*/true);
+        const bool ok = DecodeLineText(line, config) == L"zz";
+        Report(log, ok, L"TextDecoder: UTF-32BE round-trips correctly");
+        allPassed &= ok;
+    }
+    {
+        // Windows-1252: 0xE9 is 'é' (U+00E9) - independent of the system's default ANSI code
+        // page, since an explicit code page is configured here.
+        const DecoderConfig config{Encoding::Ansi, 0, LineEndingMode::Lf, 1252};
+        TextLine line;
+        line.bytes = BytesOf({0x41, 0xE9, 0x42});
+        const std::wstring text = DecodeLineText(line, config);
+        const bool ok = text.size() == 3 && text[0] == L'A' &&
+                        text[1] == static_cast<wchar_t>(0x00E9) && text[2] == L'B';
+        Report(log, ok, L"TextDecoder: Ansi decoding uses the configured code page (1252, byte 0xE9)");
+        allPassed &= ok;
+    }
+    {
+        TextLine line;
+        line.bytes = StrBytes("partial");
+        line.isLeftover = true;
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
+        const bool ok = DecodeLineText(line, config) == L"partial...";
+        Report(log, ok, L"TextDecoder: DecodeLineText() marks a leftover line with an ellipsis");
+        allPassed &= ok;
+    }
+
+    return allPassed;
+}
+
+bool RunFileViewManagerSmokeTest(std::vector<std::wstring>& log) {
+    wchar_t tempDirBuffer[4096];
+    const DWORD tempDirLength =
+        GetTempPathW(static_cast<DWORD>(std::size(tempDirBuffer)), tempDirBuffer);
+    if (tempDirLength == 0 || tempDirLength >= std::size(tempDirBuffer)) {
+        Report(log, false, L"FileViewManager: could not determine a temp directory");
+        return false;
+    }
+    const std::wstring tempDir(tempDirBuffer, tempDirLength);
+    const std::wstring path = tempDir + L"AVTail_FileViewManager_SmokeTest.tmp";
+    const std::wstring rotatedAsidePath = tempDir + L"AVTail_FileViewManager_SmokeTest.rotated.tmp";
+    DeleteFileW(rotatedAsidePath.c_str());
+
+    constexpr auto kPollInterval = std::chrono::milliseconds(20);
+    constexpr auto kEventTimeout = std::chrono::milliseconds(3000);
+
+    // UTF-8 BOM + two lines, so auto-detection has a real BOM to find.
+    std::vector<std::byte> initialContent = BytesOf({0xEF, 0xBB, 0xBF});
+    AppendBytesVec(initialContent, StrBytes("line1\nline2\n"));
+    if (!WriteAllBytes(path, initialContent)) {
+        Report(log, false, L"FileViewManager: could not create temp test file");
+        return false;
+    }
+
+    bool allPassed = true;
+    LineEventCollector collector;
+    EncodingConfig encodingConfig;  // Auto, Ansi fallback.
+    FileViewManager manager(path, encodingConfig, LineEndingMode::CrAndLf, kPollInterval,
+                             /*followWindowSize=*/64);
+    manager.SetLineChangeCallback(std::ref(collector));
+
+    const bool startOk = manager.Start();
+    Report(log, startOk, L"FileViewManager: Start() succeeds");
+    allPassed &= startOk;
+
+    if (startOk) {
+        // 1. Loaded, with the BOM correctly detected and stripped from the content.
+        auto events = collector.WaitForAtLeast(1, kEventTimeout);
+        const bool encodingOk = manager.CurrentEncoding() == Encoding::Utf8;
+        const bool loadedOk =
+            !events.empty() && events[0].kind == FileChangeKind::Loaded && encodingOk &&
+            events[0].newLines.size() == 2 &&
+            BytesEqual(events[0].newLines[0].bytes.data(), events[0].newLines[0].bytes.size(), "line1") &&
+            BytesEqual(events[0].newLines[1].bytes.data(), events[0].newLines[1].bytes.size(), "line2");
+        Report(log, loadedOk,
+               L"FileViewManager: Start() detects the UTF-8 BOM and produces a Loaded event with "
+               L"the BOM stripped from the decoded lines");
+        allPassed &= loadedOk;
+
+        // 2. Append -> a new line arrives via the callback.
+        std::size_t base = events.size();
+        AppendToFile(path, "line3\n");
+        events = collector.WaitForAtLeastNonUnchanged(base, 1, kEventTimeout);
+        bool appendedOk = false;
+        for (std::size_t i = base; i < events.size(); ++i) {
+            if (events[i].kind == FileChangeKind::Appended && events[i].newLines.size() == 1 &&
+                BytesEqual(events[i].newLines[0].bytes.data(), events[i].newLines[0].bytes.size(),
+                           "line3")) {
+                appendedOk = true;
+                break;
+            }
+        }
+        Report(log, appendedOk, L"FileViewManager: an append is translated into a new decoded line");
+        allPassed &= appendedOk;
+
+        // 3. Manual display window - independent of the follow stream, drops fragments.
+        manager.RequestDisplayWindow(0, 30);
+        bool displayOk = false;
+        for (int attempt = 0; attempt < 50 && !displayOk; ++attempt) {
+            Sleep(20);
+            const auto lines = manager.DisplayLines();
+            displayOk = manager.IsManualMode() && lines.size() >= 2 &&
+                        BytesEqual(lines[0].bytes.data(), lines[0].bytes.size(), "line1") &&
+                        BytesEqual(lines[1].bytes.data(), lines[1].bytes.size(), "line2");
+        }
+        Report(log, displayOk,
+               L"FileViewManager: RequestDisplayWindow()/DisplayLines() decode the manual window, "
+               L"BOM excluded, without needing the follow stream");
+        allPassed &= displayOk;
+        manager.ReleaseManualWindow();
+
+        // 4. Runtime encoding override - re-syncs the follow stream as a fresh Loaded event.
+        base = events.size();
+        manager.SetEncodingOverride(Encoding::Ansi);
+        auto overrideEvents = collector.WaitForKind(base, FileChangeKind::Loaded, kEventTimeout);
+        bool overrideOk = false;
+        for (std::size_t i = base; i < overrideEvents.size(); ++i) {
+            if (overrideEvents[i].kind == FileChangeKind::Loaded) {
+                overrideOk = manager.CurrentEncoding() == Encoding::Ansi;
+                break;
+            }
+        }
+        Report(log, overrideOk,
+               L"FileViewManager: SetEncodingOverride() fires a fresh Loaded event and switches "
+               L"CurrentEncoding()");
+        allPassed &= overrideOk;
+
+        // 5. Back to automatic detection - required before the rotation test below: a static
+        // override (like Ansi just above) also pins the encoding for future rotations
+        // (docs/Decisions.md #12), so without switching back to Auto here, the upcoming rotation
+        // would deliberately keep using Ansi instead of re-detecting the new file's BOM.
+        base = overrideEvents.size();
+        manager.SetEncodingAuto();
+        auto autoEvents = collector.WaitForKind(base, FileChangeKind::Loaded, kEventTimeout);
+        bool autoOk = false;
+        for (std::size_t i = base; i < autoEvents.size(); ++i) {
+            if (autoEvents[i].kind == FileChangeKind::Loaded) {
+                autoOk = manager.CurrentEncoding() == Encoding::Utf8;
+                break;
+            }
+        }
+        Report(log, autoOk,
+               L"FileViewManager: SetEncodingAuto() re-probes the file and restores UTF-8 detection");
+        allPassed &= autoOk;
+
+        // 6. Rotation with a new BOM re-detects the encoding.
+        base = autoEvents.size();
+        MoveFileExW(path.c_str(), rotatedAsidePath.c_str(), MOVEFILE_REPLACE_EXISTING);
+        std::vector<std::byte> rotatedContent = BytesOf({0xFE, 0xFF});
+        AppendBytesVec(rotatedContent, AsciiToUtf16Bytes("rotated\n", /*bigEndian=*/true));
+        WriteAllBytes(path, rotatedContent);
+        auto rotatedEvents = collector.WaitForAtLeastNonUnchanged(base, 1, kEventTimeout);
+        bool rotatedOk = false;
+        for (std::size_t i = base; i < rotatedEvents.size(); ++i) {
+            if (rotatedEvents[i].kind == FileChangeKind::Rotated) {
+                rotatedOk = manager.CurrentEncoding() == Encoding::Utf16BE &&
+                            rotatedEvents[i].newLines.size() == 1 &&
+                            DecodeLineText(rotatedEvents[i].newLines[0],
+                                           DecoderConfig{Encoding::Utf16BE, 0, LineEndingMode::CrAndLf, 0}) ==
+                                L"rotated";
+                break;
+            }
+        }
+        Report(log, rotatedOk,
+               L"FileViewManager: a rotation with a new BOM re-detects the encoding and decodes "
+               L"the new file's content correctly");
+        allPassed &= rotatedOk;
+
+        manager.Stop();
+    }
+
+    if (!DeleteFileW(path.c_str())) {
+        log.push_back(L"NOTE - could not delete " + path);
+    }
+    if (!DeleteFileW(rotatedAsidePath.c_str())) {
+        log.push_back(L"NOTE - could not delete " + rotatedAsidePath);
     }
 
     return allPassed;

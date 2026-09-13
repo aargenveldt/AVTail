@@ -1,0 +1,187 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace avtail {
+
+// Kept deliberately small: AVTail's target files are plain text, so only the
+// encodings a BOM can actually signal (docs/Decisions.md #12) plus a
+// single-byte "Ansi" fallback (a configurable Windows code page, see
+// EncodingConfig::ansiCodePage) are supported.
+enum class Encoding {
+    Utf8,
+    Utf16LE,
+    Utf16BE,
+    Utf32LE,
+    Utf32BE,
+    Ansi,
+};
+
+// How many bytes make up one code unit of `encoding` - 1 for Utf8/Ansi (byte-
+// oriented), 2 for Utf16*, 4 for Utf32*. Needed because line-terminator
+// scanning must happen at code-unit granularity for multi-byte encodings -
+// a lone byte value 0x0A can appear as half of an unrelated UTF-16 code unit
+// (see docs/Decisions.md #12).
+std::size_t CodeUnitSize(Encoding encoding);
+
+// Which byte value(s) are treated as ending a line - a configuration value,
+// not something AVTail detects (docs/Decisions.md #12). CrAndLf is also
+// referred to as the "auto" mode: robust default that treats CR and LF as
+// independent triggers rather than picking one dominant style.
+//
+// Regardless of mode, whenever LF is one of the active triggers (Lf or
+// CrAndLf), a CR immediately preceding it is always stripped from the line
+// content - Windows CRLF must never leave a trailing \r in displayed text,
+// independent of which mode is configured (docs/Decisions.md #12). In
+// CrAndLf mode specifically, a LF immediately *following* a triggering CR is
+// treated as part of the same terminator (not a second, empty line) - the
+// same CRLF pair, approached from the other side.
+enum class LineEndingMode {
+    Lf,
+    Cr,
+    CrAndLf,
+};
+
+// How FileViewManager should determine a watched file's encoding - see
+// docs/Decisions.md #12.
+struct EncodingConfig {
+    enum class Mode {
+        Auto,    // BOM, then a UTF-8-validity heuristic, then fallbackEncoding.
+        Static,  // always exactly staticEncoding - no detection attempted at all.
+    };
+    Mode mode = Mode::Auto;
+    Encoding fallbackEncoding = Encoding::Ansi;
+    Encoding staticEncoding = Encoding::Utf8;
+    // Which Windows code page "Ansi" means; 0 = the system default (CP_ACP).
+    unsigned int ansiCodePage = 0;
+};
+
+// Result of a detection attempt (DetectEncoding()/RedetectEncodingOnRotation()).
+struct DetectedEncoding {
+    Encoding encoding = Encoding::Utf8;
+    // How many leading bytes are the BOM itself (0 if none was found/used) -
+    // real content begins here, not at file offset 0. See
+    // StreamingTextDecoder/DecodeWindowedLines, which need this to align
+    // multi-byte code-unit scanning correctly.
+    std::size_t contentStartOffset = 0;
+};
+
+// Reads a small probe from the start of `path` (a dedicated, independent
+// read - see docs/Decisions.md #12, this must not rely on
+// FileWatchHandler's follow/display windows, which may not cover file
+// offset 0 at all) and determines the encoding per `config`. Never fails
+// outright: an unreadable/nonexistent file or an empty probe falls back to
+// config.fallbackEncoding (Auto) / config.staticEncoding (Static) with
+// contentStartOffset = 0, since Start() must not be blocked by a transient
+// read problem.
+DetectedEncoding DetectEncoding(const std::wstring& path, const EncodingConfig& config);
+
+// Same as DetectEncoding(), but for re-detection after a Rotated or
+// TruncatedInPlace event (docs/Decisions.md #12 - a same-identity in-place
+// truncate is treated the same as a rotation for encoding purposes, since
+// some loggers truncate-and-rewrite instead of renaming). If config.mode is
+// Static, behaves identically to DetectEncoding(). Otherwise: a BOM is
+// checked for as usual, but if none is found, `previousEncoding` is kept
+// rather than re-running the heuristic or falling back - the file is
+// assumed to still be the same kind of content unless a BOM says otherwise.
+DetectedEncoding RedetectEncodingOnRotation(const std::wstring& path, const EncodingConfig& config,
+                                             Encoding previousEncoding);
+
+// Bundles everything DecodeWindowedLines()/StreamingTextDecoder/
+// DecodeLineText() need to turn raw bytes into lines/text - one value per
+// watched file, changed only via FileViewManager's encoding-override API
+// (docs/Decisions.md #12).
+struct DecoderConfig {
+    Encoding encoding = Encoding::Utf8;
+    std::size_t contentStartOffset = 0;
+    LineEndingMode lineEndingMode = LineEndingMode::CrAndLf;
+    unsigned int ansiCodePage = 0;
+};
+
+// One recognized line - never owns a reference into someone else's buffer;
+// `bytes` is always an owned copy. Lines are typically small (a log line),
+// so copying them out of the ephemeral FileWindowSnapshot they were read
+// from is cheap and, unlike referencing that snapshot directly, never pins
+// an old snapshot in memory just because one of its lines is still held
+// (docs/Decisions.md #12).
+struct TextLine {
+    std::int64_t fileOffset = 0;    // absolute file offset where the content begins (terminator excluded).
+    std::vector<std::byte> bytes;   // raw content bytes, in `encoding` - decode with DecodeLineText().
+
+    // Only ever set on StreamingTextDecoder::PendingLeftover()'s result: this
+    // is the in-progress trailing line (no terminator seen yet) shown live
+    // while it is still being written - DecodeLineText() appends an
+    // ellipsis for it. Never set for a DecodeWindowedLines() result or for
+    // any line returned from StreamingTextDecoder::Feed() (those are always
+    // confirmed-complete).
+    bool isLeftover = false;
+};
+
+// Decodes one line's raw bytes to UTF-16 for display, per config.encoding -
+// see docs/Decisions.md #12 on why the internal representation is always
+// std::wstring regardless of source encoding (AVTail's own text control
+// renders via the Win32 W-APIs), and why this happens on demand rather than
+// eagerly for every recognized line. Never fails: an undecodable byte/code
+// unit is replaced one-for-one with U+FFFD rather than aborting or throwing.
+// Appends an ellipsis ("...") if line.isLeftover is set.
+std::wstring DecodeLineText(const TextLine& line, const DecoderConfig& config);
+
+// Stateless: splits one standalone raw byte window - e.g.
+// FileWatchHandler::DisplaySnapshot() for a manual/random-access view - into
+// clean, complete lines. A leading fragment (the window did not start at a
+// confirmed line boundary - i.e. windowStartOffset != config.contentStartOffset)
+// and a trailing leftover (no terminator found before the end of `data`)
+// are both dropped rather than returned: a manual window has no "next call"
+// that could ever complete them (docs/Decisions.md #12). Also aligns the
+// window's start to a valid code-unit boundary first, discarding any
+// leading partial code unit - relevant only for multi-byte encodings.
+std::vector<TextLine> DecodeWindowedLines(std::int64_t windowStartOffset, const std::byte* data,
+                                           std::size_t length, const DecoderConfig& config);
+
+// Incremental, seam-aware line splitter for a strictly sequential byte
+// stream (FileWatchHandler's follow buffer) - see docs/Decisions.md #12.
+// Not thread-safe - same contract as FileWindow: driven by one thread at a
+// time (FileViewManager only ever calls this from FileWatchHandler's
+// background thread, inside its event callback).
+class StreamingTextDecoder {
+public:
+    explicit StreamingTextDecoder(DecoderConfig config = {});
+
+    // Feeds the next raw-byte chunk. `fileOffset` is normally expected to
+    // continue exactly where the previous Feed() left off, but this is not
+    // required: a `fileOffset` at or before what has already been consumed
+    // is reconciled by only processing the genuinely new tail beyond it -
+    // this is the common case for an ordinary (non-rapid-growth) follow
+    // update, whose window is almost entirely a repeat of the previous one
+    // (docs/Decisions.md #12). A `fileOffset` *past* what was expected (a
+    // gap) should not happen given FileWatchHandler's gap-free design, but
+    // is recovered from defensively: any pending leftover is discarded (it
+    // can never be completed now) and processing resumes fresh at
+    // `fileOffset`, rather than staying permanently mis-aligned.
+    //
+    // Returns every newly recognized complete line, in file order.
+    std::vector<TextLine> Feed(std::int64_t fileOffset, const std::byte* data, std::size_t length);
+
+    // The in-progress trailing line (bytes since the last complete line,
+    // not yet terminated), if any - see TextLine::isLeftover. Recomputed
+    // cheaply from the retained pending bytes on each call, not cached.
+    std::optional<TextLine> PendingLeftover() const;
+
+    // Hard reset for Loaded/Rotated/TruncatedInPlace (docs/Decisions.md
+    // #12) and for a runtime encoding change: discards all pending/leftover
+    // state and re-bases at `newBaseOffset` (normally the current follow
+    // window's start) under `newConfig`.
+    void Reset(std::int64_t newBaseOffset, DecoderConfig newConfig);
+
+private:
+    DecoderConfig config_;
+    std::vector<std::byte> pendingBytes_;
+    std::int64_t pendingStartOffset_ = 0;
+    bool aligned_ = false;
+};
+
+}  // namespace avtail

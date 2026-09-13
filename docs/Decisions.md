@@ -182,12 +182,17 @@ selbst nicht darauf.
 - Eine Handler-Klasse, die `Refresh()` zyklisch aufruft und
   Automatik-/Manuell-Modus der GUI bedient (Statusanzeige bei Shrink
   außerhalb des sichtbaren Bereichs, Reaktion auf Rotation).
-- **Rotation per Rename "folgen":** die Möglichkeit, dass der Nutzer nach
-  einer Rotation aktiv entscheidet, weiter die *alte* (jetzt unter
-  `RotatedFromPath()` liegende) Datei zu beobachten, statt automatisch zur
-  neuen zu wechseln – z.B. über eine zweite `FileWindow`-Instanz auf diesem
-  Pfad. Baustein (`RotatedFromPath()`) ist vorhanden, das Feature selbst
-  (UI/Handler-Verhalten) ist es noch nicht.
+- **Rotation per Rename "folgen":** Policy-Entscheidung gefallen (siehe
+  Abschnitt 12) – AVTail folgt einer Rotation standardmäßig automatisch zur
+  neuen Datei, im Automatik-Modus zwingend. Nur wenn der Nutzer gerade
+  manuell einen anderen Teil der Datei inspiziert (manuelles Anzeigefenster
+  aktiv), soll ihm die Möglichkeit angeboten werden, die *alte* (jetzt unter
+  `RotatedFromPath()` liegende) Datei stattdessen unter gleichem Namen in
+  einem neuen Tab zu öffnen – über eine zweite `FileWindow`/
+  `FileWatchHandler`/`FileViewManager`-Instanz auf diesem Pfad. Baustein
+  (`RotatedFromPath()`) ist vorhanden, das Feature selbst (Tab-UI, Angebot an
+  den Nutzer) ist es noch nicht – hängt an der noch nicht existierenden
+  Tab-Verwaltung der GUI-Schicht.
 
 **Verbindliche Regel – Datei-Offsets sind immer 64-Bit, unabhängig von der
 Zielarchitektur:** Zu überwachende Dateien können >2GB bzw. >4GB groß werden.
@@ -468,16 +473,240 @@ praktisch jeder realistischen Maschine zuverlässig auslöst, aber auf
 ungewöhnlicher Hardware oder unter starker Systemlast grundsätzlich anders
 ausfallen könnte.
 
-**Noch offen (spätere, eigenständige Schritte – geplante Manager-Klasse
-oberhalb von `FileWatchHandler`):**
+**Noch offen (spätere, eigenständige Schritte):**
 - Zyklus-Aufruf ist vorhanden, aber niemand aktiviert `FileWatchHandler` in
   der echten Anwendung – wie bei Logging (Abschnitt 10) bewusst noch nicht
-  verdrahtet, solange es keine GUI/Manager-Schicht gibt, die es konsumiert.
-- **Byte→Textzeilen-Konvertierung** (Zeichenkodierung, Zeilenende-Erkennung):
-  `FileWatchHandler` liefert rohe Bytes, keine Zeilen – das ist Sache der
-  Manager-Klasse.
-- **Filterung/Suche:** künftiger Konsument des Event-Stroms, bewusst nicht
-  Teil von `FileWatchHandler` selbst.
-- **Rotation per Rename tatsächlich folgen** (nicht nur `rotatedFromPath`
-  kennen, sondern dem Nutzer erlauben, aktiv bei der alten Datei zu
-  bleiben) – Baustein vorhanden (Abschnitt 6), Feature selbst noch nicht.
+  verdrahtet, solange es keine GUI gibt, die es konsumiert.
+- ~~Byte→Textzeilen-Konvertierung~~ – erledigt, siehe Abschnitt 12
+  (`FileViewManager`/`TextDecoder`).
+- **Filterung/Suche:** künftiger Konsument des Event-Stroms (Abschnitt 12),
+  bewusst nicht Teil von `FileWatchHandler` oder `FileViewManager` selbst.
+- **Rotation per Rename tatsächlich folgen:** Policy entschieden (Abschnitt
+  12), UI/Tab-Umsetzung noch offen – Baustein (`rotatedFromPath`) vorhanden,
+  Feature selbst noch nicht.
+
+## 12. Management-Ebene: `FileViewManager`/`TextDecoder` – Rohbytes zu Text
+
+**Entscheidung:** Oberhalb von `FileWatchHandler` (Abschnitt 11) sitzt
+`avtail::FileViewManager` (`src/FileViewManager.h/.cpp`) als dünne
+Management-Schicht, die selbst keine Datei-Handles oder Threads besitzt,
+sondern ausschließlich `FileWatchHandler`s veröffentlichte Byte-Snapshots
+liest und an `avtail::TextDecoder` (`src/TextDecoder.h/.cpp`) weiterreicht.
+`FileViewManager` ist die Infrastruktur-Schicht für Clients (typischerweise
+die künftige GUI) – ihre Aufgabe ist, Rohbytes in Textzeilen zu überführen;
+Such- und Filteroperationen darauf sind bewusst ausgeklammerte, spätere
+Schritte (siehe "Noch offen" unten), die auf denselben Bausteinen aufbauen
+werden.
+
+### Kodierungserkennung
+
+**Entscheidung:** Ein eigener, von den Follow-/Display-Fenstern
+unabhängiger Sondierungs-Lesevorgang der ersten ~4 KB der Datei ab
+Datei-Offset 0 (`DetectEncoding()`), da `FileWatchHandler`s Follow-Fenster
+bei einer bereits großen Bestandsdatei beim `Start()` auf die *letzten*
+`followWindowSize` Bytes positioniert wird (Abschnitt 11) – eine BOM am
+echten Dateianfang wäre über `FollowSnapshot()`/`DisplaySnapshot()` sonst
+nie sichtbar. Konfigurierbar per `EncodingConfig`:
+- **`Mode::Auto`:** BOM prüfen (`FF FE 00 00`/`00 00 FE FF`/`FF FE`/
+  `FE FF`/`EF BB BF` → UTF-32LE/BE, UTF-16LE/BE, UTF-8) – **längste Muster
+  zuerst**, da die UTF-16LE-BOM ein Byte-Präfix der UTF-32LE-BOM ist; wer
+  zuerst das kurze Muster prüft, erkennt jede UTF-32LE-Datei fälschlich als
+  UTF-16LE. Ohne BOM: Heuristik (`LooksLikeValidUtf8()` – die Sonde muss
+  vollständig als gültiges UTF-8 validieren, eine am Sondenende
+  abgeschnittene Mehrbyte-Sequenz zählt nicht als Fehler) → bei Erfolg
+  UTF-8, sonst `fallbackEncoding`.
+- **`Mode::Static`:** exakt `staticEncoding`, es wird überhaupt nicht in die
+  Datei geschaut.
+
+**Echte UTF-16/UTF-32-Unterstützung statt nur Erkennen-und-Fallback:**
+bewusste Entscheidung (Projektverantwortlicher), obwohl Abschnitt 2 im
+Kontext der PCRE2-Wahl von "einfachen Text-/UTF-8-Dateien" spricht – die
+BOM-Signalisierung in der Anforderung war absichtlich und es gibt keinen
+Grund, das nicht von Anfang an sauber zu unterstützen, zumal die
+Byte→Codeunit-Behandlung ohnehin in einer eigenen, gekapselten Decoder-
+Einheit lebt (siehe unten) und dadurch keine Mehrarbeit an anderer Stelle
+verursacht.
+
+**Rotation/In-Place-Truncate:** `RedetectEncodingOnRotation()` wird bei
+`Rotated` **und** `TruncatedInPlace` aufgerufen – ein In-Place-Truncate
+wird für die Kodierungserkennung wie eine Rotation behandelt, weil manche
+Logger genau das statt eines Renames als Rotationsstrategie nutzen (siehe
+`FileChangeKind::TruncatedInPlace`s eigener Kommentar in Abschnitt 11).
+Wird eine BOM gefunden, gilt die neue Kodierung; ohne BOM wird die zuvor
+erkannte Kodierung beibehalten – die Heuristik wird bei einer Rotation
+bewusst **nicht** erneut versucht, nur beim allerersten `Start()`.
+
+**Laufzeit-Override durch den Nutzer:** `FileViewManager::SetEncodingOverride()`
+(feste Kodierung, wie ein nachträglich gesetztes `Mode::Static`, bindend
+auch für künftige Rotationen) und `SetEncodingAuto()` (zurück zu `Mode::Auto`,
+sofortige Neusondierung). Beide sind asynchron – wie schon
+`RequestDisplayWindow()` bei `FileWatchHandler`, angewendet zu Beginn des
+nächsten Zyklus auf dem Hintergrund-Thread (siehe unten, Thread-Modell) –
+und lösen ein frisches `Loaded`-Event aus: das aktuelle Follow-Fenster wird
+komplett neu unter der neuen Kodierung dekodiert und an den Client
+geliefert, statt nur künftige Zeilen zu betreffen. Ein Client muss ein
+solches Event genauso behandeln wie das ursprüngliche `Loaded` (bisherigen
+Zeilenbestand aus dem Follow-Strom verwerfen und neu aufbauen).
+
+### Zeilenende-Erkennung
+
+**Entscheidung:** Konfigurierbarer `LineEndingMode` (`Lf`, `Cr`, `CrAndLf`).
+`CrAndLf` ist zugleich der "Automodus" – kein Erkennungsversuch, sondern ein
+robuster Default, der CR und LF unabhängig voneinander als Trigger
+behandelt. Unabhängig vom Modus wird ein `\r` unmittelbar vor einem
+auslösenden `\n` immer aus dem Zeileninhalt entfernt (Windows-CRLF darf nie
+als Steuerzeichen im angezeigten Text auftauchen). Im `CrAndLf`-Modus
+zusätzlich: ein `\n` unmittelbar nach einem auslösenden `\r` gehört zum
+selben Terminator (kein zweiter, leerer Zeilenumbruch) – die CRLF-Klammer
+von der anderen Seite betrachtet.
+
+**Kodierungsabhängiges Scannen:** Für UTF-8/Ansi (1 Byte/Codeunit) ist
+reines Byte-Scannen nach `0x0A`/`0x0D` sicher (UTF-8-Folgebytes sind immer
+`≥ 0x80`). Für UTF-16/UTF-32 wäre das falsch – das einzelne Byte `0x0A`
+kann als unteres Byte eines völlig anderen 16-/32-Bit-Codeunits auftauchen.
+`FindLineBoundaries()` scannt deshalb in Schritten von `CodeUnitSize(encoding)`
+(1/2/4 Byte) und prüft je Encoding/Byte-Reihenfolge das vollständige
+Codeunit-Muster für LF/CR.
+
+### Nahtstellen zwischen aufeinanderfolgenden Rohdatenpuffern
+
+**Beobachtung aus dem bestehenden `FileWatchHandler`-Code:** Aufeinander-
+folgende Follow-Fenster überlappen nicht "zufällig", sondern nach festem
+Muster – ein gewöhnliches (nicht-rapides) Wachstum liefert immer "die
+letzten `followWindowSize` Bytes ab neuem Dateiende" (bei kleinem Zuwachs
+also fast vollständige Überlappung mit dem vorherigen Fenster), während
+Rapid-Growth-Häppchen lückenlos und überlappungsfrei aneinandergereiht sind.
+
+**Lösung – Offset-Buchführung statt naiver Konkatenation:**
+`StreamingTextDecoder` führt intern `pendingStartOffset_`/`pendingBytes_`
+(den noch nicht zu einer vollständigen Zeile gehörenden Rest) und
+rekonziliert jeden `Feed()`-Aufruf anhand des absoluten Datei-Offsets:
+- Fenster liegt (teilweise) vor dem erwarteten nächsten Offset →
+  Überlappung, nur der wirklich neue Rest wird verarbeitet (deckt den
+  Normalfall oben ab).
+- Fenster beginnt exakt am erwarteten Offset → Normalfall.
+- Fenster beginnt dahinter (Lücke) → sollte laut lückenfreiem
+  `FileWatchHandler`-Design nicht vorkommen, wird aber defensiv abgefangen:
+  anhängiger Rest wird verworfen (kann ohnehin nie mehr vervollständigt
+  werden), Verarbeitung setzt sauber am neuen Offset fort, statt dauerhaft
+  fehlausgerichtet zu bleiben.
+
+**Zweistufiges Leftover (Zeile + Codeunit):** Ein Puffer kann nicht nur
+mitten in einer Zeile enden, sondern bei Mehrbyte-Kodierungen sogar mitten
+in einem Codeunit (z.B. UTF-16 an ungeradem Byte-Offset). `Feed()` richtet
+deshalb den Pufferanfang einmalig nach jedem `Reset()` auf eine gültige
+Codeunit-Grenze aus (`AlignmentSkip()`) – das schließt auch den Fall ein,
+dass ein Fenster noch *vor* dem Ende einer Mehrbyte-BOM beginnt (z.B. ein
+Display-Fenster, das auf Datei-Offset 0 springt): auch dann werden die
+BOM-Bytes übersprungen statt als Zeileninhalt durchzureichen.
+
+**Follow-Strom vs. Display-Fenster – unterschiedliche Behandlung der
+Ränder, bewusst verschieden:**
+- **Follow (Live-Tail):** Der Rest nach der letzten vollständigen Zeile
+  wird trotzdem angezeigt (`StreamingTextDecoder::PendingLeftover()`,
+  `TextLine::isLeftover = true`, `DecodeLineText()` hängt "…" an) – der
+  Nutzer soll sehen, was gerade geschrieben wird, auch unvollständig. Erst
+  beim nächsten `Feed()` wird er ggf. zur echten Zeile vervollständigt oder
+  weiter fortgeschrieben.
+- **Display (manuelles Positionieren):** `DecodeWindowedLines()` verwirft
+  sowohl das führende Fragment (Fensteranfang ist keine gesicherte
+  Zeilengrenze, außer bei `windowStartOffset == contentStartOffset`, also
+  dem echten Dateianfang) als auch den Leftover-Rest am Ende komplett –
+  ein manuelles Fenster hat keinen "nächsten Aufruf", der beide je
+  vervollständigen könnte, also bleibt nur der gesicherte Teil dazwischen
+  als Anzeigequelle.
+
+### Interne Text-Repräsentation
+
+**Entscheidung:** Dekodierte Zeilen liegen für die Anzeige immer als
+`std::wstring` (UTF-16) vor, unabhängig von der Quellkodierung – das
+künftige eigene owner-drawn Textcontrol rendert über die Win32-`W`-APIs
+(Abschnitt 1), die ohnehin UTF-16 erwarten. `DecodeLineText()` dekodiert
+**on-demand** (nicht eager pro erkannter Zeile): `TextLine` selbst trägt nur
+rohe, kopierte Bytes (`fileOffset` + `std::vector<std::byte> bytes`) – klein
+genug (eine Logzeile), dass eine eigene Kopie billiger und unproblematischer
+ist als eine Referenz auf den ephemeren `FileWindowSnapshot`, aus dem sie
+gelesen wurde (eine Referenz würde diesen sonst nur wegen einer einzigen
+gehaltenen Zeile im Speicher halten).
+
+**Zeichenposition für künftiges Highlighting bewusst zurückgestellt:** Ein
+PCRE2-Treffer-Offset ist eine Byte-Position im UTF-8-Suchtext, keine
+Zeichen-Position, und eine UTF-16-Codeunit-Position ist selbst dann nicht
+identisch mit einer Codepoint-Zählung, wenn Zeichen außerhalb der Basic
+Multilingual Plane vorkommen (Surrogatpaare zählen doppelt). Für den
+jetzigen Schritt genügen Datei-Offset + Rohlänge pro Zeile; die
+Byte→UTF16-Umrechnung für Fundstellen-Highlighting gehört an die Stelle, wo
+ohnehin on-demand dekodiert wird, und wird erst mit dem Such-Feature
+gebaut.
+
+**Kodierungsfehler:** nie ein Abbruch, immer Ersatzzeichen U+FFFD – je
+ungültigem Byte (UTF-8) bzw. unpaarigem Surrogat (UTF-16) bzw.
+ungültigem Codepoint (UTF-32) genau ein Ersatzzeichen. Für `Ansi` wird
+`MultiByteToWideChar()` mit der konfigurierten Codepage verwendet (0 = vom
+System vorgegebene Codepage).
+
+### Thread-Modell und Architektur
+
+`FileViewManager` besitzt keinen eigenen Thread – der
+Zeilen-Callback feuert wie bei `FileWatchHandler` auf dessen
+Hintergrund-Thread. Ein anstehender Laufzeit-Kodierungswechsel
+(`SetEncodingOverride()`/`SetEncodingAuto()`) wird nicht sofort auf dem
+aufrufenden (Client-)Thread angewendet, sondern nur als Anfrage vermerkt und
+zu Beginn des nächsten `FileWatchHandler`-Zyklus auf dessen
+Hintergrund-Thread abgearbeitet (`ApplyPendingEncodingChangeIfAny()`) –
+damit feuert der Zeilen-Callback ausnahmslos auf einem einzigen Thread,
+ein Client muss nie zwei verschiedene Threads für denselben Callback
+behandeln.
+
+Bewusst als zwei unabhängige Bausteine getrennt:
+- **`TextDecoder`** (`Encoding`, `EncodingConfig`, `DetectEncoding()`/
+  `RedetectEncodingOnRotation()`, `LineEndingMode`, `TextLine`,
+  `DecodeLineText()`, `DecodeWindowedLines()`, `StreamingTextDecoder`) –
+  reine, von `FileWatchHandler` unabhängige Rohbytes-zu-Text-Logik.
+- **`FileViewManager`** – verdrahtet `FileWatchHandler` mit `TextDecoder`,
+  übersetzt `FileChangeEvent` in `LineChangeEvent`.
+
+Grund für die Trennung: Eine künftige Gesamtdatei-Filterung (siehe unten)
+braucht einen eigenen, sequenziellen Scan ab Dateianfang – unabhängig vom
+Follow-/Display-Fenster, vermutlich über eine eigene `FileWindow`-Instanz.
+Da `StreamingTextDecoder::Feed()` lediglich aufeinanderfolgende Byte-Chunks
+in Datei-Reihenfolge erwartet (nicht zwingend von `FileWatchHandler`), kann
+derselbe Decoder-Baustein später auch von diesem Gesamtdatei-Scan
+angetrieben werden, statt die Rohbytes→Text-Logik ein zweites Mal zu bauen.
+
+**Ereignismodell – inkrementell, nicht mehr fensterbasiert:** Anders als ein
+früherer Entwurf dieser Schicht liefert `LineChangeEvent::newLines` nur die
+*seit dem letzten Event neu erkannten* Zeilen, nicht den kompletten
+aktuellen Sichtbereich – `FileViewManager` hält selbst keine wachsende
+Zeilenhistorie. Ein Client, der eine Scrollback-Historie will, hängt
+`newLines` an sein eigenes Modell an; das ist zugleich exakt die Form, die
+ein künftiger Streaming-Such-/Filter-Konsument braucht ("Suchoperationen
+sind Streamingoperationen auf der Textdatei").
+
+**Umsetzungsstand:** Implementiert und per Smoke-Test verifiziert
+(`RunTextDecoderSmokeTest`/`RunFileViewManagerSmokeTest` in
+`src/SmokeTests.cpp`) – BOM-Erkennung aller unterstützten Kodierungen inkl.
+Präfix-Kollision UTF-16LE/UTF-32LE, Heuristik-Fallback, alle drei
+Zeilenende-Modi inkl. CRLF-Sonderbehandlung, führendes-Fragment-/
+Leftover-Verwerfen im Display-Pfad, Nahtstellen-Fortsetzung über mehrere
+`Feed()`-Aufrufe inkl. eines Codeunit-Splits mitten in einem UTF-16-Zeichen,
+Überlappungs- und Lücken-Rekonzilierung, Ersatzzeichen-Verhalten, sowie
+End-zu-Ende über `FileViewManager` (Start mit BOM-Erkennung, Append,
+manuelles Anzeigefenster, Laufzeit-Kodierungswechsel, Rotation mit neuer
+BOM). Gebaut und getestet für beide Zielarchitekturen (Abschnitt 7).
+
+**Noch offen (spätere, eigenständige Schritte):**
+- **Suchoperationen** (Streaming über die Textdatei) und **Filteroperationen**
+  (Gesamtdatei rückwirkend + ab Aktivierung fortlaufend, letzteres als zwei
+  parallele Teiloperationen) – künftige Konsumenten von
+  `StreamingTextDecoder`/`LineChangeEvent`, bewusst nicht Teil dieser
+  Schicht selbst.
+  - Der Gesamtdatei-Anteil einer Filterung braucht einen eigenen,
+    sequenziellen Scan-Baustein oberhalb von `FileWindow` (nicht
+    `FileWatchHandler`) – siehe "Thread-Modell und Architektur" oben.
+  - Byte→UTF16-Offset-Mapping für Fundstellen-Highlighting (siehe oben).
+- **`FileViewManager` ist noch nicht in der echten Anwendung aktiviert** –
+  wie bei `FileWatchHandler` (Abschnitt 11) bewusst zurückgestellt, bis es
+  eine GUI-Schicht gibt, die es konsumiert.
+- Rotation-Folgen-Policy (siehe Abschnitt 6) ist entschieden, aber die
+  Tab-UI für die "bei der alten Datei bleiben"-Ausnahme fehlt noch.

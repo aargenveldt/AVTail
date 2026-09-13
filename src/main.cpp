@@ -87,6 +87,23 @@ void CheckFileWatchHandlerSmokeTest() {
                                            : L"AVTail: FileWatchHandler smoke test FAILED\n");
 }
 
+// Smoke test for the text-decoding/line-management layer above
+// FileWatchHandler (docs/Decisions.md #12). Only logs - like
+// FileWatchHandler itself, nothing in the real application activates
+// FileViewManager yet; that is left to the GUI/Management layer that will
+// actually consume it.
+void CheckTextDecoderSmokeTest() {
+    std::vector<std::wstring> log;
+    const bool textDecoderOk = avtail::RunTextDecoderSmokeTest(log);
+    const bool fileViewManagerOk = avtail::RunFileViewManagerSmokeTest(log);
+
+    for (const std::wstring& line : log) {
+        OutputDebugStringW((line + L"\n").c_str());
+    }
+    OutputDebugStringW(textDecoderOk && fileViewManagerOk ? L"AVTail: TextDecoder/FileViewManager smoke test OK\n"
+                                                            : L"AVTail: TextDecoder/FileViewManager smoke test FAILED\n");
+}
+
 // Smoke test for the diagnostic-logging module (docs/Decisions.md). Only
 // logs - the module itself is not activated here; that is left to the
 // later config/CLI-driven activation step.
@@ -138,6 +155,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     CheckPcre2Linkage();
     CheckFileWindowSmokeTest();
     CheckFileWatchHandlerSmokeTest();
+    CheckTextDecoderSmokeTest();
     CheckLoggingSmokeTest();
 
     WNDCLASSEXW wc{};

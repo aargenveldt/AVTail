@@ -15,5 +15,7 @@ bool RunFileWindowSmokeTest(std::vector<std::wstring>& log);
 bool RunFileWindowRefreshSmokeTest(std::vector<std::wstring>& log);
 bool RunFileWatchHandlerSmokeTest(std::vector<std::wstring>& log);
 bool RunLoggingSmokeTest(std::vector<std::wstring>& log);
+bool RunTextDecoderSmokeTest(std::vector<std::wstring>& log);
+bool RunFileViewManagerSmokeTest(std::vector<std::wstring>& log);
 
 }  // namespace avtail
