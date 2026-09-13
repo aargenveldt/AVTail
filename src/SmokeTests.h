@@ -1,0 +1,16 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+namespace avtail {
+
+// Both return true iff every check passed. Each appends one human-readable
+// line per check (and any skip reason) to `log` regardless of outcome, so
+// callers can present the same diagnostics whether they end up via
+// OutputDebugStringW (the GUI app) or on stdout (the console smoke-test
+// runner).
+bool RunLongPathSmokeTest(std::vector<std::wstring>& log);
+bool RunFileWindowSmokeTest(std::vector<std::wstring>& log);
+
+}  // namespace avtail

@@ -106,14 +106,33 @@ Release-EXE hängt dadurch nachweislich nur noch von `KERNEL32.dll` und
 Windows-Installation. Ergebnis: 330 KB Release-EXE ohne jede externe
 Abhängigkeit.
 
-## 6. Datei-Zugriff: Memory-Mapped Files mit gleitendem Fenster (geplant)
+## 6. Datei-Zugriff: Memory-Mapped Files mit gleitendem Fenster
 
-**Entscheidung (noch nicht implementiert, aber architektonisch gesetzt):**
-Zugriff auf die überwachten Textdateien über `CreateFileMapping`/
-`MapViewOfFile` mit einem gleitenden Fenster um die aktuell sichtbare
-Position, statt die Datei vollständig in den Speicher zu laden. Für die
-Volltext-Filterung wird ein separater, im Hintergrund-Thread aufgebauter
-Zeilen-Offset-Index verwendet.
+**Entscheidung:** Zugriff auf die überwachten Textdateien über
+`CreateFileMapping`/`MapViewOfFile` mit einem gleitenden Fenster um die
+aktuell sichtbare Position, statt die Datei vollständig in den Speicher zu
+laden. Für die Volltext-Filterung wird ein separater, im Hintergrund-Thread
+aufgebauter Zeilen-Offset-Index verwendet (noch offen).
+
+**Umsetzungsstand:** Die Kernklasse `avtail::FileWindow`
+(`src/FileWindow.h/.cpp`) ist implementiert und per Smoke-Test
+(`src/SmokeTests.cpp`, ausführbar über `AVTailSmokeTests.exe`/`ctest`)
+verifiziert, u.a. mit einem gezielten Test bei einem Datei-Offset deutlich
+über 4 GiB (Sparse-Datei, kein realer Plattenplatzverbrauch), um eine
+stille 32-Bit-Kappung auszuschließen. Noch offen: Erkennung von
+Datei-Wachstum (neue Zeilen) und Rotation/Ersetzung der Datei – das ist ein
+bewusst separater, nächster Schritt. Der Zeilen-Offset-Index (siehe oben)
+ist ebenfalls noch nicht begonnen.
+
+**Nie den schreibenden Prozess behindern:** Die Datei wird mit
+`FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE` geöffnet, das
+Mapping ist reine `PAGE_READONLY`-Sicht, es werden nirgends `LockFile`/
+`LockFileEx` oder ähnliche Sperren verwendet. Windows führt regulären
+`WriteFile`-Zugriff und Memory-Mapped-Zugriff über denselben Cache-Manager –
+ein gleichzeitig schreibender Prozess wird dadurch nicht blockiert, seine
+Schreibvorgänge werden für AVTail nur ggf. mit Verzögerung oder als
+unvollständige Zeile sichtbar. Diese Unschärfe wird bewusst in Kauf
+genommen, statt sie durch Sperren zu verhindern.
 
 **Warum:** Kernanforderung ist ein Speicherverbrauch, der "unwesentlich mehr
 als der Anzeigepuffer pro Datei" beträgt – bei potenziell sehr großen

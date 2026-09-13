@@ -1,0 +1,26 @@
+// Console runner for the FileWindow/LongPath smoke tests - lets both this
+// session and later `ctest` runs check the result by exit code instead of
+// needing a debugger attached to read AVTail.exe's OutputDebugStringW log
+// (see main.cpp's CheckFileWindowSmokeTest(), which runs the same checks for
+// manual/interactive use).
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "SmokeTests.h"
+
+int main() {
+    std::vector<std::wstring> log;
+
+    const bool longPathOk = avtail::RunLongPathSmokeTest(log);
+    const bool fileWindowOk = avtail::RunFileWindowSmokeTest(log);
+    const bool allPassed = longPathOk && fileWindowOk;
+
+    for (const std::wstring& line : log) {
+        std::fwprintf(stdout, L"%ls\n", line.c_str());
+    }
+    std::fwprintf(stdout, L"%ls\n",
+                  allPassed ? L"ALL SMOKE TESTS PASSED" : L"SMOKE TESTS FAILED");
+
+    return allPassed ? 0 : 1;
+}

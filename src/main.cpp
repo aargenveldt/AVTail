@@ -3,6 +3,11 @@
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
 
+#include <string>
+#include <vector>
+
+#include "SmokeTests.h"
+
 namespace {
 
 constexpr wchar_t kWindowClassName[] = L"AVTailMainWindow";
@@ -50,6 +55,23 @@ void CheckPcre2Linkage() {
     }
 }
 
+// Smoke test: prove the sliding-window memory-mapped file access
+// (docs/Decisions.md #6) and its long-path helper (docs/Decisions.md #8)
+// behave correctly, including the >4GiB-offset case. Only logs - never
+// blocks or fails startup, same as CheckPcre2Linkage() above.
+void CheckFileWindowSmokeTest() {
+    std::vector<std::wstring> log;
+    const bool longPathOk = avtail::RunLongPathSmokeTest(log);
+    const bool fileWindowOk = avtail::RunFileWindowSmokeTest(log);
+
+    for (const std::wstring& line : log) {
+        OutputDebugStringW((line + L"\n").c_str());
+    }
+    OutputDebugStringW(longPathOk && fileWindowOk
+                            ? L"AVTail: FileWindow smoke test OK\n"
+                            : L"AVTail: FileWindow smoke test FAILED\n");
+}
+
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_DESTROY:
@@ -85,6 +107,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     EnablePerMonitorV2DpiAwareness();
     CheckPcre2Linkage();
+    CheckFileWindowSmokeTest();
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);

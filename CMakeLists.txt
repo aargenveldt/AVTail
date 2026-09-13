@@ -21,6 +21,12 @@ find_package(pcre2 CONFIG REQUIRED)
 
 add_executable(AVTail WIN32
     src/main.cpp
+    src/FileWindow.h
+    src/FileWindow.cpp
+    src/LongPath.h
+    src/LongPath.cpp
+    src/SmokeTests.h
+    src/SmokeTests.cpp
     resources/AVTail.rc
 )
 
@@ -56,3 +62,29 @@ if(AVTAIL_MIN_WINDOWS_VERSION STREQUAL "0x0601")
 endif()
 
 target_link_libraries(AVTail PRIVATE PCRE2::8BIT)
+
+# Console-subsystem runner for the FileWindow/LongPath smoke tests (see
+# src/SmokeTestMain.cpp) - gives a scriptable exit code instead of requiring
+# a debugger to read AVTail.exe's OutputDebugStringW log. Does not need
+# PCRE2, so it is not linked here.
+add_executable(AVTailSmokeTests
+    src/SmokeTestMain.cpp
+    src/FileWindow.h
+    src/FileWindow.cpp
+    src/LongPath.h
+    src/LongPath.cpp
+    src/SmokeTests.h
+    src/SmokeTests.cpp
+)
+
+target_compile_definitions(AVTailSmokeTests PRIVATE
+    UNICODE
+    _UNICODE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+    _WIN32_WINNT=${AVTAIL_MIN_WINDOWS_VERSION}
+    WINVER=${AVTAIL_MIN_WINDOWS_VERSION}
+)
+
+enable_testing()
+add_test(NAME FileWindowSmokeTests COMMAND AVTailSmokeTests)
