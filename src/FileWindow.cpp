@@ -1,5 +1,7 @@
 #include "FileWindow.h"
 
+#include <iterator>
+
 #include "LongPath.h"
 
 namespace avtail {
@@ -18,6 +20,23 @@ std::int64_t CombineHighLow(DWORD high, DWORD low) {
 
 bool SameFile(const BY_HANDLE_FILE_INFORMATION& a, const BY_HANDLE_FILE_INFORMATION& b) {
     return a.nFileIndexHigh == b.nFileIndexHigh && a.nFileIndexLow == b.nFileIndexLow;
+}
+
+// Asks Windows where the file behind `handle` currently lives in the
+// filesystem namespace - reflects a rename that happened while the handle
+// was open, unlike the path it was originally opened with. Available since
+// Windows Vista, so no version-gating needed even for the Windows 7 x86
+// build (docs/Decisions.md #7). Returns an empty string if it cannot be
+// determined (e.g. the file was deleted outright rather than renamed).
+std::wstring QueryCurrentPath(HANDLE handle) {
+    wchar_t buffer[32768];  // \\?\ paths max out at ~32,767 chars.
+    const DWORD length = GetFinalPathNameByHandleW(
+        handle, buffer, static_cast<DWORD>(std::size(buffer)),
+        FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (length == 0 || length >= std::size(buffer)) {
+        return std::wstring();
+    }
+    return std::wstring(buffer, length);
 }
 
 }  // namespace
@@ -61,6 +80,7 @@ void FileWindow::Close() {
     windowStart_ = 0;
     fileSize_ = 0;
     path_.clear();
+    rotatedFromPath_.clear();
 }
 
 // Windows' equivalent of POSIX pread: passing an OVERLAPPED that carries
@@ -137,6 +157,10 @@ RefreshResult FileWindow::Refresh() {
         return RefreshResult::Error;
     }
 
+    // Cleared unconditionally so a stale value never lingers from an
+    // earlier Rotated result - only the Rotated branch below sets it again.
+    rotatedFromPath_.clear();
+
     // Probe-open the same path again rather than re-querying fileHandle_:
     // fileHandle_ always describes the file it was opened against, even if
     // that file has since been renamed/deleted out from under the path
@@ -163,14 +187,20 @@ RefreshResult FileWindow::Refresh() {
 
     if (!SameFile(probeInfo, currentInfo)) {
         // Rotated: the path now points at a different file (e.g. rename
-        // the old one aside, create a new one in its place). Switch over
-        // transparently - the caller finds out via the return value and can
-        // decide whether to jump back to the start.
+        // the old one aside, create a new one in its place). Find out
+        // where the old file went *before* closing its handle - once
+        // closed, that information is gone.
+        rotatedFromPath_ = QueryCurrentPath(fileHandle_);
+
+        // Switch fileHandle_/fileSize_ over to the new file so the next
+        // SetWindow() reads from it - but deliberately leave the current
+        // window (Data()/Size()/WindowStart()) untouched, so a caller that
+        // wants to keep showing the old content (now in rotatedFromPath_)
+        // still can; the return value is the caller's cue that it may want
+        // to do something, not FileWindow forcing a particular reaction.
         CloseHandle(fileHandle_);
         fileHandle_ = probeHandle;
         fileSize_ = CombineHighLow(probeInfo.nFileSizeHigh, probeInfo.nFileSizeLow);
-        size_ = 0;
-        windowStart_ = 0;
         return RefreshResult::Rotated;
     }
 
@@ -183,10 +213,9 @@ RefreshResult FileWindow::Refresh() {
     }
 
     // Grew, or was truncated in place (some loggers do that instead of
-    // rotating) - either way the caller must call SetWindow() again to see
-    // the new extent; the last-read window is stale until then.
+    // rotating) - fileSize_ reflects the new extent now, but the current
+    // window is deliberately left as-is; call SetWindow() again to see it.
     fileSize_ = newSize;
-    size_ = 0;
     return RefreshResult::SizeChanged;
 }
 

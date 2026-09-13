@@ -14,11 +14,17 @@ enum class RefreshResult {
     Unchanged,    // same file, same size - nothing to do.
     SizeChanged,  // same file identity, different size (grew, or was
                   // truncated in place - some loggers do that instead of
-                  // rotating). The current window, if any, was cleared;
-                  // call SetWindow() again to see the new extent.
+                  // rotating). Fetching internal state (handle, size) is
+                  // updated, but the current window (Data()/Size()) is left
+                  // exactly as it was - the caller decides whether to keep
+                  // showing it or call SetWindow() again for the new extent.
     Rotated,      // the path now points at a different file (rename-and-
                   // recreate style rotation) - FileWindow has already
-                  // transparently switched over to it.
+                  // transparently switched its handle over to the new file,
+                  // but (like SizeChanged) leaves the current window
+                  // untouched, so the caller can keep showing the old
+                  // content if it wants to. See RotatedFromPath() for where
+                  // the previous file can now be found, if determinable.
     Error,        // Refresh failed (e.g. the file was momentarily
                   // unopenable, mid-rotation) - the previous state (handle,
                   // last read window) is left completely untouched; nothing
@@ -71,9 +77,21 @@ public:
     // Open()/the last Refresh(), and transparently reopens it if so (see
     // docs/Decisions.md #6). Pure polling - it is up to the caller to decide
     // when to call this; FileWindow has no timer/background thread of its
-    // own. Does not re-read the window itself - call SetWindow() again
-    // afterwards to actually see any new content.
+    // own. Never touches the current window (Data()/Size()/WindowStart()) -
+    // call SetWindow() afterwards to actually see any new content; until
+    // then, the previous window (even if now stale) stays exactly as it
+    // was, so a caller that wants to keep showing it can.
     RefreshResult Refresh();
+
+    // Only meaningful right after Refresh() returned RefreshResult::Rotated:
+    // the path the *previous* file (the one FileWindow was reading before
+    // this Refresh() call) can now be found at, if determinable - e.g. it
+    // was renamed aside as part of the rotation. Empty if it could not be
+    // determined (e.g. the old file was deleted outright rather than
+    // renamed). Meant for a future feature that lets the user keep
+    // following that old file under its new name (see docs/Decisions.md
+    // #6) - FileWindow itself does not act on this, it only reports it.
+    std::wstring RotatedFromPath() const { return rotatedFromPath_; }
 
     // Reads [offset, offset + desiredLength) into an owned buffer, clamped
     // to the file's extent. Always re-reads, even if the previous window
@@ -115,6 +133,10 @@ private:
     // The \\?\-resolved path from Open(), kept so Refresh() can re-probe the
     // same path without needing it passed in again.
     std::wstring path_;
+    // Set by Refresh() only when it returns Rotated; cleared at the start
+    // of every Refresh() call otherwise, so a stale value never lingers
+    // from an earlier rotation.
+    std::wstring rotatedFromPath_;
 };
 
 }  // namespace avtail

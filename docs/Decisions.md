@@ -161,10 +161,33 @@ stille 32-Bit-Kappung auszuschließen, und mit `Refresh()`
 (Wachstums-/Schrumpf-/Rotationserkennung: Datei-Identität via
 `GetFileInformationByHandle` vergleichen, reines Polling – *wann* `Refresh()`
 aufgerufen wird, ist Sache eines künftigen Aufrufers/Timers, `FileWindow`
-selbst hat keinen Hintergrund-Thread). Noch offen: der Zeilen-Offset-Index
-(siehe oben) und eine Handler-Klasse, die `Refresh()` zyklisch aufruft und
-Automatik-/Manuell-Modus der GUI bedient – beide bewusst eigene, spätere
-Schritte.
+selbst hat keinen Hintergrund-Thread).
+
+`Refresh()` fasst das zuletzt per `SetWindow()` gelesene Fenster bei
+`SizeChanged`/`Rotated` bewusst nicht an (kein technischer Zwang mehr dazu,
+da der Puffer ein reiner App-eigener `std::vector` ist, nicht an ein
+OS-Objekt gebunden) – ein Aufrufer kann den (dann veralteten) Inhalt also
+weiter anzeigen, bis er selbst per `SetWindow()` weiterspringt. Bei
+`Rotated` liefert `FileWindow::RotatedFromPath()` zusätzlich den Pfad, unter
+dem die *vorherige* Datei jetzt zu finden ist (per
+`GetFinalPathNameByHandleW` auf dem alten Handle ermittelt, bevor es
+geschlossen wird – verfügbar seit Windows Vista, funktioniert also auch auf
+dem Windows-7-Ziel aus Abschnitt 7). Das funktioniert zuverlässig bei
+Rename-basierter Rotation; bei echtem Löschen (kein Rename) liefert es einen
+leeren String. `FileWindow` nutzt das nur zur Information – es reagiert
+selbst nicht darauf.
+
+**Noch offen (spätere, eigenständige Schritte):**
+- Der Zeilen-Offset-Index (siehe oben).
+- Eine Handler-Klasse, die `Refresh()` zyklisch aufruft und
+  Automatik-/Manuell-Modus der GUI bedient (Statusanzeige bei Shrink
+  außerhalb des sichtbaren Bereichs, Reaktion auf Rotation).
+- **Rotation per Rename "folgen":** die Möglichkeit, dass der Nutzer nach
+  einer Rotation aktiv entscheidet, weiter die *alte* (jetzt unter
+  `RotatedFromPath()` liegende) Datei zu beobachten, statt automatisch zur
+  neuen zu wechseln – z.B. über eine zweite `FileWindow`-Instanz auf diesem
+  Pfad. Baustein (`RotatedFromPath()`) ist vorhanden, das Feature selbst
+  (UI/Handler-Verhalten) ist es noch nicht.
 
 **Verbindliche Regel – Datei-Offsets sind immer 64-Bit, unabhängig von der
 Zielarchitektur:** Zu überwachende Dateien können >2GB bzw. >4GB groß werden.

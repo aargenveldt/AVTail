@@ -358,9 +358,16 @@ bool RunFileWindowRefreshSmokeTest(std::vector<std::wstring>& log) {
         }
     }
 
+    constexpr std::wstring_view kRotatedAsideFileName =
+        L"AVTail_FileWindow_RefreshSmokeTest.rotated.tmp";
+
     FileWindow rotationWindow;
     bool rotationOk = false;
-    if (rotationWindow.Open(path)) {
+    bool staleWindowKeptOk = false;
+    bool rotatedFromPathOk = false;
+    if (rotationWindow.Open(path) &&
+        rotationWindow.SetWindow(0, kInitialContent.size()) &&
+        BytesEqual(rotationWindow.Data(), rotationWindow.Size(), kInitialContent)) {
         MoveFileExW(path.c_str(), rotatedAsidePath.c_str(), MOVEFILE_REPLACE_EXISTING);
 
         HANDLE newFileHandle = CreateFileW(
@@ -375,6 +382,18 @@ bool RunFileWindowRefreshSmokeTest(std::vector<std::wstring>& log) {
         }
 
         const RefreshResult rotationResult = rotationWindow.Refresh();
+
+        // Refresh() must leave the pre-rotation window exactly as it was -
+        // it's the caller's choice whether to keep showing it.
+        staleWindowKeptOk =
+            BytesEqual(rotationWindow.Data(), rotationWindow.Size(), kInitialContent);
+
+        const std::wstring rotatedFromPath = rotationWindow.RotatedFromPath();
+        rotatedFromPathOk =
+            rotatedFromPath.size() >= kRotatedAsideFileName.size() &&
+            rotatedFromPath.compare(rotatedFromPath.size() - kRotatedAsideFileName.size(),
+                                     kRotatedAsideFileName.size(), kRotatedAsideFileName) == 0;
+
         rotationOk = rotationResult == RefreshResult::Rotated &&
                      rotationWindow.FileSize() == static_cast<std::int64_t>(kRotatedContent.size()) &&
                      rotationWindow.SetWindow(0, kRotatedContent.size()) &&
@@ -384,6 +403,12 @@ bool RunFileWindowRefreshSmokeTest(std::vector<std::wstring>& log) {
     Report(log, rotationOk,
            L"FileWindow::Refresh: reports Rotated and reads the new file's content after rotation");
     allPassed &= rotationOk;
+    Report(log, staleWindowKeptOk,
+           L"FileWindow::Refresh: leaves the pre-rotation window untouched instead of clearing it");
+    allPassed &= staleWindowKeptOk;
+    Report(log, rotatedFromPathOk,
+           L"FileWindow::RotatedFromPath: reports where the renamed-aside file now lives");
+    allPassed &= rotatedFromPathOk;
 
     if (!DeleteFileW(path.c_str())) {
         log.push_back(L"NOTE - could not delete " + path);
