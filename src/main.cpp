@@ -7,6 +7,32 @@ namespace {
 
 constexpr wchar_t kWindowClassName[] = L"AVTailMainWindow";
 
+// DPI_AWARENESS_CONTEXT and its PerMonitorV2 value only exist in the Windows
+// SDK headers when _WIN32_WINNT targets Windows 10 1607+; the x86 build
+// targets Windows 7 (see docs/Decisions.md #7) and would fail to compile
+// against them. Declared by hand with plain HANDLE so the same source
+// compiles for both targets, and resolved via GetProcAddress at runtime so a
+// missing export (Windows 7 has no such function at all) never breaks
+// loading there.
+using SetProcessDpiAwarenessContextFn = BOOL(WINAPI*)(HANDLE);
+const HANDLE kPerMonitorAwareV2 = reinterpret_cast<HANDLE>(-4);
+
+// Redundant with resources/app.manifest's dpiAwareness declaration - kept as
+// a runtime fallback because the manifest's effect could not be conclusively
+// verified in this environment. Harmless if the manifest already worked; a
+// no-op on Windows 7, which never has this export.
+void EnablePerMonitorV2DpiAwareness() {
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (!user32) {
+        return;
+    }
+    auto setDpiAwareness = reinterpret_cast<SetProcessDpiAwarenessContextFn>(
+        GetProcAddress(user32, "SetProcessDpiAwarenessContext"));
+    if (setDpiAwareness) {
+        setDpiAwareness(kPerMonitorAwareV2);
+    }
+}
+
 // Smoke test: prove PCRE2 is correctly linked before any real feature work.
 void CheckPcre2Linkage() {
     int errorCode = 0;
@@ -29,6 +55,26 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_DESTROY:
             PostQuitMessage(0);
             return 0;
+        case WM_DPICHANGED: {
+            // Only reached on Windows 10 1607+, where the manifest (see
+            // resources/app.manifest) opts us into PerMonitorV2: Windows
+            // does not rescale the window for us, it just suggests a new
+            // size/position via lParam that keeps the window's on-screen
+            // extent visually consistent across the DPI change. Windows 7
+            // never sends this message (it only ever grants System DPI
+            // Aware), so this handler is inert there.
+            //
+            // This only repositions the window frame. Rescaling the actual
+            // text rendering (fonts, line/column metrics) is deferred until
+            // the real text-viewer control exists - see docs/Decisions.md #7.
+            const RECT* suggestedRect = reinterpret_cast<RECT*>(lParam);
+            SetWindowPos(hwnd, nullptr,
+                         suggestedRect->left, suggestedRect->top,
+                         suggestedRect->right - suggestedRect->left,
+                         suggestedRect->bottom - suggestedRect->top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+            return 0;
+        }
         default:
             return DefWindowProc(hwnd, msg, wParam, lParam);
     }
@@ -37,6 +83,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
+    EnablePerMonitorV2DpiAwareness();
     CheckPcre2Linkage();
 
     WNDCLASSEXW wc{};

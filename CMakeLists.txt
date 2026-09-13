@@ -21,7 +21,22 @@ find_package(pcre2 CONFIG REQUIRED)
 
 add_executable(AVTail WIN32
     src/main.cpp
+    resources/AVTail.rc
 )
+
+# rc.exe doesn't report the files an .rc includes (RT_MANIFEST etc.) the way
+# cl.exe reports #includes, so Ninja/Make can't discover on its own that
+# AVTail.rc depends on app.manifest - without this, editing only the manifest
+# silently leaves a stale embedded copy until something else forces a
+# from-scratch rebuild.
+set_source_files_properties(resources/AVTail.rc PROPERTIES
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest"
+)
+
+# The manifest is embedded via resources/AVTail.rc instead of letting the
+# linker generate/merge its own - otherwise both end up as resource ID 1
+# (RT_MANIFEST) and the link fails with "duplicate resource".
+target_link_options(AVTail PRIVATE "/MANIFEST:NO")
 
 target_compile_definitions(AVTail PRIVATE
     UNICODE

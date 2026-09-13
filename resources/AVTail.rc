@@ -1,0 +1,15 @@
+#include <winuser.h>
+
+// Without an explicit LANGUAGE statement, rc.exe embeds this resource under
+// the build machine's own locale (observed as 0x0409 here) instead of
+// language-neutral. The OS's process-manifest lookup at CreateProcess time
+// is stricter about this than tools like mt.exe (which searches across
+// languages) - suspected cause of Task Manager showing "Unknown" DPI
+// awareness for this exe instead of a real value.
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+// CREATEPROCESS_MANIFEST_RESOURCE_ID is the resource ID Windows looks for as
+// the process's own embedded manifest - this is what avoids needing a
+// separate AVTail.exe.manifest file next to the EXE (see docs/Decisions.md,
+// single-EXE goal).
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"

@@ -200,14 +200,77 @@ muss das kapseln):**
 - Ein bereits `\\?\`-präfigierter Pfad (z.B. aus einer Konfigurationsdatei)
   darf nicht doppelt präfigiert werden.
 
-**Bewusst zurückgestellte Folge-Entscheidung:** Windows 7 unterstützt nur
-"System DPI Aware" (ein globaler Skalierungsfaktor pro Sitzung, kein
-Per-Monitor-DPI wie ab Windows 8.1/10). Sobald das Anwendungs-Manifest
-(Common-Controls-v6 + DPI-Awareness) und das eigentliche Text-Rendering
-implementiert werden, ist zu entscheiden: entweder einheitlich "System DPI
-Aware" für beide Architekturen (einfacherer, einheitlicher Code-Pfad – ein
-Skalierungsfaktor, keine `WM_DPICHANGED`-Behandlung) oder Per-Monitor-V2 nur
-für den x64-Build mit einem zweiten Code-Pfad für x86. Tendenz: einheitlich
-"System DPI Aware", um keine zwei DPI-Code-Pfade pflegen zu müssen (siehe
-Coding-Leitlinien: Wartbarkeit vor Performance/Komfort-Feature) – noch nicht
-final entschieden.
+## 9. Anwendungs-Manifest: Common-Controls-v6 + DPI-Awareness (Per-Monitor-V2)
+
+**Entscheidung:** Ein einziges eingebettetes Manifest (`resources/app.manifest`,
+per `resources/AVTail.rc` als `RT_MANIFEST`-Ressource ID 1 eingebettet, kein
+externes `.exe.manifest`) für beide Architekturen, mit:
+- Common-Controls-v6-Abhängigkeit (themed Controls statt Windows-Classic-Look)
+- DPI-Awareness gestaffelt: `dpiAwareness` (2016er Schema) fordert
+  `PerMonitorV2 System` an; Windows 10 1607+ liest das und wählt
+  Per-Monitor-V2. Windows 7/8/8.1 kennen dieses Schema-Element nicht,
+  ignorieren es und fallen auf das ältere `dpiAware`-Element (2005er Schema,
+  System DPI Aware) zurück – das Maximum, das Windows 7 überhaupt
+  unterstützt. **Beide Elemente müssen als direkte Kinder eines einzigen
+  `<asmv3:windowsSettings>`-Blocks stehen** (je mit eigenem `xmlns` an sich
+  selbst) – zwei separate `windowsSettings`-Blöcke (einer pro Namespace)
+  sind zwar laut XML-Namespace-Spezifikation äquivalent, werden aber von
+  Windows' Manifest-Parser nicht zuverlässig verarbeitet. Zusätzlich trägt
+  die `.rc`-Datei eine explizite `LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL`
+  Direktive, damit die Ressource nicht an die Locale der Build-Maschine
+  gebunden wird.
+- Zusätzlich, redundant zum Manifest: ein Laufzeit-Fallback in `main.cpp`
+  (`EnablePerMonitorV2DpiAwareness`), der `SetProcessDpiAwarenessContext`
+  **dynamisch per `GetProcAddress`** lädt und aufruft (nicht direkt
+  aufgerufen, da die Funktion und `DPI_AWARENESS_CONTEXT` in den
+  Windows-SDK-Headern hinter einem `_WIN32_WINNT`-Guard stehen, den der
+  x86/Windows-7-Build nicht erfüllt – siehe Abschnitt 7). Auf Windows 7
+  liefert `GetProcAddress` schlicht `nullptr` (Funktion existiert dort nicht),
+  der Aufruf wird dann übersprungen.
+
+**Warum Per-Monitor-V2 trotz Mehraufwand statt einheitlich "System DPI
+Aware":** Ursprünglich als offene Frage zurückgestellt (einheitlicher
+Code-Pfad wäre laut Coding-Leitlinien die naheliegendere Wahl). Bewusste
+Ausnahme davon, nach Abwägung durch den Projektverantwortlichen: AVTail läuft
+überwiegend auf modernen Systemen, und gerade im Zielsetup sind
+Mehr-Monitor-Umgebungen mit gemischter DPI üblich. Unscharfe Textdarstellung
+soll vermieden werden, weil die eigentliche "Textarbeit" mit dem Tool in
+langen Sitzungen ohnehin anstrengend genug ist. Die Mehrarbeit fiel in der
+Umsetzung kleiner aus als befürchtet: Die Fallback-Kette im Manifest braucht
+keine C++-Verzweigung nach Architektur – nur eine (auf Windows 7 wirkungslose)
+`WM_DPICHANGED`-Behandlung, die das Fenster bei Monitorwechsel neu positioniert
+(Schriftgrößen-/Layout-Neuberechnung folgt erst mit dem echten Text-Control).
+
+**Wichtiger, unvollständig aufgelöster Befund:** Trotz mehrfach verifiziertem,
+zur offiziellen Microsoft-Referenz identischem Manifest-Inhalt (Ressourcen-ID
+1, Typ `RT_MANIFEST`=24, sprachneutral, nicht durch CMakes Post-Link-Schritt
+verändert) ließ sich die tatsächliche Wirkung zur Laufzeit in dieser
+Entwicklungsumgebung **nicht zweifelsfrei bestätigen**: Der Windows
+Task-Manager zeigt für `AVTail.exe` unter "DPI-Bewusstsein" den Wert "Nicht
+bekannt" statt einer der bekannten Kategorien (System/Pro-Monitor/Pro-Monitor
+(v2)), obwohl derselbe Task-Manager diese Kategorien für andere Prozesse
+korrekt anzeigt. Eigene automatisierte Prüfungen per P/Invoke
+(`GetWindowDpiAwarenessContext`/`AreDpiAwarenessContextsEqual`) lieferten
+zudem in sich widersprüchliche/unzuverlässige Ergebnisse (u.a. ein Testfenster
+eines Wegwerf-Diagnoseprogramms, dessen Titel nachweislich korrekt im Binary
+kodiert war, erschien trotzdem sichtbar nur als einzelnes Zeichen) – ein
+Hinweis auf Eigenheiten dieser Automatisierungsumgebung, nicht notwendigerweise
+auf einen Fehler in AVTail selbst. Der reale Funktionstest (sichtbare Schärfe
+beim Ziehen zwischen zwei Monitoren mit unterschiedlicher DPI) war auf der
+vorhandenen Ein-Monitor-Testmaschine ohnehin nicht durchführbar. Die
+Laufzeit-Fallback-Lösung (siehe oben) wurde deshalb bewusst als zweite,
+unabhängige Absicherung ergänzt, statt sich allein auf das (plausibel
+korrekte, aber nicht abschließend verifizierte) Manifest zu verlassen.
+**Bestätigt nach Einbau des Laufzeit-Fallbacks:** Der Task-Manager zeigt für
+`AVTail.exe` jetzt korrekt "Pro Monitor (v2)" an. Der Laufzeit-Fallback war
+also nicht nur vorsorgliche Doppelung, sondern hat den tatsächlichen
+Unterschied gemacht – das Manifest allein hat auf diesem System nachweislich
+NICHT gereicht, aus einem bis heute ungeklärten Grund (siehe oben: byte-genau
+korrekter, mehrfach verifizierter Manifest-Inhalt). Für AVTail bedeutet das:
+**der Laufzeit-Aufruf ist die tragende Absicherung, das Manifest bleibt
+zusätzlich bestehen** (schadet nicht, hilft ggf. auf Systemen/Startpfaden, bei
+denen aus anderen Gründen kein Fenster-Handle für den Laufzeit-Aufruf-Zeitpunkt
+zur Verfügung steht, und ist ohnehin die von Microsoft dokumentierte Methode
+erster Wahl). **Weiterhin offen:** warum das Manifest allein nicht griff, und
+ein echter Mehr-Monitor-Test mit gemischter DPI, sobald Hardware dafür
+verfügbar ist.
