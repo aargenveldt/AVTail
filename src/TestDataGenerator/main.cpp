@@ -189,6 +189,12 @@ int main() {
     const std::string eol = LineEndingBytes(options.lineEnding);
 
     if (willGenerate) {
+        // {line}'s own ",m" wins for generation; -i/--initallinenumber only
+        // steps in as its substitute when the pattern didn't give one.
+        state.lineNumber = pattern.hasLineStartOverride
+                                ? pattern.lineStartOverride
+                                : (options.hasInitialLineNumber ? options.initialLineNumber : 1);
+
         std::wcout << L"Target size: " << options.targetSizeBytes << L" bytes\n";
         std::wcout << L"Pattern: " << options.pattern << L"\n";
         PrintTimestamped(L"Start of generation...");
@@ -205,6 +211,18 @@ int main() {
     }
 
     if (proceedToAppend) {
+        // -i/--initallinenumber always wins for the append phase's starting
+        // number when given - even overriding a natural continuation from
+        // generation. Otherwise: continue where generation left off (state
+        // .lineNumber already holds that "next number" after the loop
+        // above), or fall back to the pattern's ",m" / the default of 1 when
+        // no generation happened in this run.
+        if (options.hasInitialLineNumber) {
+            state.lineNumber = options.initialLineNumber;
+        } else if (!willGenerate) {
+            state.lineNumber = pattern.hasLineStartOverride ? pattern.lineStartOverride : 1;
+        }
+
         std::wcout << L"Entering append mode. Cycle time: " << options.cycleTime.minMs << L"ms - "
                     << options.cycleTime.maxMs << L"ms. Press any key to stop.\n";
         std::ofstream out(targetPath, std::ios::binary | std::ios::app);

@@ -82,11 +82,17 @@ inside a quoted value is an escaped literal quote):
         Default: "{timestamp} - {llevel} [{thread:5}] - {text:20-200}"
 
         Variables:
-          {line:[[-[0]]n]}       1-based line number (restarts at 1 even when
-                                 appending). n = minimum field width, left-
-                                 aligned by default, '-' = right-aligned,
-                                 '0' (only with '-') = zero-padded. Default:
-                                 as-is (no padding).
+          {line:[[-[0]]n][,m]}   Line number, counting up from 1 by default
+                                 (also on a fresh append run - see also
+                                 -i/--initallinenumber). n = minimum field
+                                 width, left-aligned by default, '-' =
+                                 right-aligned, '0' (only with '-') =
+                                 zero-padded; default is as-is (no padding).
+                                 A negative number's '-' sign counts toward
+                                 the width like a digit. ",m" sets the first
+                                 line's number (may be negative); the comma
+                                 is required even without n, e.g. "{line:,5}"
+                                 to start at 5 with default width.
           {date:[<fmt>]}         Local date. Default format "yyyy-MM-dd".
           {udate:[<fmt>]}        Same as {date}, but UTC.
           {time:[<fmt>]}         Local time. Default format "HH:mm:ss.fff".
@@ -154,6 +160,17 @@ inside a quoted value is an escaped literal quote):
 
   -l, --lineend <LF|CR|CRLF>
         Line ending used for generated/appended lines. Default: CRLF.
+
+  -i, --initallinenumber <n>
+        Starting value for {line} (may be negative). If the pattern's own
+        {line} ",m" is absent and a file is generated, this is used for
+        generation too; if ",m" is present, generation uses ",m" and this
+        value applies only to the append phase's numbering (also when no
+        generation happens and the program appends directly to an existing
+        file). When a generated file is then appended to in the same run,
+        the line number normally continues from where generation left off -
+        unless this option is given, in which case appending restarts at
+        this value. Default: 1.
 
   -h, -?, --help
         Show this help and exit.

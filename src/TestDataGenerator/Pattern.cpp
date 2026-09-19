@@ -33,6 +33,14 @@ unsigned long ParseUInt(const std::wstring& s, const char* what) {
     return std::wcstoul(s.c_str(), nullptr, 10);
 }
 
+long long ParseSignedInt(const std::wstring& s, const char* what) {
+    const bool negative = !s.empty() && s[0] == L'-';
+    if (!IsAllDigits(negative ? s.substr(1) : s)) {
+        throw PatternError(std::string("invalid ") + what + ": expected an integer");
+    }
+    return std::wcstoll(s.c_str(), nullptr, 10);
+}
+
 NumberFormat ParseNumberFormat(const std::wstring& spec) {
     NumberFormat fmt;
     if (spec.empty()) {
@@ -151,7 +159,16 @@ Segment CompileVariable(const std::wstring& body) {
 
     if (identifier == L"line") {
         seg.kind = VariableKind::Line;
-        seg.numberFormat = ParseNumberFormat(format);
+        // format is "[[-[0]]n][,m]" - the ",m" start-value override must keep
+        // its leading comma even with n omitted, so it can't be confused with
+        // n itself; split it off before parsing the width part as before.
+        const size_t comma = format.find(L',');
+        const std::wstring widthPart = (comma == std::wstring::npos) ? format : format.substr(0, comma);
+        seg.numberFormat = ParseNumberFormat(widthPart);
+        if (comma != std::wstring::npos) {
+            seg.lineHasStartOverride = true;
+            seg.lineStartValue = ParseSignedInt(format.substr(comma + 1), "line start value");
+        }
     } else if (identifier == L"date") {
         seg.kind = VariableKind::Date;
         seg.dateTimeFormat = hasColon ? format : L"yyyy-MM-dd";
@@ -208,13 +225,24 @@ int PickLevelIndex(const LevelWeights& weights, std::mt19937_64& rng) {
     return 5;
 }
 
-std::string FormatNumber(unsigned long long value, const NumberFormat& fmt) {
-    std::string digits = std::to_string(value);
+// `value` is signed so a negative {line} number renders with a leading '-',
+// counted as one of the "digits" toward the minimum width, as specified.
+std::string FormatNumber(long long value, const NumberFormat& fmt) {
+    const bool negative = value < 0;
+    const std::string sign = negative ? "-" : "";
+    const std::string absDigits = negative ? std::to_string(-value) : std::to_string(value);
+    const std::string digits = sign + absDigits;
+
     if (!fmt.hasSpec || static_cast<int>(digits.size()) >= fmt.width) {
         return digits;
     }
     const int padCount = fmt.width - static_cast<int>(digits.size());
-    const std::string pad(static_cast<size_t>(padCount), fmt.zeroPad ? '0' : ' ');
+    if (fmt.zeroPad) {
+        // Zeros go between the sign and the digits (e.g. -0003), not before
+        // the sign, matching printf's "%05d" convention.
+        return sign + std::string(static_cast<size_t>(padCount), '0') + absDigits;
+    }
+    const std::string pad(static_cast<size_t>(padCount), ' ');
     return fmt.rightAlign ? (pad + digits) : (digits + pad);
 }
 
@@ -268,9 +296,18 @@ CompiledPattern CompilePattern(const std::wstring& pattern) {
     flushLiteral();
 
     for (size_t idx = 0; idx < result.segments.size(); ++idx) {
-        if (!result.segments[idx].isLiteral && result.segments[idx].kind == VariableKind::Text) {
+        const Segment& seg = result.segments[idx];
+        if (seg.isLiteral) {
+            continue;
+        }
+        if (seg.kind == VariableKind::Text) {
             result.hasTextSegment = true;
             result.lastTextSegmentIndex = idx;
+        } else if (seg.kind == VariableKind::Line && seg.lineHasStartOverride && !result.hasLineStartOverride) {
+            // If several {line} occurrences give conflicting ",m" values, the
+            // first one found wins - patterns are expected to have just one.
+            result.hasLineStartOverride = true;
+            result.lineStartOverride = seg.lineStartValue;
         }
     }
     return result;
@@ -317,7 +354,7 @@ RenderedLine RenderLineSkeleton(const CompiledPattern& pattern, GenerationState&
         case VariableKind::Thread: {
             std::uniform_int_distribution<size_t> pick(0, seg.threadPool.size() - 1);
             const int value = seg.threadPool[pick(state.rng)];
-            line.pieces.push_back(FormatNumber(static_cast<unsigned long long>(value), seg.threadFormat.numberFormat));
+            line.pieces.push_back(FormatNumber(static_cast<long long>(value), seg.threadFormat.numberFormat));
             break;
         }
         case VariableKind::Level:

@@ -22,6 +22,8 @@ struct Options {
     bool append = false;
     CycleTimeRange cycleTime;
     LineEnding lineEnding = LineEnding::CRLF;
+    bool hasInitialLineNumber = false;
+    long long initialLineNumber = 1; // -i/--initallinenumber
     bool help = false;
 };
 

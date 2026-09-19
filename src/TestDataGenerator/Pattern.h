@@ -57,6 +57,8 @@ struct Segment {
 
     VariableKind kind = VariableKind::Text;
     NumberFormat numberFormat;   // Line
+    bool lineHasStartOverride = false; // Line: true if the pattern gave a ",m" start value
+    long long lineStartValue = 1;      // Line: the ",m" value, if given
     std::wstring dateTimeFormat; // Date/UDate/Time/UTime/Timestamp/UTimestamp
     ThreadFormat threadFormat;   // Thread
     std::vector<int> threadPool; // Thread: filled by InitializeThreadPools, size == poolSize
@@ -68,6 +70,8 @@ struct CompiledPattern {
     std::vector<Segment> segments;
     bool hasTextSegment = false;
     size_t lastTextSegmentIndex = 0; // valid only if hasTextSegment
+    bool hasLineStartOverride = false; // true if a {line} segment gave a ",m" start value
+    long long lineStartOverride = 1;   // that segment's ",m" value (first one, if several)
 };
 
 // Parses a --pattern string into a CompiledPattern. Throws PatternError on
@@ -79,8 +83,10 @@ CompiledPattern CompilePattern(const std::wstring& pattern);
 void InitializeThreadPools(CompiledPattern& pattern, std::mt19937_64& rng);
 
 // Runtime state carried across lines of a single generation/append run.
+// lineNumber is signed since {line}'s ",m" start value (and -i/
+// --initallinenumber) may be negative.
 struct GenerationState {
-    uint64_t lineNumber = 1;
+    long long lineNumber = 1;
     std::mt19937_64 rng;
 };
 

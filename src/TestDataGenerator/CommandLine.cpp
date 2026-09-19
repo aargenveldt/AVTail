@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cwctype>
 #include <vector>
@@ -12,7 +13,7 @@ namespace tdg {
 
 namespace {
 
-enum class ParamKind { Pattern, Overwrite, Force, Size, Append, CycleTime, LineEnd, Help, Unknown };
+enum class ParamKind { Pattern, Overwrite, Force, Size, Append, CycleTime, LineEnd, InitialLineNumber, Help, Unknown };
 
 ParamKind IdentifyShort(wchar_t c) {
     switch (c) {
@@ -23,6 +24,7 @@ ParamKind IdentifyShort(wchar_t c) {
     case L'a': return ParamKind::Append;
     case L'c': return ParamKind::CycleTime;
     case L'l': return ParamKind::LineEnd;
+    case L'i': return ParamKind::InitialLineNumber;
     case L'h':
     case L'?': return ParamKind::Help;
     default: return ParamKind::Unknown;
@@ -37,6 +39,7 @@ ParamKind IdentifyLong(const std::wstring& word) {
     if (word == L"append") return ParamKind::Append;
     if (word == L"cycletime") return ParamKind::CycleTime;
     if (word == L"lineend") return ParamKind::LineEnd;
+    if (word == L"initallinenumber") return ParamKind::InitialLineNumber;
     if (word == L"help") return ParamKind::Help;
     return ParamKind::Unknown;
 }
@@ -120,6 +123,15 @@ size_t SkipProgramName(const std::wstring& s) {
         }
     }
     return pos;
+}
+
+long long ParseSignedInt(const std::wstring& text, const char* what) {
+    const bool negative = !text.empty() && text[0] == L'-';
+    const std::wstring digits = negative ? text.substr(1) : text;
+    if (digits.empty() || !std::all_of(digits.begin(), digits.end(), [](wchar_t c) { return iswdigit(c) != 0; })) {
+        throw CommandLineError(std::string("invalid ") + what + " '" + WideToAnsi(text) + "': expected an integer");
+    }
+    return std::wcstoll(text.c_str(), nullptr, 10);
 }
 
 uint64_t ParseSize(const std::wstring& text) {
@@ -338,6 +350,10 @@ ParseResult ParseCommandLine() {
         case ParamKind::Size: options.targetSizeBytes = ParseSize(value); break;
         case ParamKind::CycleTime: options.cycleTime = ParseCycleTime(value); break;
         case ParamKind::LineEnd: options.lineEnding = ParseLineEnding(value); break;
+        case ParamKind::InitialLineNumber:
+            options.hasInitialLineNumber = true;
+            options.initialLineNumber = ParseSignedInt(value, "--initallinenumber value");
+            break;
         default: break;
         }
     }
