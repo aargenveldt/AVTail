@@ -17,6 +17,7 @@ struct Options {
     std::wstring filePath;
     std::wstring pattern = L"{timestamp} - {llevel} [{thread:5}] - {text:20-200}";
     bool overwrite = false;
+    bool force = false; // skip the overwrite confirmation prompt, assuming "yes"
     uint64_t targetSizeBytes = 1024ull * 1024ull; // 1.0 MiB, see --size
     bool append = false;
     CycleTimeRange cycleTime;

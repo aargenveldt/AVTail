@@ -163,7 +163,7 @@ int main() {
         willGenerate = true;
         proceedToAppend = options.append;
     } else if (options.overwrite) {
-        if (PromptOverwrite(options.filePath)) {
+        if (options.force || PromptOverwrite(options.filePath)) {
             std::wcout << L"File exists; it will be deleted and regenerated.\n";
             willGenerate = true;
             proceedToAppend = options.append;

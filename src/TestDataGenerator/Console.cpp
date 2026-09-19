@@ -125,6 +125,11 @@ inside a quoted value is an escaped literal quote):
         console and, if confirmed, delete and regenerate it. Default: an
         existing file is never overwritten.
 
+  -f, --force
+        Together with -o/--overwrite, skip the confirmation prompt and
+        proceed as if the user had confirmed it. Has no effect without
+        -o/--overwrite.
+
   -s, --size <bytes>
         Target size of a newly generated file, in bytes, or with a KB/MB/GB
         suffix (KiB/MiB/GiB, i.e. multiples of 1024). Fractional values are

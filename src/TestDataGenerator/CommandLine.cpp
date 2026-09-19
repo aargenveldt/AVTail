@@ -12,12 +12,13 @@ namespace tdg {
 
 namespace {
 
-enum class ParamKind { Pattern, Overwrite, Size, Append, CycleTime, LineEnd, Help, Unknown };
+enum class ParamKind { Pattern, Overwrite, Force, Size, Append, CycleTime, LineEnd, Help, Unknown };
 
 ParamKind IdentifyShort(wchar_t c) {
     switch (c) {
     case L'p': return ParamKind::Pattern;
     case L'o': return ParamKind::Overwrite;
+    case L'f': return ParamKind::Force;
     case L's': return ParamKind::Size;
     case L'a': return ParamKind::Append;
     case L'c': return ParamKind::CycleTime;
@@ -31,6 +32,7 @@ ParamKind IdentifyShort(wchar_t c) {
 ParamKind IdentifyLong(const std::wstring& word) {
     if (word == L"pattern") return ParamKind::Pattern;
     if (word == L"overwrite") return ParamKind::Overwrite;
+    if (word == L"force") return ParamKind::Force;
     if (word == L"size") return ParamKind::Size;
     if (word == L"append") return ParamKind::Append;
     if (word == L"cycletime") return ParamKind::CycleTime;
@@ -40,7 +42,8 @@ ParamKind IdentifyLong(const std::wstring& word) {
 }
 
 bool IsSwitch(ParamKind kind) {
-    return kind == ParamKind::Overwrite || kind == ParamKind::Append || kind == ParamKind::Help;
+    return kind == ParamKind::Overwrite || kind == ParamKind::Force || kind == ParamKind::Append ||
+           kind == ParamKind::Help;
 }
 
 std::wstring ToUpper(const std::wstring& s) {
@@ -312,6 +315,7 @@ ParseResult ParseCommandLine() {
             }
             switch (kind) {
             case ParamKind::Overwrite: options.overwrite = true; break;
+            case ParamKind::Force: options.force = true; break;
             case ParamKind::Append: options.append = true; break;
             default: break;
             }
