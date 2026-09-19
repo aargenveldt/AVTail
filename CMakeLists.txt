@@ -17,6 +17,12 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(AVTAIL_MIN_WINDOWS_VERSION "0x0A00" CACHE STRING
     "_WIN32_WINNT/WINVER value: gates which Win32 APIs are visible at compile time")
 
+# Without this, add_subdirectory() mirrors each target's source path under
+# the build tree (e.g. build/<preset>/src/AVTail/AVTail.exe) - put every
+# executable in one place instead, matching a conventional bin/ layout.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+set(CMAKE_PDB_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
 find_package(pcre2 CONFIG REQUIRED)
 
 # Each target lives in its own src/<Target>/ directory (with its own

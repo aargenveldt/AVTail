@@ -4,8 +4,10 @@
   "configurePresets": [
     {
       "name": "default",
+      "displayName": "x64 (Debug)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
+      "architecture": { "value": "x64", "strategy": "external" },
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
         "VCPKG_TARGET_TRIPLET": "x64-windows-static",
@@ -14,6 +16,7 @@
     },
     {
       "name": "release",
+      "displayName": "x64 (Release)",
       "inherits": "default",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
@@ -21,7 +24,7 @@
     },
     {
       "name": "x86-win7",
-      "displayName": "x86 (Windows 7 target)",
+      "displayName": "x86 (Windows 7 target, Debug)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "architecture": { "value": "x86", "strategy": "external" },
@@ -34,6 +37,7 @@
     },
     {
       "name": "x86-win7-release",
+      "displayName": "x86 (Windows 7 target, Release)",
       "inherits": "x86-win7",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
