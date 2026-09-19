@@ -33,6 +33,8 @@ add_executable(AVTail WIN32
     src/TextDecoder.cpp
     src/FileViewManager.h
     src/FileViewManager.cpp
+    src/TextViewControl.h
+    src/TextViewControl.cpp
     src/SmokeTests.h
     src/SmokeTests.cpp
     resources/AVTail.rc

@@ -3,14 +3,41 @@
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
 
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "SmokeTests.h"
+#include "TextViewControl.h"
 
 namespace {
 
 constexpr wchar_t kWindowClassName[] = L"AVTailMainWindow";
+
+// Phase-1 demo state (docs/Decisions.md #13): TextViewControl is
+// deliberately not yet wired to FileWatchHandler/FileViewManager, so main.cpp
+// feeds it a static demo buffer plus a timer that appends a line once a
+// second - just enough to exercise both scrollbars and the auto-scroll
+// ("follow the tail") behavior without a real watched file yet.
+std::unique_ptr<avtail::TextViewControl> g_textView;
+constexpr UINT_PTR kDemoAppendTimerId = 1;
+int g_demoLineCounter = 0;
+
+std::vector<std::wstring> GenerateDemoLines(int count) {
+    std::vector<std::wstring> lines;
+    lines.reserve(count);
+    for (int i = 0; i < count; ++i) {
+        if (i % 10 == 9) {
+            // Every 10th line is deliberately much wider than any window
+            // size, so the horizontal scrollbar has something to show.
+            lines.push_back(L"Zeile " + std::to_wstring(i) + L": " + std::wstring(200, L'#') +
+                             L" (lange Testzeile)");
+        } else {
+            lines.push_back(L"Zeile " + std::to_wstring(i) + L": normale Textzeile zur Demonstration");
+        }
+    }
+    return lines;
+}
 
 // DPI_AWARENESS_CONTEXT and its PerMonitorV2 value only exist in the Windows
 // SDK headers when _WIN32_WINNT targets Windows 10 1607+; the x86 build
@@ -120,7 +147,23 @@ void CheckLoggingSmokeTest() {
 
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
+        case WM_SIZE:
+            if (g_textView && g_textView->Handle()) {
+                SetWindowPos(g_textView->Handle(), nullptr, 0, 0, LOWORD(lParam), HIWORD(lParam),
+                             SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            return 0;
+        case WM_TIMER:
+            if (wParam == kDemoAppendTimerId && g_textView) {
+                std::vector<std::wstring> appended;
+                appended.push_back(L"Zeile " + std::to_wstring(g_demoLineCounter++) +
+                                    L": live angehaengte Demo-Zeile (Auto-Modus-Test)");
+                g_textView->AppendLines(std::move(appended));
+            }
+            return 0;
         case WM_DESTROY:
+            KillTimer(hwnd, kDemoAppendTimerId);
+            g_textView.reset();
             PostQuitMessage(0);
             return 0;
         case WM_DPICHANGED: {
@@ -176,6 +219,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     if (!hwnd) {
         return 0;
     }
+
+    RECT clientRect{};
+    GetClientRect(hwnd, &clientRect);
+    g_textView = std::make_unique<avtail::TextViewControl>();
+    g_textView->Create(hwnd, hInstance, /*id=*/1, 0, 0, clientRect.right - clientRect.left,
+                        clientRect.bottom - clientRect.top);
+    g_demoLineCounter = 300;
+    g_textView->SetLines(GenerateDemoLines(g_demoLineCounter));
+    SetTimer(hwnd, kDemoAppendTimerId, 1000, nullptr);
 
     ShowWindow(hwnd, nCmdShow);
     UpdateWindow(hwnd);

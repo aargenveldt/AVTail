@@ -710,3 +710,162 @@ BOM). Gebaut und getestet für beide Zielarchitekturen (Abschnitt 7).
   eine GUI-Schicht gibt, die es konsumiert.
 - Rotation-Folgen-Policy (siehe Abschnitt 6) ist entschieden, aber die
   Tab-UI für die "bei der alten Datei bleiben"-Ausnahme fehlt noch.
+
+## 13. Anzeige-Ebene: `TextViewControl` – erste Minimalimplementierung
+
+**Entscheidung:** `avtail::TextViewControl` (`src/TextViewControl.h/.cpp`)
+ist AVTails eigenes, owner-drawn Text-Anzeige-Control (Abschnitt 1 begründet
+schon, warum kein RichEdit/ListView) – ein gewöhnliches Win32-Kindfenster
+einer eigenen Fensterklasse (`AVTailTextView`), kein WTL/ATL. Bewusst
+zunächst nur die für "rudimentäre Textausgabe" nötige Teilmenge der vollen
+Feature-Spezifikation (siehe "Noch offen" unten):
+
+- Reine Textanzeige ohne Zeilenumbruch; horizontaler und vertikaler
+  Rollbalken sind die **nativen** Win32-Rollbalken des Kindfensters
+  (`WS_HSCROLL`/`WS_VSCROLL` + `SetScrollInfo`/`WM_HSCROLL`/`WM_VSCROLL`),
+  keine selbstgezeichneten. Das liefert "kein Rollbalken, wenn der Inhalt
+  ohnehin passt" und "Anfasser schrumpft, aber nie unter eine
+  Mindestgröße" automatisch durch Windows selbst (`SetScrollInfo` blendet
+  einen Balken von sich aus aus, wenn `nMax - nPage + 1 <= nMin` und
+  `SIF_DISABLENOSCROLL` nicht gesetzt ist) – kein eigener Code nötig, um
+  genau dieses vom Feature-Wunsch geforderte Verhalten nachzubilden.
+- Tastaturnavigation wie spezifiziert: Hoch/Runter (zeilenweise), Bild
+  Hoch/Runter (seitenweise, eine Zeile Überlappung), Strg+Pos1/Ende (Anfang/
+  Ende des Puffers), Links/Rechts (horizontal um eine Zeichenbreite), Pos1/
+  Ende ohne Zusatztaste (horizontal ganz links/rechts). Zusätzlich, über die
+  Spezifikation hinaus: Mausrad (vertikal, `SPI_GETWHEELSCROLLLINES` Zeilen
+  pro Rastung) – naheliegende Ergänzung für ein Scroll-Control, die nichts
+  kostet.
+- Auto-/Manuell-Modus: `IsAutoScroll()`/`SetAutoScroll()`. Die beiden in der
+  Spezifikation genannten **Standard-Policies** sind fest einprogrammiert
+  (`ScrollVerticalTo()`): Scrollen weg vom Ende verlässt den Automodus,
+  Erreichen des Endes (gleich auf welchem Weg) aktiviert ihn wieder. Die
+  jeweilige *nicht-Standard*-Alternative ("Automodus nur manuell" /
+  "Automodus halten") ist nicht umgesetzt, da das eine Konfigurationsebene
+  voraussetzt, die es noch nicht gibt (siehe "Noch offen").
+- Schrift/Farben: fest verdrahtete Standardwerte aus der Spezifikation –
+  Cascadia Mono, sonst Consolas, sonst Courier New (Verfügbarkeit per
+  `EnumFontFamiliesExW`-Sondierung geprüft, längste-zuerst-Problem gibt es
+  hier nicht, da es um Namens- statt Präfix-Vergleiche geht), sonst
+  `FIXED_PITCH|FF_MODERN` ohne festen Namen (überlässt Windows selbst die
+  Wahl einer dann beliebigen Monospace-Schrift). 10 Punkt, schwarz auf
+  weiß. Keine Benutzer-Konfiguration in dieser Phase.
+- Eigenes Doppelpuffern (Speicher-`HDC`+Bitmap, neu erzeugt bei
+  Größenänderung, per `BitBlt` in `WM_PAINT` geblittet) statt der
+  Standard-Fensterhintergrundfarbe – `WM_ERASEBKGND` wird unterdrückt
+  (Rückgabe 1, kein Aufruf von `DefWindowProc`), da `WM_PAINT` ohnehin jedes
+  Pixel selbst neu zeichnet (`ExtTextOutW` mit `ETO_OPAQUE` pro Zeile plus
+  ein abschließendes Auffüllen des Rests unterhalb der letzten Zeile).
+  Vermeidet Flackern ohne die Komplexität eines Renderers, der nur
+  geänderte Bereiche neu zeichnet.
+
+**Bewusste Vereinfachung für diese Phase – Datenquelle und
+Rollbalken-Modell:** Auf ausdrücklichen Wunsch des Projektverantwortlichen
+(zwei gezielte Rückfragen vor der Umsetzung, siehe unten) ist
+`TextViewControl` in dieser Phase **vollständig entkoppelt** von
+`FileWatchHandler`/`FileViewManager` – es kennt weder Datei noch Kodierung,
+sondern nimmt Zeilen ausschließlich über `SetLines()` (kompletter Ersatz,
+wie ein frisch geöffneter Datei-/Anzeigewechsel – springt an dessen Ende
+und folgt ab dort, siehe unten) und `AppendLines()` (Zuwachs, genau die
+Form, die ein künftiges `FileViewManager::LineChangeEvent::newLines`
+liefern wird) entgegen und hält seinen **gesamten** Inhalt im Speicher. Der
+vertikale Rollbalken bezieht sich entsprechend auf die Zeilenanzahl des
+geladenen Puffers, nicht auf eine Dateigröße, von der nur ein Fenster im
+Speicher ist – das spezifizierte Verhalten ("Rollbalken orientiert sich an
+Dateigröße, nicht am Ladefenster") ist erst mit der echten
+FileViewManager-Anbindung sinnvoll umsetzbar (dafür gibt es dort bereits
+die Bausteine: `RequestDisplayWindow()`/`DisplayLines()`) und wird dann
+nachgezogen, statt jetzt auf einem synthetischen Demo-Puffer vorgezogen zu
+werden.
+
+**Warum "an das Dateiende springen und folgen" der Standard von
+`SetLines()` ist, statt am Anfang zu beginnen:** AVTail ist ein
+Tail-Werkzeug – das Verhalten von `tail -f` (Datei öffnen heißt: an ihr
+Ende springen und ihr folgen) ist die naheliegendere Grunderwartung als die
+eines allgemeinen Text-Betrachters, der am Anfang beginnt. `SetLines()`
+setzt deshalb `autoScroll_` implizit (über denselben Mechanismus wie jedes
+andere Erreichen des Endes) statt am Anfang zu positionieren.
+
+**main.cpp-Demo:** Da es noch keine echte Dateianbindung gibt, erzeugt
+`main.cpp` einen synthetischen Demo-Puffer (300 Zeilen, jede zehnte davon
+absichtlich sehr breit, um den horizontalen Rollbalken zu zeigen) und
+hängt per `SetTimer` einmal pro Sekunde eine weitere Zeile an – einzig, um
+das Auto-Modus-Verhalten (Folgen, Verlassen bei manuellem Scrollen,
+Wiedereintritt bei Strg+Ende) ohne echte Datei sichtbar zu machen. Entfällt
+vollständig, sobald `FileViewManager` angebunden ist.
+
+**Verworfene Alternative – eigene (owner-drawn) Rollbalken statt der
+nativen:** Wäre nötig gewesen, wenn schon jetzt Zusatzinformation *auf* den
+Rollbalken selbst dargestellt werden sollte (z.B. Fundstellen-Marker als
+Minimap-artige Striche im Rollbalken-Track). Die Spezifikation sieht
+Status-Symbole aber explizit in einem separaten, schmalen Rand **links**
+neben dem Text vor (siehe "Noch offen" unten), nicht im Rollbalken selbst
+– native Rollbalken sind deshalb (mindestens vorerst) ausreichend und
+sparen die Mindestgrößen-/Hover-/Drag-Logik, die native Balken kostenlos
+mitbringen.
+
+**Umsetzungsstand:** Implementiert (`SetLines`/`AppendLines`/
+`IsAutoScroll`/`SetAutoScroll`, Rendering, beide Rollbalken, Tastatur- und
+Mausrad-Navigation, Schrift-Fallback-Kette, Doppelpufferung) und manuell
+per Screenshot-gestütztem End-to-End-Test verifiziert: Rendering inkl.
+langer Zeilen, automatisches Folgen neuer (per Timer angehängter) Zeilen,
+Verlassen des Automodus durch manuelles Hoch-Scrollen bei gleichzeitig
+weiter wachsendem Puffer (Anzeige bleibt stehen), Wiedereintritt in den
+Automodus per Strg+Ende, horizontales Scrollen inkl. des spezifizierten
+Sonderfalls "nach rechts positioniert, aktuelle Zeile ist kürzer → nichts
+sichtbar", sowie Fenstergrößenänderung zur Laufzeit. Kein automatisierter
+Test (siehe "Noch offen") – anders als bei jeder bisherigen Schicht
+(Abschnitte 6/10/11/12), da die öffentliche Schnittstelle an ein echtes
+`HWND` gebunden ist (z.B. für Textmessung per `GetDC`) und es dafür anders
+als bei den reinen Logikschichten darunter noch keine testfreundliche,
+von Windows-Fensterhandles unabhängige Aufteilung gibt.
+
+**Noch offen (spätere, eigenständige Schritte):**
+- **Anbindung an `FileWatchHandler`/`FileViewManager`:** der mit Abstand
+  wichtigste offene Punkt – echte Datei statt Demo-Puffer, inklusive
+  Marshalling von `FileViewManager`s Hintergrund-Thread-Callback auf den
+  UI-Thread (`PostMessage` + Nachrichtenparameter, da `TextViewControl`
+  selbst nicht threadsicher ist – gleiche Erwartungshaltung wie bei
+  `FileWindow`/`FileWatchHandler`, Abschnitte 6/11).
+- **Datei-größen-orientiertes (statt zeilenanzahl-orientiertes) vertikales
+  Scrollen** für Dateien, die nicht mehr komplett in den Speicher passen –
+  siehe "Bewusste Vereinfachung" oben. Baut auf
+  `FileWatchHandler::RequestDisplayWindow()`/`FileViewManager::DisplayLines()`
+  auf.
+- **Tab-Leiste** für mehrere gleichzeitig angezeigte Dateien/Sichten
+  (`TextViewControl` selbst zeigt genau eine Sicht; die Tab-Verwaltung ist
+  eine Ebene darüber) – wird auch für die in Abschnitt 6/11 bereits
+  entschiedene "bei der alten Datei nach Rotation bleiben"-Ausnahme
+  gebraucht.
+- **Die beiden Nicht-Standard-Policy-Optionen** ("Automodus nur manuell"
+  statt automatischem Wiedereintritt am Dateiende; "Automodus halten"
+  statt automatischem Verlassen bei manuellem Hoch-Scrollen) – setzt eine
+  noch nicht existierende Konfigurationsebene voraus.
+- **Benutzer-konfigurierbare Schrift/Schriftgröße/Vorder-/Hintergrundfarbe**
+  – aktuell feste Standardwerte, siehe oben.
+- **Fundstellen-/Muster-basiertes Einfärben/Hervorheben** einzelner Zeilen
+  oder Zeilenteile (Such-Feature, baut auf den in Abschnitt 12 bereits
+  zurückgestellten Streaming-Suchoperationen auf, plus dem dort ebenfalls
+  zurückgestellten Byte→UTF16-Offset-Mapping für Fundstellen).
+- **Textmarkierung/Zwischenablage** über ggf. mehrere Anzeigepuffer hinweg,
+  invertierte Darstellung der Markierung.
+- **Status-Symbol-Rand** links neben dem Text (z.B. Suchtreffer-Marker) –
+  laut Spezifikation nicht zwingend Teil dieses Controls, kann auch ein
+  eigenständiges, angedocktes Control sein; in letzterem Fall braucht es
+  einen Synchronisationsmechanismus fürs gemeinsame Scrollen mit
+  `TextViewControl`.
+- **Spaltenorientierte Anzeige** (z.B. extrahierte Zeitstempel-Spalte,
+  ein-/ausblendbare Spalten, einspaltiger Text als Sonderfall ohne
+  Spaltentrennung).
+- **Zeichenweise Auswahl innerhalb einer einzelnen angewählten Zeile**
+  (Cursor und/oder Maus), Übernahme in die Zwischenablage.
+- **DPI-Wechsel zur Laufzeit (`WM_DPICHANGED`):** `main.cpp` positioniert
+  bislang nur das Fensterrechteck neu (Abschnitt 9) – eine Neuberechnung
+  von Schriftgröße/Zeilenhöhe/Zeichenbreite für `TextViewControl` bei
+  einem Monitorwechsel mit anderer DPI fehlt noch (jetzt, da das Control
+  existiert, konkret umsetzbar).
+- **Automatisierte Tests:** die reine Scroll-/Moduswechsel-Arithmetik
+  (`ScrollVerticalTo`/`MaxTopLine`/etc.) müsste dafür von der
+  `HWND`-Abhängigkeit (Textmessung, Neuzeichnen) entkoppelt werden – anders
+  als bei den Schichten in Abschnitt 6/10/11/12 bislang nicht in einer
+  eigenständigen, von Windows-Fensterhandles unabhängigen Form vorhanden.
