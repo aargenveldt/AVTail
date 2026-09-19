@@ -94,6 +94,11 @@ Encoding FileViewManager::CurrentEncoding() const {
     return displayConfig_.encoding;
 }
 
+DecoderConfig FileViewManager::CurrentDecoderConfig() const {
+    std::lock_guard<std::mutex> lock(displayConfigMutex_);
+    return displayConfig_;
+}
+
 void FileViewManager::OnFileChangeEvent(const FileChangeEvent& event) {
     // Applied first, on this (the background) thread, so a client-triggered
     // encoding change and the "real" event below never race with each

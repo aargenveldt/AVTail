@@ -120,6 +120,12 @@ public:
     // Thread-safe snapshot of the encoding currently in effect.
     Encoding CurrentEncoding() const;
 
+    // Thread-safe snapshot of the full decoder configuration currently in
+    // effect - what a client needs to turn a LineChangeEvent's TextLine
+    // entries into displayable text via DecodeLineText(), without having to
+    // track encoding changes (SetEncodingOverride()/SetEncodingAuto()) itself.
+    DecoderConfig CurrentDecoderConfig() const;
+
 private:
     struct PendingEncodingChange {
         EncodingConfig config;

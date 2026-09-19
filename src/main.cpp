@@ -1,5 +1,7 @@
 #include <windows.h>
 
+#include <shellapi.h>
+
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
 
@@ -7,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "FileViewManager.h"
 #include "SmokeTests.h"
 #include "TextViewControl.h"
 
@@ -14,29 +17,55 @@ namespace {
 
 constexpr wchar_t kWindowClassName[] = L"AVTailMainWindow";
 
-// Phase-1 demo state (docs/Decisions.md #13): TextViewControl is
-// deliberately not yet wired to FileWatchHandler/FileViewManager, so main.cpp
-// feeds it a static demo buffer plus a timer that appends a line once a
-// second - just enough to exercise both scrollbars and the auto-scroll
-// ("follow the tail") behavior without a real watched file yet.
+// Real file connection (docs/Decisions.md #13 "Noch offen" ->
+// "Anbindung an FileWatchHandler/FileViewManager"). FileViewManager's
+// line-change callback fires on its own background thread (see its class
+// comment / FileWatchHandler's, section 11); TextViewControl is not
+// thread-safe, so the callback only ever heap-allocates a copy of the event
+// and PostMessage()s it over - all actual decoding and TextViewControl
+// access happens back on the UI thread in WindowProc.
 std::unique_ptr<avtail::TextViewControl> g_textView;
-constexpr UINT_PTR kDemoAppendTimerId = 1;
-int g_demoLineCounter = 0;
+std::unique_ptr<avtail::FileViewManager> g_fileViewManager;
+constexpr UINT kLineChangeMessage = WM_APP + 1;
 
-std::vector<std::wstring> GenerateDemoLines(int count) {
-    std::vector<std::wstring> lines;
-    lines.reserve(count);
-    for (int i = 0; i < count; ++i) {
-        if (i % 10 == 9) {
-            // Every 10th line is deliberately much wider than any window
-            // size, so the horizontal scrollbar has something to show.
-            lines.push_back(L"Zeile " + std::to_wstring(i) + L": " + std::wstring(200, L'#') +
-                             L" (lange Testzeile)");
-        } else {
-            lines.push_back(L"Zeile " + std::to_wstring(i) + L": normale Textzeile zur Demonstration");
-        }
+// Only the first command-line argument is used - a target file path.
+// CommandLineToArgvW (rather than wWinMain's own pCmdLine) is used so a path
+// containing spaces, passed quoted, is split correctly.
+std::wstring GetTargetPathFromCommandLine() {
+    int argc = 0;
+    wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv) {
+        return {};
     }
-    return lines;
+    std::wstring path = argc > 1 ? argv[1] : std::wstring();
+    LocalFree(argv);
+    return path;
+}
+
+// Decodes a LineChangeEvent's raw TextLine entries to displayable text under
+// the encoding currently in effect (CurrentDecoderConfig() already accounts
+// for any runtime SetEncodingOverride()/SetEncodingAuto() and for
+// Rotated/TruncatedInPlace re-detection - see FileViewManager.h).
+std::vector<std::wstring> DecodeLines(const std::vector<avtail::TextLine>& lines) {
+    const avtail::DecoderConfig config = g_fileViewManager->CurrentDecoderConfig();
+    std::vector<std::wstring> decoded;
+    decoded.reserve(lines.size());
+    for (const avtail::TextLine& line : lines) {
+        decoded.push_back(avtail::DecodeLineText(line, config));
+    }
+    return decoded;
+}
+
+// Drains and discards any WM_APP_LINE_CHANGE messages still sitting in the
+// queue (posted before FileViewManager::Stop() returned, but not yet
+// dispatched), freeing their heap-allocated payload - otherwise they would
+// either leak or, worse, be delivered after g_textView/g_fileViewManager
+// have already been torn down.
+void DiscardPendingLineChangeMessages(HWND hwnd) {
+    MSG msg{};
+    while (PeekMessageW(&msg, hwnd, kLineChangeMessage, kLineChangeMessage, PM_REMOVE)) {
+        delete reinterpret_cast<avtail::LineChangeEvent*>(msg.lParam);
+    }
 }
 
 // DPI_AWARENESS_CONTEXT and its PerMonitorV2 value only exist in the Windows
@@ -153,16 +182,46 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                              SWP_NOZORDER | SWP_NOACTIVATE);
             }
             return 0;
-        case WM_TIMER:
-            if (wParam == kDemoAppendTimerId && g_textView) {
-                std::vector<std::wstring> appended;
-                appended.push_back(L"Zeile " + std::to_wstring(g_demoLineCounter++) +
-                                    L": live angehaengte Demo-Zeile (Auto-Modus-Test)");
-                g_textView->AppendLines(std::move(appended));
+        case kLineChangeMessage: {
+            // Takes ownership of the heap-allocated event the background
+            // thread posted (see the SetLineChangeCallback() lambda in
+            // wWinMain).
+            std::unique_ptr<avtail::LineChangeEvent> event(
+                reinterpret_cast<avtail::LineChangeEvent*>(lParam));
+            if (!g_textView) {
+                return 0;
+            }
+            switch (event->kind) {
+                case avtail::FileChangeKind::Loaded:
+                case avtail::FileChangeKind::Rotated:
+                case avtail::FileChangeKind::TruncatedInPlace:
+                    // All three hand back the decoder's full re-decode of the
+                    // current follow window from scratch (see
+                    // FileViewManager::OnFileChangeEvent()) - treated as a
+                    // fresh file the same way SetLines() itself documents.
+                    g_textView->SetLines(DecodeLines(event->newLines));
+                    break;
+                case avtail::FileChangeKind::Appended:
+                case avtail::FileChangeKind::Overload:
+                    if (!event->newLines.empty()) {
+                        g_textView->AppendLines(DecodeLines(event->newLines));
+                    }
+                    break;
+                case avtail::FileChangeKind::Unchanged:
+                case avtail::FileChangeKind::Deleted:
+                    break;  // Alive-beacon / nothing left to show - no display change.
             }
             return 0;
+        }
         case WM_DESTROY:
-            KillTimer(hwnd, kDemoAppendTimerId);
+            if (g_fileViewManager) {
+                // Stop() joins FileWatchHandler's background thread, so no
+                // further WM_APP_LINE_CHANGE can be posted after this
+                // returns - only messages already queued before it remain.
+                g_fileViewManager->Stop();
+            }
+            DiscardPendingLineChangeMessages(hwnd);
+            g_fileViewManager.reset();
             g_textView.reset();
             PostQuitMessage(0);
             return 0;
@@ -201,6 +260,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     CheckTextDecoderSmokeTest();
     CheckLoggingSmokeTest();
 
+    const std::wstring targetPath = GetTargetPathFromCommandLine();
+    if (targetPath.empty()) {
+        MessageBoxW(nullptr, L"Verwendung: AVTail.exe <Dateipfad>", L"AVTail", MB_OK | MB_ICONINFORMATION);
+        return 0;
+    }
+
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = WindowProc;
@@ -225,9 +290,29 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     g_textView = std::make_unique<avtail::TextViewControl>();
     g_textView->Create(hwnd, hInstance, /*id=*/1, 0, 0, clientRect.right - clientRect.left,
                         clientRect.bottom - clientRect.top);
-    g_demoLineCounter = 300;
-    g_textView->SetLines(GenerateDemoLines(g_demoLineCounter));
-    SetTimer(hwnd, kDemoAppendTimerId, 1000, nullptr);
+
+    // Encoding auto-detection, CrAndLf as the robust default line-ending mode
+    // (docs/Decisions.md #12) - no CLI switches for either yet (see
+    // FileViewManager::SetEncodingOverride()/SetEncodingAuto() for later
+    // runtime control once the GUI exposes it).
+    g_fileViewManager = std::make_unique<avtail::FileViewManager>(
+        targetPath, avtail::EncodingConfig{}, avtail::LineEndingMode::CrAndLf);
+    g_fileViewManager->SetLineChangeCallback([hwnd](const avtail::LineChangeEvent& event) {
+        // Fires on FileWatchHandler's background thread (docs/Decisions.md
+        // #11/#12) - TextViewControl is not thread-safe, so only a copy of
+        // the event is handed over here; all real work happens back on the
+        // UI thread in WindowProc's kLineChangeMessage handler.
+        auto* heapEvent = new avtail::LineChangeEvent(event);
+        if (!PostMessageW(hwnd, kLineChangeMessage, 0, reinterpret_cast<LPARAM>(heapEvent))) {
+            delete heapEvent;
+        }
+    });
+    if (!g_fileViewManager->Start()) {
+        MessageBoxW(hwnd, (L"Datei konnte nicht geoeffnet werden:\n" + targetPath).c_str(), L"AVTail",
+                    MB_OK | MB_ICONERROR);
+        DestroyWindow(hwnd);  // drives WM_DESTROY, which tears down g_fileViewManager/g_textView.
+        return 0;
+    }
 
     ShowWindow(hwnd, nCmdShow);
     UpdateWindow(hwnd);

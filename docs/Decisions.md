@@ -821,12 +821,8 @@ als bei den reinen Logikschichten darunter noch keine testfreundliche,
 von Windows-Fensterhandles unabhängige Aufteilung gibt.
 
 **Noch offen (spätere, eigenständige Schritte):**
-- **Anbindung an `FileWatchHandler`/`FileViewManager`:** der mit Abstand
-  wichtigste offene Punkt – echte Datei statt Demo-Puffer, inklusive
-  Marshalling von `FileViewManager`s Hintergrund-Thread-Callback auf den
-  UI-Thread (`PostMessage` + Nachrichtenparameter, da `TextViewControl`
-  selbst nicht threadsicher ist – gleiche Erwartungshaltung wie bei
-  `FileWindow`/`FileWatchHandler`, Abschnitte 6/11).
+- ~~Anbindung an `FileWatchHandler`/`FileViewManager`~~ – erledigt, siehe
+  Abschnitt 14.
 - **Datei-größen-orientiertes (statt zeilenanzahl-orientiertes) vertikales
   Scrollen** für Dateien, die nicht mehr komplett in den Speicher passen –
   siehe "Bewusste Vereinfachung" oben. Baut auf
@@ -869,3 +865,85 @@ von Windows-Fensterhandles unabhängige Aufteilung gibt.
   `HWND`-Abhängigkeit (Textmessung, Neuzeichnen) entkoppelt werden – anders
   als bei den Schichten in Abschnitt 6/10/11/12 bislang nicht in einer
   eigenständigen, von Windows-Fensterhandles unabhängigen Form vorhanden.
+
+## 14. `main.cpp`: `TextViewControl` an `FileViewManager` angebunden
+
+**Entscheidung:** `main.cpp` zeigt jetzt eine echte, per Kommandozeile
+übergebene Datei statt des synthetischen Demo-Puffers (Abschnitt 13). Der
+erste Kommandozeilen-Parameter (`CommandLineToArgvW(GetCommandLineW(), …)`,
+statt `wWinMain`s eigenem `pCmdLine`, damit ein in Anführungszeichen
+übergebener Pfad mit Leerzeichen korrekt zerlegt wird) ist der Dateipfad;
+fehlt er, zeigt ein `MessageBoxW` eine Verwendungshinweis und die Anwendung
+beendet sich, statt mit leerem Fenster zu starten.
+
+**Thread-Marshalling:** `FileViewManager::SetLineChangeCallback()` feuert auf
+`FileWatchHandler`s Hintergrund-Thread (Abschnitt 11/12); `TextViewControl`
+ist nicht threadsicher. Die Callback-Lambda in `wWinMain` kopiert das
+`LineChangeEvent` deshalb einmal auf den Heap (`new`) und schickt nur den
+Zeiger per `PostMessageW(hwnd, kLineChangeMessage, 0, …)` an den UI-Thread –
+exakt das in Abschnitt 13 als "Noch offen" beschriebene Muster. `WindowProc`
+übernimmt den Zeiger dort als `std::unique_ptr` (automatisches `delete`,
+auch bei frühem `return`) und macht alles Weitere – Dekodierung,
+`TextViewControl`-Zugriff – synchron auf dem UI-Thread.
+
+**Dekodierung:** `FileViewManager::DisplayLines()` existierte für das
+manuelle Anzeigefenster schon; für den Zeilen-Strom aus
+`LineChangeEvent::newLines` gab es aber noch keinen Weg, an die *volle*
+`DecoderConfig` (nicht nur `CurrentEncoding()`) heranzukommen, die
+`DecodeLineText()` für eine korrekte `Ansi`-Codepage-Dekodierung braucht –
+`FileViewManager::CurrentDecoderConfig()` (neuer, threadsicherer Getter,
+gleiches Muster wie `CurrentEncoding()`) schließt diese Lücke.
+
+**Zuordnung `FileChangeKind` → `TextViewControl`-Aufruf:**
+- `Loaded`, `Rotated`, `TruncatedInPlace` → `SetLines()`: in allen drei
+  Fällen hat `FileViewManager` seinen `StreamingTextDecoder` intern bereits
+  zurückgesetzt und liefert in `newLines` den kompletten, frisch dekodierten
+  Inhalt des aktuellen Verfolgungsfensters (siehe
+  `FileViewManager::OnFileChangeEvent()`) – für die Anzeige ist das
+  ununterscheidbar von einer frisch geöffneten Datei.
+- `Appended`, `Overload` → `AppendLines()` (nur bei nicht-leeren
+  `newLines`): der normale Zuwachs-Fall.
+- `Unchanged` (Alive-Beacon), `Deleted` → keine Anzeigeänderung. Für
+  `Deleted` bleibt bewusst der letzte Stand stehen, statt das Fenster zu
+  leeren – es gibt noch keine UI-Möglichkeit, den Status "Datei verschwunden"
+  anders sichtbar zu machen (siehe Tab-Leiste, "Noch offen" unten).
+
+**Bewusst nicht angebunden – `pendingLeftover`:** `TextViewControl` kennt
+nur `SetLines()`/`AppendLines()`, keine Operation, um die zuletzt angehängte
+Zeile nachträglich zu ersetzen. Die noch nicht terminierte, live
+mitwachsende letzte Zeile (`LineChangeEvent::pendingLeftover`) wird deshalb
+in dieser Phase nicht angezeigt – erst mit vollständiger Zeile (nächstes
+`Appended`-Event) erscheint sie. Zurückgestellt statt jetzt erzwungen, um
+`TextViewControl` keine neue API nur für diesen einen Aufrufer aufzuzwingen;
+siehe "Noch offen" unten.
+
+**Sauberes Herunterfahren:** `WM_DESTROY` ruft zuerst
+`FileViewManager::Stop()` (joint den Hintergrund-Thread – danach kann
+garantiert kein neues `kLineChangeMessage` mehr gepostet werden), leert dann
+per `PeekMessageW(..., PM_REMOVE)` gezielt nur diesen Nachrichtentyp aus der
+Warteschlange (deren `LineChangeEvent`-Payload sonst leken würde oder –
+schlimmer – nach der Zerstörung von `g_textView`/`g_fileViewManager`
+zugestellt werden könnte) und erst danach werden beide `unique_ptr`s
+zurückgesetzt.
+
+**Fehlerfall `Start()` schlägt fehl:** (Datei zur Startzeit nicht lesbar) –
+`MessageBoxW` mit Fehlermeldung, dann `DestroyWindow()`, was regulär über
+`WM_DESTROY` aufräumt, statt eines Sonderpfads.
+
+**Umsetzungsstand:** Implementiert und manuell End-to-End getestet (echte
+Datei mit 50 Zeilen initial geladen, Sprung ans Ende wie spezifiziert;
+zehn live per separatem Prozess angehängte Zeilen erscheinen automatisch im
+Auto-Modus; sauberes Beenden über das Fenster-Schließen-Symbol). Kein
+automatisierter Test – gleiche Begründung wie in Abschnitt 13
+(`HWND`-Abhängigkeit).
+
+**Noch offen (spätere, eigenständige Schritte):**
+- **`pendingLeftover`-Anzeige** – siehe oben; braucht eine
+  "letzte Zeile ersetzen"-Operation auf `TextViewControl`.
+- **Tab-Leiste für `Rotated`/`Deleted`** (Abschnitt 13 "Noch offen") – bis
+  dahin zeigt ein rotierter/gelöschter Dateiname keinen sichtbaren
+  Sonderstatus außer dem Verhalten oben.
+- **Kodierungs-/Zeilenende-Konfiguration per Kommandozeile oder GUI** – aktuell
+  fest auf Auto-Erkennung bzw. `CrAndLf` verdrahtet (siehe
+  `FileViewManager::SetEncodingOverride()`/`SetEncodingAuto()`, die dafür
+  bereits bereitstehen).
