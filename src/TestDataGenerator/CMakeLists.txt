@@ -12,6 +12,12 @@ add_executable(TestDataGenerator
     WordPool.cpp
     Pattern.h
     Pattern.cpp
+    ParamDispatch.h
+    ParamDispatch.cpp
+    FileEncoding.h
+    FileEncoding.cpp
+    CommandFile.h
+    CommandFile.cpp
     CommandLine.h
     CommandLine.cpp
     Console.h

@@ -174,6 +174,26 @@ inside a quoted value is an escaped literal quote):
 
   -h, -?, --help
         Show this help and exit.
+
+  @<path>[,<encoding>], -@<path>[,<encoding>], /@<path>[,<encoding>]
+        Read parameters from a command file, one per line ("-p some value"
+        or "--pattern=some value"; the value runs to the end of the line, so
+        it never needs quoting - only use quotes to keep leading/trailing
+        spaces or to embed a literal quote as ""). "//" starts a line
+        comment to the end of the line; blank and comment-only lines are
+        ignored. The file's first non-comment line may be a bare path (no
+        "-x"/"--xxx"/"/x" prefix) to use as the target file; if given, it
+        must be that first line. No long form; the value may follow with no
+        separator, '=', or a space, and may be quoted. Can appear anywhere,
+        even as the very first argument (the target path then becomes the
+        second, if given directly on the command line too). Parameters
+        given directly on the command line override the same ones from the
+        file; if the file gives no target path, the command line must.
+        '@' itself is not allowed inside a command file.
+        An optional ",<encoding>" after the path selects its encoding:
+        UTF8, UTF16 (= UTF16LE), UTF16BE, UTF32 (= UTF32LE), UTF32BE, or a
+        numeric code page (e.g. 1252); case-insensitive. A BOM in the file
+        always wins over this. Default without a BOM: UTF8.
 )";
 }
 

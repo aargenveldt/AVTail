@@ -2,70 +2,16 @@
 
 #include <windows.h>
 
-#include <algorithm>
-#include <cmath>
 #include <cwctype>
 #include <vector>
 
+#include "CommandFile.h"
 #include "Encoding.h"
+#include "ParamDispatch.h"
 
 namespace tdg {
 
 namespace {
-
-enum class ParamKind { Pattern, Overwrite, Force, Size, Append, CycleTime, LineEnd, InitialLineNumber, Help, Unknown };
-
-ParamKind IdentifyShort(wchar_t c) {
-    switch (c) {
-    case L'p': return ParamKind::Pattern;
-    case L'o': return ParamKind::Overwrite;
-    case L'f': return ParamKind::Force;
-    case L's': return ParamKind::Size;
-    case L'a': return ParamKind::Append;
-    case L'c': return ParamKind::CycleTime;
-    case L'l': return ParamKind::LineEnd;
-    case L'i': return ParamKind::InitialLineNumber;
-    case L'h':
-    case L'?': return ParamKind::Help;
-    default: return ParamKind::Unknown;
-    }
-}
-
-ParamKind IdentifyLong(const std::wstring& word) {
-    if (word == L"pattern") return ParamKind::Pattern;
-    if (word == L"overwrite") return ParamKind::Overwrite;
-    if (word == L"force") return ParamKind::Force;
-    if (word == L"size") return ParamKind::Size;
-    if (word == L"append") return ParamKind::Append;
-    if (word == L"cycletime") return ParamKind::CycleTime;
-    if (word == L"lineend") return ParamKind::LineEnd;
-    if (word == L"initallinenumber") return ParamKind::InitialLineNumber;
-    if (word == L"help") return ParamKind::Help;
-    return ParamKind::Unknown;
-}
-
-bool IsSwitch(ParamKind kind) {
-    return kind == ParamKind::Overwrite || kind == ParamKind::Force || kind == ParamKind::Append ||
-           kind == ParamKind::Help;
-}
-
-std::wstring ToUpper(const std::wstring& s) {
-    std::wstring out;
-    out.reserve(s.size());
-    for (wchar_t c : s) {
-        out += static_cast<wchar_t>(towupper(c));
-    }
-    return out;
-}
-
-std::wstring ToLower(const std::wstring& s) {
-    std::wstring out;
-    out.reserve(s.size());
-    for (wchar_t c : s) {
-        out += static_cast<wchar_t>(towlower(c));
-    }
-    return out;
-}
 
 void SkipWhitespace(const std::wstring& s, size_t& pos) {
     while (pos < s.size() && iswspace(s[pos])) {
@@ -125,99 +71,6 @@ size_t SkipProgramName(const std::wstring& s) {
     return pos;
 }
 
-long long ParseSignedInt(const std::wstring& text, const char* what) {
-    const bool negative = !text.empty() && text[0] == L'-';
-    const std::wstring digits = negative ? text.substr(1) : text;
-    if (digits.empty() || !std::all_of(digits.begin(), digits.end(), [](wchar_t c) { return iswdigit(c) != 0; })) {
-        throw CommandLineError(std::string("invalid ") + what + " '" + WideToAnsi(text) + "': expected an integer");
-    }
-    return std::wcstoll(text.c_str(), nullptr, 10);
-}
-
-uint64_t ParseSize(const std::wstring& text) {
-    size_t i = 0;
-    bool sawDot = false;
-    while (i < text.size() && (iswdigit(text[i]) || (text[i] == L'.' && !sawDot))) {
-        if (text[i] == L'.') {
-            sawDot = true;
-        }
-        ++i;
-    }
-    if (i == 0) {
-        throw CommandLineError("invalid --size value '" + WideToAnsi(text) + "': expected a number");
-    }
-    const std::wstring numberPart = text.substr(0, i);
-    const std::wstring unitPart = ToUpper(text.substr(i));
-
-    double multiplier = 1.0;
-    if (unitPart.empty() || unitPart == L"B") {
-        multiplier = 1.0;
-    } else if (unitPart == L"KB") {
-        multiplier = 1024.0;
-    } else if (unitPart == L"MB") {
-        multiplier = 1024.0 * 1024.0;
-    } else if (unitPart == L"GB") {
-        multiplier = 1024.0 * 1024.0 * 1024.0;
-    } else {
-        throw CommandLineError("invalid --size unit '" + WideToAnsi(unitPart) + "': expected KB, MB or GB");
-    }
-
-    const double value = std::wcstod(numberPart.c_str(), nullptr);
-    const double bytes = value * multiplier;
-    if (bytes < 0.0) {
-        throw CommandLineError("--size must not be negative");
-    }
-    return static_cast<uint64_t>(bytes);
-}
-
-int ParseSingleCycleTimeMs(const std::wstring& text) {
-    if (text.empty()) {
-        throw CommandLineError("invalid --cycletime value: empty");
-    }
-    const std::wstring lower = ToLower(text);
-    std::wstring numberPart;
-    double multiplierToMs;
-    if (lower.size() >= 2 && lower.compare(lower.size() - 2, 2, L"ms") == 0) {
-        numberPart = text.substr(0, text.size() - 2);
-        multiplierToMs = 1.0;
-    } else if (!lower.empty() && lower.back() == L's') {
-        numberPart = text.substr(0, text.size() - 1);
-        multiplierToMs = 1000.0;
-    } else {
-        numberPart = text;
-        multiplierToMs = 1000.0;
-    }
-    if (numberPart.empty()) {
-        throw CommandLineError("invalid --cycletime value '" + WideToAnsi(text) + "': expected a number");
-    }
-    const double value = std::wcstod(numberPart.c_str(), nullptr);
-    const double ms = value * multiplierToMs;
-    if (ms < 0.0) {
-        throw CommandLineError("--cycletime must not be negative");
-    }
-    return static_cast<int>(std::lround(ms));
-}
-
-CycleTimeRange ParseCycleTime(const std::wstring& text) {
-    const size_t comma = text.find(L',');
-    const std::wstring first = (comma == std::wstring::npos) ? text : text.substr(0, comma);
-    const std::wstring second = (comma == std::wstring::npos) ? text : text.substr(comma + 1);
-    int a = ParseSingleCycleTimeMs(first);
-    int b = ParseSingleCycleTimeMs(second);
-    if (a > b) {
-        std::swap(a, b);
-    }
-    return CycleTimeRange{a, b};
-}
-
-LineEnding ParseLineEnding(const std::wstring& text) {
-    const std::wstring upper = ToUpper(text);
-    if (upper == L"CRLF") return LineEnding::CRLF;
-    if (upper == L"LF") return LineEnding::LF;
-    if (upper == L"CR") return LineEnding::CR;
-    throw CommandLineError("invalid --lineend value '" + WideToAnsi(text) + "': expected LF, CR or CRLF");
-}
-
 } // namespace
 
 // Splits an already-resolved (quote-unescaped) argument into its identifier
@@ -233,6 +86,8 @@ struct IdentifierSplit {
     bool hasInlineValue = false;
     std::wstring inlineValue;
 };
+
+namespace {
 
 IdentifierSplit SplitIdentifier(const std::wstring& token) {
     IdentifierSplit result;
@@ -273,30 +128,101 @@ std::vector<std::wstring> Tokenize(const std::wstring& commandLine) {
     return tokens;
 }
 
+struct AtReferenceExtraction {
+    bool found = false;
+    std::wstring atValue;
+};
+
+// Finds the (at most one) '@' command-file reference among `tokens`, in any
+// of its accepted forms - bare "@...", "-@..." or "/@...", with the value
+// glued directly on, introduced by '=', or given as the following token -
+// and removes the matched token(s) from `tokens`. Unlike every other
+// parameter, '@' has no long form and can appear at any position, even
+// before the file path.
+AtReferenceExtraction ExtractAtReference(std::vector<std::wstring>& tokens) {
+    AtReferenceExtraction result;
+    for (size_t i = 0; i < tokens.size();) {
+        const std::wstring& token = tokens[i];
+        size_t pos = 0;
+        if (!token.empty() && (token[0] == L'-' || token[0] == L'/')) {
+            pos = 1;
+        }
+        if (pos >= token.size() || token[pos] != L'@') {
+            ++i;
+            continue;
+        }
+        if (result.found) {
+            throw CommandLineError("multiple '@' command-file references are not supported");
+        }
+        result.found = true;
+        ++pos;
+
+        std::wstring inlineValue = token.substr(pos);
+        if (!inlineValue.empty() && inlineValue[0] == L'=') {
+            inlineValue.erase(0, 1);
+        }
+        const size_t trimStart = inlineValue.find_first_not_of(L" \t");
+        inlineValue = (trimStart == std::wstring::npos) ? std::wstring() : inlineValue.substr(trimStart);
+
+        size_t consumedCount = 1;
+        if (inlineValue.empty()) {
+            if (i + 1 >= tokens.size()) {
+                throw CommandLineError("parameter '@' requires a value");
+            }
+            inlineValue = tokens[i + 1];
+            consumedCount = 2;
+        }
+
+        result.atValue = inlineValue;
+        tokens.erase(tokens.begin() + static_cast<std::ptrdiff_t>(i),
+                     tokens.begin() + static_cast<std::ptrdiff_t>(i + consumedCount));
+        // Don't advance i - keep scanning from here so a second '@' (now
+        // shifted into this position, if present) is still found and
+        // rejected above.
+    }
+    return result;
+}
+
+} // namespace
+
 ParseResult ParseCommandLine() {
     const std::wstring commandLine = GetCommandLineW();
     const size_t argsStart = SkipProgramName(commandLine);
-    const std::vector<std::wstring> tokens = Tokenize(commandLine.substr(argsStart));
+    std::vector<std::wstring> tokens = Tokenize(commandLine.substr(argsStart));
 
     if (tokens.empty()) {
         return ParseResult{ParseOutcome::NoArguments, {}};
     }
 
-    Options options;
-    bool sawFilePath = false;
-    size_t i = 0;
+    const AtReferenceExtraction atRef = ExtractAtReference(tokens);
 
+    Options options;
+    bool havePath = false;
+    bool sawPositionalCliToken = false;
+
+    if (atRef.found) {
+        const CommandFileResult fileResult = LoadCommandFile(atRef.atValue);
+        if (fileResult.helpRequested) {
+            return ParseResult{ParseOutcome::HelpRequested, {}};
+        }
+        options = fileResult.options;
+        havePath = fileResult.hasFilePath;
+    }
+
+    size_t i = 0;
     while (i < tokens.size()) {
         const std::wstring& token = tokens[i];
         const IdentifierSplit split = SplitIdentifier(token);
 
         if (!split.isLong && !split.isShort) {
-            // Only valid as the very first argument (the target file path).
-            if (sawFilePath) {
+            // The command line's own path, if given, always overrides a
+            // command file's - but only one such bare argument is allowed.
+            if (sawPositionalCliToken) {
                 throw CommandLineError("unexpected extra argument '" + WideToAnsi(token) + "'");
             }
             options.filePath = token;
-            sawFilePath = true;
+            sawPositionalCliToken = true;
+            havePath = true;
             ++i;
             continue;
         }
@@ -315,7 +241,7 @@ ParseResult ParseCommandLine() {
             return ParseResult{ParseOutcome::HelpRequested, {}};
         }
 
-        if (!sawFilePath) {
+        if (!havePath) {
             throw CommandLineError("the target file path must be the first argument");
         }
 
@@ -325,12 +251,7 @@ ParseResult ParseCommandLine() {
             if (split.hasInlineValue) {
                 throw CommandLineError("parameter '" + WideToAnsi(split.identifier) + "' does not take a value");
             }
-            switch (kind) {
-            case ParamKind::Overwrite: options.overwrite = true; break;
-            case ParamKind::Force: options.force = true; break;
-            case ParamKind::Append: options.append = true; break;
-            default: break;
-            }
+            ApplySwitch(kind, options);
             continue;
         }
 
@@ -345,20 +266,10 @@ ParseResult ParseCommandLine() {
             ++i;
         }
 
-        switch (kind) {
-        case ParamKind::Pattern: options.pattern = value; break;
-        case ParamKind::Size: options.targetSizeBytes = ParseSize(value); break;
-        case ParamKind::CycleTime: options.cycleTime = ParseCycleTime(value); break;
-        case ParamKind::LineEnd: options.lineEnding = ParseLineEnding(value); break;
-        case ParamKind::InitialLineNumber:
-            options.hasInitialLineNumber = true;
-            options.initialLineNumber = ParseSignedInt(value, "--initallinenumber value");
-            break;
-        default: break;
-        }
+        ApplyValueDirective(kind, value, options);
     }
 
-    if (!sawFilePath) {
+    if (!havePath) {
         throw CommandLineError("missing required target file path");
     }
 
