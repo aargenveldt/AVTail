@@ -1,0 +1,109 @@
+# AVTail – ToDo
+
+Sammelstelle für zurückgestellte Arbeiten, die nicht bereits als "Noch
+offen"-Punkt bei der jeweiligen Entscheidung in `docs/Decisions.md`
+mitgeführt werden (dort steht das *Warum* zu einer bereits getroffenen
+Entscheidung; hier stehen Punkte, die noch keine eigene Entscheidung
+brauchten, aber nicht vergessen werden sollen).
+
+## Konfigurierbare Parameter (künftig)
+
+**Prozessregel:** Ab sofort wird dieser Abschnitt ergänzt, sobald in einem
+Prompt auf eine mögliche künftige Konfigurationsoption verwiesen wird – auch
+wenn deren Umsetzung selbst (noch) nicht ansteht. Ziel: eine einzige,
+vollständige Stelle, an der spätestens beim Bau einer echten
+Konfigurationsschicht (Kommandozeile/Konfigurationsdatei/GUI-Dialog)
+nachgeschaut werden kann, statt verstreute Hinweise in `docs/Decisions.md`
+und alten Prompts erneut zusammensuchen zu müssen.
+
+Aktuell sind alle unten genannten Werte feste Konstanten oder
+Default-Parameter im Code (Kommandozeile/Konfigurationsdatei existieren noch
+nicht) – Fundstelle jeweils angegeben.
+
+### Puffer-/Fenstergrößen und Zeittakte
+
+- **Manueller Anzeigepuffer – Fenstergröße:**
+  `ManualWindowPlanner::Config::windowSize` (Standard 1 MiB), Abschnitt 15.
+- **Manueller Anzeigepuffer – Reload-Triggergrenze (Sicherheitsabstand):**
+  `ManualWindowPlanner::Config::reloadMarginBytes` (Standard 100 KB),
+  Abschnitt 15. Perspektivisch evtl. zusätzlich/alternativ als
+  Bildschirmseiten-Vielfaches statt fixer Byte-Zahl (siehe Abschnitt 15,
+  "Verworfene Alternative").
+- **Follow-Fenster (Rohbytes) beim `FileWatchHandler`:**
+  Konstruktorparameter `followWindowSize` von `FileWatchHandler`/
+  `FileViewManager` (Standard 1 MiB), Abschnitt 11. Aktuell nirgends von
+  `main.cpp` überschrieben.
+- **Follow-Zeilenpuffer-Budget bei `TextViewControl`:** eigenständig von
+  obigem – begrenzt, wie viel *dekodierten* Zeileninhalt
+  `TextViewControl::followLines_` vorhält, unabhängig von der
+  Rohbyte-Fenstergröße des `FileWatchHandler`. Aktuell
+  `kFollowLinesBudgetBytes` (4 MiB, Rohbyte-*Spanne* der Zeilen, nicht
+  dekodierte Größe) in `src/AVTail/TextViewControl.cpp`, Abschnitt 15. Siehe
+  Abschnitt 16 (Speicherbedarf) zum Zusammenhang mit dem tatsächlichen
+  Speicherverbrauch.
+- **Zykluszeit für Datei-Änderungs-Polling:** Konstruktorparameter
+  `pollInterval` von `FileWatchHandler`/`FileViewManager` (Standard 100 ms),
+  Abschnitt 11.
+- **Debounce-Schwelle "Datei gelöscht":** `kConsecutiveErrorsBeforeDeletedEvent`
+  (Standard 3 Zyklen, `src/Common/FileWatchHandler.cpp`), Abschnitt 11 –
+  niedrige Priorität, aber am selben Zeittakt hängend wie die Polling-Zykluszeit.
+
+### Ausgabeformat/Darstellung
+
+- **Schriftart:** aktuell feste Fallback-Kette Cascadia Mono → Consolas →
+  Courier New (`kFontFallbackChain`, `src/AVTail/TextViewControl.cpp`),
+  Abschnitt 13.
+- **Schriftgröße:** `kDefaultFontPointSize` (10 pt), gleiche Datei.
+- **Schriftschnitt/Auszeichnung** (fett, kursiv, ggf. je nach Loglevel/Fundstelle
+  unterschiedlich): aktuell überhaupt nicht unterstützt, reine
+  Normalschrift – eng verwandt mit dem noch nicht gebauten
+  Highlighting-Feature unten.
+- **Zeilenabstand:** aktuell reine Font-Metrik ohne Zusatzabstand
+  (`lineHeightPx_ = tmHeight + tmExternalLeading`), kein eigener
+  konfigurierbarer Wert.
+- **Text-/Hintergrundfarbe:** `kTextColor`/`kBackgroundColor`
+  (`src/AVTail/TextViewControl.cpp`), Abschnitt 13.
+- Weitere, geringer priorisierte Kandidaten aus derselben Schicht: horizontale
+  Bildlauf-Schrittweite (aktuell eine Zeichenbreite), Bild-Hoch/-Runter-
+  Überlappung (aktuell fix eine Zeile lt. Spezifikation) – beide in
+  `TextViewControl`, Abschnitt 13.
+
+### Verhalten
+
+- **Automatikmodus – (De-)Aktivierungs-Policy:** aktuell nur die beiden
+  Standard-Policies aus der Spezifikation fest verdrahtet (Scrollen weg vom
+  Ende verlässt den Automodus; Erreichen des Endes reaktiviert ihn) – die
+  jeweilige Nicht-Standard-Alternative ("Automodus nur manuell
+  (de-)aktivieren" / "Automodus halten, auch bei manuellem Scrollen") ist
+  nicht umgesetzt. Siehe Abschnitt 13 ("Noch offen") und Abschnitt 15
+  (`ScrollVerticalTo()`/`ResumeFollowing()`).
+- **Zeilenende-Modus:** aktuell fest `LineEndingMode::CrAndLf` in
+  `main.cpp` verdrahtet, obwohl `FileViewManager` `Lf`/`Cr` bereits
+  unterstützt, Abschnitt 12/14.
+- **Kodierung:** Auto-Erkennung vs. feste Kodierung
+  (`EncodingConfig::mode`), Fallback-Kodierung bei fehlgeschlagener
+  Heuristik (`EncodingConfig::fallbackEncoding`, Standard Ansi), Ansi-Code-Page
+  (`EncodingConfig::ansiCodePage`, Standard 0 = Systemvorgabe) – Bausteine
+  (`FileViewManager::SetEncodingOverride()`/`SetEncodingAuto()`) existieren
+  bereits, nur keine CLI-/Konfigurationsanbindung. Abschnitt 12/14.
+
+### Hervorhebung/Suche (Feature selbst noch nicht gebaut)
+
+- **Fundstellen-/Muster-basiertes Einfärben** einzelner Zeilen oder
+  Zeilenteile anhand von Suchtexten/-mustern (Farbe, ggf. Auszeichnung) –
+  Abschnitt 13 ("Noch offen"), baut auf der in Abschnitt 12 zurückgestellten
+  Streaming-Such-/Filterfunktion auf.
+
+### Diagnose
+
+- **Logging – Mindest-Level und Zieldatei:** Modul (`avtail::log`) ist
+  implementiert (Abschnitt 10), aber Aktivierung/Konfiguration (ob überhaupt
+  geloggt wird, wohin, ab welchem Level) ist nirgends verdrahtet.
+
+### Nicht als Kandidat vorgesehen (bewusst)
+
+- Mausrad-Zeilen pro Rastung: liest bereits die System-Einstellung
+  (`SPI_GETWHEELSCROLLLINES`) – eine eigene App-Konfiguration würde diese
+  nur überschreiben, ohne erkennbaren Zusatznutzen.
+- `kScrollRangeMax` (Rollbalken-Skalierungsauflösung, Abschnitt 15): rein
+  technische Implementierungskonstante ohne sichtbares Nutzerverhalten dahinter.

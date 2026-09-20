@@ -1179,3 +1179,77 @@ Abschnitt 13 (`HWND`-Abhängigkeit).
   bleibt unverändert offen und ist von diesem Abschnitt nicht betroffen –
   `SetFollowLines()` erzwingt bei `Rotated`/`TruncatedInPlace` weiterhin
   bedingungslos die Rückkehr in den Automodus (siehe oben).
+
+## 16. Speicherbedarf: Beobachtung und Haupttreiber
+
+**Beobachtung (Projektverantwortlicher):** ca. 10 MB Prozessspeicher im
+Automatikmodus, ca. 16–20 MB im manuellen Modus – unabhängig von der
+eigentlichen Dateigröße, wie es die Kernanforderung "unwesentlich mehr als
+der Anzeigepuffer pro Datei" (Abschnitt 6) auch verlangt. Diese Größenordnung
+und der Sprung zwischen den Modi sind erwartbar; hier explizit aufgeschlüsselt,
+statt nur implizit aus den einzelnen Architekturentscheidungen ableitbar zu
+sein.
+
+**Haupttreiber, absteigend nach typischem Anteil (grobe Schätzung – hängt von
+Fenstergröße, Bildschirmauflösung/Farbtiefe und tatsächlicher Zeilenlänge
+der geöffneten Datei ab):**
+
+1. **Eigener Doppelpuffer der Textanzeige** (`TextViewControl::backBufferBitmap_`,
+   Abschnitt 13) – ein device-dependent Bitmap in Bildschirm-Farbtiefe
+   (üblich 32 bpp), proportional zur Client-Fläche in Pixeln (`Breite × Höhe
+   × 4 Byte`). Bei der in `main.cpp` verwendeten Standardfenstergröße
+   (1000×700) allein schon ≈ 2,7 MB – unabhängig vom Anzeigemodus, wird bei
+   jeder Fenstergrößenänderung neu erzeugt (`ResizeBackBuffer()`), die alte
+   Bitmap wird dabei freigegeben.
+2. **`TextViewControl`s Zeilenpuffer** (`followLines_`/`manualLines_`,
+   Abschnitt 15) – der mit Abstand dateiabhängigste und größte Posten:
+   - Der Inhalt liegt **dekodiert** als `std::wstring` (UTF-16) vor, nicht
+     als Rohbytes (Abschnitt 12) – bei den in der Praxis üblichen
+     Single-Byte-Quellkodierungen (UTF-8/Ansi) verdoppelt allein die
+     Dekodierung den Speicherbedarf gegenüber der Rohbyte-Spanne der
+     Zeilen.
+   - Dazu kommt Container-/Allokator-Overhead: jede `DisplayLine` trägt
+     zusätzlich einen `std::int64_t`-Dateioffset, und jede Zeile ist eine
+     eigene Heap-Allokation statt eines zusammenhängenden Puffers – bei
+     kurzen Zeilen (z.B. kompakte Log-Zeilen) ist dieser Overhead pro Zeile
+     nicht vernachlässigbar.
+   - `followLines_` ist auf `kFollowLinesBudgetBytes` (4 MiB
+     **Rohbyte-Spanne**, siehe Abschnitt 15) begrenzt – real werden daraus
+     eher 8–10 MB dekodierter Text plus Overhead.
+   - **Im manuellen Modus kommt `manualLines_` (bis zu
+     `ManualWindowPlanner::Config::windowSize`, Standard 1 MiB
+     Rohbyte-Spanne, real ≈ 2 MB dekodiert) zusätzlich hinzu, nicht
+     anstelle von `followLines_`** – Abschnitt 15s bewusste Entscheidung,
+     den Follow-Puffer auch im manuellen Modus im Hintergrund
+     weiterzupflegen (für einen verzögerungsfreien Rücksprung in den
+     Automatikmodus, siehe `ResumeFollowing()`). Das ist die Hauptursache
+     des beobachteten Sprungs von ca. 10 MB auf 16–20 MB.
+3. **`FileWindow`-Rohpuffer** (`buffer_`, Abschnitt 6) – zwei Instanzen
+   (`followWindow_`, `displayWindow_`, Abschnitt 11), je bis zu ihrer
+   konfigurierten Fenstergröße (Standard 1 MiB bzw. das zuletzt angeforderte
+   manuelle Fenster). `std::vector::resize()` gibt einmal erreichte
+   Kapazität nicht automatisch wieder frei – ein einmal großes Fenster hält
+   seine Kapazität auch nach einer späteren kleineren Anfrage.
+4. **`FileWindowSnapshot`-Kopien** (Abschnitt 11) – jede
+   Fensteraktualisierung publiziert eine *eigene* Kopie der Rohbytes
+   (unveränderliche Snapshots für Thread-Sicherheit, siehe dort) – faktisch
+   eine zweite Kopie derselben Daten neben `FileWindow::buffer_` selbst, so
+   lange der jeweils aktuelle Snapshot gehalten wird.
+5. **Prozess-/Laufzeit-Grundlast** – statisch gelinkte CRT (Abschnitt 5),
+   geladene Systembibliotheken (`KERNEL32.dll`/`USER32.dll`/`GDI32.dll` u.a.),
+   Heap-Verwaltungsstrukturen, Stack, GDI-Objekte (Font-Handle,
+   Device-Contexts) – niedriger einstelliger MB-Bereich, unabhängig von
+   Datei oder Modus.
+
+**Nicht relevant für den beobachteten Unterschied:**
+`StreamingTextDecoder::pendingBytes_` (immer klein – höchstens eine
+unterminierte Zeile) und `ManualWindowPlanner` selbst (hält keine
+Zeilendaten, nur Offsets/Grenzen als reine Zahlen).
+
+**Zusammenhang mit künftiger Konfigurierbarkeit:** Punkte 2 und 3 oben sind
+direkt durch genau die Parameter bestimmt, die in `docs/ToDo.md`
+("Konfigurierbare Parameter") als künftige Konfigurationsoptionen
+vorgemerkt sind (Fenstergröße des manuellen Puffers, Follow-Zeilenpuffer-
+Budget, Follow-Fenstergröße des `FileWatchHandler`) – eine künftige
+Konfigurationsschicht für diese Werte ist also unmittelbar auch ein
+Speicherbedarf-Regler, nicht nur ein Verhaltens-Regler.
