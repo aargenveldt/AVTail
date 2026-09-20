@@ -55,6 +55,19 @@ std::vector<TextLine> FileViewManager::DisplayLines() const {
     return DecodeWindowedLines(snapshot->windowStart, snapshot->data.data(), snapshot->data.size(), config);
 }
 
+FileViewManager::DisplayWindowInfo FileViewManager::CurrentDisplayWindow() const {
+    const auto snapshot = handler_.DisplaySnapshot();
+    if (!snapshot) {
+        return {};
+    }
+    DisplayWindowInfo info;
+    info.start = snapshot->windowStart;
+    info.end = snapshot->windowStart + static_cast<std::int64_t>(snapshot->data.size());
+    info.fileSize = snapshot->fileSize;
+    info.hasSnapshot = true;
+    return info;
+}
+
 bool FileViewManager::IsManualMode() const {
     return handler_.IsManualMode();
 }

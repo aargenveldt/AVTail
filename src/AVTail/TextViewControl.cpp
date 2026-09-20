@@ -17,6 +17,35 @@ constexpr COLORREF kBackgroundColor = RGB(255, 255, 255);
 // entries are progressively older/more universally present on Windows.
 constexpr const wchar_t* kFontFallbackChain[] = {L"Cascadia Mono", L"Consolas", L"Courier New"};
 
+// Bounds followLines_ to roughly this many bytes' worth of lines - see
+// TrimFollowLinesToBudget(). Deliberately independent of both
+// FileWatchHandler::followWindowSize_ (TextViewControl has no reference to
+// FileViewManager/FileWatchHandler at all - docs/Decisions.md #13's
+// "bewusste Vereinfachung", carried forward into #15) and of
+// ManualWindowPlanner::Config::windowSize (an entirely separate buffer for
+// an entirely separate purpose) - just a generous, simple constant that
+// keeps trims infrequent without growing forever, which is the one property
+// that actually matters here (docs/Decisions.md #15).
+constexpr std::int64_t kFollowLinesBudgetBytes = std::int64_t{4} << 20;  // 4 MiB.
+
+// The vertical scrollbar is oriented to the file's byte size, not to
+// however many lines happen to be loaded (docs/Decisions.md #15) - but
+// SCROLLINFO's nMin/nMax/nPos/nPage are plain 32-bit ints, while a file
+// offset is a 64-bit std::int64_t (files well over 2 GiB are an explicit
+// AVTail requirement - docs/Decisions.md #6). The fix used throughout this
+// file: never put a raw byte offset into a SCROLLINFO field. Instead scale
+// every position into a fixed-resolution range of this many discrete steps
+// (comfortably below INT_MAX, and far more steps than any screen has
+// vertical pixels, so the scrollbar still feels precisely draggable) and
+// convert back to a byte offset - via plain 64-bit arithmetic - only when a
+// WM_VSCROLL/SB_THUMBTRACK message hands one of these scaled positions back
+// in (see OnVScroll()). This intentionally loses exact-line precision for a
+// very large file (dragging the thumb one scaled step can skip more than
+// one line) - a truly line-precise scrollbar would need a full file-wide
+// line index, which is still explicitly future work (docs/Decisions.md
+// #12's "Der Zeilen-Offset-Index").
+constexpr std::int64_t kScrollRangeMax = 1'000'000;
+
 int CALLBACK RecordFontFound(const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM lParam) {
     *reinterpret_cast<bool*>(lParam) = true;
     return 0;  // Stop enumeration - one match is enough to know the face exists.
@@ -195,55 +224,314 @@ void TextViewControl::EnsureFont() {
     ReleaseDC(nullptr, screenDc);
 }
 
-void TextViewControl::SetLines(std::vector<std::wstring> lines) {
+// ---------------------------------------------------------------------------
+// Follow-buffer feed (docs/Decisions.md #15)
+// ---------------------------------------------------------------------------
+
+void TextViewControl::SetFollowLines(std::vector<DisplayLine> lines, std::int64_t fileSize) {
     EnsureFont();
-    lines_ = std::move(lines);
+    followLines_ = std::move(lines);
+    TrimFollowLinesToBudget();
+    fileSize_ = fileSize;
+
+    // Loaded/Rotated/TruncatedInPlace (the only LineChangeEvent kinds
+    // main.cpp ever routes here - see its kLineChangeMessage handler) all
+    // mean "treat this as a freshly opened file", exactly like this
+    // method's original (section 13) unconditional behavior. That is kept
+    // unconditional here too, even if manual navigation was active: a
+    // Rotated file's byte offsets belong to a DIFFERENT file than whatever
+    // manualLines_/FileWatchHandler's manual display window currently
+    // holds, and TruncatedInPlace is documented elsewhere
+    // (docs/Decisions.md #12) as being treated the same way as a rotation
+    // for exactly this reason (some loggers use it as a rotation strategy,
+    // not a true in-place edit) - in neither case is there anything safe
+    // left to keep showing from a stale manual window.
+    if (!autoScroll_) {
+        autoScroll_ = true;
+        manualWindowLoaded_ = false;
+        pendingJumpOffset_.reset();
+        manualLines_.clear();
+        if (manualWindowReleaseCallback_) {
+            manualWindowReleaseCallback_();
+        }
+    }
+
     RecomputeMaxLineWidth();
     horizontalScrollPx_ = 0;
     UpdateHorizontalScrollBar();
-    // Jump to (and thereby start following) the last line - see the header
+    // Jump to (and thereby start following) the last line - see the class
     // comment on why this, rather than starting at the top, is the default
-    // here. ScrollVerticalTo() itself sets autoScroll_ once it detects the
-    // new position is the bottom, so no separate assignment is needed.
-    topLine_ = 0;
-    ScrollVerticalTo(MaxTopLine());
+    // here (unchanged from section 13). ScrollVerticalTo() itself confirms
+    // auto-scroll once it detects the new position is the bottom, so no
+    // separate assignment is needed.
+    topLineIndex_ = 0;
+    ScrollVerticalTo(MaxTopIndex());
 }
 
-void TextViewControl::AppendLines(std::vector<std::wstring> newLines) {
+void TextViewControl::AppendFollowLines(std::vector<DisplayLine> newLines, std::int64_t fileSize) {
+    fileSize_ = fileSize;
     if (newLines.empty()) {
+        // Even with nothing new to show, fileSize_ may have moved (e.g. an
+        // Overload event already reports the backlog's true current size,
+        // ahead of what has actually been read back yet) - the scrollbar
+        // must track that regardless of mode (docs/Decisions.md #15).
+        UpdateVerticalScrollBar();
         return;
     }
+
     HDC dc = GetDC(hwnd_);
     HFONT oldFont = static_cast<HFONT>(SelectObject(dc, font_));
+    int newMaxWidth = maxLineWidthPx_;
     for (auto& line : newLines) {
-        maxLineWidthPx_ = std::max(maxLineWidthPx_, MeasureTextWidth(dc, line));
-        lines_.push_back(std::move(line));
+        // Measured against followLines_ specifically, even while manual
+        // mode is showing something else entirely right now - correct as
+        // soon as ResumeFollowing() makes this buffer visible again, and
+        // cheap regardless (one GetTextExtentPoint32W() call per new line,
+        // not a rescan of the whole buffer).
+        newMaxWidth = std::max(newMaxWidth, MeasureTextWidth(dc, line.text));
+        followLines_.push_back(std::move(line));
     }
     SelectObject(dc, oldFont);
     ReleaseDC(hwnd_, dc);
 
+    const std::size_t sizeBeforeTrim = followLines_.size();
+    TrimFollowLinesToBudget();
+    const bool trimmed = followLines_.size() != sizeBeforeTrim;
+
+    if (!autoScroll_) {
+        // Manual navigation is active elsewhere in the file - followLines_
+        // is kept current in the background purely so ResumeFollowing()
+        // can hand back up-to-date content instantly later (see class
+        // comment); nothing currently on screen changes, so its width
+        // measurement must not change either.
+        UpdateVerticalScrollBar();
+        return;
+    }
+
+    // A trim may have dropped exactly the line(s) that used to define
+    // maxLineWidthPx_ - a full recompute (over the still-bounded
+    // followLines_) is the simple, always-correct way to find out again,
+    // and only runs on the comparatively rare cycles that actually trimmed
+    // anything.
+    if (trimmed) {
+        RecomputeMaxLineWidth();
+    } else {
+        maxLineWidthPx_ = newMaxWidth;
+    }
     UpdateHorizontalScrollBar();
-    // Auto-scroll follows the new tail; otherwise the current position is
-    // left alone (only the scrollbar's range grows) - see header comment.
-    ScrollVerticalTo(autoScroll_ ? MaxTopLine() : topLine_);
+    // Auto-scroll follows the new tail; ScrollVerticalTo()'s own bottom-
+    // reached check is what keeps autoScroll_ true here (it already was) -
+    // see its comment.
+    ScrollVerticalTo(MaxTopIndex());
 }
 
-void TextViewControl::SetAutoScroll(bool enabled) {
-    autoScroll_ = enabled;
-    if (enabled) {
-        ScrollVerticalTo(MaxTopLine());
+void TextViewControl::SetKnownFileSize(std::int64_t fileSize) {
+    fileSize_ = fileSize;
+    UpdateVerticalScrollBar();
+}
+
+void TextViewControl::TrimFollowLinesToBudget() {
+    // Before this existed, section 13's original AppendLines() had no
+    // bound at all: its backing vector grew for the entire lifetime of a
+    // follow session, unboundedly - directly contradicting the "a bounded
+    // read buffer" principle the follow side of AVTail is supposed to
+    // follow just as much as the manual side does (docs/Decisions.md
+    // #6/#15). Safe to trim from the front unconditionally: this is only
+    // ever called from SetFollowLines()/AppendFollowLines(), and whenever
+    // followLines_ IS the active, rendered buffer (autoScroll_ == true),
+    // rendering is always pinned to its LAST VisibleLineCount() lines
+    // (ScrollVerticalTo(MaxTopIndex()), called right after every trim) -
+    // trimming from the front never reaches that far. While autoScroll_ is
+    // false, followLines_ is not rendered at all (see ActiveLines()), so
+    // trimming it cannot move anything visible either way.
+    while (followLines_.size() > 1 &&
+           followLines_.back().fileOffset - followLines_.front().fileOffset > kFollowLinesBudgetBytes) {
+        followLines_.erase(followLines_.begin());
     }
 }
 
+// ---------------------------------------------------------------------------
+// Manual-window plumbing (docs/Decisions.md #15)
+// ---------------------------------------------------------------------------
+
+void TextViewControl::SetManualWindowRequestCallback(ManualWindowRequestCallback callback) {
+    manualWindowRequestCallback_ = std::move(callback);
+}
+
+void TextViewControl::SetManualWindowReleaseCallback(ManualWindowReleaseCallback callback) {
+    manualWindowReleaseCallback_ = std::move(callback);
+}
+
+void TextViewControl::ProvideManualWindow(std::vector<DisplayLine> lines, std::int64_t windowStart,
+                                           std::int64_t windowEnd, std::int64_t fileSize) {
+    manualPlanner_.OnWindowServiced(FileByteRange{windowStart, windowEnd});
+    fileSize_ = fileSize;
+
+    if (autoScroll_) {
+        // Manual mode was already left again (e.g. the user reached the
+        // file's real end, or pressed Ctrl+End) before this request
+        // landed - there is nothing left to swap this data into; only
+        // fileSize_ above still needed updating.
+        UpdateVerticalScrollBar();
+        return;
+    }
+
+    // The "invisible reload" itself (docs/Decisions.md #15's "double
+    // buffering"): figure out which file offset must stay at the top of
+    // the viewport after the swap, THEN replace the backing data, THEN
+    // re-locate that same offset in the fresh data. The visible content
+    // does not move by a single pixel even though the buffer underneath it
+    // was just entirely replaced - that is what makes the reload
+    // unnoticeable to the user.
+    //
+    // Three cases for "which offset":
+    std::int64_t targetOffset;
+    if (pendingJumpOffset_) {
+        // A JUMP (JumpToOffset() - e.g. Ctrl+Home or a scrollbar-thumb
+        // drag) was in flight, not incremental scrolling - whatever is
+        // currently on screen is irrelevant then; the whole point was to
+        // go somewhere else.
+        targetOffset = *pendingJumpOffset_;
+        pendingJumpOffset_.reset();
+    } else if (manualWindowLoaded_ && !manualLines_.empty()) {
+        // An ordinary reload of an already-active manual session (the
+        // viewport approached the loaded window's edge - see
+        // ManualWindowPlanner::OnViewportChanged()): preserve exactly
+        // where manualLines_ currently has the viewport.
+        targetOffset = OffsetAtClampedIndex(manualLines_, topLineIndex_);
+    } else if (!followLines_.empty()) {
+        // The very first manual window of a fresh manual session:
+        // manualLines_ is still empty (or stale from a previous session -
+        // manualWindowLoaded_ guards against using it), so the position to
+        // preserve is wherever followLines_ has the viewport right now -
+        // it was still the active, rendered buffer at the exact moment
+        // ScrollVerticalTo()'s "leaving auto-scroll" branch requested this
+        // window (see that method).
+        targetOffset = OffsetAtClampedIndex(followLines_, topLineIndex_);
+    } else {
+        targetOffset = windowStart;
+    }
+
+    manualLines_ = std::move(lines);
+    manualWindowStart_ = windowStart;
+    manualWindowEnd_ = windowEnd;
+    manualWindowLoaded_ = true;
+    topLineIndex_ = FindLineIndexForOffset(manualLines_, targetOffset);
+
+    RecomputeMaxLineWidth();
+    UpdateHorizontalScrollBar();
+    // Re-issuing the same index through ScrollVerticalTo() (rather than
+    // just repainting directly) reuses its existing "did this land exactly
+    // on/past the file's real end" check (LoadedReachesFileEnd()) instead
+    // of duplicating that logic here - relevant for a jump straight to (or
+    // past) Ctrl+End's target, which should resume following immediately
+    // rather than sitting in manual mode one pixel from the bottom.
+    ScrollVerticalTo(topLineIndex_);
+}
+
+// ---------------------------------------------------------------------------
+// Mode transitions
+// ---------------------------------------------------------------------------
+
+void TextViewControl::SetAutoScroll(bool enabled) {
+    if (enabled) {
+        ResumeFollowing();
+        return;
+    }
+    if (!autoScroll_) {
+        return;  // already manual - nothing to do.
+    }
+    // No caller currently disables auto-scroll this way (every real UI
+    // path goes through ScrollVerticalTo()'s own "leaving auto-scroll"
+    // branch, which additionally knows which direction/position the user
+    // was actually moving toward) - kept for API completeness/symmetry
+    // with SetAutoScroll(true), e.g. a future explicit "pause following"
+    // command. Enters manual mode centered on wherever the view currently
+    // is, same mechanism as ScrollVerticalTo()'s branch.
+    autoScroll_ = false;
+    manualWindowLoaded_ = false;
+    const std::int64_t centerOffset = OffsetAtClampedIndex(followLines_, topLineIndex_);
+    const FileByteRange requested = manualPlanner_.BeginAt(centerOffset, fileSize_);
+    UpdateVerticalScrollBar();
+    if (manualWindowRequestCallback_) {
+        manualWindowRequestCallback_(requested.start, static_cast<std::size_t>(requested.Length()));
+    }
+}
+
+void TextViewControl::ResumeFollowing() {
+    const bool wasManual = !autoScroll_;
+    autoScroll_ = true;
+    manualWindowLoaded_ = false;
+    pendingJumpOffset_.reset();
+    manualLines_.clear();  // no longer needed until manual mode is entered again - see ActiveLines().
+    if (wasManual && manualWindowReleaseCallback_) {
+        manualWindowReleaseCallback_();
+    }
+
+    RecomputeMaxLineWidth();
+    UpdateHorizontalScrollBar();
+    topLineIndex_ = 0;
+    ScrollVerticalTo(MaxTopIndex());
+}
+
+void TextViewControl::JumpToOffset(std::int64_t targetOffset) {
+    targetOffset = std::clamp<std::int64_t>(targetOffset, 0, std::max<std::int64_t>(fileSize_ - 1, 0));
+
+    const std::vector<DisplayLine>& active = ActiveLines();
+    // If the target already falls within whatever is currently loaded,
+    // this is just an ordinary scroll - reuse ScrollVerticalTo()'s
+    // existing auto-scroll-leaving/reload-margin machinery instead of
+    // duplicating it here, rather than forcing a fresh disk read for a
+    // position already on hand (e.g. a small scrollbar-thumb nudge, or
+    // Ctrl+Home on a file that already fits in one manual window).
+    if (!active.empty() && targetOffset >= active.front().fileOffset && targetOffset <= active.back().fileOffset) {
+        ScrollVerticalTo(FindLineIndexForOffset(active, targetOffset));
+        return;
+    }
+
+    // A genuine jump to a position that is not currently loaded at all
+    // (e.g. a large scrollbar-thumb drag, or Ctrl+Home on a file much
+    // larger than one manual window) - request a manual window centered
+    // directly on the target rather than first taking many small
+    // ScrollVerticalTo() steps toward it. There is, by definition, nothing
+    // sensible to render at the target position yet, so the currently
+    // visible frame is simply left on screen until ProvideManualWindow()
+    // delivers the new window and re-centers on `targetOffset` via
+    // pendingJumpOffset_ below - a brief, unavoidable latency for a jump
+    // to a far-away, never-before-loaded part of the file, as opposed to
+    // the literally invisible reloads ordinary scrolling gets (see
+    // docs/Decisions.md #15).
+    autoScroll_ = false;
+    manualWindowLoaded_ = false;
+    pendingJumpOffset_ = targetOffset;
+    const FileByteRange requested = manualPlanner_.BeginAt(targetOffset, fileSize_);
+    UpdateVerticalScrollBar();  // reflect leaving the pinned-to-bottom state immediately, even before the jump's target data has arrived.
+    if (manualWindowRequestCallback_) {
+        manualWindowRequestCallback_(requested.start, static_cast<std::size_t>(requested.Length()));
+    }
+}
+
+void TextViewControl::JumpToEnd() {
+    // Reaching the end always means "resume following", regardless of how
+    // you get there (Ctrl+End here, or scrolling all the way down - see
+    // ScrollVerticalTo()) - same default policy, just invoked directly.
+    SetAutoScroll(true);
+}
+
+// ---------------------------------------------------------------------------
+// Measurement/scrollbar helpers
+// ---------------------------------------------------------------------------
+
 void TextViewControl::RecomputeMaxLineWidth() {
     maxLineWidthPx_ = 0;
-    if (lines_.empty()) {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (active.empty()) {
         return;
     }
     HDC dc = GetDC(hwnd_);
     HFONT oldFont = static_cast<HFONT>(SelectObject(dc, font_));
-    for (const auto& line : lines_) {
-        maxLineWidthPx_ = std::max(maxLineWidthPx_, MeasureTextWidth(dc, line));
+    for (const auto& line : active) {
+        maxLineWidthPx_ = std::max(maxLineWidthPx_, MeasureTextWidth(dc, line.text));
     }
     SelectObject(dc, oldFont);
     ReleaseDC(hwnd_, dc);
@@ -256,25 +544,104 @@ int TextViewControl::VisibleLineCount() const {
     return std::max(1, clientHeightPx_ / lineHeightPx_);
 }
 
-int TextViewControl::MaxTopLine() const {
-    return std::max(0, static_cast<int>(lines_.size()) - VisibleLineCount());
+int TextViewControl::MaxTopIndex() const {
+    return std::max(0, static_cast<int>(ActiveLines().size()) - VisibleLineCount());
 }
 
 int TextViewControl::MaxHorizontalScroll() const {
     return std::max(0, maxLineWidthPx_ - clientWidthPx_);
 }
 
+bool TextViewControl::LoadedReachesFileEnd() const {
+    if (autoScroll_) {
+        // The follow window's end, by construction (FileWatchHandler
+        // always keeps it pinned to the file's current tail - see
+        // docs/Decisions.md #11), IS the file's current end.
+        return true;
+    }
+    return manualWindowLoaded_ && manualWindowEnd_ >= fileSize_;
+}
+
+std::int64_t TextViewControl::OffsetAtClampedIndex(const std::vector<DisplayLine>& lines, int index) {
+    if (lines.empty()) {
+        return 0;
+    }
+    const int clamped = std::clamp(index, 0, static_cast<int>(lines.size()) - 1);
+    return lines[clamped].fileOffset;
+}
+
+int TextViewControl::FindLineIndexForOffset(const std::vector<DisplayLine>& lines, std::int64_t offset) {
+    if (lines.empty()) {
+        return 0;
+    }
+    // Both buffers are always kept sorted ascending by fileOffset (each is
+    // either a full re-decode in file order, or an append/removal at one
+    // end - never reordered), so a binary search for the first line whose
+    // fileOffset is not less than `offset` finds exactly the line that
+    // would sit at or just after that file position - the mechanism behind
+    // every "keep the same file position visible across a buffer swap"
+    // moment in this class (mode transitions, manual-window reloads,
+    // ProvideManualWindow()).
+    const auto it = std::lower_bound(lines.begin(), lines.end(), offset,
+                                      [](const DisplayLine& line, std::int64_t value) {
+                                          return line.fileOffset < value;
+                                      });
+    if (it == lines.end()) {
+        return static_cast<int>(lines.size()) - 1;
+    }
+    return static_cast<int>(it - lines.begin());
+}
+
 void TextViewControl::UpdateVerticalScrollBar() {
     SCROLLINFO si{};
     si.cbSize = sizeof(si);
     si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+
+    if (fileSize_ <= 0) {
+        si.nMin = 0;
+        si.nMax = 0;
+        si.nPage = 1;
+        si.nPos = 0;
+        SetScrollInfo(hwnd_, SB_VERT, &si, TRUE);
+        return;
+    }
+
+    const std::vector<DisplayLine>& active = ActiveLines();
+    const std::int64_t topOffset =
+        (!active.empty() && topLineIndex_ >= 0 && topLineIndex_ < static_cast<int>(active.size()))
+            ? active[topLineIndex_].fileOffset
+            : 0;
+
+    // How many bytes are estimated to be visible on screen right now - used
+    // only for the scrollbar thumb's SIZE (SIF_PAGE), never for
+    // positioning. Read directly off the loaded buffer where possible
+    // (exact, not an average): the file offset VisibleLineCount() lines
+    // below the top, minus the top's own offset. Only falls back to a flat
+    // per-line guess when fewer than two lines are available to measure
+    // from (e.g. right after startup) - see docs/Decisions.md #15 on why
+    // this whole scrollbar is inherently an estimate without a full
+    // file-wide line index.
+    std::int64_t visibleBytes;
+    if (active.size() >= 2 && topLineIndex_ >= 0 && topLineIndex_ < static_cast<int>(active.size())) {
+        const int endIndex = std::min<int>(topLineIndex_ + VisibleLineCount(),
+                                            static_cast<int>(active.size()) - 1);
+        visibleBytes = std::max<std::int64_t>(active[endIndex].fileOffset - topOffset, 1);
+    } else {
+        constexpr std::int64_t kAssumedBytesPerLine = 80;
+        visibleBytes = static_cast<std::int64_t>(VisibleLineCount()) * kAssumedBytesPerLine;
+    }
+
     si.nMin = 0;
-    si.nMax = lines_.empty() ? 0 : static_cast<int>(lines_.size()) - 1;
-    si.nPage = static_cast<UINT>(VisibleLineCount());
-    si.nPos = topLine_;
+    si.nMax = static_cast<int>(kScrollRangeMax - 1);
+    si.nPos = static_cast<int>(
+        std::clamp<std::int64_t>((topOffset * kScrollRangeMax) / fileSize_, 0, kScrollRangeMax - 1));
+    si.nPage = static_cast<UINT>(
+        std::clamp<std::int64_t>((visibleBytes * kScrollRangeMax) / fileSize_, 1, kScrollRangeMax));
     // No SIF_DISABLENOSCROLL: Windows hides the bar on its own whenever
-    // nMax - nPage + 1 <= nMin, i.e. whenever all content already fits -
-    // exactly the "no scrollbar unless needed" behavior the spec asks for.
+    // nMax - nPage + 1 <= nMin, i.e. whenever nPage already covers the
+    // whole scaled range (the visible estimate covers the whole file) -
+    // same "no scrollbar unless needed" behavior section 13 relied on,
+    // still automatic here even though the units underneath changed.
     SetScrollInfo(hwnd_, SB_VERT, &si, TRUE);
 }
 
@@ -289,22 +656,85 @@ void TextViewControl::UpdateHorizontalScrollBar() {
     SetScrollInfo(hwnd_, SB_HORZ, &si, TRUE);
 }
 
-void TextViewControl::ScrollVerticalTo(int newTopLine) {
-    const int maxTop = MaxTopLine();
-    newTopLine = std::clamp(newTopLine, 0, maxTop);
+// ---------------------------------------------------------------------------
+// Scrolling
+// ---------------------------------------------------------------------------
 
-    // Default policy transitions from the feature spec: scrolling away from
-    // the bottom while following leaves auto-scroll ("Automodus verlassen");
-    // reaching the bottom by any means re-enables it ("am Dateiende in
-    // Automodus wechseln"). Making either transition independently
-    // configurable (the spec's respective non-default policy option) is
-    // deferred - see docs/Decisions.md #13.
-    if (newTopLine < topLine_ && autoScroll_) {
+void TextViewControl::ScrollVerticalTo(int newTopIndex) {
+    const bool wasAutoScroll = autoScroll_;
+    newTopIndex = std::clamp(newTopIndex, 0, MaxTopIndex());
+
+    // Default policy transitions from the feature spec (unchanged from
+    // section 13): scrolling away from the bottom while following leaves
+    // auto-scroll ("Automodus verlassen"); reaching the bottom by any
+    // means re-enables it ("am Dateiende in Automodus wechseln"). Making
+    // either transition independently configurable (the spec's respective
+    // non-default policy option) is deferred - see docs/Decisions.md #13.
+    if (newTopIndex < topLineIndex_ && wasAutoScroll) {
+        // Leaving auto-scroll (docs/Decisions.md #15): apply the move
+        // against the still-current followLines_ FIRST - that data is
+        // already in memory, so this step is immediate, no disk I/O waited
+        // on - THEN kick off a manual window centered on the resulting
+        // position. Deliberately done on every very first upward step,
+        // not only once the user runs out of loaded follow-buffer content:
+        // manual navigation gets its OWN, independent, disk-backed buffer
+        // from the moment it starts, rather than silently riding on
+        // whatever the (bounded, tail-only) follow buffer happened to
+        // still have in memory - that reliance was exactly the old bug
+        // (see this file's/ManualWindowPlanner's class comments). The
+        // requested window arrives asynchronously (ProvideManualWindow(),
+        // typically well under 100ms later - see FileViewManager's poll
+        // interval) and swaps itself in at this SAME file offset once
+        // ready (see that method's comment), so this step never visibly
+        // waits on disk I/O - only later steps might, if the user keeps
+        // scrolling faster than a reload can complete.
+        topLineIndex_ = newTopIndex;
         autoScroll_ = false;
+        manualWindowLoaded_ = false;
+        const std::int64_t centerOffset = OffsetAtClampedIndex(followLines_, topLineIndex_);
+        const FileByteRange requested = manualPlanner_.BeginAt(centerOffset, fileSize_);
+        if (manualWindowRequestCallback_) {
+            manualWindowRequestCallback_(requested.start, static_cast<std::size_t>(requested.Length()));
+        }
+        UpdateVerticalScrollBar();
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return;
     }
-    topLine_ = newTopLine;
-    if (topLine_ >= maxTop) {
-        autoScroll_ = true;
+
+    topLineIndex_ = newTopIndex;
+
+    if (!autoScroll_) {
+        // Still (or again) navigating manually - ask the planner whether
+        // this step brought the viewport within the reload margin of the
+        // currently loaded manual window's edge. Cheap to call on every
+        // single step: see ManualWindowPlanner's class comment on why most
+        // calls here do nothing at all - a reload is the exception, not
+        // the rule, which is exactly what "not on every line" (the feature
+        // spec's explicit requirement) means in practice.
+        const std::vector<DisplayLine>& active = ActiveLines();
+        const std::int64_t topOffset =
+            (!active.empty() && topLineIndex_ < static_cast<int>(active.size())) ? active[topLineIndex_].fileOffset
+                                                                                   : manualWindowStart_;
+        if (auto requested = manualPlanner_.OnViewportChanged(topOffset, fileSize_)) {
+            if (manualWindowRequestCallback_) {
+                manualWindowRequestCallback_(requested->start, static_cast<std::size_t>(requested->Length()));
+            }
+        }
+    }
+
+    // Reached the bottom of whatever is currently loaded - only a genuine
+    // reason to (re-)enter auto-scroll if that loaded bottom is ALSO the
+    // file's real, current end (LoadedReachesFileEnd()). Otherwise this is
+    // just the edge of one particular manual window with a reload already
+    // under way (or just triggered above by the margin check) - not the
+    // end of the file, so manual mode continues; the reload, once it
+    // lands, unlocks further movement (see ProvideManualWindow()).
+    if (topLineIndex_ >= MaxTopIndex() && LoadedReachesFileEnd()) {
+        if (!autoScroll_) {
+            ResumeFollowing();  // already updates the scrollbar/repaints.
+            return;
+        }
+        autoScroll_ = true;  // already were following - nothing else to do.
     }
 
     UpdateVerticalScrollBar();
@@ -323,9 +753,10 @@ void TextViewControl::OnSize(int width, int height) {
     clientHeightPx_ = height;
     ResizeBackBuffer(width, height);
     UpdateHorizontalScrollBar();
-    // Re-clamps topLine_ to the (possibly changed) range; if following, re-
-    // pins to the new bottom so a resize never breaks auto-scroll.
-    ScrollVerticalTo(autoScroll_ ? MaxTopLine() : topLine_);
+    // Re-clamps topLineIndex_ to the (possibly changed) range; if
+    // following, re-pins to the new bottom so a resize never breaks
+    // auto-scroll.
+    ScrollVerticalTo(autoScroll_ ? MaxTopIndex() : topLineIndex_);
 }
 
 void TextViewControl::OnVScroll(WPARAM wParam) {
@@ -334,34 +765,49 @@ void TextViewControl::OnVScroll(WPARAM wParam) {
     si.fMask = SIF_ALL;
     GetScrollInfo(hwnd_, SB_VERT, &si);
 
-    int newTop = topLine_;
     switch (LOWORD(wParam)) {
         case SB_LINEUP:
-            newTop -= 1;
+            ScrollVerticalTo(topLineIndex_ - 1);
             break;
         case SB_LINEDOWN:
-            newTop += 1;
+            ScrollVerticalTo(topLineIndex_ + 1);
             break;
         case SB_PAGEUP:
-            newTop -= static_cast<int>(si.nPage);
+            ScrollVerticalTo(topLineIndex_ - std::max(1, VisibleLineCount() - 1));
             break;
         case SB_PAGEDOWN:
-            newTop += static_cast<int>(si.nPage);
+            ScrollVerticalTo(topLineIndex_ + std::max(1, VisibleLineCount() - 1));
             break;
         case SB_THUMBTRACK:
-        case SB_THUMBPOSITION:
-            newTop = si.nTrackPos;
+        case SB_THUMBPOSITION: {
+            // The scrollbar is scaled to the file's byte size, not to
+            // ActiveLines()'s index space (see kScrollRangeMax's comment) -
+            // si.nTrackPos is a position in that scaled space, so dragging
+            // the thumb is a JUMP to an arbitrary file offset, not an
+            // incremental index move: the target is very likely nowhere
+            // near what is currently loaded (e.g. dragging from the middle
+            // of a large file straight to the end). Repeated
+            // SB_THUMBTRACK messages during one drag are naturally
+            // coalesced: ManualWindowPlanner::OnViewportChanged()/BeginAt()
+            // only ever track the LATEST requested range, and
+            // FileWatchHandler::RequestDisplayWindow() itself only ever
+            // services whatever is pending at the start of its next poll
+            // cycle - so a fast drag does not queue up a storm of disk
+            // reads, it just converges on wherever the thumb ends up.
+            const std::int64_t targetOffset =
+                fileSize_ > 0 ? (static_cast<std::int64_t>(si.nTrackPos) * fileSize_) / kScrollRangeMax : 0;
+            JumpToOffset(targetOffset);
             break;
+        }
         case SB_TOP:
-            newTop = 0;
+            JumpToOffset(0);
             break;
         case SB_BOTTOM:
-            newTop = MaxTopLine();
+            JumpToEnd();
             break;
         default:
             return;
     }
-    ScrollVerticalTo(newTop);
 }
 
 void TextViewControl::OnHScroll(WPARAM wParam) {
@@ -406,27 +852,34 @@ void TextViewControl::OnKeyDown(WPARAM key) {
     const int horizontalStep = std::max(1, charWidthPx_);
     switch (key) {
         case VK_UP:
-            ScrollVerticalTo(topLine_ - 1);
+            ScrollVerticalTo(topLineIndex_ - 1);
             break;
         case VK_DOWN:
-            ScrollVerticalTo(topLine_ + 1);
+            ScrollVerticalTo(topLineIndex_ + 1);
             break;
         case VK_PRIOR:  // Page Up
-            ScrollVerticalTo(topLine_ - std::max(1, VisibleLineCount() - 1));
+            ScrollVerticalTo(topLineIndex_ - std::max(1, VisibleLineCount() - 1));
             break;
         case VK_NEXT:  // Page Down
-            ScrollVerticalTo(topLine_ + std::max(1, VisibleLineCount() - 1));
+            ScrollVerticalTo(topLineIndex_ + std::max(1, VisibleLineCount() - 1));
             break;
         case VK_HOME:
             if (ctrl) {
-                ScrollVerticalTo(0);
+                // A JUMP straight to file offset 0, not an incremental
+                // move to array index 0 of whatever happens to be loaded -
+                // see JumpToOffset()'s comment. This is precisely the fix
+                // for the originally reported bug: index 0 of a loaded
+                // buffer used to silently stand in for "the file's real
+                // start", even when it very much was not (docs/Decisions.md
+                // #15).
+                JumpToOffset(0);
             } else {
                 ScrollHorizontalTo(0);
             }
             break;
         case VK_END:
             if (ctrl) {
-                ScrollVerticalTo(MaxTopLine());
+                JumpToEnd();
             } else {
                 ScrollHorizontalTo(MaxHorizontalScroll());
             }
@@ -446,7 +899,7 @@ void TextViewControl::OnMouseWheel(short wheelDelta) {
     UINT linesPerNotch = 3;
     SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &linesPerNotch, 0);
     const int notches = wheelDelta / WHEEL_DELTA;
-    ScrollVerticalTo(topLine_ - notches * static_cast<int>(linesPerNotch));
+    ScrollVerticalTo(topLineIndex_ - notches * static_cast<int>(linesPerNotch));
 }
 
 void TextViewControl::ResizeBackBuffer(int width, int height) {
@@ -510,13 +963,14 @@ void TextViewControl::PaintToBackBuffer(HDC dc, int width, int height) {
     SetTextColor(dc, kTextColor);
     SetBkMode(dc, OPAQUE);
 
+    const std::vector<DisplayLine>& active = ActiveLines();
     int y = 0;
     const int visibleLines = VisibleLineCount();
     for (int i = 0; i < visibleLines; ++i) {
-        const int lineIndex = topLine_ + i;
+        const int lineIndex = topLineIndex_ + i;
         RECT rowRect{0, y, width, y + lineHeightPx_};
-        if (lineIndex >= 0 && lineIndex < static_cast<int>(lines_.size())) {
-            const std::wstring& text = lines_[lineIndex];
+        if (lineIndex >= 0 && lineIndex < static_cast<int>(active.size())) {
+            const std::wstring& text = active[lineIndex].text;
             // ETO_OPAQUE fills rowRect with the background color before
             // drawing; ETO_CLIPPED keeps text from spilling outside it when
             // horizontalScrollPx_ shifts the draw origin left of the row -

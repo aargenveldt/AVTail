@@ -852,11 +852,13 @@ von Windows-Fensterhandles unabhängige Aufteilung gibt.
 **Noch offen (spätere, eigenständige Schritte):**
 - ~~Anbindung an `FileWatchHandler`/`FileViewManager`~~ – erledigt, siehe
   Abschnitt 14.
-- **Datei-größen-orientiertes (statt zeilenanzahl-orientiertes) vertikales
-  Scrollen** für Dateien, die nicht mehr komplett in den Speicher passen –
-  siehe "Bewusste Vereinfachung" oben. Baut auf
-  `FileWatchHandler::RequestDisplayWindow()`/`FileViewManager::DisplayLines()`
-  auf.
+- ~~Datei-größen-orientiertes (statt zeilenanzahl-orientiertes) vertikales
+  Scrollen für Dateien, die nicht mehr komplett in den Speicher passen~~ –
+  erledigt, siehe Abschnitt 15. (Weiterhin offen dort: ein exakter,
+  zeilengenauer Rollbalken für sehr große Dateien bräuchte den in Abschnitt
+  12 genannten, noch nicht existierenden Zeilen-Offset-Index – der jetzige
+  Rollbalken ist bewusst eine byte-genaue, aber zeilen-approximative
+  Lösung.)
 - **Tab-Leiste** für mehrere gleichzeitig angezeigte Dateien/Sichten
   (`TextViewControl` selbst zeigt genau eine Sicht; die Tab-Verwaltung ist
   eine Ebene darüber) – wird auch für die in Abschnitt 6/11 bereits
@@ -976,3 +978,204 @@ automatisierter Test – gleiche Begründung wie in Abschnitt 13
   fest auf Auto-Erkennung bzw. `CrAndLf` verdrahtet (siehe
   `FileViewManager::SetEncodingOverride()`/`SetEncodingAuto()`, die dafür
   bereits bereitstehen).
+
+## 15. Manuelles Navigationsfenster & dateigrößen-orientierter Rollbalken
+
+**Ausgangsbefund (Konsolidierungs-Session):** Zwei Auffälligkeiten beim
+Testen mit einer echten, bereits großen Datei:
+
+1. Manuelles Hoch-Scrollen erreichte irgendwann eine Zeile, ab der nicht
+   weiter Richtung Dateianfang gescrollt werden konnte – obwohl das
+   erkennbar *nicht* die erste Zeile der Datei war (ihr Anfang fehlte
+   sichtbar, der Text begann mitten im Satz).
+2. Der vertikale Rollbalken orientierte sich am geladenen Zeilenpuffer,
+   nicht an der tatsächlichen Dateigröße – exakt die in Abschnitt 13 als
+   "Bewusste Vereinfachung" benannte, für später zurückgestellte Lücke.
+
+**Ursachenanalyse ergab zwei getrennte Probleme, nicht eines:**
+
+- **Ein echter Bug in `StreamingTextDecoder`** ließ die allererste Zeile
+  eines Follow-Fensters, das nicht am echten Dateianfang beginnt (der
+  Normalfall bei einer bereits großen Bestandsdatei), als vollständige Zeile
+  durch, obwohl es nur ein Fragment war – bereits separat behoben und
+  dokumentiert in Abschnitt 12 (Nachtrag). Diese Korrektur allein hätte
+  Befund 1 nur in eine *korrekte, aber leere* Anzeige verwandelt (die
+  fehlerhafte Zeile verschwindet einfach) – das eigentliche Problem (kein
+  Weg, tatsächlich weiter zurück in die Datei zu kommen) bleibt bestehen,
+  siehe unten.
+
+- **Fehlendes unabhängiges Navigationsfenster:** `TextViewControl` hielt
+  bislang *alles*, was ihm je per `SetLines()`/`AppendLines()` übergeben
+  wurde, unbegrenzt im Speicher (Abschnitt 13) – manuelles Scrollen bewegte
+  sich ausschließlich innerhalb dieses einen, an den Follow-Puffer
+  gekoppelten Bestands. `FileWatchHandler`/`FileViewManager` hatten mit
+  `RequestDisplayWindow()`/`DisplaySnapshot()`/`DisplayLines()` bereits seit
+  Abschnitt 11/12 einen fertigen, von der Anwendung nie genutzten
+  Baustein für genau ein unabhängiges, plattenbasiertes Anzeigefenster.
+
+**Entscheidung – zwei getrennte, unabhängige Puffer in `TextViewControl`:**
+
+- **Follow-Puffer** (`followLines_`): Spiegel von `FileWatchHandler`s
+  Verfolgungsfenster, per `SetFollowLines()`/`AppendFollowLines()` stets
+  aktuell gehalten – *unabhängig vom aktuellen Modus* (siehe unten), damit
+  die Rückkehr in den Automodus nie auf veraltete Daten wartet. Neu:
+  begrenzt auf ca. 4 MiB Zeileninhalt (`TrimFollowLinesToBudget()`) – vorher
+  wuchs er (Abschnitt 13s `AppendLines()`) für die gesamte Sitzungsdauer
+  unbegrenzt weiter, im Widerspruch zum Grundsatz "ein begrenzter Lesepuffer"
+  (Abschnitt 6), den die Follow-Seite genauso einhalten soll wie die
+  manuelle. Das Trimmen ist beweisbar unschädlich: Im Automodus ist die
+  Anzeige immer an das Pufferende gepinnt (`ScrollVerticalTo(MaxTopIndex())`
+  nach jedem Trim), Trimmen vom Anfang her kann dort also nie etwas
+  Sichtbares erfassen; im manuellen Modus wird `followLines_` gar nicht
+  gerendert.
+- **Manueller Puffer** (`manualLines_`): nur während manueller Navigation
+  befüllt, Quelle ist ein einzelnes `FileWatchHandler::RequestDisplayWindow()`-
+  Fenster. `avtail::ManualWindowPlanner` (neu, `src/Common/ManualWindowPlanner.h/.cpp`,
+  bewusst von `HWND` und `FileViewManager` entkoppelt – testbar wie
+  `FileWindow`/`FileWatchHandler`/`TextDecoder`/`FileViewManager`, siehe
+  Abschnitt 13s "Noch offen" dazu) entscheidet, *welches* Byte-Fenster
+  angefragt wird und *wann*:
+  - **Zentrierung:** `BeginAt(centerOffset, fileSize)` fordert ein
+    Fenster von `Config::windowSize` Bytes (Default 1 MiB, wie
+    `FileWatchHandler`s `followWindowSize`, aber davon unabhängig) zentriert
+    um die aktuelle Position an – nicht durch unabhängiges Clamping pro
+    Rand (das würde nahe einem Dateiende ein zu kleines Fenster liefern),
+    sondern durch Verschieben des ganzen Fensters vor dem Clamp.
+  - **Nicht bei jeder Zeile neu laden:** `OnViewportChanged(topOfViewOffset, fileSize)`
+    wird bei *jedem* Scroll-Schritt aufgerufen, tut aber in der
+    überwältigenden Mehrheit der Aufrufe nichts – ein Nachladen wird erst
+    ausgelöst, wenn der verbleibende Puffer-Abstand zum Rand (in
+    Scroll-Richtung) unter `Config::reloadMarginBytes` fällt (Start-Default:
+    100 KB, wie in der Aufgabenstellung vorgeschlagen – ein fester
+    Byte-Wert statt einer Bildschirmseiten-Schätzung, die eine
+    durchschnittliche Byte-pro-Zeile-Kennzahl bräuchte, welche aktuell
+    nirgends geführt wird). Kein Nachladen, wenn der genäherte Rand bereits
+    der echte Dateianfang (`loadedRange_.start == 0`) bzw. das echte,
+    aktuelle Dateiende ist – dort gibt es ohnehin nichts mehr zu holen.
+  - **Unbemerktes Nachladen ("Doppelpufferung"):** `RequestDisplayWindow()`
+    ist bewusst *fire-and-forget* (Abschnitt 11) und liefert kein Event bei
+    Fertigstellung. `ManualWindowPlanner` meldet über `LoadedRange()`
+    deshalb bis zum passenden `OnWindowServiced()`-Aufruf weiterhin das
+    *alte* Fenster – `TextViewControl` zeigt entsprechend unverändert die
+    alten, weiterhin gültigen Zeilen, bis das neue Fenster tatsächlich
+    eingetroffen ist (`ProvideManualWindow()`). Der eigentliche Trick liegt
+    dort: die aktuell oben sichtbare Zeile wird über ihren **Datei-Offset**
+    identifiziert (nicht über ihren Array-Index – deshalb trägt jede
+    `TextViewControl::DisplayLine` ihren `fileOffset`), der Puffer wird
+    ausgetauscht, und dieselbe Offset-Position wird im neuen Puffer per
+    Binärsuche (`FindLineIndexForOffset()`) wiedergefunden. Der Bildschirm
+    bewegt sich dabei um keinen Pixel – das ist die "Unbemerktheit", nicht
+    ein zweites, parallel gehaltenes `FileWindow` auf OS-Ebene (das gibt es
+    weiterhin nur eines, siehe Abschnitt 11).
+  - **Wie das Nachladen erkannt wird (Polling statt Event):** `main.cpp`
+    merkt sich das zuletzt angefragte Byte-Fenster
+    (`g_pendingManualWindowRequest`) und prüft es bei *jeder*
+    `LineChangeEvent`-Nachricht (neuer Getter `FileViewManager::CurrentDisplayWindow()`)
+    gegen `FileWatchHandler`s aktuelles Anzeigefenster. Kein eigener Timer
+    nötig: `FileWatchHandler`s `Unchanged`-Alive-Beacon (Abschnitt 11) liefert
+    ohnehin mindestens einmal pro Poll-Zyklus (Standard 100 ms) eine
+    Nachricht auf dem UI-Thread, auch bei völlig unveränderter Datei.
+  - **Moduswechsel selbst:** Der Instant, in dem `autoScroll_` von wahr auf
+    falsch kippt (jeder erste Schritt nach oben, nicht erst beim Erreichen
+    des Follow-Puffer-Randes – siehe unten "Verworfene Alternative"), löst
+    sofort `BeginAt()` aus; bis das Fenster eintrifft, bleibt einfach der
+    aktuelle (Follow-Puffer-)Inhalt sichtbar, da er ohnehin schon im
+    Speicher ist. Erreichen des echten Dateiendes (beliebiger Weg –
+    Standard-Policy aus Abschnitt 13 bleibt unverändert) beendet den
+    manuellen Modus wieder automatisch. Ein Scrollbalken-Thumb-Drag oder
+    Strg+Pos1 ist dagegen ein *Sprung* (`JumpToOffset()`), kein
+    inkrementeller Schritt – landet der Sprung außerhalb des bereits
+    geladenen Bestands, bleibt der Bildschirm bis zum Eintreffen der neuen
+    Daten einfach stehen (keine "unbemerkte" Garantie für Sprünge über
+    große Distanzen, nur für gewöhnliches Scrollen – siehe
+    `JumpToOffset()`s Kommentar).
+
+**Rollbalken-Skalierung:** `SCROLLINFO`s `nMin`/`nMax`/`nPos`/`nPage` sind
+klassische 32-Bit-`int`, ein Datei-Offset ist laut Abschnitt 6 verbindlich
+`std::int64_t` (Dateien > 2/4 GiB sind Kernanforderung). Ein roher Byte-Offset
+passt also nicht direkt hinein. Lösung: eine feste Auflösung
+(`kScrollRangeMax = 1'000'000` Schritte) – Position und Seitenlänge werden
+per 64-Bit-Arithmetik in diesen Bereich skaliert (`offset * kScrollRangeMax / fileSize`)
+und beim Zurückkonvertieren (Thumb-Drag) genauso zurückgerechnet. Das
+"Page"-Maß (Thumb-Größe) wird, wo möglich, *exakt* aus dem geladenen Puffer
+abgeleitet (Datei-Offset der Zeile `VisibleLineCount()` unterhalb der
+obersten sichtbaren Zeile, minus deren eigener Offset) statt aus einer
+angenommenen Bytes-pro-Zeile-Zahl – Letzteres nur als Fallback, solange
+weniger als zwei Zeilen geladen sind. `fileSize_` wird bei *jedem*
+`LineChangeEvent` aktualisiert (auch `Unchanged`, auch während manueller
+Navigation anderswo in der Datei) – das behebt Befund 2 direkt: der
+Rollbalken folgt einer wachsenden/schrumpfenden Datei jetzt unabhängig
+davon, was gerade angezeigt wird.
+
+**Verworfene Alternative – manuellen Modus erst beim Erreichen des
+Follow-Puffer-Randes aktivieren:** Naheliegend, aber widerspricht der
+Vorgabe "Für die Anzeige von Dateiinhalten, die der Benutzer manuell
+ansteuert, ist ein davon unabhängiger Puffer vorgesehen" – der Follow-Puffer
+sollte nie als (impliziter, zufälliger) Ersatz für den manuellen Puffer
+dienen, auch nicht kurzzeitig. Stattdessen wird der manuelle Puffer *sofort*
+beim ersten Hoch-Scrollen angefordert, zentriert um die aktuelle Position –
+der Follow-Puffer bleibt bis zum Eintreffen nur als unveränderte, bereits
+im Speicher stehende Übergangsanzeige sichtbar, nicht als dauerhafte
+Datenquelle für manuelles Scrollen.
+
+**Verworfene Alternative – ein dediziertes Fertigstellungs-Event für
+`RequestDisplayWindow()`:** Hätte das Polling in `main.cpp` überflüssig
+gemacht, aber `FileWatchHandler`s Event-Modell (Abschnitt 11) ist bewusst
+schmal gehalten (`FileChangeKind` beschreibt Zustandsänderungen der
+überwachten Datei, nicht Erledigungen von Client-Anfragen) – ein
+Sonder-Event nur für diesen einen Aufrufer hätte diese Trennung aufgeweicht,
+für einen Fall, der durch den ohnehin vorhandenen `Unchanged`-Herzschlag
+bereits kostenlos abgedeckt ist (siehe oben).
+
+**Verworfene Alternative – exakter, zeilengenauer Rollbalken:** Bräuchte
+einen vollständigen, dateiweiten Zeilen-Offset-Index (Abschnitt 12s "Der
+Zeilen-Offset-Index", weiterhin nicht existent) – ein sequenzieller Scan der
+kompletten Datei allein für die Rollbalken-Positionierung stünde in
+direktem Widerspruch zum Kernziel "kein vollständiges Laden in den Speicher"
+(Abschnitt 6). Die jetzige, byte-genaue aber zeilen-approximative Lösung
+ist als bewusster Zwischenschritt gedacht, nicht als Sackgasse: Der Index
+kann später, wenn er für die ebenfalls zurückgestellte Such-/Filterfunktion
+(Abschnitt 12) ohnehin gebaut wird, denselben Rollbalken-Code exakter
+speisen, ohne dessen Schnittstelle (skalierte Position ↔ Datei-Offset) zu
+ändern.
+
+**Umsetzungsstand:** `TextDecoder`-Fix und `ManualWindowPlanner` sind per
+Smoke-Test verifiziert (`RunTextDecoderSmokeTest`s neue/angepasste Fälle,
+neues `RunManualWindowPlannerSmokeTest` – alle in `AVTailSmokeTests.exe`
+grün). `TextViewControl`/`main.cpp`-Verdrahtung manuell geprüft: x64-Debug-Build
+fehlerfrei, `AVTail.exe` lädt eine generierte 5-MB-Testdatei
+(`TestDataGenerator`), bleibt beim Start korrekt am Dateiende, überlebt
+mehrere Sekunden live angehängter Zeilen (`TestDataGenerator -a`) ohne
+Absturz, und beendet sich sauber. **Keine interaktive UI-Prüfung des
+eigentlichen Scroll-/Nachlade-/Rollbalken-Verhaltens** – dafür fehlt in
+dieser Umgebung ein Automatisierungswerkzeug für native Win32-Fenster
+(anders als beim webbasierten Browser-Pane); das bleibt für eine reale
+Interaktions-/Screenshot-Sitzung offen. Kein automatisierter Test für
+`TextViewControl` selbst – gleiche, unverändert gültige Begründung wie
+Abschnitt 13 (`HWND`-Abhängigkeit).
+
+**Noch offen (spätere, eigenständige Schritte):**
+- **Zeilengenauer Rollbalken** – siehe "Verworfene Alternative" oben, hängt
+  am noch nicht existierenden Zeilen-Offset-Index (Abschnitt 12).
+- **Echte interaktive Verifikation** (Scrollen, Rand-Nachladen,
+  Rollbalken-Drag, Datei-Wachstum/-Schrumpfen während manueller Navigation)
+  in einer Umgebung mit Fenster-Automatisierung oder durch den
+  Projektverantwortlichen selbst.
+- **Sprung-Latenz sichtbar machen:** `JumpToOffset()` auf eine noch nicht
+  geladene, weit entfernte Position (z.B. Strg+Pos1 bei einer riesigen
+  Datei, oder ein großer Rollbalken-Drag) lässt den Bildschirm bis zum
+  Eintreffen der Daten unverändert stehen – keine Ladeanzeige o.ä. Für die
+  bisher spezifizierten Anwendungsfälle als ausreichend eingeschätzt
+  (Vorgang dauert typischerweise deutlich unter 100 ms), aber nicht
+  ausdrücklich mit dem Projektverantwortlichen abgestimmt.
+- **Genauere Nachlade-Fertigstellungserkennung:** Der Abgleich in
+  `main.cpp` (`CheckManualWindowCompletion()`) vergleicht nur den
+  Start-Offset des bedienten Fensters gegen den zuletzt angeforderten –
+  ausreichend robust, da `ManualWindowPlanner` nie zweimal hintereinander
+  dieselbe Anfrage stellt, aber kein echter Anfrage-Zähler/-Generation wie
+  er für striktere Garantien nötig wäre.
+- Die in Abschnitt 6 als "spätere, eigenständige Schritte" benannte
+  Datei-Rotation-Ausnahme (bei rotierter Datei in der alten Datei bleiben)
+  bleibt unverändert offen und ist von diesem Abschnitt nicht betroffen –
+  `SetFollowLines()` erzwingt bei `Rotated`/`TruncatedInPlace` weiterhin
+  bedingungslos die Rückkehr in den Automodus (siehe oben).

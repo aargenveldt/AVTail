@@ -89,6 +89,25 @@ public:
     // complete them). Empty if there is no display snapshot yet.
     std::vector<TextLine> DisplayLines() const;
 
+    // The raw byte bounds of whatever DisplayLines() currently decodes from
+    // (docs/Decisions.md #15) - `hasSnapshot` is false until the first
+    // display snapshot exists at all. Needed alongside DisplayLines()
+    // because a manual-window client (ManualWindowPlanner via
+    // TextViewControl) has to notice, by polling, when a previously
+    // requested RequestDisplayWindow() has actually been serviced:
+    // FileWatchHandler::ServiceManualWindowRequest() updates its snapshot
+    // silently, without firing any FileChangeEvent (see
+    // FileWatchHandler.h's class comment) - comparing this window's bounds
+    // against what was requested is how a caller tells "still showing the
+    // old window" apart from "the new one just landed".
+    struct DisplayWindowInfo {
+        std::int64_t start = 0;
+        std::int64_t end = 0;  // exclusive.
+        std::int64_t fileSize = 0;
+        bool hasSnapshot = false;
+    };
+    DisplayWindowInfo CurrentDisplayWindow() const;
+
     // Thin forwards to the underlying FileWatchHandler - see its
     // declarations for the exact contract.
     bool IsManualMode() const;

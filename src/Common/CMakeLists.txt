@@ -13,6 +13,8 @@ add_library(AVTailCommon STATIC
     TextDecoder.cpp
     FileViewManager.h
     FileViewManager.cpp
+    ManualWindowPlanner.h
+    ManualWindowPlanner.cpp
     SmokeTests.h
     SmokeTests.cpp
 )

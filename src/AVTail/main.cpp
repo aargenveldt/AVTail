@@ -6,7 +6,9 @@
 #include <pcre2.h>
 
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "FileViewManager.h"
@@ -28,6 +30,19 @@ std::unique_ptr<avtail::TextViewControl> g_textView;
 std::unique_ptr<avtail::FileViewManager> g_fileViewManager;
 constexpr UINT kLineChangeMessage = WM_APP + 1;
 
+// The manual/display-window request TextViewControl's
+// ManualWindowRequestCallback most recently handed to
+// FileViewManager::RequestDisplayWindow() - tracked here (not just inside
+// TextViewControl's own ManualWindowPlanner) so CheckManualWindowCompletion()
+// can recognize, purely by comparing byte ranges, when FileViewManager's
+// display snapshot has caught up with THIS specific request (see
+// docs/Decisions.md #15 on why this needs polling at all: servicing a
+// RequestDisplayWindow() call fires no event of its own). Cleared once
+// serviced, or once TextViewControl reports it left manual mode again (a
+// stale in-flight request from an abandoned manual session is simply
+// irrelevant once that happens).
+std::optional<std::pair<std::int64_t, std::size_t>> g_pendingManualWindowRequest;
+
 // Only the first command-line argument is used - a target file path.
 // CommandLineToArgvW (rather than wWinMain's own pCmdLine) is used so a path
 // containing spaces, passed quoted, is split correctly.
@@ -42,18 +57,53 @@ std::wstring GetTargetPathFromCommandLine() {
     return path;
 }
 
-// Decodes a LineChangeEvent's raw TextLine entries to displayable text under
-// the encoding currently in effect (CurrentDecoderConfig() already accounts
-// for any runtime SetEncodingOverride()/SetEncodingAuto() and for
-// Rotated/TruncatedInPlace re-detection - see FileViewManager.h).
-std::vector<std::wstring> DecodeLines(const std::vector<avtail::TextLine>& lines) {
+// Decodes a LineChangeEvent's (or a manual display window's) raw TextLine
+// entries to TextViewControl::DisplayLine - displayable text under the
+// encoding currently in effect (CurrentDecoderConfig() already accounts for
+// any runtime SetEncodingOverride()/SetEncodingAuto() and for
+// Rotated/TruncatedInPlace re-detection - see FileViewManager.h), paired
+// with each line's absolute file offset. That offset is not incidental:
+// docs/Decisions.md #15's whole follow/manual split and its file-size-
+// oriented scrollbar are built on TextViewControl navigating by file offset
+// rather than by array index - see TextViewControl.h's class comment.
+std::vector<avtail::TextViewControl::DisplayLine> DecodeDisplayLines(const std::vector<avtail::TextLine>& lines) {
     const avtail::DecoderConfig config = g_fileViewManager->CurrentDecoderConfig();
-    std::vector<std::wstring> decoded;
+    std::vector<avtail::TextViewControl::DisplayLine> decoded;
     decoded.reserve(lines.size());
     for (const avtail::TextLine& line : lines) {
-        decoded.push_back(avtail::DecodeLineText(line, config));
+        decoded.push_back(avtail::TextViewControl::DisplayLine{line.fileOffset, avtail::DecodeLineText(line, config)});
     }
     return decoded;
+}
+
+// Polls FileViewManager for whether the manual/display window most
+// recently requested via TextViewControl's ManualWindowRequestCallback
+// (see wWinMain's SetManualWindowRequestCallback() lambda) has actually
+// been read back yet. Called from WindowProc's kLineChangeMessage handler -
+// i.e. on the UI thread, once per LineChangeEvent - rather than from a
+// dedicated timer, deliberately: FileWatchHandler's Unchanged heartbeat
+// (docs/Decisions.md #11) already guarantees at least one such message
+// every poll cycle (~100ms by default) even on an otherwise perfectly idle
+// file, so this already runs on a steady cadence "for free" without adding
+// a second, redundant timer to the UI thread.
+//
+// "Has it landed" is recognized by comparing the display snapshot's start
+// offset against what was requested (see g_pendingManualWindowRequest's
+// comment) - a plain heuristic, not a request-id/generation counter, but
+// sufficient: ManualWindowPlanner never re-requests an already-loaded range
+// (see its OnViewportChanged()), so two genuinely different requests in a
+// row essentially never share a start offset in practice.
+void CheckManualWindowCompletion() {
+    if (!g_pendingManualWindowRequest || !g_fileViewManager || !g_textView) {
+        return;
+    }
+    const avtail::FileViewManager::DisplayWindowInfo info = g_fileViewManager->CurrentDisplayWindow();
+    if (!info.hasSnapshot || info.start != g_pendingManualWindowRequest->first) {
+        return;  // still showing the previous window - not serviced yet.
+    }
+    g_textView->ProvideManualWindow(DecodeDisplayLines(g_fileViewManager->DisplayLines()), info.start, info.end,
+                                     info.fileSize);
+    g_pendingManualWindowRequest.reset();
 }
 
 // Drains and discards any WM_APP_LINE_CHANGE messages still sitting in the
@@ -160,6 +210,20 @@ void CheckTextDecoderSmokeTest() {
                                                             : L"AVTail: TextDecoder/FileViewManager smoke test FAILED\n");
 }
 
+// Smoke test for ManualWindowPlanner (docs/Decisions.md #15) - the pure-
+// logic half of TextViewControl's manual/display-window reload policy. Only
+// logs, same as every other check here.
+void CheckManualWindowPlannerSmokeTest() {
+    std::vector<std::wstring> log;
+    const bool manualWindowPlannerOk = avtail::RunManualWindowPlannerSmokeTest(log);
+
+    for (const std::wstring& line : log) {
+        OutputDebugStringW((line + L"\n").c_str());
+    }
+    OutputDebugStringW(manualWindowPlannerOk ? L"AVTail: ManualWindowPlanner smoke test OK\n"
+                                              : L"AVTail: ManualWindowPlanner smoke test FAILED\n");
+}
+
 // Smoke test for the diagnostic-logging module (docs/Decisions.md). Only
 // logs - the module itself is not activated here; that is left to the
 // later config/CLI-driven activation step.
@@ -198,19 +262,34 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     // All three hand back the decoder's full re-decode of the
                     // current follow window from scratch (see
                     // FileViewManager::OnFileChangeEvent()) - treated as a
-                    // fresh file the same way SetLines() itself documents.
-                    g_textView->SetLines(DecodeLines(event->newLines));
+                    // fresh file the same way SetFollowLines() itself
+                    // documents (docs/Decisions.md #15), including forcing
+                    // an end to manual navigation if it was active.
+                    g_textView->SetFollowLines(DecodeDisplayLines(event->newLines), event->fileSize);
                     break;
                 case avtail::FileChangeKind::Appended:
                 case avtail::FileChangeKind::Overload:
-                    if (!event->newLines.empty()) {
-                        g_textView->AppendLines(DecodeLines(event->newLines));
-                    }
+                    // AppendFollowLines() itself is the empty-newLines-only-
+                    // updates-fileSize_ check now (docs/Decisions.md #15) -
+                    // no need to guard it here.
+                    g_textView->AppendFollowLines(DecodeDisplayLines(event->newLines), event->fileSize);
                     break;
                 case avtail::FileChangeKind::Unchanged:
+                    // The alive-beacon - no line content changed, but the
+                    // file-size-oriented scrollbar (docs/Decisions.md #15)
+                    // still needs event->fileSize kept current, including
+                    // while manual navigation is showing an unrelated part
+                    // of a growing/shrinking file.
+                    g_textView->SetKnownFileSize(event->fileSize);
+                    break;
                 case avtail::FileChangeKind::Deleted:
-                    break;  // Alive-beacon / nothing left to show - no display change.
+                    break;  // nothing left to show - no display change.
             }
+            // Every LineChangeEvent - not just the ones handled above -
+            // doubles as this session's manual-window-completion poll; see
+            // CheckManualWindowCompletion()'s comment on why piggybacking
+            // here (rather than a dedicated timer) is sufficient.
+            CheckManualWindowCompletion();
             return 0;
         }
         case WM_DESTROY:
@@ -223,6 +302,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             DiscardPendingLineChangeMessages(hwnd);
             g_fileViewManager.reset();
             g_textView.reset();
+            g_pendingManualWindowRequest.reset();
             PostQuitMessage(0);
             return 0;
         case WM_DPICHANGED: {
@@ -258,6 +338,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     CheckFileWindowSmokeTest();
     CheckFileWatchHandlerSmokeTest();
     CheckTextDecoderSmokeTest();
+    CheckManualWindowPlannerSmokeTest();
     CheckLoggingSmokeTest();
 
     const std::wstring targetPath = GetTargetPathFromCommandLine();
@@ -297,6 +378,29 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     // runtime control once the GUI exposes it).
     g_fileViewManager = std::make_unique<avtail::FileViewManager>(
         targetPath, avtail::EncodingConfig{}, avtail::LineEndingMode::CrAndLf);
+
+    // Manual/display-window plumbing (docs/Decisions.md #15): TextViewControl
+    // only ever asks for a byte range and later receives decoded lines for
+    // one - it has no reference to FileViewManager itself (see
+    // TextViewControl.h's class comment on why). Both callbacks run
+    // synchronously on the UI thread (they only ever fire from inside
+    // TextViewControl's own WndProc, in direct response to a keyboard/
+    // mouse/scrollbar event), so unlike SetLineChangeCallback() just below,
+    // no PostMessage marshalling is needed here.
+    g_textView->SetManualWindowRequestCallback([](std::int64_t offset, std::size_t length) {
+        g_pendingManualWindowRequest = std::make_pair(offset, length);
+        g_fileViewManager->RequestDisplayWindow(offset, length);
+    });
+    g_textView->SetManualWindowReleaseCallback([]() {
+        g_fileViewManager->ReleaseManualWindow();
+        // Whatever request was still in flight for the manual session that
+        // just ended is moot now - clearing it here just avoids
+        // CheckManualWindowCompletion() doing a pointless DisplayLines()
+        // round trip for it later (ProvideManualWindow() would ignore the
+        // result anyway once autoScroll_ is back on - see its own guard).
+        g_pendingManualWindowRequest.reset();
+    });
+
     g_fileViewManager->SetLineChangeCallback([hwnd](const avtail::LineChangeEvent& event) {
         // Fires on FileWatchHandler's background thread (docs/Decisions.md
         // #11/#12) - TextViewControl is not thread-safe, so only a copy of

@@ -20,6 +20,7 @@
 #include "FileWindow.h"
 #include "Logging.h"
 #include "LongPath.h"
+#include "ManualWindowPlanner.h"
 #include "TextDecoder.h"
 
 namespace avtail {
@@ -1734,6 +1735,144 @@ bool RunFileViewManagerSmokeTest(std::vector<std::wstring>& log) {
     }
     if (!DeleteFileW(rotatedAsidePath.c_str())) {
         log.push_back(L"NOTE - could not delete " + rotatedAsidePath);
+    }
+
+    return allPassed;
+}
+
+bool RunManualWindowPlannerSmokeTest(std::vector<std::wstring>& log) {
+    bool allPassed = true;
+
+    // Deliberately small, scaled-down Config values rather than the 1 MiB/
+    // 100 KB real-world defaults - keeps the arithmetic in this test small
+    // and legible; the policy under test (centering, margin-triggered
+    // reload, edge-of-file guards) does not depend on the absolute scale.
+    ManualWindowPlanner::Config config;
+    config.windowSize = 1000;
+    config.reloadMarginBytes = 100;
+
+    // --- BeginAt(): centers, and clamps by shifting (not independently
+    // clamping each edge) so a window near either end of the file still
+    // gets the full budget - see ManualWindowPlanner::CenteredWindow(). ---
+    {
+        ManualWindowPlanner planner(config);
+        const FileByteRange window = planner.BeginAt(5000, 10000);
+        const bool ok = window.start == 4500 && window.end == 5500 && planner.HasPendingRequest() &&
+                        planner.PendingRequest().has_value() && planner.PendingRequest()->start == 4500;
+        Report(log, ok, L"ManualWindowPlanner: BeginAt() centers a full-size window away from any edge");
+        allPassed &= ok;
+    }
+    {
+        ManualWindowPlanner planner(config);
+        // Naively clamping [centerOffset-500, centerOffset+500) independently
+        // at each edge would yield [0, 700) here (500 bytes short of the
+        // full 1000-byte budget) - CenteredWindow() must shift instead, so
+        // the full budget is used, skewed toward the side that has room.
+        const FileByteRange window = planner.BeginAt(200, 10000);
+        const bool ok = window.start == 0 && window.end == 1000;
+        Report(log, ok,
+               L"ManualWindowPlanner: BeginAt() near the file start shifts (not shrinks) the "
+               L"window to keep it full-size");
+        allPassed &= ok;
+    }
+    {
+        ManualWindowPlanner planner(config);
+        const FileByteRange window = planner.BeginAt(9800, 10000);
+        const bool ok = window.start == 9000 && window.end == 10000;
+        Report(log, ok,
+               L"ManualWindowPlanner: BeginAt() near the file end shifts (not shrinks) the window "
+               L"to keep it full-size");
+        allPassed &= ok;
+    }
+    {
+        ManualWindowPlanner planner(config);
+        // A file smaller than one window: the whole file is the window,
+        // regardless of where centerOffset falls within it.
+        const FileByteRange window = planner.BeginAt(300, 600);
+        const bool ok = window.start == 0 && window.end == 600;
+        Report(log, ok, L"ManualWindowPlanner: BeginAt() on a file smaller than one window covers it entirely");
+        allPassed &= ok;
+    }
+
+    // --- OnViewportChanged(): no reload while comfortably inside the
+    // margin, a reload once within it, and no duplicate request while one
+    // is already outstanding. ---
+    {
+        ManualWindowPlanner planner(config);
+        planner.BeginAt(2500, 10000);  // loads [2000, 3000) once serviced.
+        planner.OnWindowServiced(FileByteRange{2000, 3000});
+
+        const auto farFromEdges = planner.OnViewportChanged(2500, 10000);
+        const bool ok1 = !farFromEdges.has_value() && !planner.HasPendingRequest();
+        Report(log, ok1, L"ManualWindowPlanner: OnViewportChanged() triggers no reload comfortably inside the margin");
+        allPassed &= ok1;
+
+        // 50 bytes from the loaded window's start (< the 100-byte margin).
+        const auto nearStart = planner.OnViewportChanged(2050, 10000);
+        const bool ok2 = nearStart.has_value() && nearStart->start == 1550 && nearStart->end == 2550 &&
+                         planner.HasPendingRequest() &&
+                         planner.LoadedRange().start == 2000;  // old window still authoritative - see class comment.
+        Report(log, ok2,
+               L"ManualWindowPlanner: OnViewportChanged() requests a recentered reload once within "
+               L"the margin of the loaded window's start, keeping the old range loaded until serviced");
+        allPassed &= ok2;
+
+        // A second call before the pending request is serviced must not
+        // fire another one, even though the position (hypothetically)
+        // moved further - see HasPendingRequest()'s contract.
+        const auto whilePending = planner.OnViewportChanged(2010, 10000);
+        const bool ok3 = !whilePending.has_value();
+        Report(log, ok3, L"ManualWindowPlanner: OnViewportChanged() never issues a second request while one is pending");
+        allPassed &= ok3;
+
+        planner.OnWindowServiced(FileByteRange{1550, 2550});
+        const bool ok4 = !planner.HasPendingRequest() && planner.LoadedRange().start == 1550 &&
+                         planner.LoadedRange().end == 2550;
+        Report(log, ok4, L"ManualWindowPlanner: OnWindowServiced() advances LoadedRange() and clears the pending request");
+        allPassed &= ok4;
+    }
+
+    // --- Edge-of-file guards: being within the margin of a loaded edge that
+    // is also the file's true start/end must NOT trigger a reload - there
+    // is nothing more to fetch that way (this is what lets TextViewControl
+    // tell "genuinely at the file start/end" apart from "just the edge of
+    // one particular loaded chunk"). ---
+    {
+        ManualWindowPlanner planner(config);
+        planner.BeginAt(50, 10000);  // clamped to [0, 1000) - see the BeginAt() edge test above.
+        planner.OnWindowServiced(FileByteRange{0, 1000});
+
+        const auto nearTrueStart = planner.OnViewportChanged(30, 10000);
+        const bool ok = !nearTrueStart.has_value() && !planner.HasPendingRequest();
+        Report(log, ok,
+               L"ManualWindowPlanner: OnViewportChanged() does not reload toward a loaded window's "
+               L"start that is already the file's true start (offset 0)");
+        allPassed &= ok;
+    }
+    {
+        ManualWindowPlanner planner(config);
+        planner.BeginAt(9950, 10000);  // clamped to [9000, 10000).
+        planner.OnWindowServiced(FileByteRange{9000, 10000});
+
+        const auto nearTrueEnd = planner.OnViewportChanged(9970, 10000);
+        const bool ok = !nearTrueEnd.has_value() && !planner.HasPendingRequest();
+        Report(log, ok,
+               L"ManualWindowPlanner: OnViewportChanged() does not reload toward a loaded window's "
+               L"end that is already the file's true current end");
+        allPassed &= ok;
+    }
+
+    // --- A fresh BeginAt() (e.g. a scrollbar-thumb jump to a far-away
+    // position) supersedes any request already in flight. ---
+    {
+        ManualWindowPlanner planner(config);
+        planner.BeginAt(2500, 10000);
+        const bool hadPendingBefore = planner.HasPendingRequest();
+        const FileByteRange jumped = planner.BeginAt(8000, 10000);
+        const bool ok = hadPendingBefore && planner.HasPendingRequest() && jumped.start == 7500 &&
+                        jumped.end == 8500 && planner.PendingRequest()->start == 7500;
+        Report(log, ok, L"ManualWindowPlanner: a fresh BeginAt() overwrites an outstanding request rather than queuing behind it");
+        allPassed &= ok;
     }
 
     return allPassed;
