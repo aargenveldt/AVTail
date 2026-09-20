@@ -45,6 +45,10 @@ FileByteRange ManualWindowPlanner::CenteredWindow(std::int64_t centerOffset, std
 FileByteRange ManualWindowPlanner::BeginAt(std::int64_t centerOffset, std::int64_t fileSize) {
     const FileByteRange window = CenteredWindow(centerOffset, fileSize);
     pendingRequest_ = window;
+    // A fresh center position deserves a fresh set of attempts - see
+    // IsStalled()'s comment (docs/Decisions.md #17).
+    consecutiveEmptyReloads_ = 0;
+    stalled_ = false;
     return window;
 }
 
@@ -61,6 +65,15 @@ std::optional<FileByteRange> ManualWindowPlanner::OnViewportChanged(std::int64_t
     // on every single call, most of which would be obsolete before they
     // even got serviced.
     if (pendingRequest_) {
+        return std::nullopt;
+    }
+    // docs/Decisions.md #17 - gave up on this neighborhood of the file
+    // after too many consecutive reloads that found no usable line at all
+    // (see IsStalled()/OnWindowServiced()) - stay silent until a fresh
+    // BeginAt() gives this planner a new position to try, rather than
+    // requesting yet another reload that is very likely to fail the same
+    // way.
+    if (stalled_) {
         return std::nullopt;
     }
 
@@ -114,9 +127,25 @@ std::optional<FileByteRange> ManualWindowPlanner::OnViewportChanged(std::int64_t
     return window;
 }
 
-void ManualWindowPlanner::OnWindowServiced(FileByteRange servedRange) {
+void ManualWindowPlanner::OnWindowServiced(FileByteRange servedRange, bool containedAnyLines) {
     loadedRange_ = servedRange;
     pendingRequest_.reset();
+
+    // docs/Decisions.md #17 - the consecutive-empty-reload circuit breaker.
+    // A single successful reload (containedAnyLines) is proof this
+    // neighborhood is navigable, so it resets the counter immediately
+    // rather than requiring a run of successes to "undo" a run of
+    // failures - the two are not meant to cancel out, one success is
+    // simply conclusive.
+    if (containedAnyLines) {
+        consecutiveEmptyReloads_ = 0;
+        stalled_ = false;
+        return;
+    }
+    ++consecutiveEmptyReloads_;
+    if (consecutiveEmptyReloads_ >= config_.maxConsecutiveEmptyReloads) {
+        stalled_ = true;
+    }
 }
 
 }  // namespace avtail

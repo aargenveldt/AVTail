@@ -362,9 +362,40 @@ void TextViewControl::SetManualWindowReleaseCallback(ManualWindowReleaseCallback
     manualWindowReleaseCallback_ = std::move(callback);
 }
 
+void TextViewControl::SetManualStallStatusChangedCallback(ManualStallStatusChangedCallback callback) {
+    manualStallStatusChangedCallback_ = std::move(callback);
+}
+
+void TextViewControl::ReportManualStallStatusIfChanged() {
+    // Forced false whenever not actually in manual mode - handles both
+    // ResumeFollowing() (leaving manual mode should always report "no
+    // longer stalled", independent of whatever the planner's own state
+    // happens to still be until its next BeginAt() resets it) and a late,
+    // stray ProvideManualWindow() call arriving just after auto-scroll has
+    // already resumed (see its own autoScroll_ guard) - without this, such
+    // a call could still update the planner's internal counter and
+    // spuriously report "stalled" for a manual session that, as far as the
+    // rest of this control is concerned, no longer exists.
+    const bool stalled = !autoScroll_ && manualPlanner_.IsStalled();
+    if (stalled == lastReportedManualStall_) {
+        return;
+    }
+    lastReportedManualStall_ = stalled;
+    if (manualStallStatusChangedCallback_) {
+        manualStallStatusChangedCallback_(stalled);
+    }
+}
+
 void TextViewControl::ProvideManualWindow(std::vector<DisplayLine> lines, std::int64_t windowStart,
                                            std::int64_t windowEnd, std::int64_t fileSize) {
-    manualPlanner_.OnWindowServiced(FileByteRange{windowStart, windowEnd});
+    // docs/Decisions.md #17: `!lines.empty()` is exactly
+    // ManualWindowPlanner's `containedAnyLines` - whether this window was
+    // actually usable, independent of whether the caller has since left
+    // manual mode (checked below) - the planner's own retry/stall
+    // bookkeeping should stay accurate regardless, ready for the next
+    // BeginAt() whenever manual mode is entered again.
+    manualPlanner_.OnWindowServiced(FileByteRange{windowStart, windowEnd}, !lines.empty());
+    ReportManualStallStatusIfChanged();
     fileSize_ = fileSize;
 
     if (autoScroll_) {
@@ -467,6 +498,7 @@ void TextViewControl::ResumeFollowing() {
     if (wasManual && manualWindowReleaseCallback_) {
         manualWindowReleaseCallback_();
     }
+    ReportManualStallStatusIfChanged();  // autoScroll_ is already true above - this reports false if it was true.
 
     RecomputeMaxLineWidth();
     UpdateHorizontalScrollBar();

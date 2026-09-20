@@ -5,6 +5,7 @@
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
 
+#include <cwchar>
 #include <memory>
 #include <optional>
 #include <string>
@@ -42,6 +43,21 @@ constexpr UINT kLineChangeMessage = WM_APP + 1;
 // stale in-flight request from an abandoned manual session is simply
 // irrelevant once that happens).
 std::optional<std::pair<std::int64_t, std::size_t>> g_pendingManualWindowRequest;
+
+// docs/Decisions.md #17 - "Robustheit bei extrem langen Zeilen": last-
+// reported values of the extreme-line-length status/diagnostics, tracked
+// here purely to detect a CHANGE (LineChangeEvent carries the current
+// values on every single event, including the Unchanged heartbeat, so
+// comparing against these is how the "only react when something actually
+// changed" contract from TextViewControl's ManualStallStatusChangedCallback
+// is mirrored for the follow-side fields, which have no such edge-
+// triggered callback of their own - see FileViewManager::LineChangeEvent's
+// comment on why they are delivered as plain values instead). No status-
+// line UI exists yet to update (see docs/ToDo.md) - reacting here is
+// currently limited to a development-visible OutputDebugStringW line, kept
+// deliberately minimal until a real status display exists to hand these to.
+bool g_lastReportedFollowLineLengthCapped = false;
+std::int64_t g_lastReportedMaxObservedLineBytes = 0;
 
 // Only the first command-line argument is used - a target file path.
 // CommandLineToArgvW (rather than wWinMain's own pCmdLine) is used so a path
@@ -104,6 +120,27 @@ void CheckManualWindowCompletion() {
     g_textView->ProvideManualWindow(DecodeDisplayLines(g_fileViewManager->DisplayLines()), info.start, info.end,
                                      info.fileSize);
     g_pendingManualWindowRequest.reset();
+}
+
+// docs/Decisions.md #17: reports a change in the follow-side extreme-line-
+// length diagnostics (event->followLineLengthCapped/maxObservedLineBytes) -
+// called on every kLineChangeMessage, same as CheckManualWindowCompletion()
+// (both piggyback on the same message traffic rather than adding a second
+// notification path). See g_lastReportedFollowLineLengthCapped's comment on
+// why this is currently just a diagnostic log line, not a UI update.
+void ReportFollowLineLengthStatusIfChanged(const avtail::LineChangeEvent& event) {
+    if (event.followLineLengthCapped == g_lastReportedFollowLineLengthCapped &&
+        event.maxObservedLineBytes == g_lastReportedMaxObservedLineBytes) {
+        return;
+    }
+    g_lastReportedFollowLineLengthCapped = event.followLineLengthCapped;
+    g_lastReportedMaxObservedLineBytes = event.maxObservedLineBytes;
+    wchar_t buffer[160];
+    swprintf_s(buffer,
+               L"AVTail: [Status] follow-line-length-capped=%ls, max-observed-line-bytes=%lld\n",
+               event.followLineLengthCapped ? L"true" : L"false",
+               static_cast<long long>(event.maxObservedLineBytes));
+    OutputDebugStringW(buffer);
 }
 
 // Drains and discards any WM_APP_LINE_CHANGE messages still sitting in the
@@ -305,7 +342,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             // Every LineChangeEvent - not just the ones handled above -
             // doubles as this session's manual-window-completion poll; see
             // CheckManualWindowCompletion()'s comment on why piggybacking
-            // here (rather than a dedicated timer) is sufficient.
+            // here (rather than a dedicated timer) is sufficient. Same
+            // reasoning for the extreme-line-length status (docs/Decisions.md
+            // #17) - every event already carries the current values.
+            ReportFollowLineLengthStatusIfChanged(*event);
             CheckManualWindowCompletion();
             return 0;
         }
@@ -416,6 +456,17 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         // round trip for it later (ProvideManualWindow() would ignore the
         // result anyway once autoScroll_ is back on - see its own guard).
         g_pendingManualWindowRequest.reset();
+    });
+    // docs/Decisions.md #17: fires synchronously on the UI thread (same
+    // contract as the two callbacks above) whenever manual navigation gives
+    // up finding a line boundary in the current direction, or recovers from
+    // that state. No status-line UI exists yet to update (docs/ToDo.md) -
+    // see g_lastReportedFollowLineLengthCapped's comment for why this is
+    // currently just a diagnostic log line.
+    g_textView->SetManualStallStatusChangedCallback([](bool stalled) {
+        OutputDebugStringW(stalled ? L"AVTail: [Status] manual-navigation-stalled=true (keine "
+                                      L"Zeilengrenze in der Naehe gefunden)\n"
+                                    : L"AVTail: [Status] manual-navigation-stalled=false\n");
     });
 
     g_fileViewManager->SetLineChangeCallback([hwnd](const avtail::LineChangeEvent& event) {

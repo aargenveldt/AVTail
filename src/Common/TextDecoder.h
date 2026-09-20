@@ -119,6 +119,16 @@ struct TextLine {
     // any line returned from StreamingTextDecoder::Feed() (those are always
     // confirmed-complete).
     bool isLeftover = false;
+
+    // Set only on a line StreamingTextDecoder::Feed() was forced to end
+    // early because it grew past Config::maxLineBytes without ever finding
+    // a real terminator (docs/Decisions.md #15/#17 - the "runaway line"
+    // stability measure) - `bytes` holds exactly maxLineBytes bytes of
+    // content, not the true (unknown, possibly still growing) line. Mutually
+    // exclusive with isLeftover: a truncated line is a deliberate, final cut
+    // AVTail made to bound memory, not an in-progress tail waiting for more
+    // input - DecodeLineText() marks it distinctly for the same reason.
+    bool isTruncated = false;
 };
 
 // Decodes one line's raw bytes to UTF-16 for display, per config.encoding -
@@ -127,7 +137,8 @@ struct TextLine {
 // renders via the Win32 W-APIs), and why this happens on demand rather than
 // eagerly for every recognized line. Never fails: an undecodable byte/code
 // unit is replaced one-for-one with U+FFFD rather than aborting or throwing.
-// Appends an ellipsis ("...") if line.isLeftover is set.
+// Appends an ellipsis ("...") if line.isLeftover is set, or a distinct
+// "...[gekuerzt]" marker if line.isTruncated is set instead (see TextLine).
 std::wstring DecodeLineText(const TextLine& line, const DecoderConfig& config);
 
 // Stateless: splits one standalone raw byte window - e.g.
@@ -161,9 +172,29 @@ std::vector<TextLine> DecodeWindowedLines(std::int64_t windowStartOffset, const 
 // added, that fragment surfaced as a real line with a visibly missing
 // beginning wherever a client scrolled back far enough through accumulated
 // follow-buffer history to reach it - exactly the bug this fixes.
+// docs/Decisions.md #15/#17 - "Robustheit bei extrem langen Zeilen". A
+// single unterminated line has no inherent size limit in the source file -
+// a runaway logging process that never emits a line break, or a binary
+// file mistakenly opened as text (see StreamingTextDecoder's class comment
+// below), would otherwise grow StreamingTextDecoder::pendingBytes_ without
+// bound for as long as AVTail keeps following it. maxLineBytes is the hard
+// cap on how large that in-progress accumulation may ever get before
+// Feed() forcibly ends it as a TextLine with isTruncated set (see there) -
+// this is a memory-safety measure, not a display-quality one: it exists so
+// that "the tool must never accumulate memory" holds even for input no
+// reasonable text file would ever contain, on a system that may be running
+// AVTail unattended.
+constexpr std::size_t kDefaultMaxLineBytes = std::size_t{8} << 20;  // 8 MiB.
+
 class StreamingTextDecoder {
 public:
-    explicit StreamingTextDecoder(DecoderConfig config = {});
+    // `maxLineBytes` bounds a single in-progress (unterminated) line's
+    // accumulated size - see kDefaultMaxLineBytes's comment. Deliberately a
+    // constructor-only parameter, not part of DecoderConfig/Reset(): it is
+    // an operational safety bound tied to the decoder instance's lifetime
+    // (like FileWatchHandler's followWindowSize), not a per-file encoding
+    // property that legitimately changes at runtime.
+    explicit StreamingTextDecoder(DecoderConfig config = {}, std::size_t maxLineBytes = kDefaultMaxLineBytes);
 
     // Feeds the next raw-byte chunk. `fileOffset` is normally expected to
     // continue exactly where the previous Feed() left off, but this is not
@@ -188,8 +219,49 @@ public:
     // Hard reset for Loaded/Rotated/TruncatedInPlace (docs/Decisions.md
     // #12) and for a runtime encoding change: discards all pending/leftover
     // state and re-bases at `newBaseOffset` (normally the current follow
-    // window's start) under `newConfig`.
+    // window's start) under `newConfig`. Also resets MaxObservedLineBytes()
+    // back to 0 and IsCurrentLineTruncated() back to false - Loaded/Rotated/
+    // TruncatedInPlace genuinely are a different file's content as far as
+    // this decoder is concerned (docs/Decisions.md #15), so starting the
+    // running statistic over is correct there; an encoding-only change
+    // resets it too purely for implementation simplicity (Reset() does not
+    // distinguish why it was called) - it will simply be re-established
+    // from the current point in the stream again, which happens quickly.
     void Reset(std::int64_t newBaseOffset, DecoderConfig newConfig);
+
+    // docs/Decisions.md #17 - status/diagnostics for the extreme-line-length
+    // stability measures. Both are read on every FileViewManager event (see
+    // LineChangeEvent::followLineLengthCapped/maxObservedLineBytes), from
+    // the same background thread that drives Feed() - no extra
+    // synchronization needed, same contract as the rest of this class.
+
+    // True from the moment Feed() has forcibly truncated the CURRENTLY
+    // in-progress line (see kDefaultMaxLineBytes) until that line eventually
+    // finds a real terminator on its own - i.e. "the line being written
+    // right now has already been cut at least once for being too long",
+    // not a historical/sticky-forever flag. False whenever nothing is
+    // currently being force-truncated, including right after a genuine
+    // (non-forced) line completes normally.
+    bool IsCurrentLineTruncated() const { return currentLineTruncated_; }
+
+    // The largest single line length (in bytes of raw content, i.e. after
+    // BOM/terminator handling but before decoding) Feed() has observed for
+    // the current file since the last Reset() - both genuinely terminated
+    // lines and forced-truncation cuts count. 0 until the first line (of
+    // either kind) is observed; capped at maxLineBytes (a forced cut's
+    // length is, by construction, never more than that, and a genuine line
+    // longer than maxLineBytes would itself have been force-cut before it
+    // could ever complete - see Feed()) - so reaching exactly maxLineBytes
+    // is itself informative: it means at least one line has hit the cap,
+    // complementing IsCurrentLineTruncated() (which only reflects the line
+    // CURRENTLY being written) with "has this ever happened at all for this
+    // file". Deliberately NOT fed by DecodeWindowedLines() (the manual/
+    // display-window path) - only the continuously-scanning follow stream
+    // contributes, since that is the scenario this statistic exists for
+    // (docs/Decisions.md #17); a manual excursion elsewhere in the file is
+    // a separate, sporadic sample that would make this number harder to
+    // interpret, not easier.
+    std::int64_t MaxObservedLineBytes() const { return maxObservedLineBytes_; }
 
 private:
     DecoderConfig config_;
@@ -207,6 +279,18 @@ private:
     // accumulated bytes so far are an unconfirmed fragment, not a genuine
     // in-progress trailing line.
     bool discardLeadingFragment_ = false;
+
+    // See kDefaultMaxLineBytes's comment - fixed for this instance's
+    // lifetime, not touched by Reset().
+    std::size_t maxLineBytes_;
+
+    // See IsCurrentLineTruncated()/MaxObservedLineBytes()'s comments. Reset
+    // to false/0 by Reset() (a fresh file/re-decode), never by the forced-
+    // truncation mechanism itself finishing one cut (currentLineTruncated_
+    // is cleared only once a line completes via a REAL terminator - see
+    // Feed()).
+    bool currentLineTruncated_ = false;
+    std::int64_t maxObservedLineBytes_ = 0;
 };
 
 }  // namespace avtail

@@ -1297,8 +1297,10 @@ der geöffneten Datei ab):**
    Datei oder Modus.
 
 **Nicht relevant für den beobachteten Unterschied:**
-`StreamingTextDecoder::pendingBytes_` (immer klein – höchstens eine
-unterminierte Zeile) und `ManualWindowPlanner` selbst (hält keine
+`StreamingTextDecoder::pendingBytes_` (im Normalfall immer klein –
+höchstens eine unterminierte Zeile; seit Abschnitt 17 auch für den
+Extremfall einer nie terminierenden Zeile hart begrenzt, nicht nur "im
+Normalfall klein") und `ManualWindowPlanner` selbst (hält keine
 Zeilendaten, nur Offsets/Grenzen als reine Zahlen).
 
 **Zusammenhang mit künftiger Konfigurierbarkeit:** Punkte 2 und 3 oben sind
@@ -1308,3 +1310,149 @@ vorgemerkt sind (Fenstergröße des manuellen Puffers, Follow-Zeilenpuffer-
 Budget, Follow-Fenstergröße des `FileWatchHandler`) – eine künftige
 Konfigurationsschicht für diese Werte ist also unmittelbar auch ein
 Speicherbedarf-Regler, nicht nur ein Verhaltens-Regler.
+
+## 17. Robustheit bei extrem langen Zeilen: harte Speichergrenzen + Status
+
+**Anlass:** Abschnitt 15 identifizierte einen Grenzfall (dort als "Nachtrag:
+sehr lange Zeilen" dokumentiert): Ist eine einzelne Zeile länger als das
+manuelle Anzeigefenster, wandert `ManualWindowPlanner` bei jedem
+erfolglosen Nachladeversuch weiter Richtung Dateianfang, bis entweder eine
+Zeilengrenze gefunden wird oder Offset 0 erreicht ist (dort bleibt die
+Anzeige dann leer stehen) – beweisbar endlich, aber ohne Obergrenze für die
+Anzahl der Versuche. Auf Nachfrage identifiziert: ein analoges, aber
+unabhängiges Problem existiert im Follow-Modus – `StreamingTextDecoder`s
+`pendingBytes_` (die noch nicht terminierte, "live" mitwachsende letzte
+Zeile) hatte keinerlei Obergrenze.
+
+**Auftraggeber-Vorgabe:** Dies ist ein Grenzfall, mit dem unter normalen
+Umständen nicht zu rechnen ist – aber falls ein Logging-Prozess außer
+Kontrolle gerät und endlos Text ohne Zeilenumbruch anhängt, oder eine
+Binärdatei fälschlich als Textdatei geöffnet wird, soll AVTail sich
+konsistent verhalten und **unter keinen Umständen Speicher akkumulieren** –
+das gefährdet sonst die Stabilität eines Produktivsystems, auf dem das Tool
+ggf. unbeaufsichtigt läuft. Zusätzlich vorgegeben: die betroffenen
+Zustände sollen als Status/Werte vorgesehen werden, die später (z.B. in
+einer Statuszeile) angezeigt werden können, inklusive der bisher größten
+beobachteten Zeilenlänge; Änderungen sollen über ein Event signalisiert
+werden.
+
+**Umgesetzt – zwei unabhängige, hart wirkende Maßnahmen:**
+
+### a) Follow-Modus: `StreamingTextDecoder::maxLineBytes` (Standard 8 MiB)
+
+`Feed()` begrenzt `pendingBytes_` jetzt in einer echten Schleife (nicht nur
+einer einmaligen Prüfung pro Aufruf – wichtig, weil ein einzelner Aufruf
+theoretisch beliebig viele Bytes auf einmal liefern könnte, auch wenn das
+im aktuellen Code durch die Follow-Fenstergröße faktisch begrenzt ist):
+Überschreitet die noch unterminierte Zeile `maxLineBytes`, wird sie in
+exakt `maxLineBytes` großen Stücken als eigene `TextLine` mit neuem Feld
+`isTruncated = true` gemeldet (`DecodeLineText()` hängt dafür
+`"...[gekuerzt]"` an, unterscheidbar vom `"..."` einer echten, noch
+wachsenden `isLeftover`-Zeile) – die Bytes werden dabei sofort aus
+`pendingBytes_` entfernt, nie über den nächsten `Feed()`-Aufruf hinaus
+gehalten. Ein noch **unbestätigtes führendes Fragment**
+(`discardLeadingFragment_`, Abschnitt 15) wird nach demselben Schema
+begrenzt, aber *nicht* als Zeile gemeldet – es wäre ohnehin verworfen
+worden, unabhängig von seiner Länge.
+
+**Verifiziert nicht nur per Smoke-Test, sondern auch end-to-end:** eine
+generierte 30-MB-Datei aus einer einzigen, nie terminierten Zeile, live um
+weitere 100 MB (auf 150 MB Gesamtgröße) erweitert während AVTail sie im
+Automodus verfolgte – der Prozessspeicher (`WorkingSet64`) blieb während
+des gesamten Wachstums ab ca. 51 MB Dateigröße exakt bei 28,75 MB stehen,
+kein einziges Byte Zuwachs trotz 99 MB weiter angehängter Daten.
+
+### b) Manueller Modus: `ManualWindowPlanner::Config::maxConsecutiveEmptyReloads` (Standard 5)
+
+`OnWindowServiced()` bekommt jetzt zusätzlich `containedAnyLines` (in
+`TextViewControl::ProvideManualWindow()` einfach `!lines.empty()` – die
+Information liegt an dieser Stelle ohnehin schon vor). Bleiben
+`maxConsecutiveEmptyReloads` Nachladeversuche in Folge ergebnislos, wird
+`IsStalled()` wahr, und `OnViewportChanged()` fordert ab dann **keine**
+weiteren Fenster mehr an, bis eine frische `BeginAt()` (neue Zentrumsposition
+– der Nutzer ist z.B. anderswo hingesprungen) den Zähler zurücksetzt. Ein
+einzelner erfolgreicher Nachladevorgang setzt `IsStalled()` ebenfalls sofort
+zurück (kein "Erfolgsserie gegen Fehlerserie aufrechnen" nötig – ein Erfolg
+ist schon beweiskräftig genug). Damit ist die in Abschnitt 15 beschriebene
+Wanderung jetzt hart auf `maxConsecutiveEmptyReloads` Versuche begrenzt,
+statt (schnell, aber unbegrenzt oft) bis Offset 0 zu laufen.
+
+### Status/Diagnose-Werte + Event (Auftraggeber-Vorgabe)
+
+Bewusst **keine neue, parallele Event-Infrastruktur** – beide Zustände
+werden in die jeweils schon vorhandenen, etablierten Kanäle eingehängt:
+
+- **Follow-seitig** (`followLineLengthCapped`, `maxObservedLineBytes`): neue
+  Felder auf `LineChangeEvent` (Abschnitt 12), von `FileViewManager` bei
+  *jedem* Event befüllt (auch beim `Unchanged`-Alive-Beacon) – ein Client
+  muss dafür nichts Neues verstehen, nur die beiden Felder mit dem vorherigen
+  Event vergleichen, um eine Änderung zu erkennen. `MaxObservedLineBytes()`
+  ist dabei auf `maxLineBytes` gedeckelt (jede gemeldete Zeile ist per
+  Konstruktion höchstens so lang) – das Erreichen dieses Werts ist selbst
+  schon die Information "mindestens eine Zeile hat die Grenze erreicht",
+  ergänzend zu `IsCurrentLineTruncated()` (nur die *aktuell* geschriebene
+  Zeile).
+- **Manuell-seitig** (`ManualWindowPlanner::IsStalled()`): neuer,
+  flankenerkennender Callback `TextViewControl::ManualStallStatusChangedCallback`
+  (analog zu `ManualWindowRequestCallback`/`ManualWindowReleaseCallback`,
+  Abschnitt 15) – feuert nur bei tatsächlicher Änderung, forciert `false`
+  sobald `!autoScroll_` nicht mehr gilt (deckt sowohl das reguläre Verlassen
+  des manuellen Modus als auch einen spät eintreffenden,
+  bereits-überholten `ProvideManualWindow()`-Aufruf ab, der sonst
+  fälschlich "stalled" für eine gar nicht mehr aktive manuelle Sitzung
+  melden könnte).
+
+**Noch keine sichtbare Statuszeile:** Beide Kanäle sind bewusst nur bis
+`main.cpp` verdrahtet, dort aktuell nur als `OutputDebugStringW`-Diagnose
+(`ReportFollowLineLengthStatusIfChanged()`/das Lambda an
+`SetManualStallStatusChangedCallback()`) – exakt wie vom
+Projektverantwortlichen umrissen ("vorsehen, dass sie **später** … zur
+Anzeige kommen können"): die Infrastruktur ist fertig, eine echte
+GUI-Statusanzeige ist bewusst nicht Teil dieser Änderung (siehe
+`docs/ToDo.md`, dort als eigener Punkt nachgetragen).
+
+**Verworfene Alternative – `maxLineBytes` als Teil von `DecoderConfig`:**
+`DecoderConfig` wird auch von den zustandslosen Funktionen
+(`DecodeWindowedLines()`, `DecodeLineText()`) verwendet und ändert sich zur
+Laufzeit (Kodierungswechsel, Abschnitt 12) – `maxLineBytes` ist dagegen ein
+reiner Betriebs-Sicherheitswert, gebunden an die Lebensdauer der
+`StreamingTextDecoder`-Instanz (wie `FileWatchHandler`s
+`followWindowSize`), keine Datei-Eigenschaft. Stattdessen ein eigener,
+separater Konstruktorparameter – genau wie `followWindowSize` kein Teil
+irgendeiner "Datei-Konfiguration" ist.
+
+**Verworfene Alternative – Prüfung nur einmal pro `Feed()`-Aufruf statt
+einer Schleife:** Hätte für den heutigen, einzigen Aufrufer
+(`FileWatchHandler`, dessen Follow-Fenster ohnehin nie mehr als
+`followWindowSize` Bytes pro Zyklus liefert) ausgereicht, da
+`maxLineBytes` (Standard 8 MiB) größer ist als `followWindowSize` (Standard
+1 MiB). Verworfen, weil die Vorgabe "unter keinen Umständen Speicher
+akkumulieren" als **Eigenschaft der Klasse selbst** verstanden wird, nicht
+als "hält nur unter der aktuell einzigen bekannten Aufrufweise" – eine
+Schleife kostet nichts Zusätzliches und macht die Garantie robust gegen
+künftige, heute nicht vorhergesehene Aufrufer.
+
+**Umsetzungsstand:** Per Smoke-Test verifiziert
+(`RunTextDecoderSmokeTest`: mehrschrittige und Einzelaufruf-Kürzung,
+Zusammenspiel mit `discardLeadingFragment_`, `Reset()`-Verhalten,
+`DecodeLineText()`-Markierung; `RunManualWindowPlannerSmokeTest`: Zähler,
+`IsStalled()`, Reset durch Erfolg und durch frisches `BeginAt()`) sowie
+end-to-end mit einer realen, live wachsenden 30→150-MB-Einzeilendatei (siehe
+oben) – Speicherverbrauch nachweislich konstant über einen vollständigen
+Testlauf mit `AVTailSmokeTests.exe` (alle Fälle grün) und einer manuellen
+`AVTail.exe`-Sitzung.
+
+**Noch offen (spätere, eigenständige Schritte, siehe auch `docs/ToDo.md`):**
+- **Echte Statuszeile/UI-Anzeige** für beide Werte – aktuell nur bis
+  `OutputDebugStringW` verdrahtet (siehe oben).
+- **Konfigurierbarkeit** von `maxLineBytes` und
+  `maxConsecutiveEmptyReloads` per Kommandozeile/Konfigurationsdatei – in
+  `docs/ToDo.md` vorgemerkt.
+- Der manuelle "Stall"-Zustand ist bewusst nur an eine *Richtung*
+  (Fenster-Rand-Nachladen) gebunden, nicht an "diese Datei hat generell ein
+  Zeilenlängenproblem" – ein `IsStalled()==true` an einer Stelle der Datei
+  sagt nichts über andere Stellen aus, und ein Sprung (`BeginAt()`)
+  anderswohin startet bewusst mit einer sauberen Weste. Das ist Absicht
+  (siehe "Verworfene Alternative" bei Abschnitt 15 zur Zentrierung), aber
+  noch nicht mit dem Projektverantwortlichen als *das* gewünschte
+  Langzeitverhalten bestätigt.

@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <initializer_list>
 
 #include "FileWindow.h"
@@ -448,6 +449,12 @@ std::wstring DecodeLineText(const TextLine& line, const DecoderConfig& config) {
     std::wstring text = DecodeBytesToWide(line.bytes.data(), line.bytes.size(), config);
     if (line.isLeftover) {
         text += L"...";
+    } else if (line.isTruncated) {
+        // Distinct from the plain "..." leftover marker: this line was
+        // deliberately, permanently cut short by AVTail itself (see
+        // TextLine::isTruncated) - a leftover is still growing and will
+        // resolve on its own, a truncated line never will.
+        text += L"...[gekuerzt]";
     }
     return text;
 }
@@ -487,7 +494,13 @@ std::vector<TextLine> DecodeWindowedLines(std::int64_t windowStartOffset, const 
     return result;
 }
 
-StreamingTextDecoder::StreamingTextDecoder(DecoderConfig config) : config_(config) {}
+StreamingTextDecoder::StreamingTextDecoder(DecoderConfig config, std::size_t maxLineBytes)
+    // Clamped to at least 1: Feed()'s truncation loop advances by exactly
+    // maxLineBytes_ bytes each iteration, so a caller-supplied 0 would spin
+    // forever making no progress instead of enforcing "no cap at all" (which
+    // is not an option this class offers - see kDefaultMaxLineBytes's
+    // comment on why a bound always applies).
+    : config_(config), maxLineBytes_(std::max<std::size_t>(maxLineBytes, 1)) {}
 
 std::vector<TextLine> StreamingTextDecoder::Feed(std::int64_t fileOffset, const std::byte* data,
                                                   std::size_t length) {
@@ -562,12 +575,74 @@ std::vector<TextLine> StreamingTextDecoder::Feed(std::int64_t fileOffset, const 
         line.fileOffset = pendingStartOffset_ + static_cast<std::int64_t>(boundary.contentStart);
         line.bytes.assign(pendingBytes_.begin() + static_cast<std::ptrdiff_t>(boundary.contentStart),
                            pendingBytes_.begin() + static_cast<std::ptrdiff_t>(boundary.contentEnd));
+        maxObservedLineBytes_ = std::max<std::int64_t>(maxObservedLineBytes_,
+                                                          static_cast<std::int64_t>(line.bytes.size()));
         result.push_back(std::move(line));
     }
 
     pendingBytes_.erase(pendingBytes_.begin(),
                          pendingBytes_.begin() + static_cast<std::ptrdiff_t>(scan.remainderStart));
     pendingStartOffset_ += static_cast<std::int64_t>(scan.remainderStart);
+
+    if (!result.empty()) {
+        // At least one genuine, terminator-bounded line completed this call
+        // (or was correctly discarded as a leading fragment, in which case
+        // this branch is not reached for it - only real completions land in
+        // `result`) - whatever remains in pendingBytes_ now is the START of
+        // a fresh line, never a continuation of a previously truncated one.
+        currentLineTruncated_ = false;
+    }
+
+    // docs/Decisions.md #17 - "Robustheit bei extrem langen Zeilen": bound
+    // how large an in-progress, still-unterminated line's accumulation may
+    // grow. A runaway writer that never emits a line break (or a binary
+    // file mistakenly opened as text) must never be allowed to grow
+    // pendingBytes_ without limit - this is an explicit memory-safety
+    // requirement ("AVTail darf auf keinen Fall Speicher akkumulieren" - an
+    // unattended-production-system concern, not just a display-quality
+    // one), so it is enforced as a genuine loop rather than a single check:
+    // a single Feed() call is normally bounded by the caller's own chunk
+    // size (at most one follow window's worth, e.g. 1 MiB - see
+    // FileWatchHandler), but nothing in this class's own contract requires
+    // that, and a hard bound must hold regardless of how a caller chunks
+    // its input, not just for the one call pattern this codebase happens
+    // to use today.
+    while (pendingBytes_.size() > maxLineBytes_) {
+        if (!discardLeadingFragment_) {
+            // A confirmed line start, just one that has grown too large -
+            // cut it here as a genuine (if incomplete) TextLine rather than
+            // silently dropping it like an unconfirmed leading fragment:
+            // the content is real and worth showing, marked isTruncated so
+            // a renderer/DecodeLineText() can say so - it simply never got
+            // a terminator within the size budget (yet - if the underlying
+            // line eventually does terminate, IsCurrentLineTruncated()
+            // clears above and a normal, non-truncated TextLine follows).
+            // Exactly maxLineBytes_ bytes, never more, regardless of how
+            // much overshoot triggered this iteration - see
+            // IsCurrentLineTruncated()'s header comment.
+            TextLine truncated;
+            truncated.fileOffset = pendingStartOffset_;
+            truncated.bytes.assign(pendingBytes_.begin(),
+                                    pendingBytes_.begin() + static_cast<std::ptrdiff_t>(maxLineBytes_));
+            truncated.isTruncated = true;
+            maxObservedLineBytes_ =
+                std::max<std::int64_t>(maxObservedLineBytes_, static_cast<std::int64_t>(truncated.bytes.size()));
+            result.push_back(std::move(truncated));
+            currentLineTruncated_ = true;
+        }
+        // Either way (reported as a truncated line, or silently dropped as
+        // an oversized unconfirmed fragment) - advance past exactly
+        // maxLineBytes_ bytes and loop again if that still was not enough.
+        // For the discardLeadingFragment_ case this also means there is no
+        // point ever accumulating megabytes of a fragment that was always
+        // going to be dropped once a real boundary is found - discarding it
+        // in maxLineBytes_-sized pieces instead of one single (unbounded)
+        // piece is exactly what keeps memory bounded here too.
+        pendingBytes_.erase(pendingBytes_.begin(),
+                             pendingBytes_.begin() + static_cast<std::ptrdiff_t>(maxLineBytes_));
+        pendingStartOffset_ += static_cast<std::int64_t>(maxLineBytes_);
+    }
+
     return result;
 }
 
@@ -598,6 +673,11 @@ void StreamingTextDecoder::Reset(std::int64_t newBaseOffset, DecoderConfig newCo
     // Recomputed for real once alignment completes in Feed() - see that
     // field's declaration in the header for why it cannot be decided here.
     discardLeadingFragment_ = false;
+    // See Reset()'s header comment on why this resets too (Loaded/Rotated/
+    // TruncatedInPlace are a fresh file as far as this decoder is
+    // concerned; an encoding-only change resets it purely for simplicity).
+    currentLineTruncated_ = false;
+    maxObservedLineBytes_ = 0;
 }
 
 }  // namespace avtail

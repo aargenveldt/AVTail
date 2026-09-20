@@ -41,6 +41,18 @@ struct LineChangeEvent {
     // display of the tail as it is being written; see
     // TextLine::isLeftover. Empty/nullopt for Deleted.
     std::optional<TextLine> pendingLeftover;
+
+    // docs/Decisions.md #17 - "Robustheit bei extrem langen Zeilen" status/
+    // diagnostics, mirrored from the follow-side StreamingTextDecoder on
+    // EVERY event (including Unchanged) - not just when new lines arrive -
+    // so a client always has an up-to-date value to show, and so a client
+    // that only cares about these two fields does not have to also
+    // understand `kind`/`newLines` to notice a change (comparing the
+    // previous event's values against the current one is enough). See
+    // StreamingTextDecoder::IsCurrentLineTruncated()/MaxObservedLineBytes()
+    // for the exact semantics of each.
+    bool followLineLengthCapped = false;
+    std::int64_t maxObservedLineBytes = 0;
 };
 
 // Manages one watched file at the line/text level, on top of
@@ -65,9 +77,13 @@ class FileViewManager {
 public:
     using LineChangeCallback = std::function<void(const LineChangeEvent&)>;
 
+    // `maxLineBytes` bounds a single in-progress follow line's accumulated
+    // size before StreamingTextDecoder forcibly truncates it - see
+    // kDefaultMaxLineBytes's comment (docs/Decisions.md #17).
     FileViewManager(std::wstring path, EncodingConfig encodingConfig, LineEndingMode lineEndingMode,
                      std::chrono::milliseconds pollInterval = std::chrono::milliseconds(100),
-                     std::size_t followWindowSize = std::size_t{1} << 20 /* 1 MiB */);
+                     std::size_t followWindowSize = std::size_t{1} << 20 /* 1 MiB */,
+                     std::size_t maxLineBytes = kDefaultMaxLineBytes);
     ~FileViewManager();
 
     FileViewManager(const FileViewManager&) = delete;

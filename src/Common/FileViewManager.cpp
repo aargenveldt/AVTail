@@ -6,12 +6,13 @@ namespace avtail {
 
 FileViewManager::FileViewManager(std::wstring path, EncodingConfig encodingConfig,
                                   LineEndingMode lineEndingMode, std::chrono::milliseconds pollInterval,
-                                  std::size_t followWindowSize)
+                                  std::size_t followWindowSize, std::size_t maxLineBytes)
     : path_(std::move(path)),
       lineEndingMode_(lineEndingMode),
       handler_(path_, pollInterval, followWindowSize),
       originalEncodingConfig_(encodingConfig),
-      encodingConfig_(encodingConfig) {
+      encodingConfig_(encodingConfig),
+      decoder_(DecoderConfig{}, maxLineBytes) {
     handler_.SetEventCallback([this](const FileChangeEvent& event) { OnFileChangeEvent(event); });
 }
 
@@ -219,6 +220,14 @@ void FileViewManager::FireLineChangeEvent(FileChangeKind kind, std::int64_t file
     event.rotatedFromPath = std::move(rotatedFromPath);
     event.newLines = std::move(newLines);
     event.pendingLeftover = std::move(pendingLeftover);
+    // docs/Decisions.md #17 - always read fresh off decoder_ here (this
+    // method, like decoder_ itself, only ever runs on FileWatchHandler's
+    // background thread - see class comment), so every event carries the
+    // current status/value even when neither actually changed this cycle;
+    // see LineChangeEvent's own comment on why that is the simpler contract
+    // for a client to rely on.
+    event.followLineLengthCapped = decoder_.IsCurrentLineTruncated();
+    event.maxObservedLineBytes = decoder_.MaxObservedLineBytes();
     lineCallback_(event);
 }
 

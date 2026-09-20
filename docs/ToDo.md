@@ -47,6 +47,37 @@ nicht) – Fundstelle jeweils angegeben.
 - **Debounce-Schwelle "Datei gelöscht":** `kConsecutiveErrorsBeforeDeletedEvent`
   (Standard 3 Zyklen, `src/Common/FileWatchHandler.cpp`), Abschnitt 11 –
   niedrige Priorität, aber am selben Zeittakt hängend wie die Polling-Zykluszeit.
+- **Follow-Modus – harte Obergrenze für eine unterminierte Zeile:**
+  `StreamingTextDecoder::kDefaultMaxLineBytes`/Konstruktorparameter
+  `maxLineBytes` (Standard 8 MiB, durchgereicht über
+  `FileViewManager`s Konstruktorparameter gleichen Namens), Abschnitt 17.
+- **Manueller Modus – Obergrenze für aufeinanderfolgende erfolglose
+  Nachlade-Versuche:** `ManualWindowPlanner::Config::maxConsecutiveEmptyReloads`
+  (Standard 5), Abschnitt 17.
+
+### Robustheit bei extrem langen Zeilen (Grenzfall) – umgesetzt, siehe Abschnitt 17
+
+Die beiden am 2026-09-20 diskutierten Stabilitätsmaßnahmen (Maßnahme 2:
+Obergrenze für erfolglose manuelle Nachladeversuche; Maßnahme 3: harte
+Speichergrenze für eine nie terminierende Zeile im Follow-Modus) sind
+implementiert – siehe Abschnitt 17 für Design, Verifikation (inkl. eines
+end-to-end-Tests mit einer live von 30 MB auf 150 MB wachsenden
+Einzeilendatei, Prozessspeicher nachweislich konstant) und die beiden neuen
+Konfigurationsparameter (oben in "Puffer-/Fenstergrößen und Zeittakte"
+bereits eingetragen).
+
+**Weiterhin offen (siehe Abschnitt 17 "Noch offen"):**
+- **Echte Statuszeile/UI-Anzeige** für die beiden neuen Diagnosewerte
+  (`LineChangeEvent::followLineLengthCapped`/`maxObservedLineBytes`,
+  `TextViewControl::ManualStallStatusChangedCallback`) – die Infrastruktur
+  (Event, aktueller Wert, Änderungserkennung) steht bereits bis `main.cpp`,
+  dort aber bewusst nur als `OutputDebugStringW`-Diagnose verdrahtet, noch
+  ohne sichtbare GUI-Anzeige (kein Statuszeilen-Control existiert bisher
+  überhaupt in `TextViewControl`/`main.cpp`).
+- Adaptive Fenstervergrößerung (Maßnahme 1 aus der ursprünglichen
+  Diskussion) wurde nicht umgesetzt – bewusst zurückgestellt, da Maßnahme 2
+  allein bereits die geforderte Konsistenz/Speichersicherheit liefert; bei
+  Bedarf später nachrüstbar, ohne die jetzige Lösung zu verwerfen.
 
 ### Ausgabeformat/Darstellung
 

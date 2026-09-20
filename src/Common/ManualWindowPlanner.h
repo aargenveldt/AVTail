@@ -116,6 +116,23 @@ public:
         // See class comment point 2. Deliberately a flat byte figure for
         // now (docs/Decisions.md #15) rather than a screen-page estimate.
         std::int64_t reloadMarginBytes = 100 * 1024;
+
+        // docs/Decisions.md #17 - "Robustheit bei extrem langen Zeilen"
+        // stability measure: how many consecutive reloads may come back
+        // with NO usable line at all (see OnWindowServiced()'s
+        // `containedAnyLines`) before this planner gives up and stops
+        // requesting further ones (IsStalled() becomes true) rather than
+        // continuing indefinitely. Exists for the case where a single line
+        // is longer than windowSize itself (an out-of-control logging
+        // process appending endless text with no line break, or a binary
+        // file mistakenly opened as text) - without a cap, every such
+        // reload keeps re-centering on the same empty window's start and
+        // walking toward file offset 0 one windowSize/2 step at a time,
+        // forever if the whole file has no line boundary at all. A handful
+        // of attempts is enough to distinguish "temporarily near an
+        // ordinary line, one more reload will find it" from "this
+        // direction has no line boundary within reach at all".
+        int maxConsecutiveEmptyReloads = 5;
     };
 
     explicit ManualWindowPlanner(Config config = {});
@@ -132,6 +149,10 @@ public:
     // request: a caller that decides to jump to a fresh unrelated position
     // has, by definition, made whatever was previously being fetched
     // obsolete (see TextViewControl::JumpToOffset()).
+    //
+    // Also clears IsStalled() - a fresh center position deserves a fresh
+    // set of attempts, independent of whatever happened at wherever the
+    // user was navigating before (docs/Decisions.md #17).
     FileByteRange BeginAt(std::int64_t centerOffset, std::int64_t fileSize);
 
     // Call on every manual scroll step, however small (a single line, a
@@ -144,7 +165,10 @@ public:
     // Returns the window to request if a reload is now warranted (see class
     // comment point 2); std::nullopt on the (overwhelmingly common) call
     // that needs no reload. Never issues a second request while one is
-    // already outstanding - see HasPendingRequest().
+    // already outstanding - see HasPendingRequest(). Also returns
+    // std::nullopt once IsStalled() has become true (docs/Decisions.md
+    // #17) - a caller that keeps calling this after that point gets
+    // silence, by design, rather than an endless string of reloads.
     //
     // BOTH offsets matter, not just the top one - this was the source of a
     // real, asymmetric bug (docs/Decisions.md #15, "Nachtrag: sehr lange
@@ -177,7 +201,18 @@ public:
     // requested. Until this is called, LoadedRange() keeps reporting the
     // *previous* window - the mechanism that keeps a pending reload
     // invisible (see class comment).
-    void OnWindowServiced(FileByteRange servedRange);
+    //
+    // `containedAnyLines` (docs/Decisions.md #17): whether the caller
+    // actually got at least one usable line out of this window (in
+    // TextViewControl terms: `!lines.empty()` for what was just decoded).
+    // false resets nothing by itself except advancing a consecutive-miss
+    // counter - once that counter reaches Config::maxConsecutiveEmptyReloads,
+    // IsStalled() becomes true and OnViewportChanged() stops requesting
+    // further reloads (see its comment). true (the overwhelmingly common
+    // case) resets the counter and clears IsStalled() immediately - a
+    // single successful reload is enough to prove this neighborhood of the
+    // file is navigable again.
+    void OnWindowServiced(FileByteRange servedRange, bool containedAnyLines);
 
     // The window this planner currently considers authoritative: the
     // previous one while a reload is in flight, the new one right after
@@ -189,12 +224,29 @@ public:
     bool HasPendingRequest() const { return pendingRequest_.has_value(); }
     std::optional<FileByteRange> PendingRequest() const { return pendingRequest_; }
 
+    // docs/Decisions.md #17 - true once Config::maxConsecutiveEmptyReloads
+    // consecutive OnWindowServiced(..., /*containedAnyLines=*/false) calls
+    // have happened without an intervening successful one: this planner has
+    // given up trying to find a line boundary in the current direction of
+    // travel (a single line spans at least
+    // maxConsecutiveEmptyReloads * windowSize/2 bytes with no terminator
+    // anywhere in it - the "runaway line" scenario the whole measure exists
+    // for) and will not request further reloads (see OnViewportChanged())
+    // until a fresh BeginAt() gives it a new position to try. A caller
+    // (TextViewControl) surfaces this as a status the application can
+    // display - see its ManualStallStatusChangedCallback.
+    bool IsStalled() const { return stalled_; }
+
 private:
     FileByteRange CenteredWindow(std::int64_t centerOffset, std::int64_t fileSize) const;
 
     Config config_;
     FileByteRange loadedRange_{0, 0};
     std::optional<FileByteRange> pendingRequest_;
+
+    // docs/Decisions.md #17 - see IsStalled()/Config::maxConsecutiveEmptyReloads.
+    int consecutiveEmptyReloads_ = 0;
+    bool stalled_ = false;
 };
 
 }  // namespace avtail

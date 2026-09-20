@@ -1479,6 +1479,120 @@ bool RunTextDecoderSmokeTest(std::vector<std::wstring>& log) {
         allPassed &= ok;
     }
 
+    // --- StreamingTextDecoder: runaway-line memory bound (docs/Decisions.md
+    // #17, "Robustheit bei extrem langen Zeilen") - a line with no
+    // terminator must never make pendingBytes_ grow without limit. ---
+    {
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
+        StreamingTextDecoder decoder(config, /*maxLineBytes=*/10);
+        decoder.Reset(0, config);
+
+        // 25 bytes, no terminator at all - must be force-cut into
+        // maxLineBytes_(10)-sized pieces rather than accumulated whole.
+        const std::string chunk1(25, 'a');
+        const auto lines1 = decoder.Feed(0, reinterpret_cast<const std::byte*>(chunk1.data()), chunk1.size());
+        const bool ok1 = lines1.size() == 2 && lines1[0].fileOffset == 0 && lines1[0].isTruncated &&
+                         BytesEqual(lines1[0].bytes.data(), lines1[0].bytes.size(), "aaaaaaaaaa") &&
+                         lines1[1].fileOffset == 10 && lines1[1].isTruncated &&
+                         BytesEqual(lines1[1].bytes.data(), lines1[1].bytes.size(), "aaaaaaaaaa") &&
+                         decoder.IsCurrentLineTruncated() && decoder.MaxObservedLineBytes() == 10;
+        Report(log, ok1,
+               L"TextDecoder: a 25-byte unterminated run with maxLineBytes=10 is force-cut into two "
+               L"10-byte truncated lines, never accumulated whole");
+        allPassed &= ok1;
+
+        // The remaining 5 pending bytes ("aaaaa") now get a real terminator,
+        // completing that segment as a genuine (non-truncated) line -
+        // IsCurrentLineTruncated() must clear the moment a real line
+        // boundary is found, even though the line it completes started out
+        // truncated.
+        const std::string chunk2 = "\nshort\n";
+        const auto lines2 = decoder.Feed(25, reinterpret_cast<const std::byte*>(chunk2.data()), chunk2.size());
+        const bool ok2 = lines2.size() == 2 && !lines2[0].isTruncated && lines2[0].fileOffset == 20 &&
+                         BytesEqual(lines2[0].bytes.data(), lines2[0].bytes.size(), "aaaaa") &&
+                         !lines2[1].isTruncated && lines2[1].fileOffset == 26 &&
+                         BytesEqual(lines2[1].bytes.data(), lines2[1].bytes.size(), "short") &&
+                         !decoder.IsCurrentLineTruncated() && decoder.MaxObservedLineBytes() == 10;
+        Report(log, ok2,
+               L"TextDecoder: a previously-truncated line's tail, once it finally gets a real "
+               L"terminator, completes as a genuine (non-truncated) line and clears IsCurrentLineTruncated()");
+        allPassed &= ok2;
+    }
+    {
+        // A single Feed() call delivering far more than maxLineBytes at
+        // once (not just a little over) must still be cut into exact
+        // maxLineBytes_-sized pieces, not one oversized piece - the bound
+        // must hold regardless of how the caller chunks its input.
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
+        StreamingTextDecoder decoder(config, /*maxLineBytes=*/10);
+        decoder.Reset(0, config);
+
+        // 1001 bytes: 100 full 10-byte cuts plus a 1-byte remainder still
+        // within the cap (== maxLineBytes_ is allowed to keep accumulating -
+        // only *exceeding* it triggers a cut, so a 1000-byte input would
+        // stop at 99 cuts with exactly 10 bytes left pending; 1001 bytes
+        // gives a clean, unambiguous "100 full cuts" expectation instead).
+        const std::string chunk(1001, 'x');
+        const auto lines = decoder.Feed(0, reinterpret_cast<const std::byte*>(chunk.data()), chunk.size());
+        bool allExactlyTen = lines.size() == 100;
+        for (std::size_t i = 0; allExactlyTen && i < lines.size(); ++i) {
+            allExactlyTen = lines[i].isTruncated && lines[i].bytes.size() == 10 &&
+                             lines[i].fileOffset == static_cast<std::int64_t>(i * 10);
+        }
+        const bool leftoverOk = decoder.PendingLeftover().has_value() &&
+                                 decoder.PendingLeftover()->bytes.size() == 1;
+        const bool ok = allExactlyTen && leftoverOk;
+        Report(log, ok,
+               L"TextDecoder: a single Feed() call 100x over maxLineBytes is cut into exactly "
+               L"100 maxLineBytes-sized truncated lines in one pass, not one oversized line, with "
+               L"the still-within-budget remainder left pending");
+        allPassed &= ok;
+    }
+    {
+        // Interaction with the leading-fragment discard (docs/Decisions.md
+        // #15): an oversized UNCONFIRMED fragment (Reset() at a non-
+        // confirmed offset) must still be bounded, but silently - no
+        // TextLine is emitted for it (it was always going to be dropped
+        // regardless of size), and it must not pollute the "how long was
+        // the longest real line" statistic.
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
+        StreamingTextDecoder decoder(config, /*maxLineBytes=*/10);
+        decoder.Reset(1000, config);  // 1000 != contentStartOffset 0 - unconfirmed.
+
+        const std::string garbage(50, 'z');  // no terminator - an oversized unconfirmed fragment.
+        const auto lines = decoder.Feed(1000, reinterpret_cast<const std::byte*>(garbage.data()), garbage.size());
+        const bool ok = lines.empty() && !decoder.IsCurrentLineTruncated() && decoder.MaxObservedLineBytes() == 0 &&
+                        !decoder.PendingLeftover().has_value();
+        Report(log, ok,
+               L"TextDecoder: an oversized unconfirmed leading fragment is bounded silently - no "
+               L"truncated line reported, and it does not affect MaxObservedLineBytes()/IsCurrentLineTruncated()");
+        allPassed &= ok;
+    }
+    {
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
+        TextLine line;
+        line.bytes = StrBytes("partial-too-long");
+        line.isTruncated = true;
+        const bool ok = DecodeLineText(line, config) == L"partial-too-long...[gekuerzt]";
+        Report(log, ok, L"TextDecoder: DecodeLineText() marks a truncated line distinctly from a leftover one");
+        allPassed &= ok;
+    }
+    {
+        // Reset() (Loaded/Rotated/TruncatedInPlace - a fresh file) clears
+        // both statistics, same as it clears every other running state.
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
+        StreamingTextDecoder decoder(config, /*maxLineBytes=*/10);
+        decoder.Reset(0, config);
+        const std::string chunk(20, 'a');
+        decoder.Feed(0, reinterpret_cast<const std::byte*>(chunk.data()), chunk.size());
+        const bool hadStateBefore = decoder.IsCurrentLineTruncated() && decoder.MaxObservedLineBytes() > 0;
+
+        decoder.Reset(0, config);
+        const bool ok = hadStateBefore && !decoder.IsCurrentLineTruncated() && decoder.MaxObservedLineBytes() == 0;
+        Report(log, ok, L"TextDecoder: Reset() clears IsCurrentLineTruncated()/MaxObservedLineBytes() for the new file");
+        allPassed &= ok;
+    }
+
     // --- StreamingTextDecoder: overlap and gap recovery ---
     {
         const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
@@ -1800,7 +1914,7 @@ bool RunManualWindowPlannerSmokeTest(std::vector<std::wstring>& log) {
     {
         ManualWindowPlanner planner(config);
         planner.BeginAt(2500, 10000);  // loads [2000, 3000) once serviced.
-        planner.OnWindowServiced(FileByteRange{2000, 3000});
+        planner.OnWindowServiced(FileByteRange{2000, 3000}, true);
 
         const auto farFromEdges = planner.OnViewportChanged(2500, 2500, 10000);
         const bool ok1 = !farFromEdges.has_value() && !planner.HasPendingRequest();
@@ -1825,7 +1939,7 @@ bool RunManualWindowPlannerSmokeTest(std::vector<std::wstring>& log) {
         Report(log, ok3, L"ManualWindowPlanner: OnViewportChanged() never issues a second request while one is pending");
         allPassed &= ok3;
 
-        planner.OnWindowServiced(FileByteRange{1550, 2550});
+        planner.OnWindowServiced(FileByteRange{1550, 2550}, true);
         const bool ok4 = !planner.HasPendingRequest() && planner.LoadedRange().start == 1550 &&
                          planner.LoadedRange().end == 2550;
         Report(log, ok4, L"ManualWindowPlanner: OnWindowServiced() advances LoadedRange() and clears the pending request");
@@ -1840,7 +1954,7 @@ bool RunManualWindowPlannerSmokeTest(std::vector<std::wstring>& log) {
     {
         ManualWindowPlanner planner(config);
         planner.BeginAt(50, 10000);  // clamped to [0, 1000) - see the BeginAt() edge test above.
-        planner.OnWindowServiced(FileByteRange{0, 1000});
+        planner.OnWindowServiced(FileByteRange{0, 1000}, true);
 
         const auto nearTrueStart = planner.OnViewportChanged(30, 30, 10000);
         const bool ok = !nearTrueStart.has_value() && !planner.HasPendingRequest();
@@ -1852,7 +1966,7 @@ bool RunManualWindowPlannerSmokeTest(std::vector<std::wstring>& log) {
     {
         ManualWindowPlanner planner(config);
         planner.BeginAt(9950, 10000);  // clamped to [9000, 10000).
-        planner.OnWindowServiced(FileByteRange{9000, 10000});
+        planner.OnWindowServiced(FileByteRange{9000, 10000}, true);
 
         const auto nearTrueEnd = planner.OnViewportChanged(9970, 9970, 10000);
         const bool ok = !nearTrueEnd.has_value() && !planner.HasPendingRequest();
@@ -1875,7 +1989,7 @@ bool RunManualWindowPlannerSmokeTest(std::vector<std::wstring>& log) {
     {
         ManualWindowPlanner planner(config);
         planner.BeginAt(2500, 10000);
-        planner.OnWindowServiced(FileByteRange{2000, 3000});
+        planner.OnWindowServiced(FileByteRange{2000, 3000}, true);
 
         // Top of screen: 2500 (500 bytes from the loaded end - comfortably
         // outside the 100-byte margin on its own, so a top-only check would
@@ -1905,13 +2019,91 @@ bool RunManualWindowPlannerSmokeTest(std::vector<std::wstring>& log) {
         // reload firing).
         ManualWindowPlanner planner(config);
         planner.BeginAt(2500, 10000);
-        planner.OnWindowServiced(FileByteRange{2000, 3000});
+        planner.OnWindowServiced(FileByteRange{2000, 3000}, true);
 
         const auto longLineNearStart = planner.OnViewportChanged(2050, 2900, 10000);
         const bool ok = longLineNearStart.has_value() && planner.HasPendingRequest();
         Report(log, ok,
                L"ManualWindowPlanner: OnViewportChanged() still reloads via the TOP offset when "
                L"scrolling toward the loaded window's start, independent of how far away the bottom is");
+        allPassed &= ok;
+    }
+
+    // --- Consecutive-empty-reload circuit breaker (docs/Decisions.md #17,
+    // "Robustheit bei extrem langen Zeilen") - a runaway line (or a binary
+    // file mistakenly opened as text) can make every reload in one
+    // direction come back with zero usable lines; after
+    // Config::maxConsecutiveEmptyReloads such misses in a row,
+    // IsStalled() must become true and OnViewportChanged() must stop
+    // requesting further reloads, rather than continuing to walk toward
+    // file offset 0 forever. ---
+    {
+        ManualWindowPlanner::Config cappedConfig = config;
+        cappedConfig.maxConsecutiveEmptyReloads = 3;
+        ManualWindowPlanner planner(cappedConfig);
+
+        planner.BeginAt(50000, 100000);
+        planner.OnWindowServiced(FileByteRange{49500, 50500}, /*containedAnyLines=*/false);
+        const bool notStalledYet1 = !planner.IsStalled();
+
+        const auto reload1 = planner.OnViewportChanged(49500, 49500, 100000);
+        const bool reload1Ok = reload1.has_value();
+        planner.OnWindowServiced(FileByteRange{49000, 50000}, /*containedAnyLines=*/false);
+        const bool notStalledYet2 = !planner.IsStalled();
+
+        const auto reload2 = planner.OnViewportChanged(49000, 49000, 100000);
+        const bool reload2Ok = reload2.has_value();
+        planner.OnWindowServiced(FileByteRange{48500, 49500}, /*containedAnyLines=*/false);
+        // Third consecutive empty reload - the cap (3) is now reached.
+        const bool nowStalled = planner.IsStalled();
+
+        const auto reload3 = planner.OnViewportChanged(48500, 48500, 100000);
+        const bool noMoreReloadsWhileStalled = !reload3.has_value() && !planner.HasPendingRequest();
+
+        const bool ok = notStalledYet1 && reload1Ok && notStalledYet2 && reload2Ok && nowStalled &&
+                        noMoreReloadsWhileStalled;
+        Report(log, ok,
+               L"ManualWindowPlanner: IsStalled() becomes true after maxConsecutiveEmptyReloads "
+               L"consecutive empty windows, and OnViewportChanged() then stops requesting reloads");
+        allPassed &= ok;
+    }
+    {
+        // A single successful reload (containedAnyLines = true) resets the
+        // counter and clears IsStalled() immediately - it does not need a
+        // matching run of successes to "undo" a run of failures.
+        ManualWindowPlanner::Config cappedConfig = config;
+        cappedConfig.maxConsecutiveEmptyReloads = 2;
+        ManualWindowPlanner planner(cappedConfig);
+
+        planner.BeginAt(50000, 100000);
+        planner.OnWindowServiced(FileByteRange{49500, 50500}, /*containedAnyLines=*/false);
+        planner.OnWindowServiced(FileByteRange{49000, 50000}, /*containedAnyLines=*/false);
+        const bool stalledBeforeSuccess = planner.IsStalled();
+
+        planner.OnWindowServiced(FileByteRange{40000, 41000}, /*containedAnyLines=*/true);
+        const bool clearedBySuccess = !planner.IsStalled();
+        const auto worksAgain = planner.OnViewportChanged(40000, 40000, 100000);
+        const bool ok = stalledBeforeSuccess && clearedBySuccess && worksAgain.has_value();
+        Report(log, ok,
+               L"ManualWindowPlanner: a single successful OnWindowServiced() clears IsStalled() and "
+               L"resets the consecutive-miss counter");
+        allPassed &= ok;
+    }
+    {
+        // A fresh BeginAt() (a new center position - e.g. the user gave up
+        // and jumped elsewhere) also clears IsStalled(), independent of any
+        // success - the new neighborhood deserves its own fresh attempts.
+        ManualWindowPlanner::Config cappedConfig = config;
+        cappedConfig.maxConsecutiveEmptyReloads = 1;
+        ManualWindowPlanner planner(cappedConfig);
+
+        planner.BeginAt(50000, 100000);
+        planner.OnWindowServiced(FileByteRange{49500, 50500}, /*containedAnyLines=*/false);
+        const bool stalledBefore = planner.IsStalled();
+
+        planner.BeginAt(10000, 100000);
+        const bool ok = stalledBefore && !planner.IsStalled();
+        Report(log, ok, L"ManualWindowPlanner: a fresh BeginAt() clears IsStalled() even without an intervening success");
         allPassed &= ok;
     }
 

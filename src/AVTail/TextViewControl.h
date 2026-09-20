@@ -144,6 +144,20 @@ public:
     using ManualWindowReleaseCallback = std::function<void()>;
     void SetManualWindowReleaseCallback(ManualWindowReleaseCallback callback);
 
+    // docs/Decisions.md #17 - "Robustheit bei extrem langen Zeilen": fired
+    // whenever ManualWindowPlanner::IsStalled() changes value - i.e. edge-
+    // triggered, not on every check - so a client can update a status
+    // display (e.g. "keine Zeilengrenze in der Naehe gefunden") without
+    // having to poll or de-duplicate itself. `stalled == true` means manual
+    // navigation has given up finding a line boundary in the current
+    // direction after Config::maxConsecutiveEmptyReloads attempts (a single
+    // line spans at least that many half-windows with no terminator
+    // anywhere in it); `false` means it is navigable again - either a
+    // reload succeeded, or the user left manual mode entirely (see
+    // ResumeFollowing(), which always reports false on the way out).
+    using ManualStallStatusChangedCallback = std::function<void(bool stalled)>;
+    void SetManualStallStatusChangedCallback(ManualStallStatusChangedCallback callback);
+
     // Delivers a previously requested manual window's decoded content
     // (windowStart/windowEnd are the RAW byte bounds actually served - not
     // necessarily lines.front()/back().fileOffset, since a window's first/
@@ -217,6 +231,14 @@ private:
     // ManualWindowReleaseCallback guard inside), resumes rendering
     // followLines_, and re-pins the view to its end.
     void ResumeFollowing();
+
+    // Compares manualPlanner_.IsStalled() against the last value reported
+    // via ManualStallStatusChangedCallback and fires the callback only if
+    // it changed (docs/Decisions.md #17) - called after every
+    // OnWindowServiced() (inside ProvideManualWindow()) and from
+    // ResumeFollowing(), the only two places the planner's stalled state
+    // can possibly change.
+    void ReportManualStallStatusIfChanged();
 
     void ScrollHorizontalTo(int newLeftPx);
     int VisibleLineCount() const;
@@ -297,6 +319,11 @@ private:
     ManualWindowPlanner manualPlanner_;
     ManualWindowRequestCallback manualWindowRequestCallback_;
     ManualWindowReleaseCallback manualWindowReleaseCallback_;
+    ManualStallStatusChangedCallback manualStallStatusChangedCallback_;
+    // See ReportManualStallStatusIfChanged() - the last value actually
+    // delivered to manualStallStatusChangedCallback_, so it only fires on
+    // an actual change.
+    bool lastReportedManualStall_ = false;
 
     // Set by JumpToOffset() for the duration of an outstanding manual-window
     // request that was triggered by a JUMP (as opposed to incremental
