@@ -1385,17 +1385,96 @@ bool RunTextDecoderSmokeTest(std::vector<std::wstring>& log) {
     {
         const DecoderConfig config{Encoding::Utf16LE, 0, LineEndingMode::Lf, 0};
         StreamingTextDecoder decoder(config);
-        decoder.Reset(5, config);  // odd absolute offset relative to contentStartOffset 0.
+        // Offset 5 relative to contentStartOffset 0 is both code-unit-
+        // misaligned AND not a confirmed line start (0 != 5) - this single
+        // Feed() call therefore exercises both AlignmentSkip() (the stray
+        // byte before "x" must be dropped so scanning of "x\ny\n" lines up
+        // correctly) and the leading-fragment discard fixed alongside this
+        // test (docs/Decisions.md #15): the resulting first *line*, "x", is
+        // itself an unconfirmed fragment (its true start, if any, lies
+        // before offset 5) and must not be reported either. "y" - the next,
+        // fully confirmed line - is what proves both mechanisms worked:
+        // wrong alignment would corrupt or miss it, and a missing discard
+        // would additionally report "x".
+        decoder.Reset(5, config);
 
         std::vector<std::byte> buffer = BytesOf({0x00});  // one stray byte to be skipped.
-        AppendBytesVec(buffer, AsciiToUtf16Bytes("x\n", /*bigEndian=*/false));
+        AppendBytesVec(buffer, AsciiToUtf16Bytes("x\ny\n", /*bigEndian=*/false));
         const auto lines = decoder.Feed(5, buffer.data(), buffer.size());
 
-        const bool ok = lines.size() == 1 && lines[0].fileOffset == 6 &&
-                        DecodeLineText(lines[0], config) == L"x";
+        const bool ok = lines.size() == 1 && lines[0].fileOffset == 10 &&
+                        DecodeLineText(lines[0], config) == L"y";
         Report(log, ok,
-               L"TextDecoder: Feed() re-aligns to a code-unit boundary when the base offset is odd, "
-               L"dropping the stray leading byte");
+               L"TextDecoder: Feed() re-aligns to a code-unit boundary AND drops the resulting "
+               L"leading fragment when the base offset is not a confirmed line start");
+        allPassed &= ok;
+    }
+
+    // --- StreamingTextDecoder: leading-fragment discard (docs/Decisions.md #15) ---
+    {
+        // Mirrors the "FileWatchHandler follow window starts mid-file"
+        // scenario directly: Reset() at an arbitrary byte offset deep past
+        // contentStartOffset. The bytes up to the first terminator are a
+        // fragment whose true beginning was never read - Feed() must not
+        // report them as a line, only "second" (a fully bracketed, genuine
+        // line) should come back.
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
+        StreamingTextDecoder decoder(config);
+        decoder.Reset(1000, config);
+
+        const std::string chunk = "fragmentTail\nsecond\nthird partial";
+        const auto lines =
+            decoder.Feed(1000, reinterpret_cast<const std::byte*>(chunk.data()), chunk.size());
+        const auto leftover = decoder.PendingLeftover();
+
+        const bool ok = lines.size() == 1 &&
+                        BytesEqual(lines[0].bytes.data(), lines[0].bytes.size(), "second") &&
+                        leftover.has_value() &&
+                        BytesEqual(leftover->bytes.data(), leftover->bytes.size(), "third partial");
+        Report(log, ok,
+               L"TextDecoder: StreamingTextDecoder drops a leading fragment after Reset() at a "
+               L"non-confirmed offset, same policy as DecodeWindowedLines()'s dropFirst");
+        allPassed &= ok;
+    }
+    {
+        // The pathological case: the very first Feed() after a non-
+        // confirmed Reset() does not even contain one full line yet (an
+        // extremely long first line, or simply a small follow window still
+        // catching up). PendingLeftover() must stay silent rather than
+        // display the fragment as if it were a legitimate, growing live-tail
+        // line - its true beginning is still missing.
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
+        StreamingTextDecoder decoder(config);
+        decoder.Reset(1000, config);
+
+        const std::string chunk = "still no terminator here";
+        const auto lines =
+            decoder.Feed(1000, reinterpret_cast<const std::byte*>(chunk.data()), chunk.size());
+
+        const bool ok = lines.empty() && !decoder.PendingLeftover().has_value();
+        Report(log, ok,
+               L"TextDecoder: an unterminated leading fragment is not exposed via "
+               L"PendingLeftover() either, until a real line boundary confirms where content starts");
+        allPassed &= ok;
+    }
+    {
+        // Reset() exactly at contentStartOffset (the real, BOM-aware file
+        // start) must NOT drop the first line - it is genuinely confirmed,
+        // not a fragment. Regression guard for the "hello world" streaming
+        // test above, stated as its own explicit case.
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};
+        StreamingTextDecoder decoder(config);
+        decoder.Reset(0, config);
+
+        const std::string chunk = "first\nsecond\n";
+        const auto lines =
+            decoder.Feed(0, reinterpret_cast<const std::byte*>(chunk.data()), chunk.size());
+
+        const bool ok = lines.size() == 2 &&
+                        BytesEqual(lines[0].bytes.data(), lines[0].bytes.size(), "first") &&
+                        BytesEqual(lines[1].bytes.data(), lines[1].bytes.size(), "second");
+        Report(log, ok,
+               L"TextDecoder: Reset() at the true confirmed file start keeps its first line");
         allPassed &= ok;
     }
 
@@ -1430,16 +1509,22 @@ bool RunTextDecoderSmokeTest(std::vector<std::wstring>& log) {
 
         // A gap (fileOffset far beyond what was expected) should not happen given
         // FileWatchHandler's gap-free design, but must be recovered from rather than corrupt
-        // state forever.
-        const std::string freshContent = "freshline\n";
+        // state forever. Offset 1000 is exactly as "unconfirmed" as a fresh Reset() at an
+        // arbitrary offset would be (docs/Decisions.md #15) - the recovery has no more idea
+        // whether it lands on a real line boundary than the original Reset() did, so the same
+        // leading-fragment discard applies: "freshline" (the first line found after resuming) is
+        // consumed but not reported, "secondline" (fully bracketed within the recovered stream)
+        // is what proves the recovery itself still works correctly.
+        const std::string freshContent = "freshline\nsecondline\n";
         const auto lines = decoder.Feed(1000, reinterpret_cast<const std::byte*>(freshContent.data()),
                                          freshContent.size());
-        const bool ok = hadLeftoverBefore && lines.size() == 1 &&
-                        BytesEqual(lines[0].bytes.data(), lines[0].bytes.size(), "freshline") &&
+        const bool ok = hadLeftoverBefore && lines.size() == 1 && lines[0].fileOffset == 1010 &&
+                        BytesEqual(lines[0].bytes.data(), lines[0].bytes.size(), "secondline") &&
                         !decoder.PendingLeftover().has_value();
         Report(log, ok,
                L"TextDecoder: a gap in Feed() offsets is recovered from (old leftover dropped, "
-               L"resumes fresh) instead of staying permanently mis-aligned");
+               L"resumes fresh at an unconfirmed offset - so its own first line is dropped too) "
+               L"instead of staying permanently mis-aligned");
         allPassed &= ok;
     }
 

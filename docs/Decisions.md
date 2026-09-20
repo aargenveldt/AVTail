@@ -695,6 +695,35 @@ End-zu-Ende über `FileViewManager` (Start mit BOM-Erkennung, Append,
 manuelles Anzeigefenster, Laufzeit-Kodierungswechsel, Rotation mit neuer
 BOM). Gebaut und getestet für beide Zielarchitekturen (Abschnitt 7).
 
+**Nachtrag (Konsolidierungs-Session) – `StreamingTextDecoder` verwarf einen
+unbestätigten Fensteranfang nicht:** `DecodeWindowedLines()` verwirft schon
+immer die erste gefundene Zeile, wenn das Fenster nicht exakt an
+`config.contentStartOffset` beginnt (`dropFirst` oben) – ein `Reset()` bei
+`StreamingTextDecoder` hatte diese Prüfung nicht. `FileViewManager::OnFileChangeEvent()`
+ruft bei `Loaded` aber `decoder_.Reset(followSnapshot->windowStart, config)`
+auf, und `windowStart` liegt bei einer bereits großen Bestandsdatei mitten in
+der Datei (Abschnitt 11: "die letzten `followWindowSize` Bytes"), nicht an
+`contentStartOffset`. `Feed()` behandelte die Bytes bis zum ersten
+gefundenen Zeilenende trotzdem als vollständige, echte Zeile – tatsächlich
+ein Fragment, dessen wahrer Anfang vor dem Fenster liegt und nie gelesen
+wurde. Sichtbar wurde das erst, wenn ein Client (siehe Abschnitt 15) weit
+genug zurückscrollte, um diese erste Zeile zu erreichen: sie brach sichtbar
+mitten im Satz ab.
+
+**Behoben:** `StreamingTextDecoder` merkt sich jetzt
+(`discardLeadingFragment_`), ob die – ggf. nach Codeunit-Ausrichtung
+resultierende – Startposition nach einem `Reset()` oder einer
+Lücken-Wiederherstellung in `Feed()` exakt `config.contentStartOffset`
+entspricht. Ist das nicht der Fall, wird die erste in diesem Zyklus
+gefundene Zeile verworfen statt zurückgegeben (ihre Bytes werden trotzdem
+normal konsumiert, nur nicht als `TextLine` gemeldet) – dieselbe Politik wie
+`DecodeWindowedLines()`, nur für den Streaming-Pfad nachgezogen.
+`PendingLeftover()` liefert währenddessen ebenfalls nichts, aus demselben
+Grund (eine noch nicht terminierte Zeile mit unbestätigtem Anfang ist keine
+echte "live mitwachsende" Zeile). Per Smoke-Test verifiziert
+(`RunTextDecoderSmokeTest`, mehrere neue Fälle inkl. Lücken-Wiederherstellung
+und dem Zusammenspiel mit Codeunit-Ausrichtung).
+
 **Noch offen (spätere, eigenständige Schritte):**
 - **Suchoperationen** (Streaming über die Textdatei) und **Filteroperationen**
   (Gesamtdatei rückwirkend + ab Aktivierung fortlaufend, letzteres als zwei

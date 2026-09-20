@@ -147,6 +147,20 @@ std::vector<TextLine> DecodeWindowedLines(std::int64_t windowStartOffset, const 
 // Not thread-safe - same contract as FileWindow: driven by one thread at a
 // time (FileViewManager only ever calls this from FileWatchHandler's
 // background thread, inside its event callback).
+//
+// Leading-fragment handling (docs/Decisions.md #15): a Reset() base offset
+// is not always a confirmed line start - the common case is
+// FileWatchHandler's follow window starting at "file end - followWindowSize"
+// for an already-large file, nowhere near config.contentStartOffset (the
+// real, BOM-aware file start). The first line-terminator Feed() then finds
+// does not end a real line, it ends a FRAGMENT whose true beginning lies
+// before the window and will never be read. Feed() therefore drops exactly
+// that first line rather than returning it - mirroring what
+// DecodeWindowedLines() already does for a random-access window that does
+// not start at a confirmed boundary (see its `dropFirst`). Before this was
+// added, that fragment surfaced as a real line with a visibly missing
+// beginning wherever a client scrolled back far enough through accumulated
+// follow-buffer history to reach it - exactly the bug this fixes.
 class StreamingTextDecoder {
 public:
     explicit StreamingTextDecoder(DecoderConfig config = {});
@@ -182,6 +196,17 @@ private:
     std::vector<std::byte> pendingBytes_;
     std::int64_t pendingStartOffset_ = 0;
     bool aligned_ = false;
+
+    // Set once, the moment `aligned_` first becomes true after a Reset()
+    // (or after a gap-recovery inside Feed() - both are "resume at an
+    // arbitrary offset" events): true unless the aligned pendingStartOffset_
+    // lands exactly on config_.contentStartOffset (a confirmed real line
+    // start). While true, the first line Feed() completes is discarded
+    // instead of returned (see class comment) and this flag is cleared;
+    // PendingLeftover() also reports nothing while it is set, since the
+    // accumulated bytes so far are an unconfirmed fragment, not a genuine
+    // in-progress trailing line.
+    bool discardLeadingFragment_ = false;
 };
 
 }  // namespace avtail

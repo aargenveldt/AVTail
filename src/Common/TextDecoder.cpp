@@ -500,6 +500,10 @@ std::vector<TextLine> StreamingTextDecoder::Feed(std::int64_t fileOffset, const 
         pendingBytes_.clear();
         pendingStartOffset_ = fileOffset;
         aligned_ = false;
+        // Resuming at an arbitrary, unverified offset - same reasoning as
+        // Reset(), see discardLeadingFragment_'s declaration. Recomputed for
+        // real once alignment completes below.
+        discardLeadingFragment_ = false;
     } else if (fileOffset < nextExpected) {
         // Overlap with what has already been processed - the common case
         // for an ordinary (non-rapid-growth) follow update, whose window is
@@ -528,6 +532,15 @@ std::vector<TextLine> StreamingTextDecoder::Feed(std::int64_t fileOffset, const 
         pendingBytes_.erase(pendingBytes_.begin(), pendingBytes_.begin() + static_cast<std::ptrdiff_t>(skip));
         pendingStartOffset_ += static_cast<std::int64_t>(skip);
         aligned_ = true;
+        // Decided exactly once per Reset()/gap-recovery cycle, right here -
+        // not in Reset() itself - because AlignmentSkip() may have just
+        // moved pendingStartOffset_ forward (past a BOM/stray partial code
+        // unit) onto exactly config_.contentStartOffset, which makes this a
+        // genuinely confirmed line start even though the original Reset()
+        // base offset was not (e.g. a display window jumped to file offset
+        // 0 ahead of a multi-byte BOM). See class comment / the field's
+        // declaration in the header.
+        discardLeadingFragment_ = pendingStartOffset_ != static_cast<std::int64_t>(config_.contentStartOffset);
     }
 
     const ScanResult scan =
@@ -535,7 +548,16 @@ std::vector<TextLine> StreamingTextDecoder::Feed(std::int64_t fileOffset, const 
 
     std::vector<TextLine> result;
     result.reserve(scan.lines.size());
-    for (const LineBoundary& boundary : scan.lines) {
+    for (std::size_t i = 0; i < scan.lines.size(); ++i) {
+        if (i == 0 && discardLeadingFragment_) {
+            // The unconfirmed leading fragment (see class comment) - its
+            // bytes are still consumed normally below (pendingStartOffset_
+            // advances past it via scan.remainderStart exactly as if it had
+            // been reported), only the line itself is not handed back.
+            discardLeadingFragment_ = false;
+            continue;
+        }
+        const LineBoundary& boundary = scan.lines[i];
         TextLine line;
         line.fileOffset = pendingStartOffset_ + static_cast<std::int64_t>(boundary.contentStart);
         line.bytes.assign(pendingBytes_.begin() + static_cast<std::ptrdiff_t>(boundary.contentStart),
@@ -550,7 +572,15 @@ std::vector<TextLine> StreamingTextDecoder::Feed(std::int64_t fileOffset, const 
 }
 
 std::optional<TextLine> StreamingTextDecoder::PendingLeftover() const {
-    if (pendingBytes_.empty()) {
+    // While discardLeadingFragment_ is still set, pendingBytes_ (if any) is
+    // an unconfirmed leading fragment, not a genuine in-progress trailing
+    // line - reporting it as a leftover would display the same missing-
+    // beginning content this whole mechanism exists to suppress, just via
+    // PendingLeftover() instead of Feed()'s return value. This matters in
+    // particular for a follow window whose very first line is still being
+    // written (no terminator seen at all yet): without this check it would
+    // otherwise show up immediately as a "live" leftover line.
+    if (pendingBytes_.empty() || discardLeadingFragment_) {
         return std::nullopt;
     }
     TextLine line;
@@ -565,6 +595,9 @@ void StreamingTextDecoder::Reset(std::int64_t newBaseOffset, DecoderConfig newCo
     pendingBytes_.clear();
     pendingStartOffset_ = newBaseOffset;
     aligned_ = false;
+    // Recomputed for real once alignment completes in Feed() - see that
+    // field's declaration in the header for why it cannot be decided here.
+    discardLeadingFragment_ = false;
 }
 
 }  // namespace avtail
