@@ -1180,6 +1180,61 @@ Abschnitt 13 (`HWND`-Abhängigkeit).
   `SetFollowLines()` erzwingt bei `Rotated`/`TruncatedInPlace` weiterhin
   bedingungslos die Rückkehr in den Automodus (siehe oben).
 
+**Nachtrag – sehr lange Zeilen (Bug, gefunden mit `test/m.wideline.txt`,
+519 Zeilen à 10.000–30.000 Zeichen):** Manuelles Scrollen Richtung
+Dateianfang funktionierte stets korrekt; Richtung Dateiende blieb es aber
+bei einer bestimmten Zeile hängen (bei der 1-MiB-Standardfenstergröße und
+~20 KB/Zeile bei ca. Zeile 52 – ziemlich genau `windowSize / durchschnittliche
+Zeilenlänge`) und ließ sich auch durch Klick unterhalb des
+Rollbalken-Schiebers nicht weiterbewegen (Schieber-Drag selbst
+funktionierte, da `JumpToOffset()` dafür einen eigenen, margin-unabhängigen
+Pfad nimmt – von der neuen Position aus griff dann aber wieder derselbe
+Fehler).
+
+**Ursache:** `ManualWindowPlanner::OnViewportChanged()` maß den
+Sicherheitsabstand zum Fensterende ausschließlich an der obersten
+sichtbaren Zeile (`topOfViewOffset`), nicht am unteren Bildschirmrand.
+Bei kurzen Zeilen ist der Unterschied zwischen "oberste Zeile" und
+"unterste sichtbare Zeile" ein paar hundert Byte – neben der 100-KB-Marge
+vernachlässigbar. Bei zehntausende Zeichen langen Zeilen kann ein einziger
+Bildschirm voller Zeilen aber selbst mehrere Hundert KB bis über 1 MiB
+umfassen – vergleichbar mit oder größer als das ganze Fenster bzw. die
+Reload-Marge. Die Prüfung meldete dann "noch genug Platz", obwohl der
+untere Bildschirmrand das geladene Fenster bereits verlassen hatte – und
+`TextViewControl`s eigener Index-Clamp (`MaxTopIndex()`, begrenzt durch
+die Anzahl geladener Zeilen) griff, *bevor* die Margen-Prüfung je ausgelöst
+hätte werden können. Für die Richtung "Dateianfang" ist die oberste Zeile
+dagegen genau die richtige Vorderkante – deshalb blieb diese Richtung
+unbeeinträchtigt.
+
+**Behoben:** `OnViewportChanged()` nimmt jetzt zwei Datei-Offsets
+(`topOfViewOffset`, `bottomOfViewOffset`) statt nur einem – `distanceToStart`
+bezieht sich weiter auf die oberste Zeile, `distanceToEnd` jetzt auf die
+unterste sichtbar gerenderte Zeile (`TextViewControl::ScrollVerticalTo()`
+ermittelt sie über `topLineIndex_ + VisibleLineCount() - 1`, geklemmt auf
+den geladenen Bestand). Zusätzlich zentriert ein ausgelöstes Nachladen jetzt
+auf die Mitte des sichtbaren Bereichs (`topOfViewOffset` bis
+`bottomOfViewOffset`) statt nur auf dessen oberste Zeile, damit das neue
+Fenster beide Bildschirmränder mit besserer Wahrscheinlichkeit abdeckt statt
+sofort erneut nachladen zu müssen. Per Smoke-Test verifiziert
+(`RunManualWindowPlannerSmokeTest`, zwei neue Fälle) und end-to-end mit
+`test/m.wideline.txt` nachvollzogen (Tastatur-Screenshot-Sitzung: Strg+Pos1
+→ Zeile 1, danach wiederholt Bild-Runter → Zeile 519, das tatsächliche
+Dateiende, ohne an Zeile 52 hängenzubleiben).
+
+**Nachtrag – fehlender initialer Tastaturfokus (separater, verwandter
+Befund):** Beim Reproduzieren des obigen Bugs per simulierter
+Tastatureingabe fiel auf, dass `TextViewControl` nach dem Start
+grundsätzlich keinen Tastaturfokus besitzt – nur ein direkter Linksklick
+hinein (`TextViewControl::WM_LBUTTONDOWN` → `SetFocus()`) setzte ihn
+bislang. Ohne vorherigen Klick liefen sämtliche Tastatureingaben (Pfeil-
+tasten, Bild-Hoch/-Runter, Strg+Pos1/Ende) ins Leere, da sie beim
+Eltern-Fenster ankamen, das sie nicht behandelt. **Behoben:** `main.cpp`s
+`WindowProc` reicht `WM_SETFOCUS` jetzt an `TextViewControl` durch (deckt
+sowohl den Programmstart als auch Alt-Tab/Titelleisten-Klick zurück in die
+Anwendung ab) – das Eltern-Fenster selbst zeigt nichts an und hat keine
+eigene Verwendung für Tastatureingaben.
+
 ## 16. Speicherbedarf: Beobachtung und Haupttreiber
 
 **Beobachtung (Projektverantwortlicher):** ca. 10 MB Prozessspeicher im

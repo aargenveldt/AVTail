@@ -715,7 +715,26 @@ void TextViewControl::ScrollVerticalTo(int newTopIndex) {
         const std::int64_t topOffset =
             (!active.empty() && topLineIndex_ < static_cast<int>(active.size())) ? active[topLineIndex_].fileOffset
                                                                                    : manualWindowStart_;
-        if (auto requested = manualPlanner_.OnViewportChanged(topOffset, fileSize_)) {
+        // The margin check must also see the BOTTOM of what is actually on
+        // screen, not just the top line - see
+        // ManualWindowPlanner::OnViewportChanged()'s comment for the full
+        // story. Bug this fixes: with very long lines (tens of KB each), a
+        // full screen's worth of visible rows can itself span hundreds of
+        // KB - comparing only the top line's offset against the loaded
+        // window's end could report "plenty of room left" while the bottom
+        // of the screen had already run past it, so downward scrolling got
+        // permanently stuck once MaxTopIndex()'s array-index clamp was
+        // reached (no more lines loaded to advance topLineIndex_ into) -
+        // *before* a margin-based reload had ever been triggered to load
+        // more. Scrolling toward the file start never had this problem:
+        // the top line IS the correct leading edge for that direction.
+        const int bottomIndex = active.empty()
+                                     ? 0
+                                     : std::min(topLineIndex_ + VisibleLineCount() - 1,
+                                                static_cast<int>(active.size()) - 1);
+        const std::int64_t bottomOffset =
+            (!active.empty() && bottomIndex >= 0) ? active[bottomIndex].fileOffset : topOffset;
+        if (auto requested = manualPlanner_.OnViewportChanged(topOffset, bottomOffset, fileSize_)) {
             if (manualWindowRequestCallback_) {
                 manualWindowRequestCallback_(requested->start, static_cast<std::size_t>(requested->Length()));
             }

@@ -135,17 +135,40 @@ public:
     FileByteRange BeginAt(std::int64_t centerOffset, std::int64_t fileSize);
 
     // Call on every manual scroll step, however small (a single line, a
-    // page, a mouse-wheel notch), with the file offset currently at the top
-    // of the viewport and the file's current size (which the caller must
-    // keep up to date even during manual browsing - see docs/Decisions.md
-    // #15 on why the scrollbar, and therefore this margin check, has to
-    // track a file that keeps growing/shrinking even while the user is
-    // looking at an unrelated, unmoving part of it). Returns the window to
-    // request if a reload is now warranted (see class comment point 2);
-    // std::nullopt on the (overwhelmingly common) call that needs no
-    // reload. Never issues a second request while one is already
-    // outstanding - see HasPendingRequest().
-    std::optional<FileByteRange> OnViewportChanged(std::int64_t topOfViewOffset, std::int64_t fileSize);
+    // page, a mouse-wheel notch), with the file offsets currently at the
+    // TOP and BOTTOM of the visible viewport and the file's current size
+    // (which the caller must keep up to date even during manual browsing -
+    // see docs/Decisions.md #15 on why the scrollbar, and therefore this
+    // margin check, has to track a file that keeps growing/shrinking even
+    // while the user is looking at an unrelated, unmoving part of it).
+    // Returns the window to request if a reload is now warranted (see class
+    // comment point 2); std::nullopt on the (overwhelmingly common) call
+    // that needs no reload. Never issues a second request while one is
+    // already outstanding - see HasPendingRequest().
+    //
+    // BOTH offsets matter, not just the top one - this was the source of a
+    // real, asymmetric bug (docs/Decisions.md #15, "Nachtrag: sehr lange
+    // Zeilen"): the margin has to be measured from whichever edge of the
+    // *visible screen* is actually approaching the loaded window's edge.
+    // For upward scrolling that is the TOP line (moving toward
+    // loadedRange_.start), which is why an earlier version of this method
+    // that only took a single "top of view" offset happened to work
+    // correctly for that direction. For DOWNWARD scrolling, though, the
+    // relevant edge is the BOTTOM of the screen (moving toward
+    // loadedRange_.end) - with short lines the difference between "top of
+    // screen" and "bottom of screen" is a few hundred bytes at most, small
+    // enough next to a 100 KB margin to never matter in practice. With very
+    // long lines (tens of KB each - a real file the project owner tested
+    // with had 10,000-30,000 characters per line), a full screen's worth of
+    // visible rows can itself span hundreds of KB, comparable to or larger
+    // than the margin itself: checking only the top line's offset could
+    // report "plenty of room left" while the bottom of the screen had
+    // already run past the loaded window's end - stalling downward
+    // scrolling permanently once the caller's own array-index clamp (no
+    // more loaded lines to advance into) was reached, since by then it was
+    // too late for THIS check to still trigger a reload.
+    std::optional<FileByteRange> OnViewportChanged(std::int64_t topOfViewOffset,
+                                                     std::int64_t bottomOfViewOffset, std::int64_t fileSize);
 
     // Call once the window most recently requested (via BeginAt() or a
     // reload from OnViewportChanged()) has actually been read back - i.e.

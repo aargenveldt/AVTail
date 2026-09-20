@@ -1802,13 +1802,13 @@ bool RunManualWindowPlannerSmokeTest(std::vector<std::wstring>& log) {
         planner.BeginAt(2500, 10000);  // loads [2000, 3000) once serviced.
         planner.OnWindowServiced(FileByteRange{2000, 3000});
 
-        const auto farFromEdges = planner.OnViewportChanged(2500, 10000);
+        const auto farFromEdges = planner.OnViewportChanged(2500, 2500, 10000);
         const bool ok1 = !farFromEdges.has_value() && !planner.HasPendingRequest();
         Report(log, ok1, L"ManualWindowPlanner: OnViewportChanged() triggers no reload comfortably inside the margin");
         allPassed &= ok1;
 
         // 50 bytes from the loaded window's start (< the 100-byte margin).
-        const auto nearStart = planner.OnViewportChanged(2050, 10000);
+        const auto nearStart = planner.OnViewportChanged(2050, 2050, 10000);
         const bool ok2 = nearStart.has_value() && nearStart->start == 1550 && nearStart->end == 2550 &&
                          planner.HasPendingRequest() &&
                          planner.LoadedRange().start == 2000;  // old window still authoritative - see class comment.
@@ -1820,7 +1820,7 @@ bool RunManualWindowPlannerSmokeTest(std::vector<std::wstring>& log) {
         // A second call before the pending request is serviced must not
         // fire another one, even though the position (hypothetically)
         // moved further - see HasPendingRequest()'s contract.
-        const auto whilePending = planner.OnViewportChanged(2010, 10000);
+        const auto whilePending = planner.OnViewportChanged(2010, 2010, 10000);
         const bool ok3 = !whilePending.has_value();
         Report(log, ok3, L"ManualWindowPlanner: OnViewportChanged() never issues a second request while one is pending");
         allPassed &= ok3;
@@ -1842,7 +1842,7 @@ bool RunManualWindowPlannerSmokeTest(std::vector<std::wstring>& log) {
         planner.BeginAt(50, 10000);  // clamped to [0, 1000) - see the BeginAt() edge test above.
         planner.OnWindowServiced(FileByteRange{0, 1000});
 
-        const auto nearTrueStart = planner.OnViewportChanged(30, 10000);
+        const auto nearTrueStart = planner.OnViewportChanged(30, 30, 10000);
         const bool ok = !nearTrueStart.has_value() && !planner.HasPendingRequest();
         Report(log, ok,
                L"ManualWindowPlanner: OnViewportChanged() does not reload toward a loaded window's "
@@ -1854,11 +1854,64 @@ bool RunManualWindowPlannerSmokeTest(std::vector<std::wstring>& log) {
         planner.BeginAt(9950, 10000);  // clamped to [9000, 10000).
         planner.OnWindowServiced(FileByteRange{9000, 10000});
 
-        const auto nearTrueEnd = planner.OnViewportChanged(9970, 10000);
+        const auto nearTrueEnd = planner.OnViewportChanged(9970, 9970, 10000);
         const bool ok = !nearTrueEnd.has_value() && !planner.HasPendingRequest();
         Report(log, ok,
                L"ManualWindowPlanner: OnViewportChanged() does not reload toward a loaded window's "
                L"end that is already the file's true current end");
+        allPassed &= ok;
+    }
+
+    // --- Regression test (docs/Decisions.md #15, "Nachtrag: sehr lange
+    // Zeilen") - the BOTTOM of the visible viewport, not just its top line,
+    // must be checked against the loaded window's end. Before this, a
+    // viewport whose top line was still comfortably far from the loaded
+    // window's end could wrongly report "plenty of room left" even though
+    // the BOTTOM of the screen (with long enough lines, spanning hundreds
+    // of bytes to megabytes on a real file) had already run past it -
+    // stalling downward scrolling permanently once TextViewControl's own
+    // array-index clamp was hit, since by then this check would never fire
+    // again to unstick it. ---
+    {
+        ManualWindowPlanner planner(config);
+        planner.BeginAt(2500, 10000);
+        planner.OnWindowServiced(FileByteRange{2000, 3000});
+
+        // Top of screen: 2500 (500 bytes from the loaded end - comfortably
+        // outside the 100-byte margin on its own, so a top-only check would
+        // wrongly see no need to reload). Bottom of screen: 2950 (only 50
+        // bytes from the loaded end - within the margin, because in this
+        // scenario the lines making up the visible screen are long enough
+        // to span that whole 450-byte difference by themselves).
+        const auto longLineViewport = planner.OnViewportChanged(2500, 2950, 10000);
+        // Centered on the viewport's MIDDLE (2725 = 2500 + (2950-2500)/2),
+        // not just its top - see OnViewportChanged()'s comment on why: a
+        // window centered purely on the top (2500) would again barely clear
+        // the old bottom (2950), risking another reload one step later.
+        const bool ok = longLineViewport.has_value() && planner.HasPendingRequest() &&
+                        longLineViewport->start == 2225 && longLineViewport->end == 3225;
+        Report(log, ok,
+               L"ManualWindowPlanner: OnViewportChanged() reloads when the BOTTOM of a (long-line) "
+               L"viewport nears the loaded window's end, even though its top line is still far from it");
+        allPassed &= ok;
+    }
+    {
+        // Complementary check: distanceToStart is still measured from the
+        // TOP offset specifically, independent of the bottom - a viewport
+        // whose top line is near the loaded window's start still triggers a
+        // reload even when its bottom (again, long lines) is far from the
+        // end (100 bytes away here - deliberately not itself within the
+        // margin, so only the start-side check can be responsible for the
+        // reload firing).
+        ManualWindowPlanner planner(config);
+        planner.BeginAt(2500, 10000);
+        planner.OnWindowServiced(FileByteRange{2000, 3000});
+
+        const auto longLineNearStart = planner.OnViewportChanged(2050, 2900, 10000);
+        const bool ok = longLineNearStart.has_value() && planner.HasPendingRequest();
+        Report(log, ok,
+               L"ManualWindowPlanner: OnViewportChanged() still reloads via the TOP offset when "
+               L"scrolling toward the loaded window's start, independent of how far away the bottom is");
         allPassed &= ok;
     }
 

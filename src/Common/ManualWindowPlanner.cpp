@@ -49,6 +49,7 @@ FileByteRange ManualWindowPlanner::BeginAt(std::int64_t centerOffset, std::int64
 }
 
 std::optional<FileByteRange> ManualWindowPlanner::OnViewportChanged(std::int64_t topOfViewOffset,
+                                                                      std::int64_t bottomOfViewOffset,
                                                                       std::int64_t fileSize) {
     // A request is already outstanding - do not pile a second one on top of
     // it before the first has even landed. That request already reflects
@@ -63,15 +64,21 @@ std::optional<FileByteRange> ManualWindowPlanner::OnViewportChanged(std::int64_t
         return std::nullopt;
     }
 
-    // How much buffered room is left between the current viewport position
-    // and each edge of the still-loaded window, in the direction that
-    // matters: how much further the user could keep scrolling that way
-    // before running out of already-read data. A reload is only worth
-    // triggering once one of these actually drops below the margin - see
-    // class comment point 2 on why NOT reloading on every step is the
-    // entire point of this class existing.
+    // How much buffered room is left between the visible viewport and each
+    // edge of the still-loaded window, in the direction that matters: how
+    // much further the user could keep scrolling that way before running
+    // out of already-read data. Deliberately asymmetric which offset is
+    // used for which direction - see this method's header comment (the
+    // "BOTH offsets matter" paragraph) for why: topOfViewOffset is the
+    // leading edge when scrolling toward loadedRange_.start,
+    // bottomOfViewOffset is the leading edge when scrolling toward
+    // loadedRange_.end, and for long lines these can differ by far more
+    // than the margin itself. A reload is only worth triggering once one of
+    // these actually drops below the margin - see class comment point 2 on
+    // why NOT reloading on every step is the entire point of this class
+    // existing.
     const std::int64_t distanceToStart = topOfViewOffset - loadedRange_.start;
-    const std::int64_t distanceToEnd = loadedRange_.end - topOfViewOffset;
+    const std::int64_t distanceToEnd = loadedRange_.end - bottomOfViewOffset;
 
     // No point reloading toward an edge that is already the true edge of
     // the file (loadedRange_.start == 0, or loadedRange_.end == fileSize) -
@@ -85,12 +92,20 @@ std::optional<FileByteRange> ManualWindowPlanner::OnViewportChanged(std::int64_t
         return std::nullopt;
     }
 
-    const FileByteRange window = CenteredWindow(topOfViewOffset, fileSize);
+    // Centered on the middle of the visible viewport, not just its top edge -
+    // with short lines the two are close enough not to matter, but with very
+    // long lines (see header comment) the viewport itself can span a
+    // meaningful fraction of the window; centering on its middle instead of
+    // its top gives the new window the best chance of comfortably covering
+    // BOTH the top and the bottom of what is currently on screen, rather
+    // than immediately needing another reload one step later.
+    const std::int64_t viewportCenter = topOfViewOffset + (bottomOfViewOffset - topOfViewOffset) / 2;
+    const FileByteRange window = CenteredWindow(viewportCenter, fileSize);
     // Degenerate case: recentering computed the exact same range we already
     // have loaded (e.g. the whole file already fits in one window, so
-    // CenteredWindow() keeps returning [0, fileSize) no matter where
-    // topOfViewOffset is) - requesting it again would just be a wasted
-    // round trip through FileWatchHandler for no behavioral change.
+    // CenteredWindow() keeps returning [0, fileSize) no matter where the
+    // viewport is) - requesting it again would just be a wasted round trip
+    // through FileWatchHandler for no behavioral change.
     if (window.start == loadedRange_.start && window.end == loadedRange_.end) {
         return std::nullopt;
     }

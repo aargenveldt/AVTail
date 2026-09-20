@@ -246,6 +246,23 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                              SWP_NOZORDER | SWP_NOACTIVATE);
             }
             return 0;
+        case WM_SETFOCUS:
+            // The main frame window itself never displays anything and has
+            // no use for keyboard input - TextViewControl is the sole
+            // child and the only thing keyboard navigation should ever
+            // reach. Without this, the frame window receives focus (e.g.
+            // right after CreateWindowExW()/ShowWindow(), or whenever the
+            // user alt-tabs back into the app or clicks its title bar) and
+            // silently swallows every keystroke - TextViewControl's
+            // WM_GETDLGCODE already claims arrow/page/home/end keys, but
+            // that only matters once it actually has focus.
+            // TextViewControl itself already calls SetFocus() on a direct
+            // left-click (WM_LBUTTONDOWN) - this covers every other way
+            // the frame window can end up focused.
+            if (g_textView && g_textView->Handle()) {
+                SetFocus(g_textView->Handle());
+            }
+            return 0;
         case kLineChangeMessage: {
             // Takes ownership of the heap-allocated event the background
             // thread posted (see the SetLineChangeCallback() lambda in
