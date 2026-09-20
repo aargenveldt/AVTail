@@ -5,6 +5,7 @@
 #include <cwctype>
 
 #include "Encoding.h"
+#include "FileEncoding.h"
 
 namespace tdg {
 
@@ -18,6 +19,7 @@ ParamKind IdentifyShort(wchar_t c) {
     case L'c': return ParamKind::CycleTime;
     case L'l': return ParamKind::LineEnd;
     case L'i': return ParamKind::InitialLineNumber;
+    case L'e': return ParamKind::Encoding;
     case L'h':
     case L'?': return ParamKind::Help;
     default: return ParamKind::Unknown;
@@ -33,6 +35,7 @@ ParamKind IdentifyLong(const std::wstring& word) {
     if (word == L"cycletime") return ParamKind::CycleTime;
     if (word == L"lineend") return ParamKind::LineEnd;
     if (word == L"initallinenumber") return ParamKind::InitialLineNumber;
+    if (word == L"encoding") return ParamKind::Encoding;
     if (word == L"help") return ParamKind::Help;
     return ParamKind::Unknown;
 }
@@ -176,6 +179,7 @@ void ApplyValueDirective(ParamKind kind, const std::wstring& value, Options& opt
         options.hasInitialLineNumber = true;
         options.initialLineNumber = ParseSignedInt(value, "--initallinenumber value");
         break;
+    case ParamKind::Encoding: options.encoding = ParseOutputEncoding(value); break;
     default: break;
     }
 }

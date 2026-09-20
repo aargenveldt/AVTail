@@ -10,7 +10,19 @@ namespace tdg {
 
 // The set of recognized parameters, shared between command-line tokens and
 // command-file lines so both are dispatched identically.
-enum class ParamKind { Pattern, Overwrite, Force, Size, Append, CycleTime, LineEnd, InitialLineNumber, Help, Unknown };
+enum class ParamKind {
+    Pattern,
+    Overwrite,
+    Force,
+    Size,
+    Append,
+    CycleTime,
+    LineEnd,
+    InitialLineNumber,
+    Encoding,
+    Help,
+    Unknown
+};
 
 ParamKind IdentifyShort(wchar_t c);
 ParamKind IdentifyLong(const std::wstring& word);
@@ -30,7 +42,8 @@ LineEnding ParseLineEnding(const std::wstring& text);
 void ApplySwitch(ParamKind kind, Options& options);
 
 // Parses and stores a value parameter (Pattern/Size/CycleTime/LineEnd/
-// InitialLineNumber). Throws CommandLineError if `value` is malformed.
+// InitialLineNumber/Encoding). Throws CommandLineError if `value` is
+// malformed.
 void ApplyValueDirective(ParamKind kind, const std::wstring& value, Options& options);
 
 } // namespace tdg

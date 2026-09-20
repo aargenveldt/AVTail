@@ -13,6 +13,7 @@
 #include "CommandLine.h"
 #include "Console.h"
 #include "Encoding.h"
+#include "FileEncoding.h"
 #include "Options.h"
 #include "Pattern.h"
 
@@ -45,23 +46,38 @@ bool NeedsLeadingLineBreakBeforeAppend(const std::filesystem::path& path) {
 // Writes lines until `targetSizeBytes` is reached or exceeded. The very line
 // that crosses the target is sized (via its last {text} placeholder, if any)
 // to land as close to it as possible without going below that placeholder's
-// minimum length.
+// minimum length. Also writes a BOM first, if `encoding` calls for one.
+//
+// {text} placeholder lengths are, and stay, character counts (as documented
+// for --pattern); `targetSizeBytes` is a byte count. Those only coincide for
+// a single-byte encoding, so the non-text part of the line ("overhead",
+// measured in characters like everything else here) is converted to bytes
+// via `encoding`'s per-character cost before being weighed against
+// `remaining`, and so is the {text} character count derived from that.
 void GenerateToTargetSize(std::ofstream& out, const CompiledPattern& pattern, GenerationState& state,
-                           uint64_t targetSizeBytes, const std::string& eol) {
+                           uint64_t targetSizeBytes, const std::string& eol, const FileEncodingSpec& encoding) {
     if (targetSizeBytes == 0) {
         return;
     }
-    uint64_t written = 0;
+    const std::string bom = BomBytes(encoding);
+    if (!bom.empty()) {
+        out.write(bom.data(), static_cast<std::streamsize>(bom.size()));
+    }
+    uint64_t written = bom.size();
+    const std::wstring wideEol = AnsiToWide(eol);
+    const int bytesPerChar = BytesPerCharForSizing(encoding);
     while (true) {
         RenderedLine skeleton = RenderLineSkeleton(pattern, state);
-        const uint64_t overhead = static_cast<uint64_t>(RenderedLineLength(skeleton)) + eol.size();
+        const uint64_t overheadBytes =
+            (static_cast<uint64_t>(RenderedLineLength(skeleton)) + eol.size()) * static_cast<uint64_t>(bytesPerChar);
         const uint64_t remaining = (written < targetSizeBytes) ? (targetSizeBytes - written) : 0;
 
         long long forcedLastTextLen = -1;
         bool isFinalLine = false;
         if (pattern.hasTextSegment) {
             const Segment& lastText = pattern.segments[pattern.lastTextSegmentIndex];
-            const long long neededTextLen = static_cast<long long>(remaining) - static_cast<long long>(overhead);
+            const long long neededTextBytes = static_cast<long long>(remaining) - static_cast<long long>(overheadBytes);
+            const long long neededTextLen = neededTextBytes / bytesPerChar;
             if (neededTextLen <= static_cast<long long>(lastText.textFormat.maxLen)) {
                 forcedLastTextLen = std::max<long long>(neededTextLen, static_cast<long long>(lastText.textFormat.minLen));
                 isFinalLine = true;
@@ -70,8 +86,9 @@ void GenerateToTargetSize(std::ofstream& out, const CompiledPattern& pattern, Ge
         FillTextPlaceholders(pattern, skeleton, state.rng, forcedLastTextLen);
 
         const std::string line = Concat(skeleton);
-        out << line << eol;
-        written += line.size() + eol.size();
+        const std::string encoded = EncodeText(encoding, AnsiToWide(line) + wideEol);
+        out.write(encoded.data(), static_cast<std::streamsize>(encoded.size()));
+        written += encoded.size();
 
         if (isFinalLine || (!pattern.hasTextSegment && written >= targetSizeBytes)) {
             break;
@@ -80,12 +97,15 @@ void GenerateToTargetSize(std::ofstream& out, const CompiledPattern& pattern, Ge
 }
 
 void AppendLoop(std::ofstream& out, const CompiledPattern& pattern, GenerationState& state,
-                 const CycleTimeRange& cycleTime, const std::string& eol) {
+                 const CycleTimeRange& cycleTime, const std::string& eol, const FileEncodingSpec& encoding) {
     std::uniform_int_distribution<int> waitDist(cycleTime.minMs, cycleTime.maxMs);
+    const std::wstring wideEol = AnsiToWide(eol);
     while (true) {
         RenderedLine skeleton = RenderLineSkeleton(pattern, state);
         FillTextPlaceholders(pattern, skeleton, state.rng, -1);
-        out << Concat(skeleton) << eol;
+        const std::string line = Concat(skeleton);
+        const std::string encoded = EncodeText(encoding, AnsiToWide(line) + wideEol);
+        out.write(encoded.data(), static_cast<std::streamsize>(encoded.size()));
         out.flush();
 
         if (WaitForCycleOrKeyPress(waitDist(state.rng))) {
@@ -152,6 +172,9 @@ int main() {
 
     std::wcout << L"Target file: " << options.filePath << L"\n";
 
+    const FileEncodingSpec encodingSpec = options.encoding.value_or(DefaultOutputEncoding());
+    std::wcout << L"Encoding: " << DescribeEncoding(encodingSpec) << L"\n";
+
     std::error_code existsEc;
     const bool exists = std::filesystem::is_regular_file(targetPath, existsEc);
 
@@ -205,7 +228,7 @@ int main() {
                 PrintTimestamped(L"End.");
                 return 1;
             }
-            GenerateToTargetSize(out, pattern, state, options.targetSizeBytes, eol);
+            GenerateToTargetSize(out, pattern, state, options.targetSizeBytes, eol, encodingSpec);
         }
         PrintTimestamped(L"End of generation");
     }
@@ -232,9 +255,10 @@ int main() {
             return 1;
         }
         if (!willGenerate && NeedsLeadingLineBreakBeforeAppend(targetPath)) {
-            out << eol;
+            const std::string encodedEol = EncodeText(encodingSpec, AnsiToWide(eol));
+            out.write(encodedEol.data(), static_cast<std::streamsize>(encodedEol.size()));
         }
-        AppendLoop(out, pattern, state, options.cycleTime, eol);
+        AppendLoop(out, pattern, state, options.cycleTime, eol, encodingSpec);
     }
 
     PrintTimestamped(L"End.");

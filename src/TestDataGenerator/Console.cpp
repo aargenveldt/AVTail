@@ -61,7 +61,8 @@ bool WaitForCycleOrKeyPress(int totalMs) {
 
 void PrintHelp() {
     std::wcout <<
-        LR"(TestDataGenerator - generates ANSI (Windows-1252) text files for AVTail testing.
+        LR"(TestDataGenerator - generates text files (in a configurable encoding - see
+-e/--encoding) for AVTail testing.
 
 Usage:
   TestDataGenerator <path> [options]
@@ -160,6 +161,16 @@ inside a quoted value is an escaped literal quote):
 
   -l, --lineend <LF|CR|CRLF>
         Line ending used for generated/appended lines. Default: CRLF.
+
+  -e, --encoding <name>[+bom]
+        Encoding the target file is written in. <name> is one of UTF8, UTF16
+        (= UTF16LE), UTF16BE, UTF32 (= UTF32LE), UTF32BE, or a numeric code
+        page (e.g. 1252); case-insensitive. Append "+bom" (only valid with a
+        UTF <name>, not a numeric code page) to write a byte-order mark at
+        the start of a newly generated file; appending to an already-
+        existing file never writes one, even then. The encoding actually
+        used is printed to the console. Default: the system's current
+        default code page, or Windows-1252 if the system has none configured.
 
   -i, --initallinenumber <n>
         Starting value for {line} (may be negative). If the pattern's own

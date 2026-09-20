@@ -1,7 +1,10 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
+
+#include "FileEncoding.h"
 
 namespace tdg {
 
@@ -24,6 +27,7 @@ struct Options {
     LineEnding lineEnding = LineEnding::CRLF;
     bool hasInitialLineNumber = false;
     long long initialLineNumber = 1; // -i/--initallinenumber
+    std::optional<FileEncodingSpec> encoding; // -e/--encoding; nullopt = DefaultOutputEncoding() at runtime
     bool help = false;
 };
 
