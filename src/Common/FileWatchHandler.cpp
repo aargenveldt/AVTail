@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <cstring>
+
 #include "Logging.h"
 
 namespace avtail {
@@ -230,24 +232,67 @@ void FileWatchHandler::HandleSizeChanged(Deadline deadline) {
         // combine with a pending growth backlog: a shrink always means
         // previousFileSize_ was already <= the old size, so there is
         // nothing left to resume.)
-        const std::int64_t offset = newSize > static_cast<std::int64_t>(followWindowSize_)
-                                         ? newSize - static_cast<std::int64_t>(followWindowSize_)
-                                         : 0;
-        auto snapshot = ReadAndPublishFollowChunk(offset, followWindowSize_);
-        FileChangeEvent event;
-        event.kind = FileChangeKind::TruncatedInPlace;
-        event.fileSize = newSize;
-        event.followSnapshot = snapshot;
-        previousFileSize_ = newSize;
-        {
-            std::lock_guard<std::mutex> lock(snapshotMutex_);
-            overloaded_ = false;
-        }
-        Fire(event);
+        FireTruncatedInPlace(newSize);
+        return;
+    }
+
+    // The size alone says "grew", but that is not proof the bytes we
+    // already published are still there unchanged - a writer's truncate-
+    // then-rewrite that completes within a single poll interval AND ends up
+    // net larger than before (e.g. an editor's whole-buffer save that added
+    // several lines) never shows up as a shrink to Refresh() at all, since
+    // it only ever compares the two poll snapshots' sizes (docs/Decisions.md
+    // #11/#12). Left undetected, CatchUpGrowth()'s "only the genuinely new
+    // tail matters" bookkeeping would go on trusting offsets into content
+    // that quietly changed underneath it - see PreviousFollowWindowStillMatches()'s
+    // comment for the exact failure this guards against (confirmed via
+    // RunTruncateRewriteRaceSmokeTest, which reproduces it against a real
+    // poll thread).
+    if (!PreviousFollowWindowStillMatches()) {
+        FireTruncatedInPlace(newSize);
         return;
     }
 
     CatchUpGrowth(deadline);
+}
+
+// See HandleSizeChanged()'s comment on why a size that only ever grew is not
+// enough to trust that growth is a genuine append: re-reads exactly the byte
+// range of the last published follow window from the file as it stands
+// right now and compares it against what was last known. A real writer only
+// ever adds bytes after what it already wrote, so for an ordinary append
+// this always matches; a mismatch (or the range no longer being fully
+// readable) means the file's identity is the same but its content is not a
+// simple continuation of what was published before - handled exactly like
+// an observed shrink, not as a discontinuity CatchUpGrowth() is ever
+// expected to cope with.
+bool FileWatchHandler::PreviousFollowWindowStillMatches() {
+    const auto previous = FollowSnapshot();
+    if (!previous || previous->data.empty()) {
+        return true;  // nothing published yet to compare against.
+    }
+    if (!followWindow_.SetWindow(previous->windowStart, previous->data.size()) ||
+        followWindow_.Size() != previous->data.size()) {
+        return false;  // could not re-read the same range - assume a discontinuity rather than risk stale content.
+    }
+    return std::memcmp(followWindow_.Data(), previous->data.data(), previous->data.size()) == 0;
+}
+
+void FileWatchHandler::FireTruncatedInPlace(std::int64_t newSize) {
+    const std::int64_t offset = newSize > static_cast<std::int64_t>(followWindowSize_)
+                                     ? newSize - static_cast<std::int64_t>(followWindowSize_)
+                                     : 0;
+    auto snapshot = ReadAndPublishFollowChunk(offset, followWindowSize_);
+    FileChangeEvent event;
+    event.kind = FileChangeKind::TruncatedInPlace;
+    event.fileSize = newSize;
+    event.followSnapshot = snapshot;
+    previousFileSize_ = newSize;
+    {
+        std::lock_guard<std::mutex> lock(snapshotMutex_);
+        overloaded_ = false;
+    }
+    Fire(event);
 }
 
 // Reads/reports everything between previousFileSize_ and the file's actual

@@ -297,11 +297,42 @@ public:
         return events_;
     }
 
+    std::vector<LineChangeEvent> Snapshot() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return events_;
+    }
+
 private:
     std::mutex mutex_;
     std::condition_variable cv_;
     std::vector<LineChangeEvent> events_;
 };
+
+// Mirrors main.cpp's kLineChangeMessage handler (docs/Decisions.md #14):
+// Loaded/Rotated/TruncatedInPlace replace the displayed follow lines
+// wholesale, Appended/Overload append to them. Used by
+// RunTruncateRewriteRaceSmokeTest() to reconstruct what a real client would
+// end up showing from a whole session's worth of LineChangeEvents, the same
+// way main.cpp does.
+std::vector<TextLine> ReplayDisplayedFollowLines(const std::vector<LineChangeEvent>& events) {
+    std::vector<TextLine> displayed;
+    for (const auto& event : events) {
+        switch (event.kind) {
+            case FileChangeKind::Loaded:
+            case FileChangeKind::Rotated:
+            case FileChangeKind::TruncatedInPlace:
+                displayed = event.newLines;
+                break;
+            case FileChangeKind::Appended:
+            case FileChangeKind::Overload:
+                displayed.insert(displayed.end(), event.newLines.begin(), event.newLines.end());
+                break;
+            default:
+                break;
+        }
+    }
+    return displayed;
+}
 
 }  // namespace
 
@@ -1850,6 +1881,156 @@ bool RunFileViewManagerSmokeTest(std::vector<std::wstring>& log) {
     }
     if (!DeleteFileW(rotatedAsidePath.c_str())) {
         log.push_back(L"NOTE - could not delete " + rotatedAsidePath);
+    }
+
+    return allPassed;
+}
+
+// Reproduces a real display bug reported against an already-tracked file,
+// unrelated to Text-Highlighting (docs/Decisions.md, "Text-Highlighting:
+// Engine + Rendering" entry): saving it in a text editor (observed:
+// Notepad++) that saves by truncating and rewriting the whole file in place
+// (CreateFileW(CREATE_ALWAYS) + WriteFile on the same path), not by
+// appending, occasionally made a newly added line lose its leading
+// character or produced a spurious extra blank line that shifted everything
+// below it down by one.
+//
+// FileWatchHandler::HandleSizeChanged() (docs/Decisions.md #11) classifies a
+// size change as TruncatedInPlace purely from "is the new size <= the size
+// I last knew", comparing only the two poll snapshots - if a writer's
+// truncate-then-rewrite completes within a single poll interval AND the
+// file ends up net larger than before (the common case: the edit added
+// lines), the shrink is never independently observed and the whole change
+// is reported as an ordinary Appended growth instead. FileViewManager only
+// resets its StreamingTextDecoder for Loaded/Rotated/TruncatedInPlace (see
+// OnFileChangeEvent()), so a misclassified Appended leaves the decoder's
+// offset bookkeeping from the OLD content in place while it is fed bytes
+// read fresh from a file that was, for a moment, something else entirely.
+//
+// Driven through real file I/O and FileWatchHandler's real poll thread
+// (not hand-crafted FileChangeEvents) - the race is specifically about what
+// a poll can and cannot observe of a writer's truncate+rewrite, which is
+// the thing under test. Splits every save into two WriteFile calls with a
+// short sleep in between, at a different split point each cycle, so across
+// many cycles the poll thread is overwhelmingly likely to catch at least
+// one save markedly mid-rewrite without needing to hit an exact instant.
+bool RunTruncateRewriteRaceSmokeTest(std::vector<std::wstring>& log) {
+    wchar_t tempDirBuffer[4096];
+    const DWORD tempDirLength =
+        GetTempPathW(static_cast<DWORD>(std::size(tempDirBuffer)), tempDirBuffer);
+    if (tempDirLength == 0 || tempDirLength >= std::size(tempDirBuffer)) {
+        Report(log, false, L"Truncate+rewrite race: could not determine a temp directory");
+        return false;
+    }
+    const std::wstring tempDir(tempDirBuffer, tempDirLength);
+    const std::wstring path = tempDir + L"AVTail_TruncateRewriteRace_SmokeTest.tmp";
+
+    constexpr auto kPollInterval = std::chrono::milliseconds(5);
+    constexpr auto kEventTimeout = std::chrono::milliseconds(5000);
+    constexpr int kSaveCycles = 60;
+
+    auto joinContent = [](const std::vector<std::string>& lines) {
+        std::string content;
+        for (const auto& line : lines) {
+            content += line;
+            content += '\n';
+        }
+        return content;
+    };
+
+    std::vector<std::string> expectedLines{"line000", "line001", "line002"};
+    std::string content = joinContent(expectedLines);
+    // Static/no-BOM encoding: isolates this race from the separate (BOM-
+    // detection-probe) concern noted in FileViewManager::OnFileChangeEvent -
+    // this test is only about the truncation-vs-growth misclassification.
+    EncodingConfig encodingConfig;
+    encodingConfig.mode = EncodingConfig::Mode::Static;
+    encodingConfig.staticEncoding = Encoding::Utf8;
+
+    if (!WriteAllBytes(path, StrBytes(content))) {
+        Report(log, false, L"Truncate+rewrite race: could not create temp test file");
+        return false;
+    }
+
+    LineEventCollector collector;
+    FileViewManager manager(path, encodingConfig, LineEndingMode::Lf, kPollInterval,
+                             /*followWindowSize=*/8192);
+    manager.SetLineChangeCallback(std::ref(collector));
+
+    const bool startOk = manager.Start();
+    Report(log, startOk, L"Truncate+rewrite race: Start() succeeds");
+    bool allPassed = startOk;
+
+    if (startOk) {
+        collector.WaitForAtLeast(1, kEventTimeout);
+
+        for (int cycle = 0; cycle < kSaveCycles; ++cycle) {
+            // Also edits an earlier line sometimes (not just appends at the
+            // end) - a full-buffer rewrite makes no distinction between the
+            // two, and a real edit is not restricted to the tail either.
+            if (cycle % 5 == 0 && expectedLines.size() > 1) {
+                expectedLines[1] = "edit" + std::to_string(cycle);
+            }
+            char buf[32];
+            std::snprintf(buf, sizeof(buf), "line%03d", cycle + 3);
+            expectedLines.push_back(buf);
+            content = joinContent(expectedLines);
+
+            HANDLE handle = CreateFileW(path.c_str(), GENERIC_WRITE,
+                                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (handle == INVALID_HANDLE_VALUE) {
+                Report(log, false,
+                       L"Truncate+rewrite race: could not reopen the temp test file for a save cycle");
+                allPassed = false;
+                break;
+            }
+            const std::size_t splitPoint = (content.size() * static_cast<std::size_t>(cycle % 11)) / 11;
+            DWORD written = 0;
+            WriteFile(handle, content.data(), static_cast<DWORD>(splitPoint), &written, nullptr);
+            Sleep(3);  // straddles the 5ms poll interval at a different phase each cycle.
+            WriteFile(handle, content.data() + splitPoint, static_cast<DWORD>(content.size() - splitPoint),
+                       &written, nullptr);
+            CloseHandle(handle);
+            Sleep(2);
+        }
+
+        // Let the follow stream fully settle: wait until a non-Unchanged
+        // event reports the final expected size, then a bit longer so any
+        // trailing catch-up also lands.
+        const std::int64_t expectedFinalSize = static_cast<std::int64_t>(content.size());
+        bool settledOk = false;
+        for (int attempt = 0; attempt < 250 && !settledOk; ++attempt) {
+            Sleep(20);
+            const auto events = collector.Snapshot();
+            for (auto it = events.rbegin(); it != events.rend(); ++it) {
+                if (it->kind != FileChangeKind::Unchanged && it->fileSize == expectedFinalSize) {
+                    settledOk = true;
+                    break;
+                }
+            }
+        }
+        Report(log, settledOk, L"Truncate+rewrite race: the follow stream catches up to the final file size");
+        allPassed &= settledOk;
+
+        Sleep(50);  // drain a few more heartbeats so nothing is still in flight.
+
+        const std::vector<TextLine> displayed = ReplayDisplayedFollowLines(collector.Snapshot());
+        bool contentOk = displayed.size() == expectedLines.size();
+        for (std::size_t i = 0; contentOk && i < expectedLines.size(); ++i) {
+            contentOk = displayed[i].bytes.size() == expectedLines[i].size() &&
+                        BytesEqual(displayed[i].bytes.data(), displayed[i].bytes.size(), expectedLines[i]);
+        }
+        Report(log, contentOk,
+               L"Truncate+rewrite race: repeated in-place truncate+rewrite saves under varied timing "
+               L"never corrupt a line (no missing leading character, no spurious blank line, no shift)");
+        allPassed &= contentOk;
+
+        manager.Stop();
+    }
+
+    if (!DeleteFileW(path.c_str())) {
+        log.push_back(L"NOTE - could not delete " + path);
     }
 
     return allPassed;
