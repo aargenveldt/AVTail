@@ -149,16 +149,13 @@ bereits eingetragen).
   (`HighlightRule`) sowie die eigentlichen Muster/Stile selbst (das ist
   letztlich identisch mit "das Regelwerk konfigurierbar machen" oben).
 - **Grundlinie vs. vertikal zentriert** ([10], Abschnitt "Optionen für das
-  Highlighting"): Anwendungsweite Option, welche Ausrichtung eine Zeile mit
-  gemischten Schriftgrößen verwendet, wenn deren Höhe variiert. Aktuell ist
-  ausschließlich "gemeinsame Grundlinie" (der spezifizierte Standard)
-  überhaupt im Rendering vorhanden (`TextViewControl::DrawStyledLine()`,
-  fest verdrahtet über `LineBaselineOffsetPx()`, Abschnitt 18) - es fehlt
-  nicht nur ein Konfigurationsschalter, sondern die komplette
-  Rendering-Logik für "vertikal zentriert" (ein zweiter Berechnungspfad für
-  `runY`, plus vorab zu klären, wie "zentriert" bei stark unterschiedlichen
-  Ascent-/Descent-Verhältnissen genau zu verstehen ist) und die
-  Auswahl-Option selbst.
+  Highlighting") – Rendering-seitig umgesetzt (`TextViewControl::
+  VerticalAlignment`, Standard `SharedBaseline`; `Centered` per trivialem
+  Ansatz ohne Grundlinien-Ausgleich, siehe Abschnitt 18 "Zweiter
+  Ausrichtungsmodus"). Noch offen: die eigentliche Konfigurationsanbindung
+  – `SetVerticalAlignment()` hat bisher keinen Aufrufer außer dem
+  Default-Konstruktorwert, da es weder CLI/Konfigurationsdatei noch eine
+  GUI-Option dafür gibt.
 
 ### Diagnose
 
