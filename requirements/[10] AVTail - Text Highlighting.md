@@ -64,6 +64,8 @@ Das Regelwerk soll später zentral verwaltet und konfiguriert werden. Dateispezi
 
   Bei Anwahl der Option wird weiter nach dem regulären Ausdruck bzw. Suchtext gesucht - aber der Treffer umfasst dann den gesamten Zeileninhalt außer der (oder den) Fundstelle(n).
 
+  Kommt das Suchmuster in einer Zeile gar nicht vor, gibt es keine Fundstelle(n), die invertiert werden könnten - die Regel liefert für diese Zeile dann keinen Treffer (nicht etwa einen Treffer über die gesamte Zeile).
+
 ## Anzeigemodi
 
 Eine Regel kann sich auf die Zeile als ganzes beziehen - oder auf einzelne Suchtreffer innerhalb einer Zeile. Im ersten Falle (ganze Zeile) wird das Highlighting auf die ganze Zeile angewendet - die Suche kann dann auch nach dem ersten Treffer abgebrochen werden. Im zweiten Fall wird das Highlighting nur auf die Fundstellen innerhalb der Zeile angewendet (z.B., um Wörter hervorzuheben). In dem Fall werden dann alle Suchtreffer innerhalb einer Zeile benötigt, da das Highlighting für alle Fundstellen erfolgen soll.
@@ -96,3 +98,11 @@ Die Bewertung des Regelwerks:
 * Auszeichnung (fett, kursiv, unterstrichen, durchstrichen, doppelt durchstrichen, gesperrt)
 
 Da auch die Schriftgröße (und -art) variiert werden kann, ist es möglich, dass die Zeilenhöhe aufgrund einer Fundstelle im Text variiert. Die Zeilenhöhe wird dabei vom höchsten vertikalen Platzbedarf bestimmt. Die Ausgabe soll dann entweder auf einer gemeinsamen Grundlinie erfolgen - oder auf die Zeile bezogen vertikal zentriert. Dies ist eine Konfigurationsoption für die Anwendung. Standard ist die Ausgabe auf einer gemeinsamen Grundlinie.
+
+### Auflösung mehrerer zutreffender Regeln (Stil-Layering)
+
+Jede der oben genannten Optionen (Vordergrundfarbe, Hintergrundfarbe, Schriftart, Schriftgröße, Auszeichnung) ist pro Regel einzeln optional - eine Regel muss nicht alle Optionen festlegen, nicht gesetzte Optionen bleiben ohne Wirkung.
+
+Treffen für einen Textbereich mehrere Regeln zu, werden ihre Formatierungen wie Ebenen übereinandergelegt: Ausgehend von den globalen Standardeinstellungen werden die zutreffenden Regeln in aufsteigender Prioritätsreihenfolge (niedrigste Priorität zuerst, höchste zuletzt) angewendet. Jede Regel überschreibt dabei nur die von ihr selbst explizit gesetzten Optionen; nicht gesetzte Optionen lassen den bis dahin akkumulierten Stil unverändert. Das gilt sowohl für das Verhältnis zwischen einer G-Regel (ganze Zeile) und einer zusätzlich zutreffenden F-Regel als auch für mehrere überlappende F-Regeln untereinander (siehe Abschnitt "Anzeigemodi").
+
+Liefert keine der konfigurierten Regeln einen Treffer für eine Zeile, wird diese (implizit) ausschließlich mit den globalen Standardeinstellungen dargestellt.

@@ -118,12 +118,25 @@ bereits eingetragen).
   (`FileViewManager::SetEncodingOverride()`/`SetEncodingAuto()`) existieren
   bereits, nur keine CLI-/Konfigurationsanbindung. Abschnitt 12/14.
 
-### Hervorhebung/Suche (Feature selbst noch nicht gebaut)
+### Hervorhebung/Suche
 
 - **Fundstellen-/Muster-basiertes Einfärben** einzelner Zeilen oder
   Zeilenteile anhand von Suchtexten/-mustern (Farbe, ggf. Auszeichnung) –
-  Abschnitt 13 ("Noch offen"), baut auf der in Abschnitt 12 zurückgestellten
-  Streaming-Such-/Filterfunktion auf.
+  Abschnitt 13 ("Noch offen"). Umsetzung als eigenständige Engine (Match-/
+  Prioritäts-/Layering-Logik) plus `TextViewControl`-Rendering, siehe
+  [10] AVTail - Text Highlighting.md; in `main.cpp` zunächst nur über eine
+  fest verdrahtete Beispiel-Regelliste angebunden (analog zum früheren
+  synthetischen Demo-Puffer, Abschnitt 13).
+- **Zurückgestellt (bewusst, Text-Highlighting-Session):** die zentrale
+  Pool-/Verwaltungsstruktur für Regeln – globaler Regel-Pool plus
+  dateispezifische Verweislisten darauf, adressiert über
+  Dateinamen-Masken/-Muster ([10] AVTail - Text Highlighting.md, Abschnitt
+  "Ansatz") – sowie jegliche Persistenz/GUI dafür. Diese Session liefert nur
+  die Engine, die ein bereits fertig zusammengestelltes, geordnetes
+  Regel-Array pro Datei entgegennimmt; wie dieses Array aus einem Pool plus
+  Verweisen entsteht und aktuell gehalten wird (siehe dortiger Hinweis "muss
+  aktualisiert werden, wenn das Highlighting rekonfiguriert wird"), ist ein
+  eigenständiger, späterer Schritt.
 
 ### Diagnose
 
