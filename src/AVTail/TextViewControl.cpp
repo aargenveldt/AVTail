@@ -574,15 +574,125 @@ void TextViewControl::RecomputeMaxLineWidth() {
     ReleaseDC(hwnd_, dc);
 }
 
-int TextViewControl::VisibleLineCount() const {
+int TextViewControl::FlatLineCountEstimate() const {
     if (lineHeightPx_ <= 0) {
         return 1;
     }
     return std::max(1, clientHeightPx_ / lineHeightPx_);
 }
 
+void TextViewControl::EnsureLineMetricsCached(const DisplayLine& line, HDC dc) const {
+    if (line.cachedHeightPx >= 0) {
+        return;
+    }
+    if (line.segments.empty()) {
+        // Fast path - the overwhelming majority of lines: no font other than
+        // font_ is ever involved, so its already-known metrics apply
+        // directly, no GetTextMetricsW() call needed at all.
+        line.cachedHeightPx = lineHeightPx_;
+        line.cachedBaselineOffsetPx = fontAscentPx_;
+        return;
+    }
+
+    HDC ownDc = dc ? nullptr : GetDC(hwnd_);
+    HDC measureDc = dc ? dc : ownDc;
+
+    // Ascent/descent are maximized SEPARATELY, not tmHeight as a whole - a
+    // line mixing a tall-ascent font with a deep-descent one needs room for
+    // both independently, or the shared baseline would land in the wrong
+    // place and one of them would spill into the neighboring row.
+    int maxAscent = fontAscentPx_;
+    TEXTMETRICW baseMetrics{};
+    GetTextMetricsW(measureDc, &baseMetrics);  // whatever font_ measures as on THIS dc - see DrawStyledLine()'s own selection.
+    int maxBelowBaseline = static_cast<int>(baseMetrics.tmHeight) - static_cast<int>(baseMetrics.tmAscent) +
+                            static_cast<int>(baseMetrics.tmExternalLeading);
+
+    HFONT oldFont = static_cast<HFONT>(SelectObject(measureDc, font_));
+    for (const StyledSegment& segment : line.segments) {
+        HFONT hfont = ResolveFont(segment.style);
+        if (hfont == font_) {
+            continue;  // already accounted for above.
+        }
+        SelectObject(measureDc, hfont);
+        TEXTMETRICW metrics{};
+        GetTextMetricsW(measureDc, &metrics);
+        maxAscent = std::max(maxAscent, static_cast<int>(metrics.tmAscent));
+        maxBelowBaseline = std::max(maxBelowBaseline, static_cast<int>(metrics.tmHeight) -
+                                                             static_cast<int>(metrics.tmAscent) +
+                                                             static_cast<int>(metrics.tmExternalLeading));
+    }
+    SelectObject(measureDc, oldFont);
+
+    if (ownDc) {
+        ReleaseDC(hwnd_, ownDc);
+    }
+
+    line.cachedBaselineOffsetPx = maxAscent;
+    line.cachedHeightPx = maxAscent + maxBelowBaseline;
+}
+
+int TextViewControl::LineHeightPx(const DisplayLine& line, HDC dc) const {
+    EnsureLineMetricsCached(line, dc);
+    return line.cachedHeightPx;
+}
+
+int TextViewControl::LineBaselineOffsetPx(const DisplayLine& line, HDC dc) const {
+    EnsureLineMetricsCached(line, dc);
+    return line.cachedBaselineOffsetPx;
+}
+
+int TextViewControl::CountLinesForward(int startIndex, int budgetPx) const {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (active.empty() || startIndex >= static_cast<int>(active.size())) {
+        return 1;
+    }
+    startIndex = std::max(startIndex, 0);
+    HDC dc = GetDC(hwnd_);
+    int accumulated = 0;
+    int count = 0;
+    for (int i = startIndex; i < static_cast<int>(active.size()); ++i) {
+        const int h = LineHeightPx(active[i], dc);
+        if (count > 0 && accumulated + h > budgetPx) {
+            break;
+        }
+        accumulated += h;
+        ++count;
+    }
+    ReleaseDC(hwnd_, dc);
+    return std::max(1, count);
+}
+
+int TextViewControl::FindTopIndexForBottom(int budgetPx) const {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (active.empty()) {
+        return 0;
+    }
+    HDC dc = GetDC(hwnd_);
+    int accumulated = 0;
+    int index = static_cast<int>(active.size()) - 1;
+    for (; index >= 0; --index) {
+        const int h = LineHeightPx(active[index], dc);
+        if (accumulated > 0 && accumulated + h > budgetPx) {
+            break;
+        }
+        accumulated += h;
+    }
+    ReleaseDC(hwnd_, dc);
+    return index + 1;  // index over-ran (or -1, i.e. the whole buffer fits) - the last INCLUDED line is index+1.
+}
+
+int TextViewControl::VisibleLineCount() const {
+    if (ActiveLines().empty()) {
+        return FlatLineCountEstimate();
+    }
+    return CountLinesForward(topLineIndex_, clientHeightPx_);
+}
+
 int TextViewControl::MaxTopIndex() const {
-    return std::max(0, static_cast<int>(ActiveLines().size()) - VisibleLineCount());
+    if (ActiveLines().empty()) {
+        return 0;
+    }
+    return FindTopIndexForBottom(clientHeightPx_);
 }
 
 int TextViewControl::MaxHorizontalScroll() const {
@@ -1019,24 +1129,39 @@ void TextViewControl::PaintToBackBuffer(HDC dc, int width, int height) {
     SetTextColor(dc, kTextColor);
     SetBkMode(dc, OPAQUE);
 
+    // Variable Zeilenhoehe (docs/Decisions.md - Text-Highlighting-Abschnitt,
+    // Nachtrag "variable Zeilenhoehe"): statt einer festen Anzahl Zeilen a
+    // lineHeightPx_ wird hier zeilenweise die tatsaechliche (ggf. gecachte)
+    // Hoehe erfragt und y entsprechend weitergeschoben - die Schleife laeuft
+    // bis der sichtbare Bereich gefuellt ist, statt eine vorab bekannte
+    // Zeilenanzahl abzuarbeiten. Deckt dadurch auch den vormals separaten
+    // "Rest unterhalb der letzten Zeile"-Fall ab (kein eigener Block mehr
+    // noetig): sobald keine Zeile mehr da ist, liefert jede weitere
+    // Iteration einfach eine leere, lineHeightPx_ hohe Zeile.
     const std::vector<DisplayLine>& active = ActiveLines();
     int y = 0;
-    const int visibleLines = VisibleLineCount();
-    for (int i = 0; i < visibleLines; ++i) {
-        const int lineIndex = topLineIndex_ + i;
-        RECT rowRect{0, y, width, y + lineHeightPx_};
-        if (lineIndex >= 0 && lineIndex < static_cast<int>(active.size())) {
+    int lineIndex = topLineIndex_;
+    while (y < height) {
+        const bool hasLine = lineIndex >= 0 && lineIndex < static_cast<int>(active.size());
+        const int rowHeight = hasLine ? LineHeightPx(active[lineIndex], dc) : lineHeightPx_;
+        const RECT rowRect{0, y, width, y + rowHeight};
+        if (hasLine) {
             const DisplayLine& line = active[lineIndex];
             if (line.segments.empty()) {
                 // Fast path (docs/Decisions.md - Text-Highlighting-Abschnitt):
                 // unveraendert gegenueber vor dem Highlighting-Feature - die
                 // ueberwiegende Mehrheit der Zeilen hat keine Regel-Treffer.
-                // ETO_OPAQUE fills rowRect with the background color before
-                // drawing; ETO_CLIPPED keeps text from spilling outside it
-                // when horizontalScrollPx_ shifts the draw origin left of the
-                // row - together this paints the whole row (background +
-                // text) in a single call, whether or not the line is
-                // scrolled into view.
+                // Farben werden trotzdem explizit zurueckgesetzt (nicht nur
+                // am Funktionsanfang) - eine stilisierte Vorzeile
+                // (DrawStyledLine()) kann sie veraendert zurueckgelassen
+                // haben. ETO_OPAQUE fills rowRect with the background color
+                // before drawing; ETO_CLIPPED keeps text from spilling
+                // outside it when horizontalScrollPx_ shifts the draw origin
+                // left of the row - together this paints the whole row
+                // (background + text) in a single call, whether or not the
+                // line is scrolled into view.
+                SetBkColor(dc, kBackgroundColor);
+                SetTextColor(dc, kTextColor);
                 ExtTextOutW(dc, -horizontalScrollPx_, y, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str(),
                             static_cast<UINT>(line.text.size()), nullptr);
             } else {
@@ -1051,15 +1176,8 @@ void TextViewControl::PaintToBackBuffer(HDC dc, int width, int height) {
             SetTextColor(dc, kTextColor);
             ExtTextOutW(dc, 0, y, ETO_OPAQUE, &rowRect, nullptr, 0, nullptr);
         }
-        y += lineHeightPx_;
-    }
-    if (y < height) {
-        // Same reasoning as the "no line" branch above - the last visible
-        // row may have been a highlighted one.
-        SetBkColor(dc, kBackgroundColor);
-        SetTextColor(dc, kTextColor);
-        RECT remainder{0, y, width, height};
-        ExtTextOutW(dc, 0, y, ETO_OPAQUE, &remainder, nullptr, 0, nullptr);
+        y += rowHeight;
+        ++lineIndex;
     }
 
     SelectObject(dc, oldFont);
@@ -1077,12 +1195,16 @@ bool TextViewControl::FontKey::operator<(const FontKey& other) const {
 // noch Auszeichnung setzt (der haeufige Fall - nur eine Farbe wird
 // hervorgehoben), braucht keine eigene Schriftart und bekommt direkt font_
 // zurueck, statt unnoetig den Cache zu befuellen.
-HFONT TextViewControl::ResolveFont(const HighlightStyle& style) {
+HFONT TextViewControl::ResolveFont(const HighlightStyle& style) const {
     if (!style.fontFamily && !style.fontSize && !style.decoration) {
         return font_;
     }
-    EnsureFont();  // font_ dient als Basis (Face-Fallback-Kette, Qualitaet) fuer alles, was eine Regel offenlaesst.
-
+    // font_ dient als Basis (Face-Fallback-Kette, Qualitaet) fuer alles, was
+    // eine Regel offenlaesst - kein EnsureFont()-Aufruf hier noetig/erlaubt
+    // (diese Methode ist const, EnsureFont() aendert echten Zustand, kein
+    // reiner Cache): font_ ist zu diesem Zeitpunkt immer schon gueltig, da
+    // SetFollowLines() selbst EnsureFont() als ersten Schritt aufruft, bevor
+    // ueberhaupt eine DisplayLine existieren kann, die hierher fuehrt.
     LOGFONTW baseLogFont{};
     GetObjectW(font_, sizeof(baseLogFont), &baseLogFont);
 
@@ -1132,16 +1254,19 @@ HFONT TextViewControl::ResolveFont(const HighlightStyle& style) {
 //
 // Grundlinie (Standard laut [10]): jeder Lauf wird so verschoben, dass sein
 // eigener Ascent (TEXTMETRICW::tmAscent seiner jeweiligen Schriftart) auf
-// denselben y-Wert faellt wie fontAscentPx_ der Standardschrift - dadurch
+// denselben y-Wert faellt wie LineBaselineOffsetPx() dieser Zeile - dadurch
 // teilen sich unterschiedlich grosse/schriftige Laeufe in derselben Zeile
-// eine gemeinsame Grundlinie. Die Zeilenhoehe selbst bleibt bewusst die
-// feste lineHeightPx_ der Standardschrift (siehe Klassenkommentar/
-// docs/Decisions.md) - ein durch eine Regel vergroesserter Lauf wird an der
-// Zeilenbox (ETO_CLIPPED) geclippt statt die Zeile zu vergroessern; echte
-// zeilenweise variable Hoehe ist ein zurueckgestellter Folgeschritt (siehe
-// docs/ToDo.md).
+// eine gemeinsame Grundlinie. Die Zeilenhoehe selbst ist LineHeightPx()
+// dieser Zeile (variable Zeilenhoehe, docs/Decisions.md -
+// Text-Highlighting-Abschnitt, Nachtrag "variable Zeilenhoehe") - nicht
+// mehr die feste lineHeightPx_ der Standardschrift; beide sind fuer eine
+// unstilisierte oder nur farblich hervorgehobene Zeile trotzdem identisch
+// zu lineHeightPx_/fontAscentPx_ (siehe EnsureLineMetricsCached()'s
+// Fast-Path).
 void TextViewControl::DrawStyledLine(HDC dc, int y, const DisplayLine& line, int width) {
-    const RECT rowRect{0, y, width, y + lineHeightPx_};
+    const int rowHeight = LineHeightPx(line, dc);
+    const int baselineOffsetPx = LineBaselineOffsetPx(line, dc);
+    const RECT rowRect{0, y, width, y + rowHeight};
     int xPx = -horizontalScrollPx_;
 
     auto drawRun = [&](std::size_t start, std::size_t length, const HighlightStyle& style) {
@@ -1152,7 +1277,7 @@ void TextViewControl::DrawStyledLine(HDC dc, int y, const DisplayLine& line, int
         HFONT oldFont = static_cast<HFONT>(SelectObject(dc, hfont));
         TEXTMETRICW metrics{};
         GetTextMetricsW(dc, &metrics);
-        const int runY = rowRect.top + fontAscentPx_ - metrics.tmAscent;
+        const int runY = rowRect.top + baselineOffsetPx - metrics.tmAscent;
 
         SetTextColor(dc, style.foreground.value_or(kTextColor));
         SetBkColor(dc, style.background.value_or(kBackgroundColor));
@@ -1171,7 +1296,7 @@ void TextViewControl::DrawStyledLine(HDC dc, int y, const DisplayLine& line, int
         ExtTextOutW(dc, xPx, runY, ETO_OPAQUE | ETO_CLIPPED, &runRect, runText, static_cast<UINT>(length), nullptr);
 
         if (HasDecoration(decoration, Decoration::DoubleStrikethrough)) {
-            const int midY = rowRect.top + lineHeightPx_ / 2;
+            const int midY = rowRect.top + rowHeight / 2;
             HPEN pen = CreatePen(PS_SOLID, 1, style.foreground.value_or(kTextColor));
             HPEN oldPen = static_cast<HPEN>(SelectObject(dc, pen));
             MoveToEx(dc, xPx, midY - 1, nullptr);

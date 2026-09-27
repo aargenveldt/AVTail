@@ -85,13 +85,15 @@ bereits eingetragen).
   Courier New (`kFontFallbackChain`, `src/AVTail/TextViewControl.cpp`),
   Abschnitt 13.
 - **Schriftgröße:** `kDefaultFontPointSize` (10 pt), gleiche Datei.
-- **Schriftschnitt/Auszeichnung** (fett, kursiv, ggf. je nach Loglevel/Fundstelle
-  unterschiedlich): aktuell überhaupt nicht unterstützt, reine
-  Normalschrift – eng verwandt mit dem noch nicht gebauten
-  Highlighting-Feature unten.
+- **Schriftschnitt/Auszeichnung** (fett, kursiv, unterstrichen,
+  durchgestrichen, doppelt durchgestrichen, gesperrt): je Highlighting-Regel
+  bereits unterstützt (Abschnitt 18) - nur die Standardschrift der Zeile
+  selbst (ohne jede Regel) kennt weiterhin keine Auszeichnung.
 - **Zeilenabstand:** aktuell reine Font-Metrik ohne Zusatzabstand
   (`lineHeightPx_ = tmHeight + tmExternalLeading`), kein eigener
-  konfigurierbarer Wert.
+  konfigurierbarer Wert. Die Zeilen*höhe* selbst ist seit Abschnitt 18 pro
+  Zeile variabel (an den tatsächlichen Bedarf angepasst), das ist davon
+  unabhängig.
 - **Text-/Hintergrundfarbe:** `kTextColor`/`kBackgroundColor`
   (`src/AVTail/TextViewControl.cpp`), Abschnitt 13.
 - Weitere, geringer priorisierte Kandidaten aus derselben Schicht: horizontale
@@ -122,21 +124,35 @@ bereits eingetragen).
 
 - **Fundstellen-/Muster-basiertes Einfärben** einzelner Zeilen oder
   Zeilenteile anhand von Suchtexten/-mustern (Farbe, ggf. Auszeichnung) –
-  Abschnitt 13 ("Noch offen"). Umsetzung als eigenständige Engine (Match-/
-  Prioritäts-/Layering-Logik) plus `TextViewControl`-Rendering, siehe
-  [10] AVTail - Text Highlighting.md; in `main.cpp` zunächst nur über eine
-  fest verdrahtete Beispiel-Regelliste angebunden (analog zum früheren
-  synthetischen Demo-Puffer, Abschnitt 13).
+  umgesetzt als eigenständige Engine (`avtail::CompiledHighlightRules`,
+  Match-/Prioritäts-/Layering-Logik) plus `TextViewControl`-Rendering
+  inkl. variabler Zeilenhöhe, siehe Abschnitt 18. In `main.cpp` weiterhin
+  nur über eine fest verdrahtete Beispiel-Regelliste angebunden (analog
+  zum früheren synthetischen Demo-Puffer, Abschnitt 13) – die eigentliche
+  Konfigurierbarkeit ist der nächste Punkt:
 - **Zurückgestellt (bewusst, Text-Highlighting-Session):** die zentrale
   Pool-/Verwaltungsstruktur für Regeln – globaler Regel-Pool plus
   dateispezifische Verweislisten darauf, adressiert über
   Dateinamen-Masken/-Muster ([10] AVTail - Text Highlighting.md, Abschnitt
-  "Ansatz") – sowie jegliche Persistenz/GUI dafür. Diese Session liefert nur
-  die Engine, die ein bereits fertig zusammengestelltes, geordnetes
-  Regel-Array pro Datei entgegennimmt; wie dieses Array aus einem Pool plus
-  Verweisen entsteht und aktuell gehalten wird (siehe dortiger Hinweis "muss
+  "Ansatz") – sowie jegliche Persistenz/GUI dafür. Die Engine (Abschnitt 18)
+  nimmt nur ein bereits fertig zusammengestelltes, geordnetes Regel-Array
+  pro Datei entgegen; wie dieses Array aus einem Pool plus Verweisen
+  entsteht und aktuell gehalten wird (siehe dortiger Hinweis "muss
   aktualisiert werden, wenn das Highlighting rekonfiguriert wird"), ist ein
   eigenständiger, späterer Schritt.
+- **Konfigurationskandidaten aus der Engine selbst** (aktuell nur als
+  Programmcode in `main.cpp`/`Highlighting.h`-Defaults gesetzt, Abschnitt
+  18): Standard-Trennzeichenliste sowie die drei Zeichenklassen-Schalter
+  (`WordBoundaryConfig::separatorChars`/`includeWhitespaceClass`/
+  `includePunctuationClass`/`includeControlClass`); je Regel
+  `caseInsensitive`/`wholeWord`/`invert`/`highlightAlways`
+  (`HighlightRule`) sowie die eigentlichen Muster/Stile selbst (das ist
+  letztlich identisch mit "das Regelwerk konfigurierbar machen" oben).
+- **Grundlinie vs. vertikal zentriert** ([10], Abschnitt "Optionen für das
+  Highlighting"): Anwendungsweite Option, welche Ausrichtung eine Zeile mit
+  gemischten Schriftgrößen verwendet, wenn deren Höhe variiert – aktuell
+  ist nur "gemeinsame Grundlinie" (der spezifizierte Standard) implementiert
+  (Abschnitt 18), die Alternative "vertikal zentriert" fehlt noch.
 
 ### Diagnose
 
