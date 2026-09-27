@@ -1,0 +1,184 @@
+#include "Matcher.h"
+
+#include <windows.h>
+
+#define PCRE2_CODE_UNIT_WIDTH 16
+#include <pcre2.h>
+
+#include <cstdint>
+
+#include "Logging.h"
+
+namespace avtail {
+
+namespace detail {
+void Pcre2Code16Deleter::operator()(void* code) const {
+    if (code) {
+        pcre2_code_free(static_cast<pcre2_code*>(code));
+    }
+}
+void Pcre2MatchData16Deleter::operator()(void* matchData) const {
+    if (matchData) {
+        pcre2_match_data_free(static_cast<pcre2_match_data*>(matchData));
+    }
+}
+}  // namespace detail
+
+namespace {
+
+using Pcre2CodePtr = std::unique_ptr<void, detail::Pcre2Code16Deleter>;
+using Pcre2MatchDataPtr = std::unique_ptr<void, detail::Pcre2MatchData16Deleter>;
+
+// PCRE2_UTF: der Zeilentext liegt bereits als valides UTF-16 vor (siehe
+// TextDecoder::DecodeLineText() - Kodierungsfehler werden dort schon durch
+// U+FFFD ersetzt), PCRE2_UCP macht \w/\d/\s/\b sowie die Gross-/
+// Kleinschreibungs-Faltung Unicode-bewusst statt nur ASCII, PCRE2_MULTILINE
+// ist der in [10] spezifizierte Standard (^/$ an jedem Zeilenumbruch).
+constexpr std::uint32_t kBaseCompileOptions = PCRE2_UTF | PCRE2_UCP | PCRE2_MULTILINE;
+
+Pcre2CodePtr CompilePattern(const std::wstring& pattern, bool caseInsensitive, const wchar_t* logContext) {
+    std::uint32_t options = kBaseCompileOptions;
+    if (caseInsensitive) {
+        options |= PCRE2_CASELESS;
+    }
+    int errorCode = 0;
+    PCRE2_SIZE errorOffset = 0;
+    pcre2_code* code = pcre2_compile(reinterpret_cast<PCRE2_SPTR>(pattern.c_str()), PCRE2_ZERO_TERMINATED, options,
+                                      &errorCode, &errorOffset, nullptr);
+    if (!code) {
+        PCRE2_UCHAR errorBuffer[256];
+        pcre2_get_error_message(errorCode, errorBuffer, 256);
+        AVTAIL_LOG_WRN(std::wstring(logContext) + L" mit ungueltigem regulaeren Ausdruck uebersprungen: \"" +
+                       pattern + L"\" (" + std::wstring(reinterpret_cast<const wchar_t*>(errorBuffer)) + L")");
+        return nullptr;
+    }
+    return Pcre2CodePtr(code);
+}
+
+Pcre2MatchDataPtr CreateMatchData(const Pcre2CodePtr& code) {
+    if (!code) {
+        return nullptr;
+    }
+    return Pcre2MatchDataPtr(pcre2_match_data_create_from_pattern(static_cast<pcre2_code*>(code.get()), nullptr));
+}
+
+// Alle nicht ueberlappenden Treffer von `code`/`matchData` in `subject`,
+// vorzeitig abgebrochen nach dem ersten, wenn `stopAtFirst`. Ein leerer
+// Treffer (Nullbreiten-Muster) wuerde ohne die `+1`-Behandlung unten die
+// Suche an derselben Position endlos wiederholen.
+std::vector<MatchSpan> RunRegex(pcre2_code* code, pcre2_match_data* matchData, const std::wstring& subjectStr,
+                                 bool stopAtFirst) {
+    std::vector<MatchSpan> matches;
+    PCRE2_SPTR subject = reinterpret_cast<PCRE2_SPTR>(subjectStr.data());
+    const auto subjectLength = static_cast<PCRE2_SIZE>(subjectStr.size());
+    PCRE2_SIZE startOffset = 0;
+    while (startOffset <= subjectLength) {
+        int rc = pcre2_match(code, subject, subjectLength, startOffset, 0, matchData, nullptr);
+        if (rc < 0) {
+            break;  // PCRE2_ERROR_NOMATCH or a genuine error - either way, nothing more to find.
+        }
+        PCRE2_SIZE* ov = pcre2_get_ovector_pointer(matchData);
+        matches.push_back(MatchSpan{static_cast<std::size_t>(ov[0]), static_cast<std::size_t>(ov[1] - ov[0])});
+        if (stopAtFirst) {
+            break;
+        }
+        startOffset = ov[1] > ov[0] ? ov[1] : ov[1] + 1;
+    }
+    return matches;
+}
+
+std::wstring FoldUpper(const std::wstring& s) {
+    std::wstring folded = s;
+    if (!folded.empty()) {
+        CharUpperBuffW(folded.data(), static_cast<DWORD>(folded.size()));
+    }
+    return folded;
+}
+
+}  // namespace
+
+WordBoundaryClassifier::WordBoundaryClassifier(WordBoundaryConfig config) : config_(std::move(config)) {
+    whitespaceClassCode_ = CompilePattern(L"\\p{Z}", false, L"Wortgrenzen-Klasse");
+    punctuationClassCode_ = CompilePattern(L"\\p{P}", false, L"Wortgrenzen-Klasse");
+    controlClassCode_ = CompilePattern(L"\\p{Cc}", false, L"Wortgrenzen-Klasse");
+    // Alle drei Muster matchen hoechstens ein Zeichen - eine gemeinsame
+    // match_data (dimensioniert nach dem groessten Bedarf) reicht.
+    matchData_ = Pcre2MatchDataPtr(pcre2_match_data_create(1, nullptr));
+}
+
+WordBoundaryClassifier::~WordBoundaryClassifier() = default;
+
+bool WordBoundaryClassifier::IsSeparatorChar(wchar_t ch) const {
+    if (config_.separatorChars.find(ch) != std::wstring::npos) {
+        return true;
+    }
+    auto matchesClass = [&](const Pcre2CodePtr& classCode) {
+        if (!classCode) {
+            return false;
+        }
+        int rc = pcre2_match(static_cast<pcre2_code*>(classCode.get()), reinterpret_cast<PCRE2_SPTR>(&ch), 1, 0, 0,
+                              static_cast<pcre2_match_data*>(matchData_.get()), nullptr);
+        return rc >= 0;
+    };
+    if (config_.includeWhitespaceClass && matchesClass(whitespaceClassCode_)) return true;
+    if (config_.includePunctuationClass && matchesClass(punctuationClassCode_)) return true;
+    if (config_.includeControlClass && matchesClass(controlClassCode_)) return true;
+    return false;
+}
+
+CompiledMatcher::CompiledMatcher(SearchPattern pattern, const wchar_t* logContext) : pattern_(std::move(pattern)) {
+    if (pattern_.mode == SearchMode::Regex) {
+        code_ = CompilePattern(pattern_.pattern, pattern_.caseInsensitive, logContext);
+        matchData_ = CreateMatchData(code_);
+    } else {
+        foldedNeedle_ = pattern_.caseInsensitive ? FoldUpper(pattern_.pattern) : pattern_.pattern;
+    }
+}
+
+CompiledMatcher::~CompiledMatcher() = default;
+
+bool CompiledMatcher::IsValid() const {
+    return pattern_.mode == SearchMode::Regex ? code_ != nullptr : !pattern_.pattern.empty();
+}
+
+std::vector<MatchSpan> CompiledMatcher::FindMatches(const std::wstring& line, bool stopAtFirst,
+                                                     const WordBoundaryClassifier& boundaries) const {
+    if (pattern_.mode == SearchMode::Regex) {
+        if (!code_) {
+            return {};  // Kompilierfehler - Muster bleibt wirkungslos (siehe Konstruktor).
+        }
+        return RunRegex(static_cast<pcre2_code*>(code_.get()), static_cast<pcre2_match_data*>(matchData_.get()),
+                        line, stopAtFirst);
+    }
+
+    std::vector<MatchSpan> matches;
+    if (foldedNeedle_.empty()) {
+        return matches;
+    }
+    const std::wstring haystack = pattern_.caseInsensitive ? FoldUpper(line) : line;
+    std::size_t pos = 0;
+    while (pos <= haystack.size()) {
+        const std::size_t found = haystack.find(foldedNeedle_, pos);
+        if (found == std::wstring::npos) {
+            break;
+        }
+        const MatchSpan span{found, foldedNeedle_.size()};
+        bool accept = true;
+        if (pattern_.wholeWord) {
+            const bool beforeOk = span.start == 0 || boundaries.IsSeparatorChar(line[span.start - 1]);
+            const std::size_t endPos = span.start + span.length;
+            const bool afterOk = endPos == line.size() || boundaries.IsSeparatorChar(line[endPos]);
+            accept = beforeOk && afterOk;
+        }
+        if (accept) {
+            matches.push_back(span);
+            if (stopAtFirst) {
+                break;
+            }
+        }
+        pos = found + foldedNeedle_.size();
+    }
+    return matches;
+}
+
+}  // namespace avtail

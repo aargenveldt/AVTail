@@ -1,0 +1,464 @@
+// Smoke-Tests fuer die Zeilen-Filterung (docs/Decisions.md #20) - eigene
+// Datei statt SmokeTests.cpp, das mit ueber 2500 Zeilen ohnehin schon sehr
+// umfangreich ist. Die drei kleinen Datei-Helfer unten sind bewusst lokal
+// dupliziert statt aus SmokeTests.cpps anonymem Namespace herausgezogen.
+#include "SmokeTests.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <iterator>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include "FileViewManager.h"
+#include "FilterResultStore.h"
+#include "LineFilterEngine.h"
+
+namespace avtail {
+
+namespace {
+
+void Report(std::vector<std::wstring>& log, bool ok, const std::wstring& what) {
+    log.push_back((ok ? L"PASS - " : L"FAIL - ") + what);
+}
+
+bool WriteWholeFile(const std::wstring& path, std::string_view content) {
+    HANDLE handle = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    DWORD written = 0;
+    const bool ok = content.empty() || (WriteFile(handle, content.data(), static_cast<DWORD>(content.size()),
+                                                  &written, nullptr) != 0 &&
+                                        written == content.size());
+    CloseHandle(handle);
+    return ok;
+}
+
+bool AppendText(const std::wstring& path, std::string_view content) {
+    HANDLE handle = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    SetFilePointer(handle, 0, nullptr, FILE_END);
+    DWORD written = 0;
+    const bool ok = WriteFile(handle, content.data(), static_cast<DWORD>(content.size()), &written, nullptr) != 0 &&
+                    written == content.size();
+    CloseHandle(handle);
+    return ok;
+}
+
+bool WaitUntil(const std::function<bool()>& predicate, std::chrono::milliseconds timeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (!predicate()) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return true;
+}
+
+bool IsSortedByOffset(const std::vector<FilterHit>& hits) {
+    for (std::size_t i = 1; i < hits.size(); ++i) {
+        if (hits[i].fileOffset < hits[i - 1].fileOffset) {
+            return false;
+        }
+    }
+    return true;
+}
+
+FilterHit Hit(std::int64_t offset, std::int16_t index = 0) {
+    FilterHit hit;
+    hit.fileOffset = offset;
+    hit.lineLength = 10;
+    hit.filterIndex = index;
+    return hit;
+}
+
+// Kleine Seiten fuer ueberschaubare Tests: 64 Bytes = 4 Treffer pro Page,
+// 256 Bytes = 4 Pages Maximalgroesse (16 Treffer).
+FilterResultStore::Config SmallStoreConfig() {
+    FilterResultStore::Config config;
+    config.pageBytes = 64;
+    config.maxBytes = 256;
+    return config;
+}
+
+// Testdatei: jede Zeile "<nr> text [ERROR|WARN]\n", Rueckgabe der Offsets
+// aller Zeilen, die "ERROR" bzw. "WARN" enthalten (der Reihe nach).
+struct GeneratedLines {
+    std::string content;
+    std::vector<std::int64_t> errorOffsets;
+    std::vector<std::int64_t> warnOffsets;
+};
+
+GeneratedLines GenerateLines(int firstNumber, int count, int errorEvery, int warnEvery, std::int64_t baseOffset) {
+    GeneratedLines result;
+    for (int i = firstNumber; i < firstNumber + count; ++i) {
+        std::string line = std::to_string(1000000 + i) + " some ordinary log text";
+        const bool error = errorEvery > 0 && i % errorEvery == 0;
+        const bool warn = warnEvery > 0 && i % warnEvery == 0;
+        if (error) line += " ERROR";
+        if (warn) line += " WARN";
+        const std::int64_t offset = baseOffset + static_cast<std::int64_t>(result.content.size());
+        if (error) {
+            result.errorOffsets.push_back(offset);
+        } else if (warn) {
+            result.warnOffsets.push_back(offset);
+        }
+        result.content += line;
+        result.content += '\n';
+    }
+    return result;
+}
+
+std::vector<std::int64_t> OffsetsOf(const std::vector<FilterHit>& hits, bool includeMarkers = false) {
+    std::vector<std::int64_t> offsets;
+    for (const FilterHit& hit : hits) {
+        if (includeMarkers || !hit.IsMarker()) {
+            offsets.push_back(hit.fileOffset);
+        }
+    }
+    return offsets;
+}
+
+}  // namespace
+
+bool RunFilterResultStoreSmokeTest(std::vector<std::wstring>& log) {
+    bool allPassed = true;
+    auto check = [&](bool ok, const wchar_t* what) {
+        Report(log, ok, std::wstring(L"FilterResultStore: ") + what);
+        allPassed &= ok;
+    };
+
+    {
+        FilterResultStore store(SmallStoreConfig());
+        check(store.EntriesPerPage() == 4 && store.MaxPages() == 4, L"page geometry derived from config");
+        store.Reset(FilterMode::CurrentFile);
+        bool allStored = true;
+        for (int i = 0; i < 16; ++i) {
+            allStored &= store.AppendCurrentFile(Hit(i * 10)) == FilterResultStore::AppendOutcome::Stored;
+        }
+        check(allStored && store.Count() == 16 && store.PageCount() == 4 && !store.MissingAtEnd(),
+              L"CF: exactly filling the maximum is not flagged as incomplete");
+        const auto outcome = store.AppendCurrentFile(Hit(1000));
+        check(outcome == FilterResultStore::AppendOutcome::RejectedFull && store.MissingAtEnd() &&
+                  !store.IsCurrentFileOpen() && store.Count() == 16 && !store.EvictedAtStart(),
+              L"CF: first hit beyond the maximum is rejected and flags 'missing at end'");
+        check(store.At(15).fileOffset == 150 && store.LowerBound(55) == 6 && store.LowerBound(10000) == 16,
+              L"random access and LowerBound across pages");
+    }
+
+    {
+        FilterResultStore store(SmallStoreConfig());
+        store.Reset(FilterMode::Tail);
+        for (int i = 0; i < 20; ++i) {
+            store.AppendTail(Hit(i * 10));
+        }
+        const auto hits = store.CopyRange(0, store.Count());
+        check(store.Count() == 16 && store.PageCount() == 4 && store.EvictedAtStart() &&
+                  store.EvictedHitCount() == 4 && hits.front().fileOffset == 40 && hits.back().fileOffset == 190,
+              L"T: overflow evicts the first page (no block copy of the rest)");
+    }
+
+    {
+        // CF+T: beide Bereiche parallel, CF-Pages erscheinen immer vor T-Pages.
+        FilterResultStore store(SmallStoreConfig());
+        store.Reset(FilterMode::CurrentFileAndTail);
+        for (int i = 0; i < 3; ++i) store.AppendTail(Hit(1000 + i));
+        for (int i = 0; i < 5; ++i) store.AppendCurrentFile(Hit(i));
+        auto hits = store.CopyRange(0, store.Count());
+        check(store.Count() == 8 && store.CurrentFilePageCount() == 2 && IsSortedByOffset(hits) &&
+                  hits[4].fileOffset == 4 && hits[5].fileOffset == 1000,
+              L"CF+T: CF pages are inserted before the T pages, list stays sorted");
+        store.CloseCurrentFile();
+        store.AppendTail(Hit(1003));
+        store.AppendTail(Hit(1004));
+        hits = store.CopyRange(0, store.Count());
+        check(store.PageCount() == 4 && store.Count() == 10 && IsSortedByOffset(hits),
+              L"CF+T: partially filled last CF page stays as-is after CF ends (no copying)");
+    }
+
+    {
+        // CF+T: T flutet die Liste, waehrend CF noch offen ist.
+        FilterResultStore store(SmallStoreConfig());
+        store.Reset(FilterMode::CurrentFileAndTail);
+        store.AppendCurrentFile(Hit(1));
+        int aborts = 0;
+        for (int i = 0; i < 30; ++i) {
+            if (store.AppendTail(Hit(1000 + i)) == FilterResultStore::AppendOutcome::CurrentFileAborted) {
+                ++aborts;
+            }
+        }
+        const auto hits = store.CopyRange(0, store.Count());
+        check(aborts == 1 && !store.IsCurrentFileOpen() && store.EvictedAtStart() && IsSortedByOffset(hits) &&
+                  store.PageCount() <= store.MaxPages() + 1 && hits.back().fileOffset == 1029,
+              L"CF+T: T overflow evicts CF pages first, then aborts CF before evicting T pages");
+    }
+
+    {
+        FilterResultStore store(SmallStoreConfig());
+        store.Reset(FilterMode::CurrentFileAndTail);
+        for (int i = 0; i < 20; ++i) store.AppendTail(Hit(1000 + i));
+        const auto outcome = store.AppendCurrentFile(Hit(1));
+        check(outcome == FilterResultStore::AppendOutcome::CurrentFileAborted && store.Count() == 20 &&
+                  store.PageCount() == 5,
+              L"CF+T: a CF hit never evicts T pages (CF aborted instead), one extra page allowed");
+    }
+
+    {
+        FilterResultStore store(SmallStoreConfig());
+        store.Reset(FilterMode::CurrentFileAndTail);
+        store.AppendCurrentFile(Hit(1));
+        store.AppendCurrentFile(Hit(2));
+        store.AppendTail(Hit(100));
+        store.MarkCurrentFileStopped(3);
+        const auto hits = store.CopyRange(0, store.Count());
+        check(hits.size() == 4 && hits[2].filterIndex == kFilterMarkerCfStopped && hits[2].fileOffset == 3 &&
+                  hits[3].fileOffset == 100 && !store.IsCurrentFileOpen(),
+              L"stop marker sits at the end of the CF range, before the T hits");
+    }
+
+    {
+        FilterResultStore store(SmallStoreConfig());
+        store.Reset(FilterMode::CurrentFile);
+        store.AppendCurrentFile(Hit(1));
+        store.Clear();
+        const bool cfClearOk = store.Count() == 0 && store.EvictedAtStart() && store.IsCurrentFileOpen();
+        store.Reset(FilterMode::Tail);
+        store.AppendTail(Hit(1));
+        store.Clear();
+        store.AppendTail(Hit(2));
+        check(cfClearOk && store.Count() == 1 && !store.EvictedAtStart(),
+              L"Clear(): flags 'missing at start' only while CF is still running");
+    }
+
+    return allPassed;
+}
+
+bool RunLineFilterEngineSmokeTest(std::vector<std::wstring>& log) {
+    bool allPassed = true;
+    auto check = [&](bool ok, const std::wstring& what) {
+        Report(log, ok, L"LineFilterEngine: " + what);
+        allPassed &= ok;
+    };
+
+    wchar_t tempDirBuffer[4096];
+    const DWORD tempDirLength = GetTempPathW(static_cast<DWORD>(std::size(tempDirBuffer)), tempDirBuffer);
+    if (tempDirLength == 0 || tempDirLength >= std::size(tempDirBuffer)) {
+        check(false, L"could not determine a temp directory");
+        return false;
+    }
+    const std::wstring path = std::wstring(tempDirBuffer, tempDirLength) + L"AVTail_LineFilter_SmokeTest.tmp";
+
+    constexpr auto kPollInterval = std::chrono::milliseconds(10);
+    constexpr auto kTimeout = std::chrono::milliseconds(10000);
+
+    EncodingConfig encodingConfig;
+    encodingConfig.mode = EncodingConfig::Mode::Static;
+    encodingConfig.staticEncoding = Encoding::Utf8;
+
+    const std::vector<SearchPattern> errorAndWarn{
+        SearchPattern{SearchMode::PlainText, L"ERROR", false, true},
+        SearchPattern{SearchMode::Regex, L"\\bwarn\\b", true, false},
+    };
+
+    // --- 1. CF: ganze Datei (~2,5 MiB, also mehrere Bloecke), Prioritaet der Ausdruecke ---
+    GeneratedLines initial = GenerateLines(0, 80000, 10, 7, 0);
+    if (!WriteWholeFile(path, initial.content)) {
+        check(false, L"could not create temp test file");
+        return false;
+    }
+    {
+        FileViewManager manager(path, encodingConfig, LineEndingMode::Lf, kPollInterval, 4096);
+        LineFilterEngine engine(manager);
+        std::atomic<int> finishedEvents{0};
+        std::atomic<int> progressEvents{0};
+        std::atomic<int> listResets{0};
+        engine.SetEventCallback([&](const FilterEvent& event) {
+            if (event.currentFileFinished) ++finishedEvents;
+            if (event.progress) ++progressEvents;
+            if (event.listReset) ++listResets;
+        });
+        manager.Start();
+
+        engine.Start(FilterMode::CurrentFile, errorAndWarn);
+        const bool finished =
+            WaitUntil([&] { return engine.Status().currentFile == FilterPhaseState::Finished; }, kTimeout);
+        const FilterStatus status = engine.Status();
+        const auto hits = engine.CopyHits(0, status.hitCount);
+        std::vector<std::int64_t> expected;
+        std::size_t e = 0, w = 0;
+        while (e < initial.errorOffsets.size() || w < initial.warnOffsets.size()) {
+            if (w >= initial.warnOffsets.size() ||
+                (e < initial.errorOffsets.size() && initial.errorOffsets[e] < initial.warnOffsets[w])) {
+                expected.push_back(initial.errorOffsets[e++]);
+            } else {
+                expected.push_back(initial.warnOffsets[w++]);
+            }
+        }
+        bool indicesOk = true;
+        for (const FilterHit& hit : hits) {
+            const bool isError = std::binary_search(initial.errorOffsets.begin(), initial.errorOffsets.end(),
+                                                    hit.fileOffset);
+            indicesOk &= hit.filterIndex == (isError ? 0 : 1);
+        }
+        check(finished && OffsetsOf(hits) == expected && indicesOk && !status.missingAtEnd && !status.evictedAtStart,
+              L"CF finds every matching line exactly once, first matching expression wins (" +
+                  std::to_wstring(hits.size()) + L" hits)");
+        WaitUntil([&] { return finishedEvents.load() > 0; }, kTimeout);
+        check(finishedEvents.load() == 1 && progressEvents.load() > 0 && listResets.load() == 1 &&
+                  status.currentFilePercent == 100.0,
+              L"CF emits progress, a single 'finished' event and a list-reset on start");
+
+        manager.Stop();
+    }
+
+    // --- 2. CF+T: T liefert sofort, CF parallel - keine Luecke, keine Dopplung an der Nahtstelle ---
+    WriteWholeFile(path, initial.content);
+    {
+        FileViewManager manager(path, encodingConfig, LineEndingMode::Lf, kPollInterval, 4096);
+        LineFilterEngine engine(manager);
+        manager.Start();
+
+        const std::vector<SearchPattern> errorOnly{SearchPattern{SearchMode::PlainText, L"ERROR", false, false}};
+        engine.Start(FilterMode::CurrentFileAndTail, errorOnly);
+        std::vector<std::int64_t> expected = initial.errorOffsets;
+        std::int64_t size = static_cast<std::int64_t>(initial.content.size());
+        for (int round = 0; round < 20; ++round) {
+            GeneratedLines more = GenerateLines(80000 + round * 50, 50, 5, 0, size);
+            AppendText(path, more.content);
+            size += static_cast<std::int64_t>(more.content.size());
+            expected.insert(expected.end(), more.errorOffsets.begin(), more.errorOffsets.end());
+            std::this_thread::sleep_for(std::chrono::milliseconds(7));
+        }
+        const bool settled = WaitUntil(
+            [&] {
+                const FilterStatus s = engine.Status();
+                return s.currentFile == FilterPhaseState::Finished && s.hitCount >= expected.size();
+            },
+            kTimeout);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const FilterStatus status = engine.Status();
+        const auto hits = engine.CopyHits(0, status.hitCount);
+        check(settled && OffsetsOf(hits) == expected && status.tail == FilterPhaseState::Running,
+              L"CF+T: CF and T together yield every hit exactly once, in file order (" +
+                  std::to_wstring(hits.size()) + L" hits)");
+
+        // --- 3. T pausieren/fortsetzen: Luecken-Marker, Pausen-Treffer fehlen ---
+        engine.PauseTail();
+        GeneratedLines paused = GenerateLines(90000, 20, 2, 0, size);
+        AppendText(path, paused.content);
+        size += static_cast<std::int64_t>(paused.content.size());
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));  // Pause wirken lassen.
+        engine.ResumeTail();
+        GeneratedLines resumed = GenerateLines(91000, 20, 2, 0, size);
+        AppendText(path, resumed.content);
+        size += static_cast<std::int64_t>(resumed.content.size());
+        const std::size_t expectedAfterResume = expected.size() + 1 + resumed.errorOffsets.size();
+        const bool resumedOk =
+            WaitUntil([&] { return engine.Status().hitCount >= expectedAfterResume; }, kTimeout);
+        const auto afterResume = engine.CopyHits(expected.size(), 1000);
+        bool gapOk = resumedOk && afterResume.size() == 1 + resumed.errorOffsets.size() &&
+                     afterResume[0].filterIndex == kFilterMarkerTailGap &&
+                     afterResume[0].fileOffset > paused.errorOffsets.back() &&
+                     afterResume[0].fileOffset <= resumed.errorOffsets.front();
+        std::vector<FilterHit> resumedHits(afterResume.begin() + (afterResume.empty() ? 0 : 1), afterResume.end());
+        gapOk = gapOk && OffsetsOf(resumedHits) == resumed.errorOffsets;
+        check(gapOk, L"T pause drops lines written during the pause and marks the gap on resume");
+
+        // --- 4. Abloeschen bei laufendem T: neue Liste ohne "Anfang fehlt" ---
+        engine.ClearResults();
+        GeneratedLines afterClear = GenerateLines(92000, 10, 2, 0, size);
+        AppendText(path, afterClear.content);
+        size += static_cast<std::int64_t>(afterClear.content.size());
+        WaitUntil([&] { return engine.Status().hitCount >= afterClear.errorOffsets.size(); }, kTimeout);
+        const FilterStatus clearedStatus = engine.Status();
+        check(OffsetsOf(engine.CopyHits(0, 1000)) == afterClear.errorOffsets && !clearedStatus.evictedAtStart,
+              L"clearing the list while T runs starts a fresh, complete list");
+
+        // --- 5. Rollover (In-Place-Truncate+Rewrite): Liste verworfen, ohne Merker ---
+        GeneratedLines rewritten = GenerateLines(0, 30, 3, 0, 0);
+        WriteWholeFile(path, rewritten.content);
+        const bool rolloverOk = WaitUntil(
+            [&] {
+                const auto current = engine.CopyHits(0, 1000);
+                return OffsetsOf(current) == rewritten.errorOffsets;
+            },
+            kTimeout);
+        check(rolloverOk && !engine.Status().evictedAtStart,
+              L"rollover discards the old list; T continues in the new file from its start");
+
+        manager.Stop();
+    }
+
+    // --- 6. CF stoppen: Stopp-Marker, Zustand Stopped ---
+    WriteWholeFile(path, initial.content);
+    {
+        FileViewManager manager(path, encodingConfig, LineEndingMode::Lf, kPollInterval, 4096);
+        LineFilterEngine engine(manager);
+        manager.Start();
+        engine.Start(FilterMode::CurrentFileAndTail, errorAndWarn);
+        engine.StopCurrentFile();
+        const bool markerPlaced = WaitUntil(
+            [&] {
+                for (const FilterHit& hit : engine.CopyHits(0, 1000000)) {
+                    if (hit.filterIndex == kFilterMarkerCfStopped) return true;
+                }
+                return false;
+            },
+            kTimeout);
+        const auto hits = engine.CopyHits(0, 1000000);
+        int markers = 0;
+        for (const FilterHit& hit : hits) markers += hit.filterIndex == kFilterMarkerCfStopped ? 1 : 0;
+        check(markerPlaced && markers == 1 && IsSortedByOffset(hits) &&
+                  engine.Status().currentFile == FilterPhaseState::Stopped,
+              L"stopping CF records exactly one stop marker and keeps the list");
+        engine.PauseCurrentFile();
+        engine.ResumeCurrentFile();
+        check(engine.Status().currentFile == FilterPhaseState::Stopped, L"a stopped CF cannot be resumed");
+        manager.Stop();
+    }
+
+    // --- 7. Modus CF mit voller Ergebnisliste: endet, "Ende fehlt" ---
+    {
+        FileViewManager manager(path, encodingConfig, LineEndingMode::Lf, kPollInterval, 4096);
+        LineFilterEngine engine(manager, WordBoundaryConfig{}, SmallStoreConfig());
+        manager.Start();
+        engine.Start(FilterMode::CurrentFile, errorAndWarn);
+        const bool finished =
+            WaitUntil([&] { return engine.Status().currentFile == FilterPhaseState::Finished; }, kTimeout);
+        const FilterStatus status = engine.Status();
+        check(finished && status.hitCount == 16 && status.missingAtEnd && !status.evictedAtStart &&
+                  status.currentFilePosition < static_cast<std::int64_t>(initial.content.size()),
+              L"CF with a full result list stops early and flags 'missing at end'");
+        manager.Stop();
+    }
+
+    // --- 8. Leere Filterliste: keine Filterung ---
+    {
+        FileViewManager manager(path, encodingConfig, LineEndingMode::Lf, kPollInterval, 4096);
+        LineFilterEngine engine(manager);
+        manager.Start();
+        const bool started = engine.Start(FilterMode::CurrentFileAndTail, {});
+        check(!started && engine.Status().currentFile == FilterPhaseState::Inactive &&
+                  engine.Status().tail == FilterPhaseState::Inactive,
+              L"an empty filter list does not start any filtering");
+        manager.Stop();
+    }
+
+    DeleteFileW(path.c_str());
+    return allPassed;
+}
+
+}  // namespace avtail

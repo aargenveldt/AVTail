@@ -157,6 +157,32 @@ bereits eingetragen).
   Default-Konstruktorwert, da es weder CLI/Konfigurationsdatei noch eine
   GUI-Option dafür gibt.
 
+### Zeilen-Filterung
+
+- **Maximalgröße der Ergebnisliste:** `FilterResultStore::Config::maxBytes`
+  (Standard 8 MiB ≙ 524288 Treffer à 16 Bytes, [11]), Abschnitt 20. Im
+  Modus CF+T dauerhaft eine Page mehr erlaubt.
+- **Page-Größe der Ergebnisliste:** `FilterResultStore::Config::pageBytes`
+  (Standard 100 KiB ≙ 6400 Treffer, [11]), Abschnitt 20. Beide Werte
+  werden aktuell nur über den Konstruktor von `LineFilterEngine`
+  durchgereicht, `main.cpp` nutzt die Defaults.
+- **Blockgröße des CF-Durchlaufs:** `LineFilterEngine::kCurrentFileChunkBytes`
+  (1 MiB), Abschnitt 20 – niedrige Priorität.
+- **Event-Takt der Filterung:** `LineFilterEngine::kEventInterval` (100 ms,
+  Fortschritt/Treffer gebündelt), Abschnitt 20 – niedrige Priorität.
+- **Thread-Priorität des CF-Durchlaufs:** fest `THREAD_PRIORITY_BELOW_NORMAL`
+  (`LineFilterEngine::WorkerMain()`), Abschnitt 20 – niedrige Priorität.
+- **Filterausdrücke selbst** (je Ausdruck `SearchPattern`: Modus,
+  Muster, `caseInsensitive`, `wholeWord`) sowie die Wortgrenzen-Konfiguration
+  der Filterung (`WordBoundaryConfig`, eigene Instanz neben der des
+  Highlightings): aktuell fest verdrahtet in `main.cpp`
+  (`BuildExampleFilters()`), Steuerung nur über F5–F9. Offen analog zum
+  Highlighting: Verwaltung/Persistenz/GUI der Filterlisten.
+- **Anzeige der Ergebnisliste (Phase 2):** eigenes Steuerelement
+  `FilterResultView` über gemeinsame Basisklasse mit `TextViewControl` –
+  siehe Abschnitt 20 "Noch offen". Dort entstehen weitere Kandidaten
+  (Fenstergröße der Trefferansicht, Follow-Umschaltung der Trefferansicht).
+
 ### Diagnose
 
 - **Logging – Mindest-Level und Zieldatei:** Modul (`avtail::log`) ist

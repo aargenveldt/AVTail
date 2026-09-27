@@ -1,0 +1,525 @@
+#include "LineFilterEngine.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <limits>
+#include <optional>
+#include <utility>
+
+#include "Logging.h"
+
+namespace avtail {
+
+namespace {
+
+bool IsCurrentFileActive(FilterPhaseState state) {
+    return state == FilterPhaseState::Running || state == FilterPhaseState::Paused;
+}
+
+bool IsCurrentFileEnded(FilterPhaseState state) {
+    return state == FilterPhaseState::Finished || state == FilterPhaseState::Stopped ||
+           state == FilterPhaseState::Aborted;
+}
+
+}  // namespace
+
+// --- CompiledFilterList ---
+
+CompiledFilterList::CompiledFilterList(const std::vector<SearchPattern>& filters,
+                                       const WordBoundaryConfig& wordBoundaries)
+    : boundaries_(wordBoundaries) {
+    // FilterHit::filterIndex ist int16 - mehr Ausdruecke waeren ohnehin
+    // absurd ([11]: "im Regelfall [...] nur einen oder wenige").
+    const std::size_t limit = std::min<std::size_t>(filters.size(), std::numeric_limits<std::int16_t>::max());
+    if (limit < filters.size()) {
+        AVTAIL_LOG_WRN(L"Filterliste auf " + std::to_wstring(limit) + L" Ausdruecke gekuerzt");
+    }
+    matchers_.reserve(limit);
+    for (std::size_t i = 0; i < limit; ++i) {
+        matchers_.emplace_back(filters[i], L"Filterausdruck");
+    }
+}
+
+int CompiledFilterList::FirstMatch(const std::wstring& line) const {
+    for (std::size_t i = 0; i < matchers_.size(); ++i) {
+        if (matchers_[i].HasMatch(line, boundaries_)) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+// --- LineFilterEngine ---
+
+LineFilterEngine::LineFilterEngine(FileViewManager& fileViewManager, WordBoundaryConfig wordBoundaries,
+                                   FilterResultStore::Config storeConfig)
+    : fileViewManager_(fileViewManager), wordBoundaries_(std::move(wordBoundaries)), store_(storeConfig) {
+    fileViewManager_.SetLineObserver([this](const LineChangeEvent& event) { OnLineChangeEvent(event); });
+    worker_ = std::thread([this] { WorkerMain(); });
+}
+
+LineFilterEngine::~LineFilterEngine() {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        shutdown_ = true;
+    }
+    wakeCv_.notify_all();
+    if (worker_.joinable()) {
+        worker_.join();
+    }
+}
+
+void LineFilterEngine::SetEventCallback(EventCallback callback) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    eventCallback_ = std::move(callback);
+}
+
+bool LineFilterEngine::Start(FilterMode mode, std::vector<SearchPattern> filters) {
+    if (filters.empty()) {
+        AVTAIL_LOG_INF(L"Filterung nicht gestartet: leere Filterliste");
+        return false;
+    }
+    std::shared_ptr<const CompiledFilterList> tailFilters;
+    if (ModeHasTail(mode)) {
+        tailFilters = std::make_shared<CompiledFilterList>(filters, wordBoundaries_);
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ++generation_;
+        mode_ = mode;
+        filters_ = std::move(filters);
+        store_.Reset(mode);
+
+        currentFileState_ = ModeHasCurrentFile(mode) ? FilterPhaseState::Running : FilterPhaseState::Inactive;
+        stopMarkerPending_ = false;
+        currentFilePosition_ = 0;
+        currentFileTarget_ = 0;
+
+        tailState_ = ModeHasTail(mode) ? FilterPhaseState::Running : FilterPhaseState::Inactive;
+        tailFilters_ = std::move(tailFilters);
+        seamKnown_ = false;
+        seam_ = 0;
+        tailNextOffset_ = 0;
+        tailSkippedLines_ = 0;
+    }
+    wakeCv_.notify_all();
+    return true;
+}
+
+void LineFilterEngine::PauseCurrentFile() {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (currentFileState_ != FilterPhaseState::Running) {
+            return;
+        }
+        currentFileState_ = FilterPhaseState::Paused;
+    }
+    wakeCv_.notify_all();
+}
+
+void LineFilterEngine::ResumeCurrentFile() {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (currentFileState_ != FilterPhaseState::Paused) {
+            return;
+        }
+        currentFileState_ = FilterPhaseState::Running;
+    }
+    wakeCv_.notify_all();
+}
+
+void LineFilterEngine::StopCurrentFile() {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!IsCurrentFileActive(currentFileState_)) {
+            return;
+        }
+        currentFileState_ = FilterPhaseState::Stopped;
+        // Der Marker wird vom Worker gesetzt - nur er kennt die exakte
+        // Position (Beginn der ersten nicht mehr ausgewerteten Zeile), und
+        // ein gerade laufender Block soll vorher noch eingetragen werden.
+        stopMarkerPending_ = true;
+    }
+    wakeCv_.notify_all();
+}
+
+void LineFilterEngine::PauseTail() {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (tailState_ != FilterPhaseState::Running) {
+            return;
+        }
+        tailState_ = FilterPhaseState::Paused;
+    }
+    wakeCv_.notify_all();
+}
+
+void LineFilterEngine::ResumeTail() {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (tailState_ != FilterPhaseState::Paused) {
+            return;
+        }
+        tailState_ = FilterPhaseState::Running;
+        if (tailSkippedLines_ > 0) {
+            FilterHit marker;
+            marker.fileOffset = tailNextOffset_;
+            marker.filterIndex = kFilterMarkerTailGap;
+            if (store_.AppendTail(marker) == FilterResultStore::AppendOutcome::CurrentFileAborted &&
+                IsCurrentFileActive(currentFileState_)) {
+                currentFileState_ = FilterPhaseState::Aborted;
+            }
+            tailSkippedLines_ = 0;
+        }
+    }
+    wakeCv_.notify_all();
+}
+
+void LineFilterEngine::ClearResults() {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        store_.Clear();
+        ++clearCount_;
+    }
+    wakeCv_.notify_all();
+}
+
+FilterStatus LineFilterEngine::Status() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return StatusLocked();
+}
+
+FilterStatus LineFilterEngine::StatusLocked() const {
+    FilterStatus status;
+    status.mode = mode_;
+    status.currentFile = currentFileState_;
+    status.tail = tailState_;
+    status.currentFilePosition = currentFilePosition_;
+    status.currentFileTarget = currentFileTarget_;
+    if (currentFileState_ == FilterPhaseState::Finished) {
+        status.currentFilePercent = 100.0;
+    } else if (currentFileTarget_ > 0) {
+        status.currentFilePercent =
+            std::min(100.0, 100.0 * static_cast<double>(currentFilePosition_) / static_cast<double>(currentFileTarget_));
+    }
+    status.hitCount = store_.Count();
+    status.evictedAtStart = store_.EvictedAtStart();
+    status.missingAtEnd = store_.MissingAtEnd();
+    status.evictedHitCount = store_.EvictedHitCount();
+    return status;
+}
+
+std::vector<FilterHit> LineFilterEngine::CopyHits(std::size_t first, std::size_t count) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return store_.CopyRange(first, count);
+}
+
+std::size_t LineFilterEngine::LowerBound(std::int64_t fileOffset) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return store_.LowerBound(fileOffset);
+}
+
+std::wstring LineFilterEngine::DecodeForMatching(const TextLine& line, const DecoderConfig& config) {
+    // DecodeLineText() haengt bei isLeftover/isTruncated eine sichtbare
+    // Markierung an - die darf nicht mitgesucht werden. Kopie nur in diesem
+    // (seltenen) Fall.
+    if (line.isLeftover || line.isTruncated) {
+        TextLine plain = line;
+        plain.isLeftover = false;
+        plain.isTruncated = false;
+        return DecodeLineText(plain, config);
+    }
+    return DecodeLineText(line, config);
+}
+
+// --- T: laeuft auf FileWatchHandlers Hintergrund-Thread ---
+
+void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (currentFileState_ == FilterPhaseState::Inactive && tailState_ == FilterPhaseState::Inactive) {
+        return;  // noch nie eine Filterung gestartet.
+    }
+    if (event.kind == FileChangeKind::Deleted) {
+        return;
+    }
+    bool wake = false;
+
+    if (event.kind == FileChangeKind::Rotated || event.kind == FileChangeKind::TruncatedInPlace) {
+        // Rollover (docs/Decisions.md #20): die gespeicherten Offsets zeigen
+        // auf eine Datei, die es so nicht mehr gibt - Liste verwerfen, ohne
+        // "Anfang fehlt"-Merker (bezogen auf die neue Datei fehlt nichts).
+        ++generation_;
+        store_.Reset(mode_);
+        if (IsCurrentFileActive(currentFileState_)) {
+            // [11]: "Bei einem Rollover wird die aktuell erreichte Position
+            // auf 0 zurueckgesetzt."
+            currentFilePosition_ = 0;
+            currentFileTarget_ = 0;
+        } else {
+            store_.CloseCurrentFile();
+        }
+        stopMarkerPending_ = false;
+        if (tailState_ != FilterPhaseState::Inactive) {
+            seamKnown_ = false;
+            tailNextOffset_ = 0;
+            tailSkippedLines_ = 0;
+        }
+        wake = true;
+    }
+
+    if (tailState_ == FilterPhaseState::Inactive) {
+        lock.unlock();
+        if (wake) {
+            wakeCv_.notify_all();
+        }
+        return;
+    }
+
+    if (!seamKnown_) {
+        // Nahtstelle B: die erste Zeile, die T sieht. Alles davor ist Sache
+        // von CF - siehe Klassenkommentar.
+        seam_ = !event.newLines.empty()      ? event.newLines.front().fileOffset
+                : event.pendingLeftover     ? event.pendingLeftover->fileOffset
+                                            : event.fileSize;
+        seamKnown_ = true;
+        tailNextOffset_ = seam_;
+        if (ModeHasCurrentFile(mode_)) {
+            currentFileTarget_ = seam_;
+        }
+        wake = true;
+    }
+
+    std::vector<const TextLine*> candidates;
+    for (const TextLine& line : event.newLines) {
+        if (line.fileOffset < tailNextOffset_) {
+            continue;  // bereits gesehen (z.B. synthetisches Loaded nach Kodierungswechsel).
+        }
+        tailNextOffset_ = line.fileOffset + 1;
+        if (tailState_ == FilterPhaseState::Paused) {
+            ++tailSkippedLines_;
+        } else {
+            candidates.push_back(&line);
+        }
+    }
+
+    if (!candidates.empty()) {
+        const std::shared_ptr<const CompiledFilterList> filters = tailFilters_;
+        const std::uint64_t generation = generation_;
+        lock.unlock();
+
+        const DecoderConfig config = fileViewManager_.CurrentDecoderConfig();
+        std::vector<FilterHit> hits;
+        for (const TextLine* line : candidates) {
+            const int index = filters->FirstMatch(DecodeForMatching(*line, config));
+            if (index >= 0) {
+                FilterHit hit;
+                hit.fileOffset = line->fileOffset;
+                hit.lineLength = static_cast<std::uint32_t>(line->bytes.size());
+                hit.filterIndex = static_cast<std::int16_t>(index);
+                hits.push_back(hit);
+            }
+        }
+
+        lock.lock();
+        if (generation == generation_) {
+            for (const FilterHit& hit : hits) {
+                if (store_.AppendTail(hit) == FilterResultStore::AppendOutcome::CurrentFileAborted &&
+                    IsCurrentFileActive(currentFileState_)) {
+                    currentFileState_ = FilterPhaseState::Aborted;
+                    stopMarkerPending_ = false;
+                }
+            }
+            wake = wake || !hits.empty();
+        }
+    }
+
+    lock.unlock();
+    if (wake) {
+        wakeCv_.notify_all();
+    }
+}
+
+// --- CF + Events: Worker-Thread ---
+
+void LineFilterEngine::WorkerMain() {
+    // [00] Prämissen: moeglichst wenig CPU - der CF-Durchlauf einer grossen
+    // Datei darf Anzeige/Verfolgung nicht ausbremsen.
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+
+    CurrentFileScan scan;
+    std::unique_lock<std::mutex> lock(mutex_);
+    while (!shutdown_) {
+        PlaceStopMarkerIfPending(scan);
+        bool worked = false;
+        if (currentFileState_ == FilterPhaseState::Running && (!ModeHasTail(mode_) || seamKnown_)) {
+            worked = ProcessCurrentFileChunk(lock, scan);
+        }
+        PlaceStopMarkerIfPending(scan);
+        MaybeFireEvent(lock, /*force=*/!worked);
+        if (!worked && !shutdown_) {
+            wakeCv_.wait_for(lock, kEventInterval);
+        }
+    }
+}
+
+void LineFilterEngine::PlaceStopMarkerIfPending(CurrentFileScan& scan) {
+    if (!stopMarkerPending_) {
+        return;
+    }
+    stopMarkerPending_ = false;
+    const std::int64_t offset = scan.generation == generation_ ? scan.resumeOffset : 0;
+    store_.MarkCurrentFileStopped(offset);
+}
+
+bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& lock, CurrentFileScan& scan) {
+    if (scan.generation != generation_) {
+        // Neuer Durchlauf (Start oder Rollover): eigenes Fenster/Decoder/
+        // Filterliste frisch aufsetzen - ausserhalb des Locks (Datei-I/O,
+        // Regex-Kompilierung).
+        const std::uint64_t generation = generation_;
+        const std::vector<SearchPattern> filters = filters_;
+        lock.unlock();
+
+        scan.config = fileViewManager_.CurrentDecoderConfig();
+        const bool opened = scan.window.Open(fileViewManager_.Path());
+        scan.decoder.Reset(static_cast<std::int64_t>(scan.config.contentStartOffset), scan.config);
+        scan.filters = std::make_unique<CompiledFilterList>(filters, wordBoundaries_);
+        scan.position = static_cast<std::int64_t>(scan.config.contentStartOffset);
+        scan.resumeOffset = scan.position;
+
+        lock.lock();
+        if (!opened) {
+            AVTAIL_LOG_WRN(L"Filterung: Datei fuer CF-Durchlauf nicht lesbar, neuer Versuch folgt");
+            return false;
+        }
+        if (generation == generation_) {
+            scan.generation = generation;
+            currentFilePosition_ = scan.position;
+        }
+        return true;
+    }
+
+    const std::uint64_t generation = generation_;
+    const bool hasTail = ModeHasTail(mode_);
+    const std::int64_t seam = seam_;
+    lock.unlock();
+
+    std::vector<FilterHit> hits;
+    std::int64_t target = 0;
+    bool reachedEnd = false;
+    bool ioProblem = false;
+    if (scan.window.Refresh() == RefreshResult::Error) {
+        ioProblem = true;
+    } else {
+        // Das Ziel ist ein bewegliches: im Modus CF die jeweils aktuelle
+        // Dateigroesse ([11]: "das Dateiende bei dessen Abschluss"), im
+        // Modus CF+T die Nahtstelle zu T.
+        target = hasTail ? seam : scan.window.FileSize();
+        if (scan.position >= target) {
+            reachedEnd = true;
+        } else {
+            const std::size_t length = static_cast<std::size_t>(
+                std::min<std::int64_t>(target - scan.position, static_cast<std::int64_t>(kCurrentFileChunkBytes)));
+            if (!scan.window.SetWindow(scan.position, length) || scan.window.Size() == 0) {
+                ioProblem = true;
+            } else {
+                const std::vector<TextLine> lines =
+                    scan.decoder.Feed(scan.window.WindowStart(), scan.window.Data(), scan.window.Size());
+                for (const TextLine& line : lines) {
+                    if (hasTail && line.fileOffset >= seam) {
+                        break;
+                    }
+                    const int index = scan.filters->FirstMatch(DecodeForMatching(line, scan.config));
+                    if (index >= 0) {
+                        FilterHit hit;
+                        hit.fileOffset = line.fileOffset;
+                        hit.lineLength = static_cast<std::uint32_t>(line.bytes.size());
+                        hit.filterIndex = static_cast<std::int16_t>(index);
+                        hits.push_back(hit);
+                    }
+                }
+                scan.position = scan.window.WindowStart() + static_cast<std::int64_t>(scan.window.Size());
+                const std::optional<TextLine> leftover = scan.decoder.PendingLeftover();
+                scan.resumeOffset = leftover ? leftover->fileOffset : scan.position;
+            }
+        }
+    }
+
+    lock.lock();
+    if (generation != generation_) {
+        return true;  // Rollover/Neustart waehrend des Lesens - Ergebnis verwerfen.
+    }
+    if (ioProblem) {
+        return false;  // kurz warten, dann erneut (z.B. Datei gerade nicht lesbar).
+    }
+    currentFileTarget_ = target;
+    currentFilePosition_ = scan.position;
+    if (reachedEnd) {
+        if (currentFileState_ == FilterPhaseState::Running) {
+            currentFileState_ = FilterPhaseState::Finished;
+            store_.CloseCurrentFile();
+        }
+        return true;
+    }
+    for (const FilterHit& hit : hits) {
+        const auto outcome = store_.AppendCurrentFile(hit);
+        if (outcome == FilterResultStore::AppendOutcome::RejectedFull) {
+            // [11]: Modus CF endet beim ersten Treffer, der nicht mehr passt.
+            if (IsCurrentFileActive(currentFileState_)) {
+                currentFileState_ = FilterPhaseState::Finished;
+            }
+            stopMarkerPending_ = false;
+            break;
+        }
+        if (outcome == FilterResultStore::AppendOutcome::CurrentFileAborted) {
+            if (IsCurrentFileActive(currentFileState_)) {
+                currentFileState_ = FilterPhaseState::Aborted;
+            }
+            stopMarkerPending_ = false;
+            break;
+        }
+    }
+    return true;
+}
+
+void LineFilterEngine::MaybeFireEvent(std::unique_lock<std::mutex>& lock, bool force) {
+    FilterEvent event;
+    event.status = StatusLocked();
+    event.listReset = generation_ != lastFired_.generation || clearCount_ != lastFired_.clearCount;
+    event.resultsChanged = store_.ChangeSerial() != lastFired_.changeSerial;
+    event.evicted = store_.EvictedHitCount() != lastFired_.evictedHitCount && store_.EvictedHitCount() > 0;
+    event.stateChanged =
+        currentFileState_ != lastFired_.currentFile || tailState_ != lastFired_.tail;
+    event.currentFileFinished = currentFileState_ != lastFired_.currentFile && IsCurrentFileEnded(currentFileState_);
+    event.progress = currentFilePosition_ != lastFired_.currentFilePosition;
+
+    const bool edge = event.listReset || event.stateChanged;
+    if (!edge && !event.resultsChanged && !event.evicted && !event.progress) {
+        return;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (!edge && !force && now - lastFired_.time < kEventInterval) {
+        return;
+    }
+
+    lastFired_.generation = generation_;
+    lastFired_.clearCount = clearCount_;
+    lastFired_.changeSerial = store_.ChangeSerial();
+    lastFired_.evictedHitCount = store_.EvictedHitCount();
+    lastFired_.evictedAtStart = store_.EvictedAtStart();
+    lastFired_.currentFile = currentFileState_;
+    lastFired_.tail = tailState_;
+    lastFired_.currentFilePosition = currentFilePosition_;
+    lastFired_.time = now;
+
+    if (!eventCallback_) {
+        return;
+    }
+    const EventCallback callback = eventCallback_;
+    lock.unlock();
+    callback(event);
+    lock.lock();
+}
+
+}  // namespace avtail

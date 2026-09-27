@@ -1,99 +1,10 @@
 #include "Highlighting.h"
 
-#define PCRE2_CODE_UNIT_WIDTH 16
-#include <pcre2.h>
-
 #include <algorithm>
-#include <cstdint>
-
-#include "Logging.h"
 
 namespace avtail {
 
-namespace detail {
-void Pcre2Code16Deleter::operator()(void* code) const {
-    if (code) {
-        pcre2_code_free(static_cast<pcre2_code*>(code));
-    }
-}
-void Pcre2MatchData16Deleter::operator()(void* matchData) const {
-    if (matchData) {
-        pcre2_match_data_free(static_cast<pcre2_match_data*>(matchData));
-    }
-}
-}  // namespace detail
-
 namespace {
-
-using Pcre2CodePtr = std::unique_ptr<void, detail::Pcre2Code16Deleter>;
-using Pcre2MatchDataPtr = std::unique_ptr<void, detail::Pcre2MatchData16Deleter>;
-
-// PCRE2_UTF: der Zeilentext liegt bereits als valides UTF-16 vor (siehe
-// TextDecoder::DecodeLineText() - Kodierungsfehler werden dort schon durch
-// U+FFFD ersetzt), PCRE2_UCP macht \w/\d/\s/\b sowie die Gross-/
-// Kleinschreibungs-Faltung Unicode-bewusst statt nur ASCII, PCRE2_MULTILINE
-// ist der in [10] spezifizierte Standard (^/$ an jedem Zeilenumbruch) -
-// siehe Highlighting.h's Klassenkommentar zu dieser Design-Entscheidung.
-constexpr std::uint32_t kBaseCompileOptions = PCRE2_UTF | PCRE2_UCP | PCRE2_MULTILINE;
-
-Pcre2CodePtr CompilePattern(const std::wstring& pattern, bool caseInsensitive) {
-    std::uint32_t options = kBaseCompileOptions;
-    if (caseInsensitive) {
-        options |= PCRE2_CASELESS;
-    }
-    int errorCode = 0;
-    PCRE2_SIZE errorOffset = 0;
-    pcre2_code* code = pcre2_compile(reinterpret_cast<PCRE2_SPTR>(pattern.c_str()), PCRE2_ZERO_TERMINATED, options,
-                                      &errorCode, &errorOffset, nullptr);
-    if (!code) {
-        PCRE2_UCHAR errorBuffer[256];
-        pcre2_get_error_message(errorCode, errorBuffer, 256);
-        AVTAIL_LOG_WRN(L"Highlighting-Regel mit ungueltigem regulaeren Ausdruck uebersprungen: \"" + pattern +
-                       L"\" (" + std::wstring(reinterpret_cast<const wchar_t*>(errorBuffer)) + L")");
-        return nullptr;
-    }
-    return Pcre2CodePtr(code);
-}
-
-Pcre2MatchDataPtr CreateMatchData(const Pcre2CodePtr& code) {
-    if (!code) {
-        return nullptr;
-    }
-    return Pcre2MatchDataPtr(pcre2_match_data_create_from_pattern(static_cast<pcre2_code*>(code.get()), nullptr));
-}
-
-// Alle nicht ueberlappenden Treffer von `code`/`matchData` in `subject`,
-// vorzeitig abgebrochen nach dem ersten, wenn `stopAtFirst`. Ein leerer
-// Treffer (Nullbreiten-Muster) wuerde ohne die `+1`-Behandlung unten die
-// Suche an derselben Position endlos wiederholen.
-std::vector<MatchSpan> RunRegex(pcre2_code* code, pcre2_match_data* matchData, const std::wstring& subjectStr,
-                                 bool stopAtFirst) {
-    std::vector<MatchSpan> matches;
-    PCRE2_SPTR subject = reinterpret_cast<PCRE2_SPTR>(subjectStr.data());
-    const auto subjectLength = static_cast<PCRE2_SIZE>(subjectStr.size());
-    PCRE2_SIZE startOffset = 0;
-    while (startOffset <= subjectLength) {
-        int rc = pcre2_match(code, subject, subjectLength, startOffset, 0, matchData, nullptr);
-        if (rc < 0) {
-            break;  // PCRE2_ERROR_NOMATCH or a genuine error - either way, nothing more to find.
-        }
-        PCRE2_SIZE* ov = pcre2_get_ovector_pointer(matchData);
-        matches.push_back(MatchSpan{static_cast<std::size_t>(ov[0]), static_cast<std::size_t>(ov[1] - ov[0])});
-        if (stopAtFirst) {
-            break;
-        }
-        startOffset = ov[1] > ov[0] ? ov[1] : ov[1] + 1;
-    }
-    return matches;
-}
-
-std::wstring FoldUpper(const std::wstring& s) {
-    std::wstring folded = s;
-    if (!folded.empty()) {
-        CharUpperBuffW(folded.data(), static_cast<DWORD>(folded.size()));
-    }
-    return folded;
-}
 
 // Komplement der (als sortiert/nicht ueberlappend vorausgesetzten) `matches`
 // innerhalb von [0, lineLength) - siehe [10], Abschnitt "Fund invertieren".
@@ -133,47 +44,15 @@ void ApplyOverlay(HighlightStyle& base, const HighlightStyle& overlay) {
 
 CompiledHighlightRules::CompiledHighlightRules(std::vector<HighlightRule> rulesInPriorityOrder,
                                                 WordBoundaryConfig wordBoundaries)
-    : wordBoundaries_(std::move(wordBoundaries)) {
+    : boundaries_(std::move(wordBoundaries)) {
     rules_.reserve(rulesInPriorityOrder.size());
     for (HighlightRule& rule : rulesInPriorityOrder) {
-        CompiledRule compiled;
-        if (rule.mode == SearchMode::Regex) {
-            compiled.code = CompilePattern(rule.pattern, rule.caseInsensitive);
-            compiled.matchData = CreateMatchData(compiled.code);
-        }
-        compiled.rule = std::move(rule);
-        rules_.push_back(std::move(compiled));
+        CompiledMatcher matcher(rule.ToSearchPattern(), L"Highlighting-Regel");
+        rules_.push_back(CompiledRule{std::move(rule), std::move(matcher)});
     }
-
-    // Die drei Wortgrenzen-Klassifikationsmuster - siehe Header-Kommentar
-    // auf whitespaceClassCode_ zur Begruendung, warum PCRE2 statt CRT.
-    whitespaceClassCode_ = CompilePattern(L"\\p{Z}", false);
-    punctuationClassCode_ = CompilePattern(L"\\p{P}", false);
-    controlClassCode_ = CompilePattern(L"\\p{Cc}", false);
-    // Alle drei Muster matchen hoechstens ein Zeichen - eine gemeinsame
-    // match_data (dimensioniert nach dem groessten Bedarf) reicht.
-    classClassifyMatchData_ = Pcre2MatchDataPtr(pcre2_match_data_create(1, nullptr));
 }
 
 CompiledHighlightRules::~CompiledHighlightRules() = default;
-
-bool CompiledHighlightRules::IsSeparatorChar(wchar_t ch) const {
-    if (wordBoundaries_.separatorChars.find(ch) != std::wstring::npos) {
-        return true;
-    }
-    auto matchesClass = [&](const Pcre2CodePtr& classCode) {
-        if (!classCode) {
-            return false;
-        }
-        int rc = pcre2_match(static_cast<pcre2_code*>(classCode.get()), reinterpret_cast<PCRE2_SPTR>(&ch), 1, 0, 0,
-                              static_cast<pcre2_match_data*>(classClassifyMatchData_.get()), nullptr);
-        return rc >= 0;
-    };
-    if (wordBoundaries_.includeWhitespaceClass && matchesClass(whitespaceClassCode_)) return true;
-    if (wordBoundaries_.includePunctuationClass && matchesClass(punctuationClassCode_)) return true;
-    if (wordBoundaries_.includeControlClass && matchesClass(controlClassCode_)) return true;
-    return false;
-}
 
 std::vector<MatchSpan> CompiledHighlightRules::FindMatches(const std::wstring& line, const CompiledRule& compiled,
                                                             bool stopAtFirst) const {
@@ -182,43 +61,7 @@ std::vector<MatchSpan> CompiledHighlightRules::FindMatches(const std::wstring& l
     // Komplement korrekt zu bilden - die "nur Existenz pruefen"-Abkuerzung
     // gilt nur ohne Invertierung (siehe Header-Kommentar auf FindMatches()).
     const bool stopAtFirstRaw = stopAtFirst && !rule.invert;
-
-    std::vector<MatchSpan> rawMatches;
-    if (rule.mode == SearchMode::Regex) {
-        if (!compiled.code) {
-            return {};  // Kompilierfehler - Regel bleibt wirkungslos (siehe Konstruktor).
-        }
-        rawMatches = RunRegex(static_cast<pcre2_code*>(compiled.code.get()),
-                               static_cast<pcre2_match_data*>(compiled.matchData.get()), line, stopAtFirstRaw);
-    } else {
-        if (rule.pattern.empty()) {
-            return {};
-        }
-        const std::wstring haystack = rule.caseInsensitive ? FoldUpper(line) : line;
-        const std::wstring needle = rule.caseInsensitive ? FoldUpper(rule.pattern) : rule.pattern;
-        std::size_t pos = 0;
-        while (pos <= haystack.size()) {
-            const std::size_t found = haystack.find(needle, pos);
-            if (found == std::wstring::npos) {
-                break;
-            }
-            const MatchSpan span{found, needle.size()};
-            bool accept = true;
-            if (rule.wholeWord) {
-                const bool beforeOk = span.start == 0 || IsSeparatorChar(line[span.start - 1]);
-                const std::size_t endPos = span.start + span.length;
-                const bool afterOk = endPos == line.size() || IsSeparatorChar(line[endPos]);
-                accept = beforeOk && afterOk;
-            }
-            if (accept) {
-                rawMatches.push_back(span);
-                if (stopAtFirstRaw) {
-                    break;
-                }
-            }
-            pos = found + (needle.empty() ? 1 : needle.size());
-        }
-    }
+    std::vector<MatchSpan> rawMatches = compiled.matcher.FindMatches(line, stopAtFirstRaw, boundaries_);
 
     if (!rule.invert) {
         return rawMatches;

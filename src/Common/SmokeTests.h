@@ -20,5 +20,7 @@ bool RunFileViewManagerSmokeTest(std::vector<std::wstring>& log);
 bool RunTruncateRewriteRaceSmokeTest(std::vector<std::wstring>& log);
 bool RunManualWindowPlannerSmokeTest(std::vector<std::wstring>& log);
 bool RunHighlightingSmokeTest(std::vector<std::wstring>& log);
+bool RunFilterResultStoreSmokeTest(std::vector<std::wstring>& log);
+bool RunLineFilterEngineSmokeTest(std::vector<std::wstring>& log);
 
 }  // namespace avtail

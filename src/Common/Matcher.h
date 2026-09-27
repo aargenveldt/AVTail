@@ -1,0 +1,139 @@
+#pragma once
+
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace avtail {
+
+// Gemeinsamer Such-Baustein fuer Text-Highlighting ([10] AVTail - Text
+// Highlighting.md, docs/Decisions.md #18) und Zeilen-Filterung ([11] AVTail -
+// Zeilen Filterung.md, docs/Decisions.md #20). Aus CompiledHighlightRules
+// herausgezogen, damit beide Features garantiert dieselbe Suchsemantik
+// (Regex-Optionen, Gross-/Kleinschreibung, "ganzes Wort") haben - der
+// Unterschied liegt nur in der Auswertung der Treffer: Highlighting braucht
+// ggf. alle Fundstellen (und kennt "Fund invertieren"), die Filterung nur die
+// Existenz eines ersten Treffers.
+
+// Wonach gesucht wird - siehe [10], Abschnitt "Suchmodi und Treffer".
+enum class SearchMode {
+    Regex,
+    PlainText,
+};
+
+// Eine Fundstelle - UTF-16-Codeunit-Offsets in den bereits dekodierten
+// Zeilentext (kein Byte->UTF16-Mapping noetig, siehe docs/Decisions.md
+// Abschnitt 2/12 - die Suche laeuft direkt ueber PCRE2::16BIT auf diesem
+// Text).
+struct MatchSpan {
+    std::size_t start = 0;
+    std::size_t length = 0;
+};
+
+// Trennzeichen-Konfiguration fuer "ganzes Wort suchen" (Suchtext-Modus,
+// [10] Abschnitt "Suchmodi und Treffer"). `separatorChars` gilt IMMER als
+// Trennzeichenliste, unabhaengig von den drei Klassen darunter - eine Klasse
+// fuegt zusaetzliche Trennzeichen hinzu, nimmt aber nie eines aus
+// `separatorChars` wieder heraus (siehe [10]: "Ist eine Klasse abgewaehlt
+// aber ein Zeichen explizit in der Zeichenliste vorhanden, dann wird es als
+// Trennzeichen gewertet."). Anfang/Ende einer Zeile zaehlen beim Matching
+// implizit immer als Trennzeichen, unabhaengig von dieser Struktur.
+struct WordBoundaryConfig {
+    std::wstring separatorChars = L" \t\n\r\f\v!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+    bool includeWhitespaceClass = true;   // \p{Z}
+    bool includePunctuationClass = true;  // \p{P}
+    bool includeControlClass = true;      // \p{Cc}
+};
+
+// Das reine Suchkriterium - ohne jede Auswertungs-Option (Scope/Stil/
+// Invertierung beim Highlighting). Bei der Filterung ist das bereits der
+// komplette Filterausdruck.
+struct SearchPattern {
+    SearchMode mode = SearchMode::PlainText;
+    std::wstring pattern;
+    bool caseInsensitive = false;  // beide Modi.
+    bool wholeWord = false;        // nur PlainText.
+};
+
+namespace detail {
+// pcre2_code_16 ist ein opakes C-Handle - Deleter aus der .cpp, damit
+// dieser Header kein <pcre2.h> braucht (das definiert PCRE2_CODE_UNIT_WIDTH
+// global fuer alles, was es inkludiert, siehe Matcher.cpp).
+struct Pcre2Code16Deleter {
+    void operator()(void* code) const;
+};
+struct Pcre2MatchData16Deleter {
+    void operator()(void* matchData) const;
+};
+}  // namespace detail
+
+// Entscheidet, ob ein Zeichen fuer "ganzes Wort" als Trennzeichen gilt - die
+// drei Unicode-Klassen (\p{Z}/\p{P}/\p{Cc}) laufen ueber einmalig
+// kompilierte 1-Zeichen-Muster derselben PCRE2-Instanz wie die eigentliche
+// Suche, damit garantiert dieselbe Unicode-Tabellen-Version zugrunde liegt
+// (nicht z.B. die CRT-eigene iswspace/iswpunct-Klassifikation).
+//
+// Nicht thread-sicher (eine gemeinsame match_data) - jeder Besitzer
+// (CompiledHighlightRules, CompiledFilterList) haelt seine eigene Instanz.
+class WordBoundaryClassifier {
+public:
+    explicit WordBoundaryClassifier(WordBoundaryConfig config);
+    ~WordBoundaryClassifier();
+
+    WordBoundaryClassifier(const WordBoundaryClassifier&) = delete;
+    WordBoundaryClassifier& operator=(const WordBoundaryClassifier&) = delete;
+    WordBoundaryClassifier(WordBoundaryClassifier&&) = default;
+    WordBoundaryClassifier& operator=(WordBoundaryClassifier&&) = default;
+
+    bool IsSeparatorChar(wchar_t ch) const;
+
+private:
+    WordBoundaryConfig config_;
+    std::unique_ptr<void, detail::Pcre2Code16Deleter> whitespaceClassCode_;
+    std::unique_ptr<void, detail::Pcre2Code16Deleter> punctuationClassCode_;
+    std::unique_ptr<void, detail::Pcre2Code16Deleter> controlClassCode_;
+    std::unique_ptr<void, detail::Pcre2MatchData16Deleter> matchData_;
+};
+
+// Ein einmalig kompiliertes SearchPattern. Ein Regex-Muster, das sich nicht
+// kompilieren laesst, fuehrt nicht zum Abbruch, sondern zu einem Matcher,
+// der nie etwas findet (IsValid() == false) - protokolliert per
+// AVTAIL_LOG_WRN, mit `logContext` als Hinweis, zu welchem Feature das
+// Muster gehoert.
+//
+// Nicht thread-sicher (eigene match_data) - wie WordBoundaryClassifier.
+class CompiledMatcher {
+public:
+    CompiledMatcher(SearchPattern pattern, const wchar_t* logContext);
+    ~CompiledMatcher();
+
+    CompiledMatcher(const CompiledMatcher&) = delete;
+    CompiledMatcher& operator=(const CompiledMatcher&) = delete;
+    CompiledMatcher(CompiledMatcher&&) = default;
+    CompiledMatcher& operator=(CompiledMatcher&&) = default;
+
+    const SearchPattern& Pattern() const { return pattern_; }
+    bool IsValid() const;
+
+    // Alle nicht ueberlappenden Fundstellen, aufsteigend - bzw. hoechstens
+    // die erste, wenn `stopAtFirst`. `boundaries` wird nur bei
+    // PlainText + wholeWord befragt.
+    std::vector<MatchSpan> FindMatches(const std::wstring& line, bool stopAtFirst,
+                                        const WordBoundaryClassifier& boundaries) const;
+
+    // Kurzform fuer "gibt es mindestens eine Fundstelle".
+    bool HasMatch(const std::wstring& line, const WordBoundaryClassifier& boundaries) const {
+        return !FindMatches(line, /*stopAtFirst=*/true, boundaries).empty();
+    }
+
+private:
+    SearchPattern pattern_;
+    std::unique_ptr<void, detail::Pcre2Code16Deleter> code_;
+    std::unique_ptr<void, detail::Pcre2MatchData16Deleter> matchData_;
+    // Fuer PlainText + caseInsensitive einmalig vorab gefaltet, statt bei
+    // jeder Zeile erneut.
+    std::wstring foldedNeedle_;
+};
+
+}  // namespace avtail

@@ -1,0 +1,230 @@
+#pragma once
+
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "FileViewManager.h"
+#include "FilterResultStore.h"
+#include "Matcher.h"
+
+namespace avtail {
+
+// Die Filterausdruecke einer Filteroperation, einmalig kompiliert. [11]
+// "Bewertung der Filterausdruecke": Auswertung in Listenreihenfolge, Abbruch
+// nach dem ersten Fund - innerhalb eines Ausdrucks reicht ebenfalls die
+// erste Fundstelle. Nicht thread-sicher (CompiledMatcher/
+// WordBoundaryClassifier besitzen je eine PCRE2-match_data) - LineFilterEngine
+// haelt deshalb je Thread eine eigene Instanz.
+class CompiledFilterList {
+public:
+    CompiledFilterList(const std::vector<SearchPattern>& filters, const WordBoundaryConfig& wordBoundaries);
+
+    // 0-basierter Index des ersten zutreffenden Ausdrucks, -1 wenn keiner.
+    int FirstMatch(const std::wstring& line) const;
+
+private:
+    std::vector<CompiledMatcher> matchers_;
+    WordBoundaryClassifier boundaries_;
+};
+
+// Zustand einer Teiloperation (CF bzw. T) - siehe [11] "Steuerungs-
+// moeglichkeiten".
+enum class FilterPhaseState {
+    Inactive,  // nicht Teil des aktuellen Modus / noch nie gestartet.
+    Running,
+    Paused,
+    Finished,  // nur CF: Ende erreicht (bzw. Ergebnisliste im Modus CF voll).
+    Stopped,   // nur CF: vom Benutzer gestoppt (Stopp-Marker in der Liste).
+    Aborted,   // nur CF: im Modus CF+T von T-Treffern verdraengt.
+};
+
+struct FilterStatus {
+    FilterMode mode = FilterMode::CurrentFile;
+    FilterPhaseState currentFile = FilterPhaseState::Inactive;
+    FilterPhaseState tail = FilterPhaseState::Inactive;
+
+    // Fortschritt der CF-Suche: erreichte Position und aktuelles Ziel (der
+    // 100%-Bezug - im Modus CF die aktuelle Dateigroesse, waechst also mit;
+    // im Modus CF+T die Nahtstelle zur T-Suche).
+    std::int64_t currentFilePosition = 0;
+    std::int64_t currentFileTarget = 0;
+    double currentFilePercent = 0.0;
+
+    std::size_t hitCount = 0;
+    bool evictedAtStart = false;
+    bool missingAtEnd = false;
+    std::uint64_t evictedHitCount = 0;
+};
+
+// Was sich seit dem letzten Event geaendert hat - mehrere Flags koennen
+// gleichzeitig gesetzt sein (Events werden gebuendelt, siehe
+// LineFilterEngine's Klassenkommentar). `status` ist immer der komplette,
+// aktuelle Stand.
+struct FilterEvent {
+    FilterStatus status;
+    bool listReset = false;             // Start/Rollover/Ablöschen - Anzeige komplett neu aufbauen.
+    bool resultsChanged = false;        // neue Treffer/Marker in der Liste.
+    bool evicted = false;               // [11]: "Sobald Daten [...] verdraengt werden".
+    bool progress = false;              // [11]: CF-Fortschritt.
+    bool currentFileFinished = false;   // [11]: "Das Ende einer CF Suche [...] gesondert".
+    bool stateChanged = false;          // Start/Pause/Fortsetzen/Stopp/Abbruch.
+};
+
+// Zeilen-Filterung, Phase 1: die Engine mit Verwaltung der Ergebnisliste
+// ([11] AVTail - Zeilen Filterung.md, docs/Decisions.md #20).
+//
+// --- Zwei Datenquellen ---
+// - CF ("Current File"): eigener Worker-Thread (niedrige Prioritaet) mit
+//   eigenem FileWindow + StreamingTextDecoder, liest die Datei sequenziell ab
+//   dem Inhaltsanfang in Bloecken (kCurrentFileChunkBytes) - unabhaengig
+//   vom Follow-/Display-Fenster des FileWatchHandler.
+// - T ("Tail"): haengt als zweiter Empfaenger am Zeilen-Event-Strom des
+//   FileViewManager (SetLineObserver()) und wertet dessen neue Zeilen direkt
+//   auf dessen Hintergrund-Thread aus.
+//
+// --- Nahtstelle CF+T ---
+// Beim Start wird T erst mit dem naechsten Zeilen-Event wirksam; die dort
+// bestimmte Nahtstelle B (Offset der ersten Zeile, die T sieht) teilt die
+// Datei exakt: CF nimmt nur Zeilen vor B, T nur ab B. CF beginnt im Modus
+// CF+T erst, wenn B bekannt ist (spaetestens nach einem Poll-Intervall).
+//
+// --- Rollover ---
+// Rotated/TruncatedInPlace im Event-Strom: die gespeicherten Offsets
+// beziehen sich auf eine Datei, die es so nicht mehr gibt - die Liste wird
+// verworfen (ohne "Anfang fehlt"-Merker: bezogen auf die neue Datei fehlt
+// nichts), ein laufendes/pausiertes CF beginnt wieder bei 0, T laeuft in der
+// neuen Datei weiter. Ein Generationszaehler verwirft CF-Treffer, die der
+// Worker noch aus der alten Datei gelesen hatte.
+//
+// --- Thread-Vertrag ---
+// Alle Steuermethoden und Abfragen sind von jedem Thread aus aufrufbar. Der
+// Event-Callback feuert ausschliesslich auf dem Worker-Thread der Engine
+// (ein einziger Ausfuehrungskontext, analog zu [04] "Callback-Verhalten") -
+// T meldet neue Treffer nur per Weckruf an den Worker. Events werden
+// gebuendelt: Zustandswechsel sofort, alles andere hoechstens alle
+// kEventInterval.
+class LineFilterEngine {
+public:
+    using EventCallback = std::function<void(const FilterEvent&)>;
+
+    // Registriert sich per FileViewManager::SetLineObserver() - muss daher
+    // VOR FileViewManager::Start() konstruiert werden, und `fileViewManager`
+    // muss die Engine ueberleben (bzw. vor ihr gestoppt werden).
+    LineFilterEngine(FileViewManager& fileViewManager, WordBoundaryConfig wordBoundaries = {},
+                     FilterResultStore::Config storeConfig = {});
+    ~LineFilterEngine();
+
+    LineFilterEngine(const LineFilterEngine&) = delete;
+    LineFilterEngine& operator=(const LineFilterEngine&) = delete;
+
+    // Vor der ersten Filterung setzen, danach nicht mehr aendern.
+    void SetEventCallback(EventCallback callback);
+
+    // Startet eine neue Filterung - eine vorhandene Ergebnisliste wird
+    // verworfen. Bei CF+T werden beide Teiloperationen gestartet. Eine leere
+    // Filterliste bedeutet "keine Filterung" ([11]) - dann passiert nichts,
+    // Rueckgabe false.
+    bool Start(FilterMode mode, std::vector<SearchPattern> filters);
+
+    // CF-Steuerung - jeweils ohne Wirkung, wenn der Zustand nicht passt.
+    void PauseCurrentFile();   // Running -> Paused
+    void ResumeCurrentFile();  // Paused -> Running
+    void StopCurrentFile();    // Running/Paused -> Stopped (+ Stopp-Marker)
+
+    // T-Steuerung. Waehrend der Pause geschriebene Zeilen werden nicht
+    // nachgeholt ([11]); gab es welche, markiert ResumeTail() die Luecke
+    // (kFilterMarkerTailGap).
+    void PauseTail();
+    void ResumeTail();
+
+    // Ergebnisliste abloeschen ([11]) - laufende Teiloperationen laufen weiter.
+    void ClearResults();
+
+    FilterStatus Status() const;
+    std::vector<FilterHit> CopyHits(std::size_t first, std::size_t count) const;
+    std::size_t LowerBound(std::int64_t fileOffset) const;
+
+    // Siehe docs/ToDo.md - Konfigurationskandidaten.
+    static constexpr std::size_t kCurrentFileChunkBytes = std::size_t{1} << 20;  // 1 MiB
+    static constexpr std::chrono::milliseconds kEventInterval{100};
+
+private:
+    // Nur fuer den Worker-Thread.
+    struct CurrentFileScan {
+        std::uint64_t generation = 0;  // fuer welche Generation initialisiert (0 = nie).
+        FileWindow window;
+        StreamingTextDecoder decoder;
+        DecoderConfig config;
+        std::unique_ptr<CompiledFilterList> filters;
+        std::int64_t position = 0;        // naechstes zu lesendes Byte.
+        std::int64_t resumeOffset = 0;    // Beginn der ersten noch nicht abgeschlossenen Zeile.
+    };
+
+    void OnLineChangeEvent(const LineChangeEvent& event);
+    void WorkerMain();
+    // Liest und wertet einen Block aus - true, wenn gearbeitet wurde.
+    // Aufruf mit gehaltenem `lock`, das zwischendurch freigegeben wird.
+    bool ProcessCurrentFileChunk(std::unique_lock<std::mutex>& lock, CurrentFileScan& scan);
+    void PlaceStopMarkerIfPending(CurrentFileScan& scan);
+    void MaybeFireEvent(std::unique_lock<std::mutex>& lock, bool force);
+    FilterStatus StatusLocked() const;
+    static std::wstring DecodeForMatching(const TextLine& line, const DecoderConfig& config);
+
+    FileViewManager& fileViewManager_;
+    const WordBoundaryConfig wordBoundaries_;
+    EventCallback eventCallback_;
+
+    mutable std::mutex mutex_;
+    std::condition_variable wakeCv_;
+    bool shutdown_ = false;
+
+    // --- durch mutex_ geschuetzt ---
+    FilterResultStore store_;
+    FilterMode mode_ = FilterMode::CurrentFile;
+    std::vector<SearchPattern> filters_;
+    // Neu bei jedem Start/Rollover - trennt Ergebnisse alter Durchlaeufe ab.
+    std::uint64_t generation_ = 0;
+    // Zaehlt ClearResults()-Aufrufe (fuer FilterEvent::listReset).
+    std::uint64_t clearCount_ = 0;
+
+    FilterPhaseState currentFileState_ = FilterPhaseState::Inactive;
+    bool stopMarkerPending_ = false;
+    std::int64_t currentFilePosition_ = 0;
+    std::int64_t currentFileTarget_ = 0;
+
+    FilterPhaseState tailState_ = FilterPhaseState::Inactive;
+    std::shared_ptr<const CompiledFilterList> tailFilters_;
+    bool seamKnown_ = false;
+    std::int64_t seam_ = 0;
+    // Kleinster Offset, den T noch annimmt - schuetzt vor erneut
+    // gelieferten Zeilen (z.B. dem synthetischen Loaded nach einem
+    // Kodierungswechsel, der das ganze Follow-Fenster neu liefert).
+    std::int64_t tailNextOffset_ = 0;
+    std::uint64_t tailSkippedLines_ = 0;
+
+    // Stand beim letzten Event - fuer die Aenderungserkennung.
+    struct FiredState {
+        std::uint64_t generation = 0;
+        std::uint64_t clearCount = 0;
+        std::uint64_t changeSerial = 0;
+        std::uint64_t evictedHitCount = 0;
+        bool evictedAtStart = false;
+        FilterPhaseState currentFile = FilterPhaseState::Inactive;
+        FilterPhaseState tail = FilterPhaseState::Inactive;
+        std::int64_t currentFilePosition = 0;
+        std::chrono::steady_clock::time_point time{};
+    };
+    FiredState lastFired_;
+
+    std::thread worker_;
+};
+
+}  // namespace avtail

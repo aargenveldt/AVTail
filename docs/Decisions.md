@@ -759,6 +759,7 @@ und dem Zusammenspiel mit Codeunit-Ausrichtung).
   - Der Gesamtdatei-Anteil einer Filterung braucht einen eigenen,
     sequenziellen Scan-Baustein oberhalb von `FileWindow` (nicht
     `FileWatchHandler`) – siehe "Thread-Modell und Architektur" oben.
+    **Filterung umgesetzt (Engine), siehe Abschnitt 20.**
   - ~~Byte→UTF16-Offset-Mapping für Fundstellen-Highlighting~~ – entfällt,
     siehe Nachtrag oben und Abschnitt 2 (`PCRE2::16BIT` matcht direkt auf
     UTF-16, kein Mapping nötig).
@@ -1768,3 +1769,135 @@ und x86-win7 (`build/x86-win7`), je mehrfach wiederholt.
   Symptom nicht ursächlich (kein BOM/keine Kodierungsumschaltung im
   Testfall), aber als separate, noch nicht bewertete Verbesserungsmöglichkeit
   notiert.
+
+## 20. Zeilen-Filterung, Phase 1: Engine + Ergebnisliste
+
+**Anforderung:** [11] AVTail - Zeilen Filterung.md. Diese Session setzt nur
+Phase 1 um (Filterengine inkl. Verwaltung der Ergebnisliste); die Anzeige
+(Phase 2) folgt in einer eigenen Session. Vorab mit dem Projektverantwortlichen
+abgestimmt (Diskussionspunkte aus [11] plus Rückfragen):
+
+- **Page-Verwaltung an der Nahtstelle CF+T:** Option 2 aus [11]
+  (teilgefüllte letzte CF-Page bleibt stehen), aber mit **Füllstand pro
+  Page** statt Leereinträgen/1-basiertem Index – erhält den direkten
+  Positionszugriff (Anzeige, Phase 2) und lässt negative Indexwerte für
+  Marker frei. Die dauerhafte Überschreitung um eine Page ist ausdrücklich
+  zugelassen; Speichergrenze damit hart `maxBytes + pageBytes`.
+- **Rollover** (`Rotated`/`TruncatedInPlace`): die gespeicherten Offsets
+  beziehen sich auf eine Datei, die es so nicht mehr gibt → Liste wird
+  verworfen, **ohne** "Anfang fehlt"-Merker (bezogen auf die neue Datei
+  fehlt nichts). Laufendes/pausiertes CF beginnt wieder bei 0, T läuft in
+  der neuen Datei weiter. Nebeneffekt: die Liste ist dadurch immer nach
+  Datei-Offset sortiert – Grundlage für den stabilen Anker der Anzeige.
+- **Start:** es gibt genau ein `Start(mode)`; bei CF+T werden beide
+  Teiloperationen gestartet. Pause/Fortsetzen/Stopp wirken danach getrennt.
+- **T-Pause:** Zusatz zu [11] – beim Fortsetzen wird ein Lücken-Marker
+  (`kFilterMarkerTailGap`, -2) eingefügt, sofern in der Pause Zeilen
+  übersprungen wurden.
+- **Stopp-Marker** (`kFilterMarkerCfStopped`, -1): die fehlenden Treffer
+  liegen *unterhalb* des Markers (zwischen Stopp-Position und Ende des
+  CF-Bereichs) → Anzeige in Phase 2 mit **Pfeilen nach unten** (Abweichung
+  vom ursprünglichen Text in [11], abgestimmt).
+- **Filterausdrücke:** dieselben Suchoptionen wie beim Highlighting
+  (Regex/Suchtext, Groß-/Kleinschreibung, ganzes Wort). "Fund invertieren"
+  spielt für die Filterung keine Rolle (ein Treffer heißt immer "Ausdruck
+  gefunden").
+- **Threads/Events:** eigener Worker-Thread der Engine; alle Events feuern
+  ausschließlich dort (ein Ausführungskontext, analog [04]).
+
+**Bausteine:**
+
+- **`Matcher.h/.cpp`** (`SearchPattern`, `CompiledMatcher`,
+  `WordBoundaryClassifier`): die reine Suche aus `CompiledHighlightRules`
+  herausgezogen, damit Highlighting und Filterung garantiert dieselbe
+  Suchsemantik haben. `Highlighting` fügt nur noch Scope/Invertierung/
+  Priorität/Stil-Layering hinzu – reiner Umbau, Highlighting-Smoke-Test
+  unverändert grün. `HighlightRule` bleibt bewusst flach (kein
+  eingebettetes `SearchPattern`), damit bestehende Regeldefinitionen
+  unverändert bleiben.
+- **`FilterResultStore`** – reine Logik, kein Thread. `FilterHit` ist genau
+  16 Bytes (Offset int64, Zeilenlänge uint32, Filterindex int16 – negativ =
+  Marker), Standard 8 MiB ≙ 524288 Treffer, 100-KiB-Page ≙ 6400 Treffer.
+  Alle Pages liegen in **einer** dateisortierten Folge
+  (`std::deque<std::unique_ptr<Page>>`); die ersten `cfPageCount_` gehören
+  zum CF-Bereich. Neue CF-Pages werden an der Bereichsgrenze eingefügt – es
+  werden nur Zeiger verschoben, nie Treffer kopiert. Regelwerk:
+  - Modus CF: der erste Treffer, der nicht mehr passt, wird verworfen,
+    "Ende fehlt" gesetzt, CF endet ([11]).
+  - Tail-Modi: Verdrängung immer der ersten Page. Müsste dabei eine
+    **T**-Page verdrängt werden, während CF noch offen ist, würde jeder
+    weitere CF-Treffer vor bereits verdrängten Treffern landen → CF wird
+    abgebrochen (`AppendOutcome::CurrentFileAborted`, Zustand `Aborted`).
+    CF-Pages (auch die gerade beschriebene) dürfen dagegen verdrängt werden,
+    CF schreibt dann einfach in eine neue erste Page weiter.
+  - Ablöschen: laufendes CF → "Anfang fehlt"; nur T → neue, vollständige
+    Liste.
+- **`LineFilterEngine`**:
+  - **CF** läuft auf dem Worker-Thread (`THREAD_PRIORITY_BELOW_NORMAL`) mit
+    eigenem `FileWindow` + `StreamingTextDecoder` in 1-MiB-Blöcken ab
+    `contentStartOffset` – die in Abschnitt 12 vorgesehene
+    Wiederverwendung des Decoders für einen sequenziellen Gesamtdatei-Scan.
+    Ziel: im Modus CF die jeweils aktuelle Dateigröße (bewegliches Ende),
+    bei CF+T die Nahtstelle B.
+  - **T** hängt als zweiter Empfänger am Event-Strom des `FileViewManager`
+    (neu: `SetLineObserver()`) und wertet dessen neue Zeilen direkt auf dem
+    `FileWatchHandler`-Thread aus; neue Treffer wecken nur den Worker. Ein
+    Höchststand (`tailNextOffset_`) verwirft erneut gelieferte Zeilen (z.B.
+    das synthetische `Loaded` nach einem Kodierungswechsel).
+  - **Nahtstelle B:** T wird mit dem ersten Zeilen-Event nach dem Start
+    wirksam; B = Offset der ersten neuen Zeile, sonst Beginn der
+    unvollständigen letzten Zeile, sonst Dateigröße. CF nimmt nur Zeilen vor
+    B, T nur ab B – exakte Partition, auch für eine Zeile, die gerade über B
+    hinweg geschrieben wird. CF beginnt bei CF+T erst, wenn B bekannt ist
+    (spätestens nach einem Poll-Intervall).
+  - **Generationszähler** (Start/Rollover) verwirft Ergebnisse eines
+    Blocks, den der Worker noch aus der alten Datei gelesen hat.
+  - **Events** (`FilterEvent`, gebündelte Flags plus kompletter
+    `FilterStatus`): `listReset`, `resultsChanged`, `evicted`, `progress`
+    (Prozent bezogen auf das bewegliche Ziel), `currentFileFinished`,
+    `stateChanged`. Zustandswechsel sofort, alles andere höchstens alle
+    100 ms.
+  - Die Engine muss vor `FileViewManager::Start()` konstruiert und nach
+    `FileViewManager::Stop()` zerstört werden (Observer-Registrierung ist
+    wie der Line-Callback nur vor `Start()` erlaubt).
+- **`main.cpp`:** fest verdrahtete Beispiel-Filterliste
+  (`BuildExampleFilters()`), Steuerung per Funktionstaste im
+  Nachrichtenloop (F5 Start CF+T, Shift+F5 CF, Ctrl+F5 T; F6
+  Pause/Fortsetzen CF, Shift+F6 Stopp CF; F7 Pause/Fortsetzen T; F8
+  Ablöschen; F9 Status + erste/letzte Treffer), Ausgabe nur per
+  `OutputDebugStringW`.
+
+**Verifiziert:** `RunFilterResultStoreSmokeTest` (Page-Geometrie, Überlauf
+in allen drei Modi, CF-Pages vor T-Pages, teilgefüllte CF-Page bleibt stehen,
+CF-Abbruch statt T-Verdrängung, Stopp-Marker-Position, Ablöschen) und
+`RunLineFilterEngineSmokeTest` (echte Datei-I/O über `FileViewManager`:
+CF über ~2,5 MiB mit Ausdruck-Priorität, Events; CF+T mit parallelem
+Anhängen – jeder Treffer genau einmal, sortiert; T-Pause mit Lücken-Marker;
+Ablöschen; Rollover per In-Place-Truncate+Rewrite; CF-Stopp; CF mit voller
+Liste; leere Filterliste), beide in `src/Common/FilterSmokeTests.cpp`.
+Gesamte Suite grün auf x64 und x86-win7, x64 mehrfach wiederholt ohne
+Ausfall.
+
+**Noch offen:**
+- **Phase 2 – Anzeige:** vorgeschlagen und im Grundsatz abgestimmt
+  (Vererbung): zuerst eine gemeinsame Basisklasse (`TextViewBase`: Fenster,
+  Fonts, Back-Buffer, `DrawStyledLine`, Zeilenhöhen, horizontales Scrollen,
+  Eingabe → virtuelle Scroll-Aktionen) aus `TextViewControl` herausziehen,
+  dann `FilterResultView` daneben. Begründung: `TextViewControl`s gesamte
+  Navigation (Rollbalken, `ManualWindowPlanner`, Nachladefenster) rechnet in
+  Datei-Byte-Offsets; Filtertreffer liegen dünn und ungleichmäßig verteilt,
+  ein Byte-Fenster enthält mal keinen, mal Hunderttausende davon. Die
+  Trefferansicht navigiert stattdessen über die Position in der Liste
+  (exakter, zeilengenauer Rollbalken möglich) mit dem Datei-Offset als
+  stabilem Anker (`LowerBound()`), lädt den Text fensterweise per
+  Offset/Länge nach (aufeinanderfolgende Zeilen in einem Lesevorgang) und
+  zeigt die Marker als synthetische Zeilen (↑ verdrängter Anfang, ↓ Ende
+  fehlt bzw. CF gestoppt, Lücken-Marker nach T-Pause).
+- Eine Zeile, deren Rohbytes an der Nahtstelle B bei gleichzeitigem
+  Overload (Follow-Puffer hinter der Dateigröße) nur teilweise geschrieben
+  waren, kann in diesem seltenen Fall weder von CF noch von T erfasst
+  werden (B = Dateigröße fällt dann mitten in die Zeile) – bewusst in Kauf
+  genommen.
+- Nach einem Kodierungswechsel bleiben bereits gefundene Treffer stehen
+  (Offsets bleiben gültig), sie werden nicht unter der neuen Kodierung neu
+  bewertet.
