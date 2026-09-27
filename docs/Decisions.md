@@ -38,7 +38,8 @@ ohne zusätzliches GUI-Framework (kein MFC/WTL/Qt/wxWidgets).
 
 ## 2. Regex-Engine: PCRE2
 
-**Entscheidung:** PCRE2 (statisch gelinkt), Ziel-Target `PCRE2::8BIT`.
+**Entscheidung:** PCRE2 (statisch gelinkt), Ziel-Target `PCRE2::16BIT` (mit
+`PCRE2_UTF`, also echtes UTF-16 inkl. Surrogatpaar-Behandlung).
 
 **Warum:** Für Phase v2 sind komplexe Filterbeziehungen geplant (ein Treffer
 löst die Anwendung weiterer Ausdrücke auf Folgezeilen aus, bedingt durch
@@ -46,9 +47,26 @@ Start-/Endebedingungen). Dafür werden ggf. Backreferences und Lookaround
 gebraucht – Features, die `std::regex` zwar teilweise, aber inkonsistent und
 langsam unterstützt.
 
-`PCRE2::8BIT` (nicht `16BIT`/`32BIT`/`POSIX`) reicht, weil AVTail einfache
-Text-/UTF-8-Dateien zeilenweise verarbeitet, keine UTF-16/UTF-32-Codepoints
-direkt durchsucht.
+**Korrektur gegenüber der ursprünglichen Entscheidung (Text-Highlighting-
+Session):** Ursprünglich war hier `PCRE2::8BIT` vorgesehen, mit der Annahme
+"AVTail verarbeitet einfache Text-/UTF-8-Dateien zeilenweise, sucht nicht
+direkt auf UTF-16/UTF-32-Codepoints". Das war eine Fehleinschätzung: Sowohl
+das Text-Highlighting als auch die für v2 geplante Volltext-Filterung suchen
+nicht auf rohen Datei-Bytes, sondern auf dem bereits von `TextDecoder` nach
+UTF-16 dekodierten Zeilentext (`std::wstring`, Abschnitt 12, "Interne
+Text-Repräsentation") – das ist die einzige Text-Repräsentation, mit der
+diese Schichten überhaupt arbeiten. PCRE2 wird dafür wie jede andere native
+Bibliothek in **drei eigenständigen, unabhängig gebauten Zielbreiten**
+ausgeliefert (8-, 16-, 32-Bit-Code-Units – kein Aufsatz auf eine gemeinsame
+Bibliothek, sondern derselbe Quellcode dreimal mit unterschiedlicher
+`PCRE2_CODE_UNIT_WIDTH` übersetzt); `PCRE2::16BIT` passt darin exakt auf
+`wchar_t` unter Windows und matcht direkt auf dem dekodierten Zeilentext –
+ohne die in Abschnitt 12 als "zurückgestellt" vermerkte Byte→UTF16-
+Offset-Umrechnung, die mit `PCRE2::8BIT` nötig gewesen wäre (inkl. deren
+Sonderfällen bei Surrogatpaaren). `PCRE2::8BIT` wird im Projekt an keiner
+Stelle mehr gebraucht (auch nicht in `TestDataGenerator`, das ohnehin keine
+PCRE2-Abhängigkeit hat) und wurde ersatzlos verworfen, statt beide
+Zielbreiten parallel zu pflegen.
 
 **Verworfene Alternativen:**
 - **`std::regex`:** keine zusätzliche Abhängigkeit, aber bekannt langsam und
@@ -57,6 +75,10 @@ direkt durchsucht.
   aber ebenfalls keine Backreferences/Lookaround – schließt v2 aus.
 - **Rust `fancy-regex`/`pcre2`-Crate:** wäre im Rust-Szenario die Wahl gewesen
   (siehe Abschnitt 1) – mit dem Sprachwechsel entfallen.
+- **`PCRE2::8BIT` (ursprüngliche Wahl):** siehe Korrektur oben – hätte für
+  jede Match-Operation ein Re-Encoding UTF-16→UTF-8 sowie eine
+  Offset-Rückrechnung UTF-8-Byte→UTF-16-Codeunit gebraucht, ohne dafür einen
+  Gegenwert zu bieten.
 
 ## 3. Build-System: CMake statt .vcxproj
 
@@ -629,15 +651,19 @@ ist als eine Referenz auf den ephemeren `FileWindowSnapshot`, aus dem sie
 gelesen wurde (eine Referenz würde diesen sonst nur wegen einer einzigen
 gehaltenen Zeile im Speicher halten).
 
-**Zeichenposition für künftiges Highlighting bewusst zurückgestellt:** Ein
-PCRE2-Treffer-Offset ist eine Byte-Position im UTF-8-Suchtext, keine
-Zeichen-Position, und eine UTF-16-Codeunit-Position ist selbst dann nicht
-identisch mit einer Codepoint-Zählung, wenn Zeichen außerhalb der Basic
-Multilingual Plane vorkommen (Surrogatpaare zählen doppelt). Für den
-jetzigen Schritt genügen Datei-Offset + Rohlänge pro Zeile; die
-Byte→UTF16-Umrechnung für Fundstellen-Highlighting gehört an die Stelle, wo
-ohnehin on-demand dekodiert wird, und wird erst mit dem Such-Feature
-gebaut.
+**Zeichenposition für künftiges Highlighting bewusst zurückgestellt:** Für
+den jetzigen Schritt genügen Datei-Offset + Rohlänge pro Zeile, keine
+Zeichen-genaue Fundstellen-Position.
+
+**Nachtrag (Text-Highlighting-Session):** Die hier ursprünglich erwartete
+Byte→UTF16-Umrechnung war eine Fehlannahme, die auf der ursprünglich
+gewählten Zielbreite `PCRE2::8BIT` beruhte (siehe Korrektur in Abschnitt 2).
+Highlighting matcht auf dem bereits dekodierten `std::wstring` (UTF-16) via
+`PCRE2::16BIT`, liefert Treffer also direkt als UTF-16-Codeunit-Offsets in
+genau diesem String – keine Byte→UTF16-Umrechnung, kein separates
+Surrogatpaar-Sonderfallhandling auf AVTail-Seite nötig (PCRE2 selbst zählt
+mit `PCRE2_UTF` bereits korrekt in vollen Codepoints, nicht in halben
+Surrogates).
 
 **Kodierungsfehler:** nie ein Abbruch, immer Ersatzzeichen U+FFFD – je
 ungültigem Byte (UTF-8) bzw. unpaarigem Surrogat (UTF-16) bzw.
@@ -733,7 +759,9 @@ und dem Zusammenspiel mit Codeunit-Ausrichtung).
   - Der Gesamtdatei-Anteil einer Filterung braucht einen eigenen,
     sequenziellen Scan-Baustein oberhalb von `FileWindow` (nicht
     `FileWatchHandler`) – siehe "Thread-Modell und Architektur" oben.
-  - Byte→UTF16-Offset-Mapping für Fundstellen-Highlighting (siehe oben).
+  - ~~Byte→UTF16-Offset-Mapping für Fundstellen-Highlighting~~ – entfällt,
+    siehe Nachtrag oben und Abschnitt 2 (`PCRE2::16BIT` matcht direkt auf
+    UTF-16, kein Mapping nötig).
 - **`FileViewManager` ist noch nicht in der echten Anwendung aktiviert** –
   wie bei `FileWatchHandler` (Abschnitt 11) bewusst zurückgestellt, bis es
   eine GUI-Schicht gibt, die es konsumiert.

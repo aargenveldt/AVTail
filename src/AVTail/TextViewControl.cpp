@@ -183,6 +183,10 @@ void TextViewControl::OnDestroy() {
         DeleteObject(font_);
         font_ = nullptr;
     }
+    for (auto& [key, hfont] : highlightFontCache_) {
+        DeleteObject(hfont);
+    }
+    highlightFontCache_.clear();
 }
 
 void TextViewControl::EnsureFont() {
@@ -219,6 +223,7 @@ void TextViewControl::EnsureFont() {
     GetTextMetricsW(screenDc, &metrics);
     lineHeightPx_ = metrics.tmHeight + metrics.tmExternalLeading;
     charWidthPx_ = metrics.tmAveCharWidth;
+    fontAscentPx_ = metrics.tmAscent;
     SelectObject(screenDc, oldFont);
 
     ReleaseDC(nullptr, screenDc);
@@ -1021,25 +1026,190 @@ void TextViewControl::PaintToBackBuffer(HDC dc, int width, int height) {
         const int lineIndex = topLineIndex_ + i;
         RECT rowRect{0, y, width, y + lineHeightPx_};
         if (lineIndex >= 0 && lineIndex < static_cast<int>(active.size())) {
-            const std::wstring& text = active[lineIndex].text;
-            // ETO_OPAQUE fills rowRect with the background color before
-            // drawing; ETO_CLIPPED keeps text from spilling outside it when
-            // horizontalScrollPx_ shifts the draw origin left of the row -
-            // together this paints the whole row (background + text) in a
-            // single call, whether or not the line is scrolled into view.
-            ExtTextOutW(dc, -horizontalScrollPx_, y, ETO_OPAQUE | ETO_CLIPPED, &rowRect, text.c_str(),
-                        static_cast<UINT>(text.size()), nullptr);
+            const DisplayLine& line = active[lineIndex];
+            if (line.segments.empty()) {
+                // Fast path (docs/Decisions.md - Text-Highlighting-Abschnitt):
+                // unveraendert gegenueber vor dem Highlighting-Feature - die
+                // ueberwiegende Mehrheit der Zeilen hat keine Regel-Treffer.
+                // ETO_OPAQUE fills rowRect with the background color before
+                // drawing; ETO_CLIPPED keeps text from spilling outside it
+                // when horizontalScrollPx_ shifts the draw origin left of the
+                // row - together this paints the whole row (background +
+                // text) in a single call, whether or not the line is
+                // scrolled into view.
+                ExtTextOutW(dc, -horizontalScrollPx_, y, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str(),
+                            static_cast<UINT>(line.text.size()), nullptr);
+            } else {
+                DrawStyledLine(dc, y, line, width);
+            }
         } else {
+            // DrawStyledLine() (see there) leaves the DC's current colors at
+            // whatever its last-drawn run needed - reset explicitly before
+            // relying on the ambient DC state here, rather than assuming a
+            // preceding row left the plain defaults behind.
+            SetBkColor(dc, kBackgroundColor);
+            SetTextColor(dc, kTextColor);
             ExtTextOutW(dc, 0, y, ETO_OPAQUE, &rowRect, nullptr, 0, nullptr);
         }
         y += lineHeightPx_;
     }
     if (y < height) {
+        // Same reasoning as the "no line" branch above - the last visible
+        // row may have been a highlighted one.
+        SetBkColor(dc, kBackgroundColor);
+        SetTextColor(dc, kTextColor);
         RECT remainder{0, y, width, height};
         ExtTextOutW(dc, 0, y, ETO_OPAQUE, &remainder, nullptr, 0, nullptr);
     }
 
     SelectObject(dc, oldFont);
+}
+
+bool TextViewControl::FontKey::operator<(const FontKey& other) const {
+    if (family != other.family) return family < other.family;
+    if (pointSizeTenths != other.pointSizeTenths) return pointSizeTenths < other.pointSizeTenths;
+    return static_cast<unsigned>(decoration) < static_cast<unsigned>(other.decoration);
+}
+
+// Text-Highlighting-Rendering (docs/Decisions.md - neuer Abschnitt fuer
+// dieses Feature): loest eine (weiterhin optional-feldige) HighlightStyle in
+// ein konkretes HFONT auf. Ein Segment, das weder Schriftart noch -groesse
+// noch Auszeichnung setzt (der haeufige Fall - nur eine Farbe wird
+// hervorgehoben), braucht keine eigene Schriftart und bekommt direkt font_
+// zurueck, statt unnoetig den Cache zu befuellen.
+HFONT TextViewControl::ResolveFont(const HighlightStyle& style) {
+    if (!style.fontFamily && !style.fontSize && !style.decoration) {
+        return font_;
+    }
+    EnsureFont();  // font_ dient als Basis (Face-Fallback-Kette, Qualitaet) fuer alles, was eine Regel offenlaesst.
+
+    LOGFONTW baseLogFont{};
+    GetObjectW(font_, sizeof(baseLogFont), &baseLogFont);
+
+    float pointSize = static_cast<float>(kDefaultFontPointSize);
+    if (style.fontSize) {
+        if (style.fontSize->kind == FontSizeSpec::Kind::Absolute) {
+            pointSize = style.fontSize->absolutePoints;
+        } else {
+            // [10]: drei Abstufungen je Richtung, je 10% - relativeSteps ist
+            // negativ (kleiner) oder positiv (groesser).
+            pointSize = kDefaultFontPointSize * (1.0f + 0.10f * style.fontSize->relativeSteps);
+        }
+    }
+
+    FontKey key;
+    key.family = style.fontFamily.value_or(std::wstring(baseLogFont.lfFaceName));
+    key.pointSizeTenths = static_cast<int>(pointSize * 10.0f + 0.5f);
+    key.decoration = style.decoration.value_or(Decoration::None);
+
+    if (auto it = highlightFontCache_.find(key); it != highlightFontCache_.end()) {
+        return it->second;
+    }
+
+    LOGFONTW logFont = baseLogFont;
+    wcsncpy_s(logFont.lfFaceName, key.family.c_str(), LF_FACESIZE - 1);
+    HDC screenDc = GetDC(nullptr);
+    logFont.lfHeight = -MulDiv(static_cast<int>(pointSize + 0.5f), GetDeviceCaps(screenDc, LOGPIXELSY), 72);
+    ReleaseDC(nullptr, screenDc);
+    logFont.lfWeight = HasDecoration(key.decoration, Decoration::Bold) ? FW_BOLD : FW_NORMAL;
+    logFont.lfItalic = HasDecoration(key.decoration, Decoration::Italic) ? TRUE : FALSE;
+    logFont.lfUnderline = HasDecoration(key.decoration, Decoration::Underline) ? TRUE : FALSE;
+    // DoubleStrikethrough hat keine LOGFONT-Entsprechung (GDI kennt nur einen
+    // einzelnen Strikeout) - wird stattdessen manuell in DrawStyledLine()
+    // nachgezeichnet.
+    logFont.lfStrikeOut = HasDecoration(key.decoration, Decoration::Strikethrough) ? TRUE : FALSE;
+
+    HFONT hfont = CreateFontIndirectW(&logFont);
+    highlightFontCache_[key] = hfont;
+    return hfont;
+}
+
+// Zeichnet eine Zeile mit mindestens einem Format-Segment ([10] - Text
+// Highlighting). Zwischen/vor/nach den Segmenten liegender Text wird mit
+// einer leeren HighlightStyle (= font_/kTextColor/kBackgroundColor)
+// gezeichnet - das ist exakt das Verhalten des Fast-Path fuer eine ganz
+// unstilisierte Zeile, nur run-weise statt in einem Aufruf.
+//
+// Grundlinie (Standard laut [10]): jeder Lauf wird so verschoben, dass sein
+// eigener Ascent (TEXTMETRICW::tmAscent seiner jeweiligen Schriftart) auf
+// denselben y-Wert faellt wie fontAscentPx_ der Standardschrift - dadurch
+// teilen sich unterschiedlich grosse/schriftige Laeufe in derselben Zeile
+// eine gemeinsame Grundlinie. Die Zeilenhoehe selbst bleibt bewusst die
+// feste lineHeightPx_ der Standardschrift (siehe Klassenkommentar/
+// docs/Decisions.md) - ein durch eine Regel vergroesserter Lauf wird an der
+// Zeilenbox (ETO_CLIPPED) geclippt statt die Zeile zu vergroessern; echte
+// zeilenweise variable Hoehe ist ein zurueckgestellter Folgeschritt (siehe
+// docs/ToDo.md).
+void TextViewControl::DrawStyledLine(HDC dc, int y, const DisplayLine& line, int width) {
+    const RECT rowRect{0, y, width, y + lineHeightPx_};
+    int xPx = -horizontalScrollPx_;
+
+    auto drawRun = [&](std::size_t start, std::size_t length, const HighlightStyle& style) {
+        if (length == 0) {
+            return;
+        }
+        HFONT hfont = ResolveFont(style);
+        HFONT oldFont = static_cast<HFONT>(SelectObject(dc, hfont));
+        TEXTMETRICW metrics{};
+        GetTextMetricsW(dc, &metrics);
+        const int runY = rowRect.top + fontAscentPx_ - metrics.tmAscent;
+
+        SetTextColor(dc, style.foreground.value_or(kTextColor));
+        SetBkColor(dc, style.background.value_or(kBackgroundColor));
+        const Decoration decoration = style.decoration.value_or(Decoration::None);
+        const bool letterSpaced = HasDecoration(decoration, Decoration::LetterSpaced);
+        if (letterSpaced) {
+            // Grobe, aber einfache Nachbildung von "gesperrt" - GDI-Fonts
+            // kennen keine eingebaute Sperrschrift-Auszeichnung.
+            SetTextCharacterExtra(dc, MulDiv(charWidthPx_, 1, 2));
+        }
+
+        const wchar_t* runText = line.text.c_str() + start;
+        SIZE extent{};
+        GetTextExtentPoint32W(dc, runText, static_cast<int>(length), &extent);
+        const RECT runRect{xPx, rowRect.top, xPx + extent.cx, rowRect.bottom};
+        ExtTextOutW(dc, xPx, runY, ETO_OPAQUE | ETO_CLIPPED, &runRect, runText, static_cast<UINT>(length), nullptr);
+
+        if (HasDecoration(decoration, Decoration::DoubleStrikethrough)) {
+            const int midY = rowRect.top + lineHeightPx_ / 2;
+            HPEN pen = CreatePen(PS_SOLID, 1, style.foreground.value_or(kTextColor));
+            HPEN oldPen = static_cast<HPEN>(SelectObject(dc, pen));
+            MoveToEx(dc, xPx, midY - 1, nullptr);
+            LineTo(dc, xPx + extent.cx, midY - 1);
+            MoveToEx(dc, xPx, midY + 1, nullptr);
+            LineTo(dc, xPx + extent.cx, midY + 1);
+            SelectObject(dc, oldPen);
+            DeleteObject(pen);
+        }
+
+        if (letterSpaced) {
+            SetTextCharacterExtra(dc, 0);
+        }
+        SelectObject(dc, oldFont);
+        xPx += extent.cx;
+    };
+
+    std::size_t pos = 0;
+    for (const StyledSegment& segment : line.segments) {
+        if (segment.start > pos) {
+            drawRun(pos, segment.start - pos, HighlightStyle{});
+        }
+        drawRun(segment.start, segment.length, segment.style);
+        pos = segment.start + segment.length;
+    }
+    if (pos < line.text.size()) {
+        drawRun(pos, line.text.size() - pos, HighlightStyle{});
+    }
+    if (xPx < width) {
+        // The last drawRun() call above may have left a custom color behind
+        // (e.g. the line's text ends exactly where a highlighted segment
+        // does) - reset to the plain defaults before filling the trailing,
+        // unstyled space to the row's right edge.
+        SetBkColor(dc, kBackgroundColor);
+        SetTextColor(dc, kTextColor);
+        const RECT remainder{xPx, rowRect.top, width, rowRect.bottom};
+        ExtTextOutW(dc, xPx, rowRect.top, ETO_OPAQUE, &remainder, nullptr, 0, nullptr);
+    }
 }
 
 }  // namespace avtail

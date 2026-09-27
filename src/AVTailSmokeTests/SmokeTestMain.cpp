@@ -19,9 +19,11 @@ int main() {
     const bool textDecoderOk = avtail::RunTextDecoderSmokeTest(log);
     const bool fileViewManagerOk = avtail::RunFileViewManagerSmokeTest(log);
     const bool manualWindowPlannerOk = avtail::RunManualWindowPlannerSmokeTest(log);
+    const bool highlightingOk = avtail::RunHighlightingSmokeTest(log);
     const bool loggingOk = avtail::RunLoggingSmokeTest(log);
     const bool allPassed = longPathOk && fileWindowOk && fileWindowRefreshOk && fileWatchHandlerOk &&
-                            textDecoderOk && fileViewManagerOk && manualWindowPlannerOk && loggingOk;
+                            textDecoderOk && fileViewManagerOk && manualWindowPlannerOk && highlightingOk &&
+                            loggingOk;
 
     for (const std::wstring& line : log) {
         std::fwprintf(stdout, L"%ls\n", line.c_str());

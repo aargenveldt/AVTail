@@ -4,10 +4,12 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "Highlighting.h"
 #include "ManualWindowPlanner.h"
 
 namespace avtail {
@@ -73,6 +75,19 @@ public:
     struct DisplayLine {
         std::int64_t fileOffset = 0;
         std::wstring text;
+
+        // Text-Highlighting ([10] AVTail - Text Highlighting.md,
+        // docs/Decisions.md - neuer Abschnitt): bereits fertig aufgeloeste
+        // Format-Segmente fuer `text`, wie von
+        // avtail::CompiledHighlightRules::ComputeStyledSegments() geliefert.
+        // Leer (der haeufige Fall - keine Regel trifft) heisst "ganz normal
+        // im Standard-Stil zeichnen", genau wie vor Einfuehrung dieses
+        // Felds - siehe PaintToBackBuffer()'s Fast-Path. TextViewControl
+        // selbst kennt keine Highlighting-Regeln - das Feld kommt bereits
+        // fertig berechnet vom Aufrufer (main.cpp), analog dazu, dass
+        // TextViewControl auch die Text-Dekodierung selbst nicht kennt (vgl.
+        // Klassenkommentar oben).
+        std::vector<StyledSegment> segments;
     };
 
     TextViewControl();
@@ -202,6 +217,28 @@ private:
     void UpdateVerticalScrollBar();
     void UpdateHorizontalScrollBar();
 
+    // Text-Highlighting-Rendering (docs/Decisions.md - neuer Abschnitt): ein
+    // Segment-Stil ist weiterhin optional-feldig (siehe StyledSegment) - erst
+    // hier, beim tatsaechlichen Zeichnen, werden fehlende Felder gegen
+    // font_/kTextColor/kBackgroundColor aufgeloest. `FontKey` identifiziert
+    // eine konkrete GDI-Schriftart (Familie + Punktgroesse + Dekoration);
+    // ResolveFont() erzeugt sie lazy per CreateFontIndirectW() und haelt sie
+    // im Cache fuer die Fensterlebensdauer (Freigabe in OnDestroy()) - eine
+    // neue Regel-Konfiguration erzeugt ohnehin ein neues TextViewControl-
+    // Fenster nicht, aber die Anzahl unterschiedlicher, tatsaechlich
+    // benutzter Stile ist durch die Regelanzahl begrenzt, nie durch die
+    // Zeilenzahl.
+    struct FontKey {
+        std::wstring family;
+        int pointSizeTenths = 0;  // Punktgroesse * 10, um float-Rundung als Map-Key zu vermeiden.
+        Decoration decoration = Decoration::None;
+        bool operator<(const FontKey& other) const;
+    };
+    HFONT ResolveFont(const HighlightStyle& style);
+    void DrawStyledLine(HDC dc, int y, const DisplayLine& line, int width);
+
+    std::map<FontKey, HFONT> highlightFontCache_;
+
     // Ordinary, incremental vertical scrolling: `newTopIndex` is an index
     // into the CURRENTLY active buffer (followLines_ while auto-scrolling,
     // manualLines_ in manual mode) - same shape every caller (OnKeyDown,
@@ -301,6 +338,10 @@ private:
     HFONT font_ = nullptr;
     int lineHeightPx_ = 0;
     int charWidthPx_ = 0;
+    // font_'s ascent (TEXTMETRICW::tmAscent) - the reference baseline offset
+    // within a row that every highlighted run aligns to (docs/Decisions.md -
+    // "gemeinsame Grundlinie" per [10]), see DrawStyledLine().
+    int fontAscentPx_ = 0;
 
     std::vector<DisplayLine> followLines_;
     std::vector<DisplayLine> manualLines_;

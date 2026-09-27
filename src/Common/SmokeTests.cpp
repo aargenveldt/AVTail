@@ -18,6 +18,7 @@
 #include "FileViewManager.h"
 #include "FileWatchHandler.h"
 #include "FileWindow.h"
+#include "Highlighting.h"
 #include "Logging.h"
 #include "LongPath.h"
 #include "ManualWindowPlanner.h"
@@ -2117,6 +2118,253 @@ bool RunManualWindowPlannerSmokeTest(std::vector<std::wstring>& log) {
         const bool ok = hadPendingBefore && planner.HasPendingRequest() && jumped.start == 7500 &&
                         jumped.end == 8500 && planner.PendingRequest()->start == 7500;
         Report(log, ok, L"ManualWindowPlanner: a fresh BeginAt() overwrites an outstanding request rather than queuing behind it");
+        allPassed &= ok;
+    }
+
+    return allPassed;
+}
+
+bool RunHighlightingSmokeTest(std::vector<std::wstring>& log) {
+    bool allPassed = true;
+
+    // --- ApplyOverlay(): the core layering primitive - only options the
+    // overlay explicitly sets are copied, everything else in `base` survives
+    // untouched (see [10] "Stil-Layering"). ---
+    {
+        HighlightStyle base;
+        base.foreground = RGB(1, 2, 3);
+        HighlightStyle overlay;
+        overlay.fontFamily = L"Consolas";
+        overlay.decoration = Decoration::Bold | Decoration::Italic;
+        ApplyOverlay(base, overlay);
+        const bool ok = base.foreground == std::optional<COLORREF>(RGB(1, 2, 3)) &&
+                        base.fontFamily == std::optional<std::wstring>(L"Consolas") &&
+                        base.decoration == std::optional<Decoration>(Decoration::Bold | Decoration::Italic) &&
+                        !base.background && !base.fontSize;
+        Report(log, ok, L"Highlighting: ApplyOverlay() only overwrites options the overlay explicitly sets");
+        allPassed &= ok;
+    }
+
+    // --- Regex matching: case-sensitive by default, PCRE2_CASELESS only when requested. ---
+    {
+        HighlightRule rule;
+        rule.scope = RuleScope::Matches;
+        rule.mode = SearchMode::Regex;
+        rule.pattern = L"error";
+        CompiledHighlightRules rules({rule}, WordBoundaryConfig{});
+        const std::vector<StyledSegment> segments = rules.ComputeStyledSegments(L"an Error occurred, error again");
+        const bool ok = segments.size() == 1 && segments[0].start == 19 && segments[0].length == 5;
+        Report(log, ok, L"Highlighting: case-sensitive regex matches only the lowercase occurrence");
+        allPassed &= ok;
+    }
+    {
+        HighlightRule rule;
+        rule.scope = RuleScope::Matches;
+        rule.mode = SearchMode::Regex;
+        rule.pattern = L"error";
+        rule.caseInsensitive = true;
+        CompiledHighlightRules rules({rule}, WordBoundaryConfig{});
+        const std::vector<StyledSegment> segments = rules.ComputeStyledSegments(L"an Error occurred, error again");
+        const bool ok = segments.size() == 2 && segments[0].start == 3 && segments[0].length == 5 &&
+                        segments[1].start == 19 && segments[1].length == 5;
+        Report(log, ok, L"Highlighting: caseInsensitive=true regex matches both occurrences");
+        allPassed &= ok;
+    }
+
+    // --- PlainText wholeWord with the default separator list - "concatenate"
+    // must NOT count as containing the whole word "cat", but "cat-fish"
+    // must (the default list includes '-' explicitly). ---
+    {
+        HighlightRule rule;
+        rule.scope = RuleScope::Matches;
+        rule.mode = SearchMode::PlainText;
+        rule.pattern = L"cat";
+        rule.wholeWord = true;
+        CompiledHighlightRules rules({rule}, WordBoundaryConfig{});
+        const std::vector<StyledSegment> segments =
+            rules.ComputeStyledSegments(L"cat concatenate cat-fish cat");
+        const bool ok = segments.size() == 3 && segments[0].start == 0 && segments[1].start == 16 &&
+                        segments[2].start == 25;
+        Report(log, ok,
+               L"Highlighting: wholeWord rejects a mid-word occurrence but accepts one bounded by an "
+               L"explicit separator character");
+        allPassed &= ok;
+    }
+    // --- Word-boundary character CLASSES: a Unicode punctuation character
+    // not in the explicit separator list only counts as a boundary while
+    // includePunctuationClass is on. ---
+    {
+        HighlightRule rule;
+        rule.scope = RuleScope::Matches;
+        rule.mode = SearchMode::PlainText;
+        rule.pattern = L"mid";
+        rule.wholeWord = true;
+        // U+00B7 MIDDLE DOT (Unicode category Po) - built from an explicit
+        // code unit rather than an embedded literal/escape in the source
+        // file, which depends on the compiler's assumed source encoding
+        // (MSVC without /utf-8 misreads a UTF-8-encoded non-ASCII source
+        // character as two separate Latin-1-ish code units instead of one).
+        const std::wstring line = L"x" + std::wstring(1, static_cast<wchar_t>(0x00B7)) + L"mid" +
+                                   std::wstring(1, static_cast<wchar_t>(0x00B7)) + L"y";
+
+        WordBoundaryConfig withClass;
+        CompiledHighlightRules rulesWithClass({rule}, withClass);
+        const bool matchedWithClass = !rulesWithClass.ComputeStyledSegments(line).empty();
+
+        WordBoundaryConfig withoutClass;
+        withoutClass.includePunctuationClass = false;
+        CompiledHighlightRules rulesWithoutClass({rule}, withoutClass);
+        const bool matchedWithoutClass = !rulesWithoutClass.ComputeStyledSegments(line).empty();
+
+        const bool ok = matchedWithClass && !matchedWithoutClass;
+        Report(log, ok,
+               L"Highlighting: \\p{P} character only counts as a word boundary while "
+               L"includePunctuationClass is enabled");
+        allPassed &= ok;
+    }
+    // --- An explicitly listed separator character still separates even with
+    // its covering class disabled (docs: "explizit in der Zeichenliste
+    // vorhanden" always wins over a disabled class). ---
+    {
+        HighlightRule rule;
+        rule.scope = RuleScope::Matches;
+        rule.mode = SearchMode::PlainText;
+        rule.pattern = L"cat";
+        rule.wholeWord = true;
+        WordBoundaryConfig config;
+        config.includePunctuationClass = false;  // '-' stays a separator anyway - it is in separatorChars.
+        CompiledHighlightRules rules({rule}, config);
+        const bool ok = !rules.ComputeStyledSegments(L"cat-fish").empty();
+        Report(log, ok,
+               L"Highlighting: an explicitly listed separator char still separates with its class disabled");
+        allPassed &= ok;
+    }
+
+    // --- Invert: zero occurrences means no match at all, not "the whole line". ---
+    {
+        HighlightRule rule;
+        rule.scope = RuleScope::Matches;
+        rule.mode = SearchMode::PlainText;
+        rule.pattern = L"Z";
+        rule.invert = true;
+        CompiledHighlightRules rules({rule}, WordBoundaryConfig{});
+        const bool ok = rules.ComputeStyledSegments(L"abcdef").empty();
+        Report(log, ok, L"Highlighting: invert with zero raw occurrences yields no match at all");
+        allPassed &= ok;
+    }
+    // --- Invert with real occurrences: the match becomes the gaps between them. ---
+    {
+        HighlightRule rule;
+        rule.scope = RuleScope::Matches;
+        rule.mode = SearchMode::PlainText;
+        rule.pattern = L"X";
+        rule.invert = true;
+        CompiledHighlightRules rules({rule}, WordBoundaryConfig{});
+        const std::vector<StyledSegment> segments = rules.ComputeStyledSegments(L"abcXdefXghi");
+        const bool ok = segments.size() == 3 && segments[0].start == 0 && segments[0].length == 3 &&
+                        segments[1].start == 4 && segments[1].length == 3 && segments[2].start == 8 &&
+                        segments[2].length == 3;
+        Report(log, ok, L"Highlighting: invert with occurrences highlights everything except them");
+        allPassed &= ok;
+    }
+
+    // --- No rule matches at all -> no segments (caller falls back to the
+    // control's own default appearance, see [10]). ---
+    {
+        HighlightRule rule;
+        rule.scope = RuleScope::Matches;
+        rule.mode = SearchMode::PlainText;
+        rule.pattern = L"nope";
+        CompiledHighlightRules rules({rule}, WordBoundaryConfig{});
+        const bool ok = rules.ComputeStyledSegments(L"nothing to see here").empty();
+        Report(log, ok, L"Highlighting: no rule match at all yields an empty segment list");
+        allPassed &= ok;
+    }
+
+    // --- G/F priority resolution ([10] "Anzeigemodi"): a whole-line rule's
+    // style is the base for the entire line; an F-rule positioned BEFORE it
+    // always applies on top; one positioned AFTER it only applies with
+    // highlightAlways=true; one positioned after it without highlightAlways
+    // is ignored entirely (its span does not even show up as a boundary). ---
+    {
+        std::vector<HighlightRule> ruleList(4);
+        ruleList[0].scope = RuleScope::Matches;  // before the G rule - always applied.
+        ruleList[0].mode = SearchMode::PlainText;
+        ruleList[0].pattern = L"ERROR";
+        ruleList[0].style.foreground = RGB(255, 0, 0);
+
+        ruleList[1].scope = RuleScope::WholeLine;
+        ruleList[1].mode = SearchMode::PlainText;
+        ruleList[1].pattern = L"WARN";
+        ruleList[1].style.background = RGB(255, 255, 0);
+
+        ruleList[2].scope = RuleScope::Matches;  // after the G rule, no highlightAlways - ignored.
+        ruleList[2].mode = SearchMode::PlainText;
+        ruleList[2].pattern = L"CODE";
+        ruleList[2].style.foreground = RGB(0, 255, 0);
+
+        ruleList[3].scope = RuleScope::Matches;  // after the G rule, highlightAlways=true - still applied.
+        ruleList[3].mode = SearchMode::PlainText;
+        ruleList[3].pattern = L"TAG";
+        ruleList[3].highlightAlways = true;
+        ruleList[3].style.foreground = RGB(0, 0, 255);
+
+        CompiledHighlightRules rules(ruleList, WordBoundaryConfig{});
+        const std::vector<StyledSegment> segments = rules.ComputeStyledSegments(L"WARN: ERROR CODE TAG");
+
+        const auto yellow = std::optional<COLORREF>(RGB(255, 255, 0));
+        const bool ok =
+            segments.size() == 4 &&
+            // "WARN: " - G style only.
+            segments[0].start == 0 && segments[0].length == 6 && segments[0].style.background == yellow &&
+            !segments[0].style.foreground &&
+            // "ERROR" - G style plus the before-G rule's foreground.
+            segments[1].start == 6 && segments[1].length == 5 && segments[1].style.background == yellow &&
+            segments[1].style.foreground == std::optional<COLORREF>(RGB(255, 0, 0)) &&
+            // " CODE " (merged with the surrounding gaps: CODE's own rule never applied) - G style only.
+            segments[2].start == 11 && segments[2].length == 6 && segments[2].style.background == yellow &&
+            !segments[2].style.foreground &&
+            // "TAG" - G style plus the after-G highlightAlways rule's foreground.
+            segments[3].start == 17 && segments[3].length == 3 && segments[3].style.background == yellow &&
+            segments[3].style.foreground == std::optional<COLORREF>(RGB(0, 0, 255));
+        Report(log, ok,
+               L"Highlighting: F-rules before a matched G-rule always apply, after it only with "
+               L"highlightAlways, and CODE's untouched region merges into the plain G-styled gap");
+        allPassed &= ok;
+    }
+
+    // --- Overlapping F-rules: higher priority wins on the overlap, both are
+    // still visible outside of it ([10] "Anzeigemodi"). ---
+    {
+        std::vector<HighlightRule> ruleList(2);
+        ruleList[0].scope = RuleScope::Matches;  // higher priority (earlier in the list).
+        ruleList[0].mode = SearchMode::PlainText;
+        ruleList[0].pattern = L"BCDE";
+        ruleList[0].style.foreground = RGB(255, 0, 0);
+
+        ruleList[1].scope = RuleScope::Matches;  // lower priority.
+        ruleList[1].mode = SearchMode::PlainText;
+        ruleList[1].pattern = L"CDEF";
+        ruleList[1].style.background = RGB(0, 255, 0);
+
+        CompiledHighlightRules rules(ruleList, WordBoundaryConfig{});
+        const std::vector<StyledSegment> segments = rules.ComputeStyledSegments(L"ABCDEFG");
+
+        const auto red = std::optional<COLORREF>(RGB(255, 0, 0));
+        const auto green = std::optional<COLORREF>(RGB(0, 255, 0));
+        const bool ok = segments.size() == 3 &&
+                        // "B" - only the higher-priority rule covers it.
+                        segments[0].start == 1 && segments[0].length == 1 && segments[0].style.foreground == red &&
+                        !segments[0].style.background &&
+                        // "CDE" - the overlap: both properties present, higher priority contributed its own.
+                        segments[1].start == 2 && segments[1].length == 3 && segments[1].style.foreground == red &&
+                        segments[1].style.background == green &&
+                        // "F" - only the lower-priority rule covers it.
+                        segments[2].start == 5 && segments[2].length == 1 && !segments[2].style.foreground &&
+                        segments[2].style.background == green;
+        Report(log, ok,
+               L"Highlighting: overlapping F-rules layer their distinct properties, higher priority "
+               L"wins the shared range");
         allPassed &= ok;
     }
 
