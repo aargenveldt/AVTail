@@ -21,10 +21,13 @@ int main() {
     const bool truncateRewriteRaceOk = avtail::RunTruncateRewriteRaceSmokeTest(log);
     const bool manualWindowPlannerOk = avtail::RunManualWindowPlannerSmokeTest(log);
     const bool highlightingOk = avtail::RunHighlightingSmokeTest(log);
+    const bool filterResultStoreOk = avtail::RunFilterResultStoreSmokeTest(log);
+    const bool lineFilterEngineOk = avtail::RunLineFilterEngineSmokeTest(log);
     const bool loggingOk = avtail::RunLoggingSmokeTest(log);
     const bool allPassed = longPathOk && fileWindowOk && fileWindowRefreshOk && fileWatchHandlerOk &&
                             textDecoderOk && fileViewManagerOk && truncateRewriteRaceOk &&
-                            manualWindowPlannerOk && highlightingOk && loggingOk;
+                            manualWindowPlannerOk && highlightingOk && filterResultStoreOk &&
+                            lineFilterEngineOk && loggingOk;
 
     for (const std::wstring& line : log) {
         std::fwprintf(stdout, L"%ls\n", line.c_str());

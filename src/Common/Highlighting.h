@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "Matcher.h"
+
 namespace avtail {
 
 // Text-Highlighting-Engine ([10] AVTail - Text Highlighting.md,
@@ -26,12 +28,10 @@ namespace avtail {
 // bereits fertig zusammengestellte, nach Prioritaet geordnete Regelliste
 // entgegen - wie diese Liste zustande kommt, ist Sache des Aufrufers
 // (aktuell: eine fest verdrahtete Beispielliste in main.cpp).
-
-// Wonach gesucht wird - siehe [10], Abschnitt "Suchmodi und Treffer".
-enum class SearchMode {
-    Regex,
-    PlainText,
-};
+//
+// Die eigentliche Suche (SearchMode, WordBoundaryConfig, MatchSpan,
+// CompiledMatcher) liegt seit der Zeilen-Filterung in Matcher.h - dieses
+// Modul fuegt nur Scope/Invertierung/Prioritaet/Stil-Layering hinzu.
 
 // Auf was sich eine Regel bezieht - "G" (ganze Zeile) bzw. "F" (nur die
 // Fundstellen) aus [10], Abschnitt "Anzeigemodi".
@@ -112,25 +112,13 @@ struct HighlightStyle {
 // Prioritaet auf.
 void ApplyOverlay(HighlightStyle& base, const HighlightStyle& overlay);
 
-// Trennzeichen-Konfiguration fuer "ganzes Wort suchen" (Suchtext-Modus,
-// [10] Abschnitt "Suchmodi und Treffer"). `separatorChars` gilt IMMER als
-// Trennzeichenliste, unabhaengig von den drei Klassen darunter - eine Klasse
-// fuegt zusaetzliche Trennzeichen hinzu, nimmt aber nie eines aus
-// `separatorChars` wieder heraus (siehe [10]: "Ist eine Klasse abgewaehlt
-// aber ein Zeichen explizit in der Zeichenliste vorhanden, dann wird es als
-// Trennzeichen gewertet."). Anfang/Ende einer Zeile zaehlen beim Matching
-// implizit immer als Trennzeichen, unabhaengig von dieser Struktur.
-struct WordBoundaryConfig {
-    std::wstring separatorChars = L" \t\n\r\f\v!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
-    bool includeWhitespaceClass = true;   // \p{Z}
-    bool includePunctuationClass = true;  // \p{P}
-    bool includeControlClass = true;      // \p{Cc}
-};
-
 // Eine konfigurierte Regel. `scope`/`highlightAlways` steuern die
 // Prioritaets-/Ueberschneidungsaufloesung aus [10], Abschnitt
 // "Anzeigemodi"; `highlightAlways` ist nur fuer scope == Matches (F)
-// relevant - siehe ComputeStyledSegments().
+// relevant - siehe ComputeStyledSegments(). mode/pattern/caseInsensitive/
+// wholeWord bilden das Suchkriterium (siehe SearchPattern in Matcher.h) -
+// bewusst flach gehalten statt als eingebettetes SearchPattern, damit
+// bestehende Regeldefinitionen (main.cpp, Smoke-Tests) unveraendert bleiben.
 struct HighlightRule {
     RuleScope scope = RuleScope::Matches;
     SearchMode mode = SearchMode::PlainText;
@@ -140,15 +128,8 @@ struct HighlightRule {
     bool invert = false;           // beide Modi ("Fund invertieren").
     bool highlightAlways = false;  // nur fuer scope == Matches relevant.
     HighlightStyle style;
-};
 
-// Eine Fundstelle - UTF-16-Codeunit-Offsets in den bereits dekodierten
-// Zeilentext (kein Byte->UTF16-Mapping noetig, siehe docs/Decisions.md
-// Abschnitt 2/12 - die Suche laeuft direkt ueber PCRE2::16BIT auf diesem
-// Text).
-struct MatchSpan {
-    std::size_t start = 0;
-    std::size_t length = 0;
+    SearchPattern ToSearchPattern() const { return SearchPattern{mode, pattern, caseInsensitive, wholeWord}; }
 };
 
 // Ergebnis der Prioritaets-/Layering-Aufloesung fuer einen Teilbereich der
@@ -164,28 +145,14 @@ struct StyledSegment {
     HighlightStyle style;
 };
 
-namespace detail {
-// pcre2_code_16 ist ein opakes C-Handle - Deleter aus der .cpp, damit
-// dieser Header kein <pcre2.h> braucht (das definiert PCRE2_CODE_UNIT_WIDTH
-// global fuer alles, was es inkludiert, siehe Highlighting.cpp).
-struct Pcre2Code16Deleter {
-    void operator()(void* code) const;
-};
-struct Pcre2MatchData16Deleter {
-    void operator()(void* matchData) const;
-};
-}  // namespace detail
-
-// Eine kompilierte Regel: `code`/`matchData` sind nur bei mode == Regex
-// gesetzt (nullptr bei PlainText, oder wenn das Kompilieren fehlschlug -
-// siehe CompiledHighlightRules' Konstruktor-Kommentar). Kein
-// Kopieren/Zuweisen (die Handles sind eindeutig besessen) - CompiledHighlightRules
-// haelt seine Regeln deshalb in einem std::vector<CompiledRule>, das per
-// std::move befuellt wird.
+// Eine kompilierte Regel: das Suchkriterium als CompiledMatcher (Matcher.h,
+// gemeinsam mit der Zeilen-Filterung), plus die Regel selbst fuer Scope/
+// Stil/Invertierung. Kein Kopieren (CompiledMatcher besitzt PCRE2-Handles) -
+// CompiledHighlightRules haelt seine Regeln deshalb in einem
+// std::vector<CompiledRule>, das per std::move befuellt wird.
 struct CompiledRule {
     HighlightRule rule;
-    std::unique_ptr<void, detail::Pcre2Code16Deleter> code;
-    std::unique_ptr<void, detail::Pcre2MatchData16Deleter> matchData;
+    CompiledMatcher matcher;
 };
 
 // Nimmt ein fertig priorisiertes Regelwerk entgegen (Index 0 = hoechste
@@ -219,28 +186,14 @@ public:
 
 private:
     std::vector<CompiledRule> rules_;
-    WordBoundaryConfig wordBoundaries_;
+    WordBoundaryClassifier boundaries_;
 
-    // Einmalig kompilierte 1-Zeichen-Klassifikationsmuster fuer die
-    // Wortgrenzen-Erkennung (\p{Z}/\p{P}/\p{Cc}) - siehe [10], Abschnitt
-    // "Suchmodi und Treffer". Ueber dieselbe PCRE2-Instanz wie die
-    // eigentliche Regelsuche, damit garantiert dieselbe Unicode-
-    // Tabellen-Version zugrunde liegt (nicht z.B. die CRT-eigene
-    // iswspace/iswpunct-Klassifikation, die davon abweichen kann).
-    std::unique_ptr<void, detail::Pcre2Code16Deleter> whitespaceClassCode_;
-    std::unique_ptr<void, detail::Pcre2Code16Deleter> punctuationClassCode_;
-    std::unique_ptr<void, detail::Pcre2Code16Deleter> controlClassCode_;
-    std::unique_ptr<void, detail::Pcre2MatchData16Deleter> classClassifyMatchData_;
-
-    // Rohe (bereits Invertierung/Ganzes-Wort-Filterung angewendete) Treffer
-    // fuer eine einzelne Regel - siehe Highlighting.cpp fuer den
-    // Modus-spezifischen Teil (Regex vs. PlainText). `stopAtFirst` ist nur
-    // bei rule.invert == false eine gueltige Abkuerzung (siehe dortiger
-    // Kommentar) - bei aktivem Invert wird intern trotzdem die volle
+    // Treffer einer einzelnen Regel, mit bereits angewendeter Invertierung.
+    // `stopAtFirst` ist nur bei rule.invert == false eine gueltige
+    // Abkuerzung - bei aktivem Invert wird intern trotzdem die volle
     // Treffermenge ermittelt, da sonst das Komplement nicht korrekt
     // berechnet werden kann.
     std::vector<MatchSpan> FindMatches(const std::wstring& line, const CompiledRule& compiled, bool stopAtFirst) const;
-    bool IsSeparatorChar(wchar_t ch) const;
 };
 
 }  // namespace avtail

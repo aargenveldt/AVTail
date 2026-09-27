@@ -15,16 +15,23 @@ add_library(AVTailCommon STATIC
     FileViewManager.cpp
     ManualWindowPlanner.h
     ManualWindowPlanner.cpp
+    Matcher.h
+    Matcher.cpp
     Highlighting.h
+    FilterResultStore.h
+    FilterResultStore.cpp
+    LineFilterEngine.h
+    LineFilterEngine.cpp
     Highlighting.cpp
     SmokeTests.h
     SmokeTests.cpp
+    FilterSmokeTests.cpp
 )
 
 target_include_directories(AVTailCommon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 find_package(PCRE2 CONFIG REQUIRED)
-# PCRE2::16BIT (not 8BIT - docs/Decisions.md #2): Highlighting.cpp matches
+# PCRE2::16BIT (not 8BIT - docs/Decisions.md #2): Matcher.cpp matches
 # directly on the already UTF-16-decoded line text (TextDecoder's internal
 # representation), so a 16-bit-code-unit PCRE2 build is the correct target,
 # not the 8-bit/UTF-8 one. PUBLIC because Highlighting.h is included by

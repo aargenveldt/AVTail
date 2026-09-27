@@ -93,6 +93,16 @@ public:
     // FileWatchHandler::SetEventCallback() - same contract.
     void SetLineChangeCallback(LineChangeCallback callback);
 
+    // A second, independent consumer of exactly the same event stream -
+    // for LineFilterEngine's Tail part (docs/Decisions.md #20), which must
+    // see every follow-stream line regardless of what the display client
+    // does. Invoked on the same background thread, right after the
+    // line-change callback, with the identical event. Same contract as
+    // SetLineChangeCallback(): set before Start(), never changed afterwards.
+    void SetLineObserver(LineChangeCallback observer);
+
+    const std::wstring& Path() const { return path_; }
+
     // Detects the initial encoding (docs/Decisions.md #12 - a dedicated
     // probe read, independent of the follow/display windows) synchronously
     // on the calling thread, then starts FileWatchHandler.
@@ -177,6 +187,7 @@ private:
 
     FileWatchHandler handler_;
     LineChangeCallback lineCallback_;
+    LineChangeCallback lineObserver_;
 
     // Set once at construction, never mutated afterwards - safe to read
     // from any thread. What SetEncodingAuto() reverts to (its

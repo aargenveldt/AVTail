@@ -24,6 +24,10 @@ void FileViewManager::SetLineChangeCallback(LineChangeCallback callback) {
     lineCallback_ = std::move(callback);
 }
 
+void FileViewManager::SetLineObserver(LineChangeCallback observer) {
+    lineObserver_ = std::move(observer);
+}
+
 bool FileViewManager::Start() {
     const DetectedEncoding detected = DetectEncoding(path_, encodingConfig_);
     const DecoderConfig config{detected.encoding, detected.contentStartOffset, lineEndingMode_,
@@ -210,7 +214,7 @@ void FileViewManager::ApplyPendingEncodingChangeIfAny() {
 void FileViewManager::FireLineChangeEvent(FileChangeKind kind, std::int64_t fileSize, bool rapidGrowth,
                                            std::wstring rotatedFromPath, std::vector<TextLine> newLines,
                                            std::optional<TextLine> pendingLeftover) {
-    if (!lineCallback_) {
+    if (!lineCallback_ && !lineObserver_) {
         return;
     }
     LineChangeEvent event;
@@ -228,7 +232,12 @@ void FileViewManager::FireLineChangeEvent(FileChangeKind kind, std::int64_t file
     // for a client to rely on.
     event.followLineLengthCapped = decoder_.IsCurrentLineTruncated();
     event.maxObservedLineBytes = decoder_.MaxObservedLineBytes();
-    lineCallback_(event);
+    if (lineCallback_) {
+        lineCallback_(event);
+    }
+    if (lineObserver_) {
+        lineObserver_(event);
+    }
 }
 
 }  // namespace avtail

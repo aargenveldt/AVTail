@@ -5,6 +5,7 @@
 #define PCRE2_CODE_UNIT_WIDTH 16
 #include <pcre2.h>
 
+#include <algorithm>
 #include <cwchar>
 #include <memory>
 #include <optional>
@@ -14,6 +15,7 @@
 
 #include "FileViewManager.h"
 #include "Highlighting.h"
+#include "LineFilterEngine.h"
 #include "SmokeTests.h"
 #include "TextViewControl.h"
 
@@ -128,6 +130,112 @@ std::vector<avtail::HighlightRule> BuildExampleHighlightRules() {
 // stale in-flight request from an abandoned manual session is simply
 // irrelevant once that happens).
 std::optional<std::pair<std::int64_t, std::size_t>> g_pendingManualWindowRequest;
+
+// Zeilen-Filterung, Phase 1 ([11] AVTail - Zeilen Filterung.md,
+// docs/Decisions.md #20): nur die Engine - eine Anzeige der Ergebnisliste
+// gibt es erst mit Phase 2 (FilterResultView). Bis dahin: fest verdrahtete
+// Beispiel-Filterliste (analog zu BuildExampleHighlightRules()), Steuerung
+// ueber Funktionstasten (siehe HandleFilterHotkey()), Ergebnis nur als
+// OutputDebugStringW-Diagnose. Muss vor g_fileViewManager->Start()
+// konstruiert und nach g_fileViewManager->Stop() zerstoert werden (siehe
+// LineFilterEngine's Konstruktor-Kommentar).
+std::unique_ptr<avtail::LineFilterEngine> g_lineFilter;
+
+std::vector<avtail::SearchPattern> BuildExampleFilters() {
+    return {
+        avtail::SearchPattern{avtail::SearchMode::PlainText, L"error", /*caseInsensitive=*/true, /*wholeWord=*/true},
+        avtail::SearchPattern{avtail::SearchMode::Regex, L"\\bWARN(ING)?\\b", /*caseInsensitive=*/false, false},
+    };
+}
+
+const wchar_t* PhaseName(avtail::FilterPhaseState state) {
+    switch (state) {
+        case avtail::FilterPhaseState::Inactive: return L"inaktiv";
+        case avtail::FilterPhaseState::Running: return L"laeuft";
+        case avtail::FilterPhaseState::Paused: return L"pausiert";
+        case avtail::FilterPhaseState::Finished: return L"fertig";
+        case avtail::FilterPhaseState::Stopped: return L"gestoppt";
+        case avtail::FilterPhaseState::Aborted: return L"abgebrochen";
+    }
+    return L"?";
+}
+
+void LogFilterStatus(const wchar_t* prefix, const avtail::FilterStatus& status) {
+    wchar_t buffer[512];
+    swprintf_s(buffer,
+               L"AVTail: [Filter] %ls CF=%ls (%.1f%%, %lld/%lld) T=%ls Treffer=%zu Anfang-fehlt=%d "
+               L"Ende-fehlt=%d verdraengt=%llu\n",
+               prefix, PhaseName(status.currentFile), status.currentFilePercent,
+               static_cast<long long>(status.currentFilePosition), static_cast<long long>(status.currentFileTarget),
+               PhaseName(status.tail), status.hitCount, status.evictedAtStart ? 1 : 0, status.missingAtEnd ? 1 : 0,
+               static_cast<unsigned long long>(status.evictedHitCount));
+    OutputDebugStringW(buffer);
+}
+
+// F5 = Start CF+T, Shift+F5 = Start CF, Ctrl+F5 = Start T,
+// F6 = CF pausieren/fortsetzen, Shift+F6 = CF stoppen,
+// F7 = T pausieren/fortsetzen, F8 = Ergebnisliste abloeschen,
+// F9 = Status + die ersten/letzten Treffer ausgeben.
+// Im Nachrichtenloop abgefangen, weil der Fokus immer auf TextViewControl
+// liegt (siehe WM_SETFOCUS) - eine Menue-/Accelerator-Infrastruktur gibt es
+// noch nicht.
+bool HandleFilterHotkey(WPARAM key) {
+    if (!g_lineFilter || key < VK_F5 || key > VK_F9) {
+        return false;
+    }
+    const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    const avtail::FilterStatus status = g_lineFilter->Status();
+    switch (key) {
+        case VK_F5: {
+            const avtail::FilterMode mode = shift  ? avtail::FilterMode::CurrentFile
+                                            : ctrl ? avtail::FilterMode::Tail
+                                                   : avtail::FilterMode::CurrentFileAndTail;
+            g_lineFilter->Start(mode, BuildExampleFilters());
+            break;
+        }
+        case VK_F6:
+            if (shift) {
+                g_lineFilter->StopCurrentFile();
+            } else if (status.currentFile == avtail::FilterPhaseState::Paused) {
+                g_lineFilter->ResumeCurrentFile();
+            } else {
+                g_lineFilter->PauseCurrentFile();
+            }
+            break;
+        case VK_F7:
+            if (status.tail == avtail::FilterPhaseState::Paused) {
+                g_lineFilter->ResumeTail();
+            } else {
+                g_lineFilter->PauseTail();
+            }
+            break;
+        case VK_F8:
+            g_lineFilter->ClearResults();
+            break;
+        case VK_F9: {
+            LogFilterStatus(L"Status:", status);
+            auto logHits = [](const std::vector<avtail::FilterHit>& hits) {
+                for (const avtail::FilterHit& hit : hits) {
+                    wchar_t buffer[160];
+                    swprintf_s(buffer, L"AVTail: [Filter]   offset=%lld len=%u filter=%d\n",
+                               static_cast<long long>(hit.fileOffset), hit.lineLength, hit.filterIndex);
+                    OutputDebugStringW(buffer);
+                }
+            };
+            logHits(g_lineFilter->CopyHits(0, 5));
+            if (status.hitCount > 10) {
+                OutputDebugStringW(L"AVTail: [Filter]   ...\n");
+            }
+            if (status.hitCount > 5) {
+                const std::size_t tail = std::min<std::size_t>(5, status.hitCount - 5);
+                logHits(g_lineFilter->CopyHits(status.hitCount - tail, tail));
+            }
+            break;
+        }
+    }
+    return true;
+}
 
 // docs/Decisions.md #17 - "Robustheit bei extrem langen Zeilen": last-
 // reported values of the extreme-line-length status/diagnostics, tracked
@@ -469,6 +577,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 g_fileViewManager->Stop();
             }
             DiscardPendingLineChangeMessages(hwnd);
+            // Nach Stop() - erst dann ruft FileViewManager den Line-Observer
+            // der Engine garantiert nicht mehr auf.
+            g_lineFilter.reset();
             g_fileViewManager.reset();
             g_textView.reset();
             g_highlightRules.reset();
@@ -598,6 +709,22 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
             delete heapEvent;
         }
     });
+    // Zeilen-Filterung (docs/Decisions.md #20): vor Start(), da sich die
+    // Engine als Line-Observer registriert. Der Event-Callback feuert auf dem
+    // Worker-Thread der Engine - OutputDebugStringW ist dort unbedenklich,
+    // eine echte Anzeige (Phase 2) muesste per PostMessage marshallen.
+    g_lineFilter = std::make_unique<avtail::LineFilterEngine>(*g_fileViewManager);
+    g_lineFilter->SetEventCallback([](const avtail::FilterEvent& event) {
+        std::wstring what;
+        if (event.listReset) what += L"neu ";
+        if (event.stateChanged) what += L"zustand ";
+        if (event.currentFileFinished) what += L"CF-ende ";
+        if (event.evicted) what += L"verdraengt ";
+        if (event.resultsChanged) what += L"treffer ";
+        if (event.progress) what += L"fortschritt ";
+        LogFilterStatus(what.c_str(), event.status);
+    });
+
     if (!g_fileViewManager->Start()) {
         MessageBoxW(hwnd, (L"Datei konnte nicht geoeffnet werden:\n" + targetPath).c_str(), L"AVTail",
                     MB_OK | MB_ICONERROR);
@@ -610,6 +737,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
 
     MSG msg{};
     while (GetMessage(&msg, nullptr, 0, 0)) {
+        if (msg.message == WM_KEYDOWN && HandleFilterHotkey(msg.wParam)) {
+            continue;
+        }
         TranslateMessage(&msg);
         DispatchMessage(&msg);
     }
