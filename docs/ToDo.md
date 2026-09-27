@@ -150,9 +150,15 @@ bereits eingetragen).
   letztlich identisch mit "das Regelwerk konfigurierbar machen" oben).
 - **Grundlinie vs. vertikal zentriert** ([10], Abschnitt "Optionen für das
   Highlighting"): Anwendungsweite Option, welche Ausrichtung eine Zeile mit
-  gemischten Schriftgrößen verwendet, wenn deren Höhe variiert – aktuell
-  ist nur "gemeinsame Grundlinie" (der spezifizierte Standard) implementiert
-  (Abschnitt 18), die Alternative "vertikal zentriert" fehlt noch.
+  gemischten Schriftgrößen verwendet, wenn deren Höhe variiert. Aktuell ist
+  ausschließlich "gemeinsame Grundlinie" (der spezifizierte Standard)
+  überhaupt im Rendering vorhanden (`TextViewControl::DrawStyledLine()`,
+  fest verdrahtet über `LineBaselineOffsetPx()`, Abschnitt 18) - es fehlt
+  nicht nur ein Konfigurationsschalter, sondern die komplette
+  Rendering-Logik für "vertikal zentriert" (ein zweiter Berechnungspfad für
+  `runY`, plus vorab zu klären, wie "zentriert" bei stark unterschiedlichen
+  Ascent-/Descent-Verhältnissen genau zu verstehen ist) und die
+  Auswahl-Option selbst.
 
 ### Diagnose
 
