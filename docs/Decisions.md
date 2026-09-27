@@ -1550,18 +1550,60 @@ nachgeführt werden müsste. Zwei neue `mutable`-Felder auf `DisplayLine`
 (`EnsureLineMetricsCached()`) erfolgt, obwohl `ActiveLines()` nur `const&`
 liefert.
 
-**Ascent/Descent getrennt maximieren, nicht `tmHeight` insgesamt:** eine
-Zeile, die einen Font mit großem Ascent UND einen anderen Font mit großem
-Descent gleichzeitig enthält, braucht für beide unabhängig Platz – sonst
-landet die gemeinsame Grundlinie an der falschen Stelle und ein Font
-überlappt/schneidet in die Nachbarzeile (vertikale Unterschneidung).
-`maxAscent = max(...tmAscent)`, `maxBelowBaseline = max(...tmHeight -
-tmAscent + tmExternalLeading)`, Zeilenhöhe = Summe, Grundlinien-Versatz =
-`maxAscent`. Für eine unstilisierte oder nur farblich (nicht
-größen-/schriftartlich) hervorgehobene Zeile ist das Ergebnis exakt
-`lineHeightPx_`/`fontAscentPx_` der Standardschrift – **keine
-Verhaltensänderung**, solange keine Regel eine abweichende Schriftgröße
-setzt.
+**Ascent/Descent getrennt maximieren, nicht `tmHeight` insgesamt (Modus
+`SharedBaseline`, Standard):** eine Zeile, die einen Font mit großem
+Ascent UND einen anderen Font mit großem Descent gleichzeitig enthält,
+braucht für beide unabhängig Platz – sonst landet die gemeinsame
+Grundlinie an der falschen Stelle und ein Font überlappt/schneidet in die
+Nachbarzeile (vertikale Unterschneidung). `maxAscent = max(...tmAscent)`,
+`maxBelowBaseline = max(...tmHeight - tmAscent + tmExternalLeading)`,
+Zeilenhöhe = Summe, Grundlinien-Versatz = `maxAscent`. Für eine
+unstilisierte oder nur farblich (nicht größen-/schriftartlich)
+hervorgehobene Zeile ist das Ergebnis exakt `lineHeightPx_`/`fontAscentPx_`
+der Standardschrift – **keine Verhaltensänderung**, solange keine Regel
+eine abweichende Schriftgröße setzt.
+
+### Zweiter Ausrichtungsmodus: `VerticalAlignment::Centered`
+
+**Anlass:** [10] sieht als Konfigurationsoption auch "vertikal zentriert"
+statt gemeinsamer Grundlinie vor (Abschnitt "Optionen für das
+Highlighting"). War zunächst nur als fehlender Rendering-Pfad in
+`docs/ToDo.md` vermerkt (nicht nur als fehlender Konfigurationsschalter –
+Klarstellung auf Nachfrage). In dieser Folge-Session ergänzt.
+
+**Trivialer Ansatz (Auftraggeber-Entscheidung):** kein Grundlinien-
+Ausgleich. Die Zeilenhöhe ist schlicht das größte `tmHeight` aller in der
+Zeile benutzten Fonts (`EnsureLineMetricsCached()`s zweiter Zweig); jeder
+Lauf wird beim Zeichnen bezogen auf sein **eigenes** `tmHeight` vertikal in
+dieser Box zentriert (`DrawStyledLine()`:
+`runY = rowTop + (rowHeight - eigenesTmHeight) / 2`, kein Bezug mehr auf
+einen zeilenweiten `baselineOffsetPx`). Bei stark unterschiedlichen
+Ascent-/Descent-Verhältnissen zwischen den Fonts einer Zeile wirkt das
+optisch unruhig (keine gemeinsame Grundlinie) – das ist bewusst in Kauf
+genommen, nicht ausgeglichen: "Sollte ein Benutzer tatsächlich Fonts mit
+stark abweichendem Ascent und Descent im Regelwerk wählen, dann muss er
+mit dem unruhigen Output leben."
+
+**`TextViewControl::VerticalAlignment` (Enum: `SharedBaseline`/
+`Centered`) + `SetVerticalAlignment()`:** anwendungsweite Einstellung,
+Standard `SharedBaseline` (der in [10] spezifizierte Standard). Noch kein
+Aufrufer setzt `Centered` – keine Konfigurationsschicht/UI dafür bisher
+(siehe `docs/ToDo.md`), die Umschaltung ist aber bereits vollständig
+funktionsfähig (manuell per Screenshot verifiziert, siehe unten) und
+behandelt den einzigen dabei neu entstehenden Sonderfall korrekt:
+`SetVerticalAlignment()` invalidiert den Höhen-/Grundlinien-Cache **aller**
+aktuell geladenen Zeilen (`followLines_` UND `manualLines_` – beide können
+unter dem alten Modus gecachte Werte tragen) und stößt eine
+`MaxTopIndex()`-Neuberechnung an (wie bei einer Fenstergrößenänderung) –
+ohne das würde eine bereits gecachte Zeile so lange im alten Modus
+weiterrendern, bis sie zufällig ersetzt wird.
+
+**Manuell verifiziert (Screenshot-gestützt):** mit `Centered` sitzt ein
+großformatig hervorgehobenes Wort sichtbar auf einer anderen (tieferen)
+Grundlinie als der umgebende Text derselben Zeile – im Gegensatz zum
+`SharedBaseline`-Screenshot, wo es auf derselben Grundlinie sitzt –, ist
+aber korrekt vertikal in seiner (durch das größte `tmHeight` bestimmten)
+Zeilenbox zentriert.
 
 **`VisibleLineCount()`/`MaxTopIndex()` – Vorwärts-/Rückwärts-Durchlauf
 statt fixer Division:** `CountLinesForward(startIndex, budgetPx)` zählt

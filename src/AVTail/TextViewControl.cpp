@@ -494,6 +494,27 @@ void TextViewControl::SetAutoScroll(bool enabled) {
     }
 }
 
+void TextViewControl::SetVerticalAlignment(VerticalAlignment mode) {
+    if (mode == verticalAlignment_) {
+        return;
+    }
+    verticalAlignment_ = mode;
+    // Every currently loaded line's cached height/baseline was computed
+    // under the OLD mode - EnsureLineMetricsCached()'s two branches compute
+    // genuinely different numbers, not just a cosmetic reinterpretation of
+    // the same ones, so a stale cache entry would silently keep rendering
+    // in the old mode until that particular line happened to be replaced.
+    for (DisplayLine& line : followLines_) {
+        line.cachedHeightPx = -1;
+    }
+    for (DisplayLine& line : manualLines_) {
+        line.cachedHeightPx = -1;
+    }
+    // Row heights across the whole buffer may have changed - MaxTopIndex()
+    // needs recomputing, same as a resize (OnSize()).
+    ScrollVerticalTo(autoScroll_ ? MaxTopIndex() : topLineIndex_);
+}
+
 void TextViewControl::ResumeFollowing() {
     const bool wasManual = !autoScroll_;
     autoScroll_ = true;
@@ -597,38 +618,66 @@ void TextViewControl::EnsureLineMetricsCached(const DisplayLine& line, HDC dc) c
     HDC ownDc = dc ? nullptr : GetDC(hwnd_);
     HDC measureDc = dc ? dc : ownDc;
 
-    // Ascent/descent are maximized SEPARATELY, not tmHeight as a whole - a
-    // line mixing a tall-ascent font with a deep-descent one needs room for
-    // both independently, or the shared baseline would land in the wrong
-    // place and one of them would spill into the neighboring row.
-    int maxAscent = fontAscentPx_;
     TEXTMETRICW baseMetrics{};
     GetTextMetricsW(measureDc, &baseMetrics);  // whatever font_ measures as on THIS dc - see DrawStyledLine()'s own selection.
-    int maxBelowBaseline = static_cast<int>(baseMetrics.tmHeight) - static_cast<int>(baseMetrics.tmAscent) +
-                            static_cast<int>(baseMetrics.tmExternalLeading);
 
-    HFONT oldFont = static_cast<HFONT>(SelectObject(measureDc, font_));
-    for (const StyledSegment& segment : line.segments) {
-        HFONT hfont = ResolveFont(segment.style);
-        if (hfont == font_) {
-            continue;  // already accounted for above.
+    if (verticalAlignment_ == VerticalAlignment::SharedBaseline) {
+        // Ascent/descent are maximized SEPARATELY, not tmHeight as a whole -
+        // a line mixing a tall-ascent font with a deep-descent one needs
+        // room for both independently, or the shared baseline would land in
+        // the wrong place and one of them would spill into the neighboring
+        // row.
+        int maxAscent = static_cast<int>(baseMetrics.tmAscent);
+        int maxBelowBaseline = static_cast<int>(baseMetrics.tmHeight) - static_cast<int>(baseMetrics.tmAscent) +
+                                static_cast<int>(baseMetrics.tmExternalLeading);
+
+        HFONT oldFont = static_cast<HFONT>(SelectObject(measureDc, font_));
+        for (const StyledSegment& segment : line.segments) {
+            HFONT hfont = ResolveFont(segment.style);
+            if (hfont == font_) {
+                continue;  // already accounted for above.
+            }
+            SelectObject(measureDc, hfont);
+            TEXTMETRICW metrics{};
+            GetTextMetricsW(measureDc, &metrics);
+            maxAscent = std::max(maxAscent, static_cast<int>(metrics.tmAscent));
+            maxBelowBaseline = std::max(maxBelowBaseline, static_cast<int>(metrics.tmHeight) -
+                                                                 static_cast<int>(metrics.tmAscent) +
+                                                                 static_cast<int>(metrics.tmExternalLeading));
         }
-        SelectObject(measureDc, hfont);
-        TEXTMETRICW metrics{};
-        GetTextMetricsW(measureDc, &metrics);
-        maxAscent = std::max(maxAscent, static_cast<int>(metrics.tmAscent));
-        maxBelowBaseline = std::max(maxBelowBaseline, static_cast<int>(metrics.tmHeight) -
-                                                             static_cast<int>(metrics.tmAscent) +
-                                                             static_cast<int>(metrics.tmExternalLeading));
+        SelectObject(measureDc, oldFont);
+
+        line.cachedBaselineOffsetPx = maxAscent;
+        line.cachedHeightPx = maxAscent + maxBelowBaseline;
+    } else {
+        // Centered (Auftraggeber-Entscheidung, trivialer Ansatz): kein
+        // Grundlinien-Ausgleich - die Zeilenhoehe ist schlicht das groesste
+        // tmHeight aller benutzten Fonts; jeder Lauf zentriert sich
+        // spaeter (DrawStyledLine()) bezogen auf sein EIGENES tmHeight in
+        // dieser Box. cachedBaselineOffsetPx bleibt ungenutzt (0) - dieser
+        // Modus braucht keine gemeinsame Grundlinienposition.
+        int maxHeight = static_cast<int>(baseMetrics.tmHeight);
+
+        HFONT oldFont = static_cast<HFONT>(SelectObject(measureDc, font_));
+        for (const StyledSegment& segment : line.segments) {
+            HFONT hfont = ResolveFont(segment.style);
+            if (hfont == font_) {
+                continue;  // already accounted for above.
+            }
+            SelectObject(measureDc, hfont);
+            TEXTMETRICW metrics{};
+            GetTextMetricsW(measureDc, &metrics);
+            maxHeight = std::max(maxHeight, static_cast<int>(metrics.tmHeight));
+        }
+        SelectObject(measureDc, oldFont);
+
+        line.cachedBaselineOffsetPx = 0;
+        line.cachedHeightPx = maxHeight;
     }
-    SelectObject(measureDc, oldFont);
 
     if (ownDc) {
         ReleaseDC(hwnd_, ownDc);
     }
-
-    line.cachedBaselineOffsetPx = maxAscent;
-    line.cachedHeightPx = maxAscent + maxBelowBaseline;
 }
 
 int TextViewControl::LineHeightPx(const DisplayLine& line, HDC dc) const {
@@ -1252,17 +1301,23 @@ HFONT TextViewControl::ResolveFont(const HighlightStyle& style) const {
 // gezeichnet - das ist exakt das Verhalten des Fast-Path fuer eine ganz
 // unstilisierte Zeile, nur run-weise statt in einem Aufruf.
 //
-// Grundlinie (Standard laut [10]): jeder Lauf wird so verschoben, dass sein
-// eigener Ascent (TEXTMETRICW::tmAscent seiner jeweiligen Schriftart) auf
-// denselben y-Wert faellt wie LineBaselineOffsetPx() dieser Zeile - dadurch
-// teilen sich unterschiedlich grosse/schriftige Laeufe in derselben Zeile
-// eine gemeinsame Grundlinie. Die Zeilenhoehe selbst ist LineHeightPx()
-// dieser Zeile (variable Zeilenhoehe, docs/Decisions.md -
-// Text-Highlighting-Abschnitt, Nachtrag "variable Zeilenhoehe") - nicht
-// mehr die feste lineHeightPx_ der Standardschrift; beide sind fuer eine
-// unstilisierte oder nur farblich hervorgehobene Zeile trotzdem identisch
-// zu lineHeightPx_/fontAscentPx_ (siehe EnsureLineMetricsCached()'s
-// Fast-Path).
+// Vertikale Ausrichtung (VerticalAlignment, siehe Header) haengt vom
+// aktuellen Modus ab:
+// - SharedBaseline (Standard laut [10]): jeder Lauf wird so verschoben,
+//   dass sein eigener Ascent (TEXTMETRICW::tmAscent seiner jeweiligen
+//   Schriftart) auf denselben y-Wert faellt wie LineBaselineOffsetPx()
+//   dieser Zeile - dadurch teilen sich unterschiedlich grosse/schriftige
+//   Laeufe in derselben Zeile eine gemeinsame Grundlinie.
+// - Centered: kein Grundlinien-Ausgleich - jeder Lauf wird bezogen auf
+//   sein EIGENES tmHeight in der (durch das groesste tmHeight der Zeile
+//   bestimmten) Box zentriert; siehe EnsureLineMetricsCached()'s
+//   Centered-Zweig.
+// Die Zeilenhoehe selbst ist in beiden Faellen LineHeightPx() dieser Zeile
+// (variable Zeilenhoehe, docs/Decisions.md - Text-Highlighting-Abschnitt,
+// Nachtrag "variable Zeilenhoehe") - nicht mehr die feste lineHeightPx_ der
+// Standardschrift; fuer eine unstilisierte oder nur farblich hervorgehobene
+// Zeile ist das Ergebnis in jedem Modus trotzdem identisch zu
+// lineHeightPx_ (siehe EnsureLineMetricsCached()'s Fast-Path).
 void TextViewControl::DrawStyledLine(HDC dc, int y, const DisplayLine& line, int width) {
     const int rowHeight = LineHeightPx(line, dc);
     const int baselineOffsetPx = LineBaselineOffsetPx(line, dc);
@@ -1277,7 +1332,9 @@ void TextViewControl::DrawStyledLine(HDC dc, int y, const DisplayLine& line, int
         HFONT oldFont = static_cast<HFONT>(SelectObject(dc, hfont));
         TEXTMETRICW metrics{};
         GetTextMetricsW(dc, &metrics);
-        const int runY = rowRect.top + baselineOffsetPx - metrics.tmAscent;
+        const int runY = verticalAlignment_ == VerticalAlignment::SharedBaseline
+                              ? rowRect.top + baselineOffsetPx - static_cast<int>(metrics.tmAscent)
+                              : rowRect.top + (rowHeight - static_cast<int>(metrics.tmHeight)) / 2;
 
         SetTextColor(dc, style.foreground.value_or(kTextColor));
         SetBkColor(dc, style.background.value_or(kBackgroundColor));

@@ -214,6 +214,37 @@ public:
     bool IsAutoScroll() const { return autoScroll_; }
     void SetAutoScroll(bool enabled);
 
+    // [10] AVTail - Text Highlighting.md, Abschnitt "Optionen fuer das
+    // Highlighting": wie eine Zeile mit unterschiedlich hohen Laufweiten
+    // (verschiedene Schriftgroessen/-arten durch Highlighting-Regeln)
+    // vertikal ausgerichtet wird, sobald ihre Hoehe dadurch variiert - siehe
+    // EnsureLineMetricsCached()/DrawStyledLine() in der .cpp fuer die beiden
+    // grundverschiedenen Berechnungen. Anwendungsweite Einstellung (keine
+    // Konfigurationsschicht/UI dafuer bisher, siehe docs/ToDo.md) -
+    // `SharedBaseline` ist der in [10] spezifizierte Standard.
+    enum class VerticalAlignment {
+        // Alle Laufweiten teilen sich eine gemeinsame Grundlinie (maxAscent
+        // separat von maxDescent maximiert) - siehe docs/Decisions.md #18.
+        SharedBaseline,
+        // Trivialer Ansatz (Auftraggeber-Entscheidung): kein
+        // Grundlinien-Ausgleich. Die Zeilenhoehe ist schlicht das groesste
+        // tmHeight aller in der Zeile benutzten Fonts; jeder Lauf wird
+        // bezogen auf sein EIGENES tmHeight vertikal in dieser Box
+        // zentriert. Bei stark unterschiedlichen Ascent-/Descent-
+        // Verhaeltnissen zwischen den Fonts einer Zeile wirkt das optisch
+        // unruhig (keine gemeinsame Grundlinie mehr) - das ist hier bewusst
+        // in Kauf genommen, nicht ausgeglichen.
+        Centered,
+    };
+    VerticalAlignment GetVerticalAlignment() const { return verticalAlignment_; }
+    // Invalidiert den Hoehen-/Grundlinien-Cache aller aktuell geladenen
+    // Zeilen (followLines_ UND manualLines_ - beide koennen Segmente mit
+    // gecachten Werten unter der ALTEN Ausrichtung tragen) und stoesst ein
+    // Neuzeichnen an. Kein Aufrufer heute (main.cpp setzt keinen anderen
+    // Wert als den Default) - vorbereitet fuer die kuenftige
+    // Konfigurationsschicht.
+    void SetVerticalAlignment(VerticalAlignment mode);
+
 private:
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);
@@ -400,6 +431,9 @@ private:
     // within a row that every highlighted run aligns to (docs/Decisions.md -
     // "gemeinsame Grundlinie" per [10]), see DrawStyledLine().
     int fontAscentPx_ = 0;
+
+    // See VerticalAlignment/SetVerticalAlignment() above.
+    VerticalAlignment verticalAlignment_ = VerticalAlignment::SharedBaseline;
 
     std::vector<DisplayLine> followLines_;
     std::vector<DisplayLine> manualLines_;
