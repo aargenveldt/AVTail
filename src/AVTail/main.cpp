@@ -99,6 +99,20 @@ std::vector<avtail::HighlightRule> BuildExampleHighlightRules() {
     invertDigits.style.foreground = RGB(140, 140, 140);
     rules.push_back(invertDigits);
 
+    // Zusaetzliche Prioritaet ueber allen anderen: zeigt variable
+    // Zeilenhoehe (docs/Decisions.md - Text-Highlighting-Abschnitt, Nachtrag
+    // "variable Zeilenhoehe") - eine Zeile mit "BIG" bekommt eine deutlich
+    // groessere Schrift, was die ganze Zeile (nicht nur das Wort) hoeher
+    // macht als ihre Nachbarn, bei gemeinsamer Grundlinie.
+    avtail::HighlightRule bigWord;
+    bigWord.scope = avtail::RuleScope::Matches;
+    bigWord.mode = avtail::SearchMode::PlainText;
+    bigWord.pattern = L"BIG";
+    bigWord.style.foreground = RGB(160, 0, 160);
+    bigWord.style.fontSize = avtail::FontSizeSpec{avtail::FontSizeSpec::Kind::RelativeSteps, 0.0f, 3};
+    bigWord.style.decoration = avtail::Decoration::Bold;
+    rules.insert(rules.begin(), bigWord);
+
     return rules;
 }
 

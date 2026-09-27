@@ -1460,6 +1460,151 @@ als "hält nur unter der aktuell einzigen bekannten Aufrufweise" – eine
 Schleife kostet nichts Zusätzliches und macht die Garantie robust gegen
 künftige, heute nicht vorhergesehene Aufrufer.
 
+## 18. Text-Highlighting: Engine + Rendering
+
+**Entscheidung:** Neues Modul `avtail::CompiledHighlightRules`
+(`src/Common/Highlighting.h/.cpp`) implementiert das Regelwerk aus
+[10] AVTail - Text Highlighting.md – reine, HWND-unabhängige Logik im
+selben Stil wie `FileWindow`/`TextDecoder`/`ManualWindowPlanner`, per
+Smoke-Test verifizierbar (`RunHighlightingSmokeTest`). `TextViewControl`
+(`src/AVTail/TextViewControl.h/.cpp`) rendert die daraus resultierenden
+`StyledSegment`s; `main.cpp` verdrahtet eine fest programmierte
+Beispiel-Regelliste (`BuildExampleHighlightRules()`). Bewusst **nicht**
+Teil dieser Änderung: die zentrale Pool-/Verweislisten-Verwaltung (global
+vs. dateispezifisch), jede Persistenz/Konfigurations-UI dafür – siehe
+`docs/ToDo.md`.
+
+**Datenmodell** (`HighlightRule`/`HighlightStyle`/`WordBoundaryConfig`):
+jede Formatierungsoption (Vordergrund-/Hintergrundfarbe, Schriftart,
+-größe, Auszeichnung) ist per `std::optional` einzeln setzbar – die
+Grundlage für das in [10] verlangte Layering (siehe unten).
+
+**Matching direkt auf UTF-16, nicht auf UTF-8-Bytes:** siehe die Korrektur
+in Abschnitt 2/12 weiter oben – `PCRE2::16BIT` matcht direkt auf dem schon
+dekodierten `std::wstring`-Zeilentext, kein Byte→UTF16-Offset-Mapping
+nötig. Wortgrenzen-Klassifikation (`\p{Z}`/`\p{P}`/`\p{Cc}`, siehe [10]
+"ganzes Wort suchen") läuft über drei einmalig kompilierte 1-Zeichen-Muster
+derselben PCRE2-Instanz statt über CRT-`iswspace`/`iswpunct` – garantiert
+dieselbe Unicode-Tabellen-Version wie die eigentliche Regel-Suche.
+
+**Prioritäts-/Layering-Algorithmus** (`ComputeStyledSegments()`): erste
+(höchstpriorisierte) G-Regel mit Treffer gewinnt für die ganze Zeile;
+F-Regeln vor ihr werden immer angewendet, F-Regeln danach nur bei
+`highlightAlways`. Die betroffenen Text-Intervalle werden per
+Grenzpunkt-Sweep (alle Spannen-Start-/Endpunkte als Stützstellen) in
+atomare Teilintervalle zerlegt, statt ein Array pro Zeichen zu füllen –
+bewusst so, weil die Kosten dadurch mit der Anzahl der Regel-**Treffer**
+skalieren, nicht mit der Zeilenlänge (Prämissen-Dokument: Speicherverbrauch
+darf mit keiner Eingabegröße unbegrenzt wachsen, auch nicht mit einer
+sehr langen Zeile, siehe Abschnitt 17). Pro Intervall werden alle dort
+zutreffenden F-Regeln in aufsteigender Priorität übereinandergelegt
+(`ApplyOverlay()`) – nur von einer Regel explizit gesetzte Optionen
+überschreiben, der Rest bleibt vom darunterliegenden Layer erhalten.
+
+**"Fund invertieren" bei null Rohtreffern:** liefert bewusst **keinen**
+Treffer (nicht "die ganze Zeile") – Klärung während dieser Session, in
+[10] nachgetragen.
+
+**Rendering (`TextViewControl`):** `DisplayLine` trägt jetzt optionale
+`StyledSegment`s; eine unstilisierte Zeile (der häufige Fall) läuft
+unverändert über einen einzigen `ExtTextOutW`-Aufruf. Für eine stilisierte
+Zeile zeichnet `DrawStyledLine()` pro Segment einzeln, mit einem
+lazy befüllten Font-Cache (`highlightFontCache_`, Schlüssel Familie +
+Punktgröße + Dekoration-Bitmask). "Gesperrt" wird über
+`SetTextCharacterExtra()` nachgebildet, "doppelt durchgestrichen" (keine
+LOGFONT-Entsprechung) über zwei manuell gezeichnete Linien.
+
+**Hintergrundfarben-Leck (Nachtrag, beim manuellen Testen gefunden):**
+`DrawStyledLine()` ändert `SetTextColor`/`SetBkColor` pro Lauf, ohne sie am
+Ende zurückzusetzen – jede nachfolgende Fläche, die sich auf den
+"aktuellen" DC-Zustand verließ (Leerzeilen unterhalb des geladenen
+Bestands, der Rest unterhalb der letzten Zeile, der Leerraum rechts neben
+kurzem Text *innerhalb* einer bereits stilisierten Zeile, und – zunächst
+übersehen – sogar der Fast-Path einer unstilisierten Zeile direkt nach
+einer stilisierten Vorzeile), übernahm dadurch die zuletzt gesetzte
+Highlighting-Farbe statt der Standardfarbe. Behoben: an allen betroffenen
+Stellen wird vor dem jeweiligen Füllen explizit auf
+`kBackgroundColor`/`kTextColor` zurückgesetzt, statt sich auf den
+DC-Zustand vom Funktionsanfang zu verlassen.
+
+### Variable Zeilenhöhe
+
+**Anlass:** [10] verlangt "Die Zeilenhöhe wird dabei vom höchsten
+vertikalen Platzbedarf bestimmt" – eine Zeile mit einer großformatig
+hervorgehobenen Stelle muss höher werden als ihre Nachbarn. Die erste
+Umsetzungsstufe hatte das bewusst zurückgestellt (feste `lineHeightPx_`,
+größerer Text wurde an der Zeilenbox geclippt), weil das praktisch jede
+höhenabhängige Berechnung in `TextViewControl` betrifft
+(`VisibleLineCount()`, `MaxTopIndex()`, das Rendering selbst). In dieser
+Folge-Session umgesetzt.
+
+**Cache pro `DisplayLine`-Instanz, nicht separat/offset-indiziert:** Da
+eine `DisplayLine` nach Erzeugung nie mutiert wird (nur per
+`SetFollowLines()`/`AppendFollowLines()`/`ProvideManualWindow()`/Trim
+ersetzt oder verworfen, Abschnitt 15), lebt und stirbt ein
+Höhen-Cache-Eintrag automatisch mit seiner Zeile – kein zusätzliches
+Speicherbegrenzungs-/Invalidierungs-Problem, das beim Trimmen aktiv
+nachgeführt werden müsste. Zwei neue `mutable`-Felder auf `DisplayLine`
+(`cachedHeightPx`, `cachedBaselineOffsetPx`, -1 = unberechnet) –
+`mutable`, weil die Berechnung on-demand über eine `const`-Methode
+(`EnsureLineMetricsCached()`) erfolgt, obwohl `ActiveLines()` nur `const&`
+liefert.
+
+**Ascent/Descent getrennt maximieren, nicht `tmHeight` insgesamt:** eine
+Zeile, die einen Font mit großem Ascent UND einen anderen Font mit großem
+Descent gleichzeitig enthält, braucht für beide unabhängig Platz – sonst
+landet die gemeinsame Grundlinie an der falschen Stelle und ein Font
+überlappt/schneidet in die Nachbarzeile (vertikale Unterschneidung).
+`maxAscent = max(...tmAscent)`, `maxBelowBaseline = max(...tmHeight -
+tmAscent + tmExternalLeading)`, Zeilenhöhe = Summe, Grundlinien-Versatz =
+`maxAscent`. Für eine unstilisierte oder nur farblich (nicht
+größen-/schriftartlich) hervorgehobene Zeile ist das Ergebnis exakt
+`lineHeightPx_`/`fontAscentPx_` der Standardschrift – **keine
+Verhaltensänderung**, solange keine Regel eine abweichende Schriftgröße
+setzt.
+
+**`VisibleLineCount()`/`MaxTopIndex()` – Vorwärts-/Rückwärts-Durchlauf
+statt fixer Division:** `CountLinesForward(startIndex, budgetPx)` zählt
+vorwärts ab `startIndex`, wie viele Zeilen in `budgetPx` passen (mindestens
+eine, auch wenn schon die erste allein das Budget sprengt – gleiche
+Floor-Semantik wie die alte `max(1, …)`-Formel). `FindTopIndexForBottom()`
+ist der spiegelbildliche Rückwärts-Durchlauf ab dem Zeilenende – die neue
+Grundlage von `MaxTopIndex()` (ersetzt `size - VisibleLineCount()`, das mit
+variabler Höhe nicht mehr stimmen würde, da `VisibleLineCount()` jetzt
+selbst von der Startposition abhängt). Beide holen sich EIN `HDC` für den
+ganzen Durchlauf statt eines pro Zeile. Bei leerem Puffer (z.B. direkt nach
+`Create()`) fällt `VisibleLineCount()` auf die alte feste Schätzung
+zurück (`FlatLineCountEstimate()`, gebraucht von
+`UpdateVerticalScrollBar()`s Bytes-pro-Bildschirm-Schätzung).
+
+**Bild-Hoch/-Runter bleiben zeilenbasiert** (Auftraggeber-Entscheidung):
+"eine Zeile Überlappung" zählt weiterhin Zeilen, nicht Pixel-Distanz – nur
+die Pixel-*Positionierung* dieser Zeilen ist jetzt variabel. Keine
+Umstellung auf reine Pixel-basierte Seitengröße.
+
+**`ResolveFont()` wird `const`:** `highlightFontCache_` ist ein reiner
+Cache (`mutable`); der bisherige `EnsureFont()`-Aufruf darin entfällt
+ersatzlos (redundant – `font_` ist immer schon gültig, sobald eine
+`DisplayLine` existieren kann, da `SetFollowLines()` selbst `EnsureFont()`
+als ersten Schritt aufruft) – löst den Const-Konflikt, ohne echte
+Nicht-Cache-Zustandsfelder `mutable` machen zu müssen.
+
+**Rendering:** `PaintToBackBuffer()`s feste `for`-Schleife
+(`y += lineHeightPx_`) wurde zu einer `while (y < height)`-Schleife, die
+pro Iteration die tatsächliche (gecachte) Höhe der jeweiligen Zeile
+erfragt – der bisherige separate "Rest unterhalb der letzten Zeile"-Block
+entfällt ersatzlos (die Abbruchbedingung der Schleife deckt das ab).
+
+**Manuell verifiziert (Screenshot-gestützt, kein automatisiertes
+GUI-Test-Setup vorhanden – siehe Abschnitt 13):** eine Zeile mit einem
+Wort in deutlich größerer, fetter Schrift rendert sichtbar höher als ihre
+Nachbarn, mit korrekt gemeinsamer Grundlinie; `MaxTopIndex()`s
+Rückwärts-Durchlauf positioniert bei einer Datei, die nicht komplett ins
+Fenster passt und mehrere überhöhte Zeilen enthält, den Automodus trotzdem
+exakt auf die letzte Zeile; Bild-Hoch/-Runter mit Zeilen-Überlappung über
+überhöhte Zeilen hinweg funktioniert; Fenstergrößenänderung (inkl. sehr
+klein) und Tastaturnavigation bleiben stabil.
+
 **Umsetzungsstand:** Per Smoke-Test verifiziert
 (`RunTextDecoderSmokeTest`: mehrschrittige und Einzelaufruf-Kürzung,
 Zusammenspiel mit `discardLeadingFragment_`, `Reset()`-Verhalten,

@@ -88,6 +88,21 @@ public:
         // TextViewControl auch die Text-Dekodierung selbst nicht kennt (vgl.
         // Klassenkommentar oben).
         std::vector<StyledSegment> segments;
+
+        // Variable Zeilenhoehe ([10] AVTail - Text Highlighting.md: "Die
+        // Zeilenhoehe wird dabei vom hoechsten vertikalen Platzbedarf
+        // bestimmt"): lazy berechnete, gecachte Pixel-Hoehe dieser Zeile
+        // ueber alle ihre Laufweiten hinweg, plus der y-Versatz der
+        // gemeinsamen Grundlinie ab Zeilenanfang - siehe
+        // TextViewControl::EnsureLineMetricsCached(). -1 = noch nicht
+        // berechnet. `mutable`, aus demselben Grund wie `segments` oben
+        // keins ist: die Berechnung passiert erst on-demand in
+        // TextViewControl (const-Zugriff ueber ActiveLines()), aber die
+        // Cache-Lebensdauer ist an genau diese DisplayLine-Instanz
+        // gebunden - kein separates Invalidieren noetig, sie verschwindet
+        // automatisch mit ihrer Zeile (Trim/Ersetzen).
+        mutable int cachedHeightPx = -1;
+        mutable int cachedBaselineOffsetPx = 0;
     };
 
     TextViewControl();
@@ -234,10 +249,53 @@ private:
         Decoration decoration = Decoration::None;
         bool operator<(const FontKey& other) const;
     };
-    HFONT ResolveFont(const HighlightStyle& style);
+    // const, weil auch von der (const) Scroll-Arithmetik unten ueber
+    // EnsureLineMetricsCached() erreicht - highlightFontCache_ ist deshalb
+    // `mutable` (ein reiner Speicher-Cache, keine beobachtbare Zustands-
+    // aenderung). EnsureFont() wird hier bewusst NICHT aufgerufen (waere ein
+    // echter, nicht nur Cache-Zustand, den man dafuer mutable machen
+    // muesste) - font_ ist zu diesem Zeitpunkt immer schon gueltig, da
+    // SetFollowLines() selbst EnsureFont() als ersten Schritt aufruft, bevor
+    // ueberhaupt eine DisplayLine existiert, die hier ankommen koennte.
+    HFONT ResolveFont(const HighlightStyle& style) const;
     void DrawStyledLine(HDC dc, int y, const DisplayLine& line, int width);
 
-    std::map<FontKey, HFONT> highlightFontCache_;
+    mutable std::map<FontKey, HFONT> highlightFontCache_;
+
+    // Variable Zeilenhoehe (docs/Decisions.md - Text-Highlighting-Abschnitt,
+    // Nachtrag "variable Zeilenhoehe"): fuellt DisplayLine::cachedHeightPx/
+    // cachedBaselineOffsetPx einmalig. Fast-Path fuer unstilisierte Zeilen
+    // (segments.empty()): Hoehe ist trivial lineHeightPx_/fontAscentPx_,
+    // keine GDI-Messung noetig - das macht CountLinesForward()/
+    // FindTopIndexForBottom() unten fuer den unveraenderten Fall (keine
+    // Regel setzt eine abweichende Schriftgroesse) exakt gleichwertig zur
+    // alten festen Anzahl*lineHeightPx_-Arithmetik. Sonst: ueber alle in der
+    // Zeile tatsaechlich benutzten Fonts (ResolveFont()) TEXTMETRICW
+    // einholen und Ascent/Descent GETRENNT maximieren (nicht nur tmHeight
+    // insgesamt - sonst verschiebt sich die gemeinsame Grundlinie falsch,
+    // wenn ein Font einen groesseren Ascent, ein anderer einen groesseren
+    // Descent hat als die uebrigen). `dc` optional (nullptr = eigenes
+    // GetDC(hwnd_)/ReleaseDC()) - Aufrufer mit bereits vorhandenem DC
+    // (Rendering) vermeiden so ein zusaetzliches GetDC-Paar pro Zeile, ein
+    // mehrzeiliger Scroll-Arithmetik-Durchlauf (CountLinesForward() etc.)
+    // holt sich stattdessen selbst EIN DC fuer den ganzen Durchlauf.
+    void EnsureLineMetricsCached(const DisplayLine& line, HDC dc = nullptr) const;
+    int LineHeightPx(const DisplayLine& line, HDC dc = nullptr) const;
+    int LineBaselineOffsetPx(const DisplayLine& line, HDC dc = nullptr) const;
+
+    // Vorwaerts-/Rueckwaerts-Zeilenzaehlung ueber variable Hoehen - die neue
+    // Grundlage von VisibleLineCount()/MaxTopIndex() (siehe dort). Beide
+    // zaehlen mindestens eine Zeile, auch wenn schon die erste allein
+    // budgetPx sprengt (gleiche Floor-Semantik wie die bisherige
+    // max(1, ...)-Formel).
+    int CountLinesForward(int startIndex, int budgetPx) const;
+    int FindTopIndexForBottom(int budgetPx) const;
+    // Die alte max(1, clientHeightPx_/lineHeightPx_)-Formel - nur noch
+    // Fallback fuer ActiveLines().empty() (z.B. direkt nach Create(), bevor
+    // die erste Zeile geladen ist), wo es nichts zu durchlaufen gibt, aber
+    // UpdateVerticalScrollBar()s Bytes-Schaetzung weiterhin eine grobe
+    // Zeilenzahl braucht.
+    int FlatLineCountEstimate() const;
 
     // Ordinary, incremental vertical scrolling: `newTopIndex` is an index
     // into the CURRENTLY active buffer (followLines_ while auto-scrolling,
