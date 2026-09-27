@@ -1,0 +1,38 @@
+# AVTail Puffer-Verwaltung konsolidieren
+
+## Session Summary — AVTail (D:\dev\AVTail)
+
+**Project:** AVTail — a native Win32 C++ tail/log-viewer (no GUI framework, owner-drawn text control, PCRE2, static CRT). Architecture decisions live in `docs/Decisions.md` (numbered sections, German prose, "Entscheidung/Warum/Verworfene Alternativen" format); future-config candidates are tracked in `docs/ToDo.md`. Both docs were extended significantly this session.
+
+### Work completed, in order (6 commits, all pushed to `origin/master`, now at `2a74b17`)
+
+1. **`a26f99d`** — Fixed `StreamingTextDecoder` (`src/Common/TextDecoder.*`) to drop an unconfirmed leading fragment on `Reset()`/gap-recovery at a non-confirmed offset (mirrors `DecodeWindowedLines()`'s existing `dropFirst`). Root cause of: manual-scroll-up hitting a line with a visibly missing beginning. New `discardLeadingFragment_` state.
+2. **`d02e8a1`** — Major feature: independent manual-navigation buffer + file-size-oriented scrollbar (`docs/Decisions.md` §15). New `ManualWindowPlanner` (`src/Common/ManualWindowPlanner.h/.cpp`, pure-logic, unit-tested) decides which byte window to request via `FileWatchHandler::RequestDisplayWindow()` and when (centered window, 100 KB reload margin, no reload toward an edge already at file start/end). `TextViewControl` reworked to navigate by **file offset** (`DisplayLine{fileOffset, text}`) instead of array index, keeping two independent bounded buffers (`followLines_`, `manualLines_`) selected by `autoScroll_`. Vertical scrollbar rescaled to file byte size (`kScrollRangeMax` fixed-resolution mapping, since `SCROLLINFO` is 32-bit). `main.cpp` wires request/release callbacks and detects async completion by polling `FileViewManager::CurrentDisplayWindow()` (new) on the existing `LineChangeEvent` cadence (no new timer).
+3. **`dfca259`** — Fixed a real, user-reported bug: manual scrolling toward file end stalled at a fixed line with very long lines (10–30K chars). Root cause: `ManualWindowPlanner::OnViewportChanged()` measured the reload margin from the viewport's **top** line only; with long lines a full screen can span more than the margin, so the check missed that the **bottom** of the screen had already run past the loaded window. Fixed by passing both top and bottom offsets; reload now centers on the viewport's middle. Also fixed a related, separately-discovered bug: `TextViewControl` never received initial keyboard focus (only a direct click did) — `main.cpp` now forwards `WM_SETFOCUS` to it. Verified end-to-end via simulated keystrokes + screenshots against `test/m.wideline.txt` (a 519-line, 10-30K-char/line fixture the user provided, later removed by the user — no repo cleanup needed, it was already untracked).
+4. **Discussion turn** — User asked about an even more extreme edge case (100K-char lines exceeding the buffer). Traced the actual failure mode precisely: not a crash, but a finite "walk" toward offset 0 that leaves a permanently blank view once a window yields zero decoded lines. I initially claimed this was paced by the 100ms poll interval; **user correctly caught that this was wrong** — I corrected it: `notify_one()` wakes the background thread immediately, so pacing is actually bounded by disk I/O + cross-thread message dispatch, likely low seconds even for huge files. Corrected both the chat answer and the `docs/ToDo.md` entry I'd already written.
+5. **`2a74b17`** — Implemented the two stability measures the user asked for from that discussion, given explicit production-stability requirements ("AVTail darf auf keinen Fall Speicher akkumulieren" — must never accumulate memory, since it may run unattended):
+   - **Manual mode circuit breaker**: `ManualWindowPlanner::OnWindowServiced()` gained `containedAnyLines`; after `maxConsecutiveEmptyReloads` (default 5) consecutive misses, `IsStalled()` becomes true and further reloads stop until a fresh `BeginAt()`.
+   - **Follow-mode hard memory bound**: `StreamingTextDecoder::Feed()` now bounds `pendingBytes_` via `maxLineBytes` (default 8 MiB, constructor param, threaded through `FileViewManager`), enforced as a genuine loop (not a single check) so the bound holds regardless of input chunking. Oversized unterminated content is force-cut into exact `maxLineBytes`-sized `TextLine`s with a new `isTruncated` flag (`DecodeLineText()` appends `...[gekuerzt]`, distinct from a live leftover's `...`).
+   - **Status/diagnostics plumbing** (per explicit user request): `LineChangeEvent` carries `followLineLengthCapped`/`maxObservedLineBytes` on every event; `TextViewControl` gained an edge-triggered `ManualStallStatusChangedCallback`. Both reach `main.cpp`, currently only as `OutputDebugStringW` diagnostics — **no real status-line UI exists yet**, deliberately deferred (user said "später... zur Anzeige kommen können").
+   - Verified via 12 new smoke tests (105 total, all green) **and** a real end-to-end test: a 30 MB single-line file with no terminator, live-grown to 150 MB while AVTail followed it — process memory flat at 28.75 MB the entire time.
+   - Documented in `docs/Decisions.md` §17 and `docs/ToDo.md`.
+
+### Standing rules now in effect (saved to memory, auto-loaded)
+
+- **Whenever a prompt references a possible future AVTail configuration option**, log it in `docs/ToDo.md` under "Konfigurierbare Parameter (künftig)" proactively, without being asked — this is a standing project convention, not a one-off (memory file: `feedback_config_todo_list.md`).
+
+### Environment/tooling notes for next session
+
+- Build: `cmd /c '"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" && cd /d D:\dev\AVTail && cmake --build build\default'` (via PowerShell tool). x64 Debug preset works cleanly; the x86/Windows-7 preset (`x86-win7`) has a pre-existing toolchain/environment mismatch in this sandbox (unrelated to any of this session's code) — never successfully verified.
+- Smoke tests: `./build/default/bin/AVTailSmokeTests.exe` (via Bash tool).
+- **No native Win32 UI automation tool exists in this environment** — the Browser pane is web-only. Real interactive verification of `AVTail.exe` was done ad hoc via PowerShell (`Start-Process`, P/Invoke `SetForegroundWindow`/`GetWindowRect`, `System.Windows.Forms.SendKeys`, and `System.Drawing` screen-region capture saved to PNG, then viewed with the Read tool) — a workable but manual pattern, reusable if further visual verification is needed.
+- Kill stray `AVTail.exe`/`AVTailSmokeTests.exe` processes before rebuilding (linker fails with LNK1168 if the exe is still running from a prior test).
+- Git: remote `origin` → `https://github.com/aargenveldt/AVTail.git`, branch `master`. User has asked for commits/pushes explicitly each time so far — don't assume standing permission to push without being asked in a given turn. When splitting a diff into multiple commits, use `git add -p` (never `git commit -- <paths>`, which uses the named paths' full working-tree state and silently overrides prior partial staging).
+
+### Open items (not started, tracked in docs)
+
+- Real status-line UI to consume the new diagnostic events (`docs/ToDo.md`).
+- Adaptive window-growth (the "measure 1" alternative not implemented — deliberately skipped since measure 2 alone sufficed).
+- Various long-deferred items predating this session (search/filter, highlighting, tab bar, config layer generally) — see `docs/Decisions.md` §§12–17 "Noch offen" and `docs/ToDo.md` for the full list.
+
+No outstanding uncommitted work — working tree is clean as of the last message. Session ended at user's request ("Ende für heute").
