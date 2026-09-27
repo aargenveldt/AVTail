@@ -1671,3 +1671,100 @@ Testlauf mit `AVTailSmokeTests.exe` (alle Fälle grün) und einer manuellen
   (siehe "Verworfene Alternative" bei Abschnitt 15 zur Zentrierung), aber
   noch nicht mit dem Projektverantwortlichen als *das* gewünschte
   Langzeitverhalten bestätigt.
+
+## 19. Anzeigefehler bei In-Place-Truncate+Rewrite eines verfolgten Files
+
+**Anlass:** Beim manuellen Testen während der Text-Highlighting-Session
+(Abschnitt 18) gemeldeter Anzeigefehler, der mit dem Highlighting-Code
+nichts zu tun hat (`Highlighting.h/.cpp` separat verifiziert): eine bereits
+verfolgte Textdatei wurde mehrfach in Notepad++ um Zeilen ergänzt und
+gespeichert; danach fehlte wiederholt das erste Zeichen einer neu
+hinzugekommenen Zeile, bzw. es erschien eine zusätzliche Leerzeile, die
+alle folgenden Zeilen um eine Position verschob. Notepad++ speichert dabei
+**in-place per Truncate+Rewrite** (`CreateFileW(CREATE_ALWAYS)` +
+`WriteFile` auf denselben Pfad, kompletter Puffer neu geschrieben), nicht
+per Rename-basiertem atomarem Ersetzen – auf Nachfrage vom
+Projektverantwortlichen bestätigt.
+
+**Root Cause:** `FileWatchHandler::HandleSizeChanged()` (Abschnitt 11)
+entscheidet "Truncate oder Wachstum" ausschließlich über
+`newSize <= previousFileSize_` – ein reiner Vergleich der beiden
+Poll-Schnappschussgrößen. Läuft ein Truncate+Rewrite komplett innerhalb
+eines einzigen Poll-Intervalls ab **und** ist die Datei am Ende größer als
+vorher (der Normalfall: die Bearbeitung hat Zeilen hinzugefügt), bleibt der
+zwischenzeitliche Schrumpf vollständig unbeobachtet – der gesamte Vorgang
+wird als gewöhnliches `Appended` gemeldet. `FileViewManager` setzt seinen
+`StreamingTextDecoder` aber nur bei `Loaded`/`Rotated`/`TruncatedInPlace`
+zurück (`OnFileChangeEvent()`), nie bei `Appended`. Ein derart falsch
+klassifiziertes Ereignis lässt den Decoder auf seiner alten
+Offset-Buchführung sitzen, obwohl der Dateiinhalt an genau dieser Stelle
+inzwischen ein anderer ist.
+
+**Wichtige Gegenprobe (per Analyse, nicht nur Vermutung):** Die
+Überlappungs-/Skip-Logik in `StreamingTextDecoder::Feed()` (Abschnitt 12/15,
+`discardLeadingFragment_`) selbst ist für einen **monotonen** Schreibvorgang
+– jede spätere Lese-Momentaufnahme ist ein echtes Präfix-Verlängern der
+vorherigen, unabhängig vom Poll-Timing – nachweislich robust; ein reines
+Anhängen ans Dateiende (auch über Truncate+Rewrite-des-ganzen-Puffers mit
+unverändertem Präfix) heilt sich unabhängig vom Zeitpunkt, zu dem der
+Poll-Thread zuschlägt, korrekt selbst. Die eigentliche Lücke ist die
+**Klassifikation** in `FileWatchHandler`, nicht die Offset-Arithmetik im
+Decoder – erst wenn eine *bereits bestätigte* Zeile sich nachträglich
+ändert (z.B. weil eine frühere Zeile mit editiert wurde, während
+`FileWatchHandler` den zwischenzeitlichen Schrumpf verpasst hat), bleibt
+der veraltete Inhalt für immer stehen: der Decoder hält ihn für
+abgeschlossen und liest an dieser Stelle nie wieder nach.
+
+**Reproduziert:** `RunTruncateRewriteRaceSmokeTest`
+(`src/Common/SmokeTests.cpp`) treibt `FileViewManager` über einen echten
+Poll-Thread (5ms Intervall) und echte Datei-I/O; 60 Speicherzyklen, jeder in
+zwei `WriteFile`-Aufrufe mit kurzem `Sleep` dazwischen aufgeteilt (Split-
+Punkt pro Zyklus versetzt, um den Poll bei unterschiedlicher Phase
+"mid-rewrite" zu erwischen), ein Teil der Zyklen ändert dabei auch eine
+bereits vorhandene frühere Zeile, nicht nur Anhängen ans Ende. Vor dem Fix
+verlässlich reproduzierbar (u.a. eine längst überholte, mehrere Zyklen
+alte Zeile blieb dauerhaft in der Anzeige stehen, obwohl die Datei
+zwischenzeitlich mehrfach neu geschrieben wurde) – exakt die Symptomklasse
+"veraltete/verschobene Zeile" aus der Bug-Meldung.
+
+**Fix:** `FileWatchHandler::PreviousFollowWindowStillMatches()` – bevor ein
+beobachteter Größenanstieg als gewöhnliches Wachstum durchgereicht wird,
+liest die Methode exakt den Byte-Bereich des zuletzt veröffentlichten
+Follow-Fensters (`FollowSnapshot()`) frisch aus der Datei und vergleicht ihn
+mit dem zuletzt bekannten Inhalt. Bei einem echten Anhängen stimmt das immer
+überein (ein Schreiber fügt nur Bytes *nach* dem bisher Bekannten hinzu);
+weicht es ab (oder lässt sich der Bereich nicht mehr vollständig
+zurücklesen), wird der Vorgang wie ein beobachteter Schrumpf behandelt –
+`FireTruncatedInPlace()` (aus dem bisherigen Schrumpf-Zweig
+herausgezogen, jetzt von beiden Aufrufstellen genutzt) feuert ein
+`TruncatedInPlace`-Event, das `FileViewManager` korrekt zu einem vollen
+Decoder-Reset veranlasst. `FileChangeKind::TruncatedInPlace`s
+Kommentar wurde entsprechend erweitert (nicht mehr nur "Datei ist
+geschrumpft", sondern allgemeiner "Inhalt an bekannten Offsets stimmt nicht
+mehr"). Kosten: ein zusätzlicher Re-Read von bis zu `followWindowSize_`
+Bytes, aber nur bei einem tatsächlichen Wachstums-Ereignis, nicht auf dem
+100ms-Heartbeat-Pfad.
+
+**Verifiziert:** `RunTruncateRewriteRaceSmokeTest` läuft nach dem Fix über
+mehrere Wiederholungen hinweg zuverlässig grün (10+ Läufe ohne einen
+einzigen Fehlschlag), während er vor dem Fix bei jedem Lauf fehlschlug.
+Vollständige Suite (`AVTailSmokeTests.exe`) grün auf x64 (`build/default`)
+und x86-win7 (`build/x86-win7`), je mehrfach wiederholt.
+
+**Noch offen:**
+- Die zweite, ursprünglich vermutete Ursache (rename-basiertes atomares
+  Ersetzen, das in einem isolierten Testaufbau mit `MoveFileExW` ->
+  `ERROR_ACCESS_DENIED` scheiterte) ist für dieses Symptom nicht relevant,
+  da Notepad++ nachweislich nicht so speichert – aber ungeklärt bleibt, ob
+  dieses `ACCESS_DENIED` ein Artefakt des minimalen Testaufbaus war oder
+  ein echtes AVTail-Verhalten, das bei einem anderen Editor (der tatsächlich
+  Rename-basiert speichert) zuschlagen würde. Nicht weiter verfolgt, solange
+  kein realer Editor mit diesem Speichermuster bekannt ist.
+- `FileViewManager::OnFileChangeEvent()`s separater `RedetectEncodingOnRotation()`-
+  Probe-Read (Abschnitt 12) liest die Datei bei `TruncatedInPlace`/`Rotated`
+  ein zweites Mal, unabhängig vom bereits von `FileWatchHandler` gelesenen
+  `followSnapshot` – bei einem noch laufenden Schreibvorgang können beide
+  Reads unterschiedliche Momentaufnahmen sehen. Für das hier untersuchte
+  Symptom nicht ursächlich (kein BOM/keine Kodierungsumschaltung im
+  Testfall), aber als separate, noch nicht bewertete Verbesserungsmöglichkeit
+  notiert.

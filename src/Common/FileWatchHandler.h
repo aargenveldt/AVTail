@@ -26,6 +26,12 @@ enum class FileChangeKind {
                         // schedule, the thread is known to be alive.
     Appended,          // file grew (same identity). See FileChangeEvent::rapidGrowth.
     TruncatedInPlace,  // file shrank (same identity) - some loggers do that instead of rotating.
+                        // Also fired for a same-identity size change that only ever looked like
+                        // growth to Refresh() but whose previously-published content no longer
+                        // matches (see FileWatchHandler::PreviousFollowWindowStillMatches()) - a
+                        // truncate-then-rewrite that completed within one poll interval and ended
+                        // up net larger than before looks exactly like an ordinary append unless
+                        // this is checked for.
     Rotated,           // the path now points at a different file.
     Deleted,           // the file appears to be gone (debounced across several poll cycles).
     Overload,          // a rapid-growth catch-up (see rapidGrowth below) could not finish within
@@ -162,6 +168,8 @@ private:
     void RunOneIteration();
     void PollFollowBuffer(Deadline deadline);
     void HandleSizeChanged(Deadline deadline);
+    bool PreviousFollowWindowStillMatches();
+    void FireTruncatedInPlace(std::int64_t newSize);
     void CatchUpGrowth(Deadline deadline);
     void HandleRotated();
     void HandleProbeError();

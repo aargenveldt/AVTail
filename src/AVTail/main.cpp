@@ -335,12 +335,14 @@ void CheckTextDecoderSmokeTest() {
     std::vector<std::wstring> log;
     const bool textDecoderOk = avtail::RunTextDecoderSmokeTest(log);
     const bool fileViewManagerOk = avtail::RunFileViewManagerSmokeTest(log);
+    const bool truncateRewriteRaceOk = avtail::RunTruncateRewriteRaceSmokeTest(log);
 
     for (const std::wstring& line : log) {
         OutputDebugStringW((line + L"\n").c_str());
     }
-    OutputDebugStringW(textDecoderOk && fileViewManagerOk ? L"AVTail: TextDecoder/FileViewManager smoke test OK\n"
-                                                            : L"AVTail: TextDecoder/FileViewManager smoke test FAILED\n");
+    OutputDebugStringW(textDecoderOk && fileViewManagerOk && truncateRewriteRaceOk
+                           ? L"AVTail: TextDecoder/FileViewManager smoke test OK\n"
+                           : L"AVTail: TextDecoder/FileViewManager smoke test FAILED\n");
 }
 
 // Smoke test for ManualWindowPlanner (docs/Decisions.md #15) - the pure-
