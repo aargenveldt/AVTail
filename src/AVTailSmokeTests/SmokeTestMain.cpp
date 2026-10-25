@@ -1,8 +1,8 @@
-// Console runner for the FileWindow/LongPath/Logging smoke tests - lets both
-// this session and later `ctest` runs check the result by exit code instead
-// of needing a debugger attached to read AVTail.exe's OutputDebugStringW log
-// (see main.cpp's CheckFileWindowSmokeTest()/CheckLoggingSmokeTest(), which
-// run the same checks for manual/interactive use).
+// Console runner for all smoke tests of the shared logic layer (src/Common)
+// - the only place they run: `ctest` and manual runs check the result by
+// exit code. (Until GUI phase 1, AVTail.exe additionally ran a subset at
+// every start, which delayed the main window by ~3 s - removed, see
+// docs/Decisions.md #24.)
 #include <cstdio>
 #include <string>
 #include <vector>

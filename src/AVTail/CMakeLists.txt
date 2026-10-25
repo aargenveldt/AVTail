@@ -53,6 +53,6 @@ if(AVTAIL_MIN_WINDOWS_VERSION STREQUAL "0x0601")
 endif()
 
 # PCRE2::16BIT comes in transitively via AVTailCommon (PUBLIC link there,
-# see src/Common/CMakeLists.txt) - main.cpp's own PCRE2 linkage smoke test
-# needs the same target, hence PUBLIC there rather than PRIVATE.
+# see src/Common/CMakeLists.txt) - AboutDialog.cpp includes pcre2.h itself
+# (version macros), hence PUBLIC there rather than PRIVATE.
 target_link_libraries(AVTail PRIVATE AVTailCommon comctl32)

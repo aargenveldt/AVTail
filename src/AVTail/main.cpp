@@ -3,17 +3,12 @@
 #include <objbase.h>
 #include <shellapi.h>
 
-#define PCRE2_CODE_UNIT_WIDTH 16
-#include <pcre2.h>
-
-#include <cwchar>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "Highlighting.h"
 #include "MainWindow.h"
-#include "SmokeTests.h"
 
 namespace {
 
@@ -146,129 +141,10 @@ void EnablePerMonitorV2DpiAwareness() {
     }
 }
 
-// Smoke test: prove PCRE2::16BIT is correctly linked before any real feature
-// work. 16-bit, not 8-bit (docs/Decisions.md #2) - Highlighting.cpp matches
-// directly on already UTF-16-decoded line text, not on raw UTF-8 bytes.
-void CheckPcre2Linkage() {
-    int errorCode = 0;
-    PCRE2_SIZE errorOffset = 0;
-    pcre2_code* re = pcre2_compile(
-        reinterpret_cast<PCRE2_SPTR>(L"(?<=foo)bar"), PCRE2_ZERO_TERMINATED,
-        PCRE2_UTF, &errorCode, &errorOffset, nullptr);
-
-    const wchar_t* result = re ? L"AVTail: PCRE2 (16BIT) smoke test OK\n"
-                               : L"AVTail: PCRE2 (16BIT) smoke test FAILED\n";
-    OutputDebugStringW(result);
-
-    if (re) {
-        pcre2_code_free(re);
-    }
-}
-
-// Smoke test: prove the sliding-window memory-mapped file access
-// (docs/Decisions.md #6) and its long-path helper (docs/Decisions.md #8)
-// behave correctly, including the >4GiB-offset case. Only logs - never
-// blocks or fails startup, same as CheckPcre2Linkage() above.
-void CheckFileWindowSmokeTest() {
-    std::vector<std::wstring> log;
-    const bool longPathOk = avtail::RunLongPathSmokeTest(log);
-    const bool fileWindowOk = avtail::RunFileWindowSmokeTest(log);
-    const bool fileWindowRefreshOk = avtail::RunFileWindowRefreshSmokeTest(log);
-
-    for (const std::wstring& line : log) {
-        OutputDebugStringW((line + L"\n").c_str());
-    }
-    OutputDebugStringW(longPathOk && fileWindowOk && fileWindowRefreshOk
-                            ? L"AVTail: FileWindow smoke test OK\n"
-                            : L"AVTail: FileWindow smoke test FAILED\n");
-}
-
-// Smoke test for the background file-watch handler (docs/Decisions.md).
-// Only logs - the handler is not activated here; that is left to whatever
-// future code actually needs to watch a file (GUI/Manager layer).
-void CheckFileWatchHandlerSmokeTest() {
-    std::vector<std::wstring> log;
-    const bool fileWatchHandlerOk = avtail::RunFileWatchHandlerSmokeTest(log);
-
-    for (const std::wstring& line : log) {
-        OutputDebugStringW((line + L"\n").c_str());
-    }
-    OutputDebugStringW(fileWatchHandlerOk ? L"AVTail: FileWatchHandler smoke test OK\n"
-                                           : L"AVTail: FileWatchHandler smoke test FAILED\n");
-}
-
-// Smoke test for the text-decoding/line-management layer above
-// FileWatchHandler (docs/Decisions.md #12). Only logs - like
-// FileWatchHandler itself, nothing in the real application activates
-// FileViewManager yet; that is left to the GUI/Management layer that will
-// actually consume it.
-void CheckTextDecoderSmokeTest() {
-    std::vector<std::wstring> log;
-    const bool textDecoderOk = avtail::RunTextDecoderSmokeTest(log);
-    const bool fileViewManagerOk = avtail::RunFileViewManagerSmokeTest(log);
-    const bool truncateRewriteRaceOk = avtail::RunTruncateRewriteRaceSmokeTest(log);
-
-    for (const std::wstring& line : log) {
-        OutputDebugStringW((line + L"\n").c_str());
-    }
-    OutputDebugStringW(textDecoderOk && fileViewManagerOk && truncateRewriteRaceOk
-                           ? L"AVTail: TextDecoder/FileViewManager smoke test OK\n"
-                           : L"AVTail: TextDecoder/FileViewManager smoke test FAILED\n");
-}
-
-// Smoke test for ManualWindowPlanner (docs/Decisions.md #15) - the pure-
-// logic half of TextViewControl's manual/display-window reload policy. Only
-// logs, same as every other check here.
-void CheckManualWindowPlannerSmokeTest() {
-    std::vector<std::wstring> log;
-    const bool manualWindowPlannerOk = avtail::RunManualWindowPlannerSmokeTest(log);
-
-    for (const std::wstring& line : log) {
-        OutputDebugStringW((line + L"\n").c_str());
-    }
-    OutputDebugStringW(manualWindowPlannerOk ? L"AVTail: ManualWindowPlanner smoke test OK\n"
-                                              : L"AVTail: ManualWindowPlanner smoke test FAILED\n");
-}
-
-// Smoke test for the Text-Highlighting engine (docs/Decisions.md - neuer
-// Abschnitt, [10] AVTail - Text Highlighting.md). Only logs, same pattern as
-// every other check here.
-void CheckHighlightingSmokeTest() {
-    std::vector<std::wstring> log;
-    const bool highlightingOk = avtail::RunHighlightingSmokeTest(log);
-
-    for (const std::wstring& line : log) {
-        OutputDebugStringW((line + L"\n").c_str());
-    }
-    OutputDebugStringW(highlightingOk ? L"AVTail: Highlighting smoke test OK\n"
-                                       : L"AVTail: Highlighting smoke test FAILED\n");
-}
-
-// Smoke test for the diagnostic-logging module (docs/Decisions.md). Only
-// logs - the module itself is not activated here; that is left to the
-// later config/CLI-driven activation step.
-void CheckLoggingSmokeTest() {
-    std::vector<std::wstring> log;
-    const bool loggingOk = avtail::RunLoggingSmokeTest(log);
-
-    for (const std::wstring& line : log) {
-        OutputDebugStringW((line + L"\n").c_str());
-    }
-    OutputDebugStringW(loggingOk ? L"AVTail: Logging smoke test OK\n"
-                                  : L"AVTail: Logging smoke test FAILED\n");
-}
-
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     EnablePerMonitorV2DpiAwareness();
-    CheckPcre2Linkage();
-    CheckFileWindowSmokeTest();
-    CheckFileWatchHandlerSmokeTest();
-    CheckTextDecoderSmokeTest();
-    CheckManualWindowPlannerSmokeTest();
-    CheckHighlightingSmokeTest();
-    CheckLoggingSmokeTest();
 
     // Fuer den Oeffnen-Dialog (IFileOpenDialog, OpenFileDialog.cpp) - ein
     // Shell-Dialog verlangt ein Single-Threaded Apartment.
