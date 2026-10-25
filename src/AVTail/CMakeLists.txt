@@ -1,5 +1,7 @@
 add_executable(AVTail WIN32
     main.cpp
+    TextViewBase.h
+    TextViewBase.cpp
     TextViewControl.h
     TextViewControl.cpp
     resources/AVTail.rc
