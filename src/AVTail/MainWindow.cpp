@@ -6,7 +6,9 @@
 #include <vector>
 
 #include "DisplayText.h"
+#include "LongPath.h"
 #include "OpenFileDialog.h"
+#include "RecentFilesRegistry.h"
 #include "Strings.h"
 #include "resource.h"
 
@@ -20,6 +22,15 @@ constexpr int kTabControlId = 100;
 // [12] "Open...": ob "Follow Tail" im Oeffnen-Dialog vorausgewaehlt ist.
 // Konfigurationskandidat (docs/ToDo.md).
 constexpr bool kDefaultFollowTail = true;
+
+// [12] "Open Recent Files": Anzahl gemerkter Dateien (n) und Laenge, ab der
+// ein Pfad im Menue gekuerzt wird (x). Konfigurationskandidaten
+// (docs/ToDo.md).
+constexpr std::size_t kRecentFilesCapacity = 15;
+constexpr int kRecentPathMaxChars = 50;
+// Die ersten zehn Eintraege sind mit 0..9 nummeriert und darueber direkt
+// anwaehlbar ([12]).
+constexpr std::size_t kRecentNumberedEntries = 10;
 
 // Die Schrift, die Windows selbst fuer Dialoge/Meldungen verwendet
 // (Segoe UI unter Windows 7+) - DEFAULT_GUI_FONT waere das veraltete MS
@@ -50,16 +61,42 @@ std::wstring FullPath(const std::wstring& path) {
     return full;
 }
 
-// Windows-Pfade sind nicht nach Gross-/Kleinschreibung unterschieden.
-bool SamePath(const std::wstring& a, const std::wstring& b) {
-    return CompareStringOrdinal(a.c_str(), static_cast<int>(a.size()), b.c_str(), static_cast<int>(b.size()),
-                                TRUE) == CSTR_EQUAL;
+// Ob ein Recent-Eintrag angezeigt wird ([12]: "Es werden nur Dateien
+// angezeigt, die noch existieren"). Netzwerkpfade (UNC und verbundene
+// Netzlaufwerke) werden NICHT geprueft und immer angezeigt ([12]-Rueckfrage
+// 7): eine nicht erreichbare Freigabe kann GetFileAttributesW sekundenlang
+// blockieren - hier im UI-Thread, beim Aufklappen des Menues.
+bool IsRecentFileAvailable(const std::wstring& path) {
+    if (path.size() >= 2 && path[0] == L'\\' && path[1] == L'\\') {
+        return true;
+    }
+    if (path.size() >= 3 && path[1] == L':') {
+        const wchar_t root[] = {path[0], L':', L'\\', L'\0'};
+        if (GetDriveTypeW(root) == DRIVE_REMOTE) {
+            return true;
+        }
+    }
+    const DWORD attributes = GetFileAttributesW(ToExtendedLengthPath(path).c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+// '&' leitet in Menuetexten ein Kuerzel ein - als Zeichen verdoppeln.
+std::wstring EscapeMenuText(const std::wstring& text) {
+    std::wstring escaped;
+    escaped.reserve(text.size());
+    for (wchar_t c : text) {
+        if (c == L'&') {
+            escaped += L'&';
+        }
+        escaped += c;
+    }
+    return escaped;
 }
 
 }  // namespace
 
 MainWindow::MainWindow(std::shared_ptr<CompiledHighlightRules> highlightRules)
-    : highlightRules_(std::move(highlightRules)) {}
+    : recentFiles_(kRecentFilesCapacity), highlightRules_(std::move(highlightRules)) {}
 
 MainWindow::~MainWindow() {
     // Normalfall: alles schon in WM_DESTROY abgebaut.
@@ -141,6 +178,7 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail) {
     // Der erste Reiter aendert die Hoehe der Reiterzeile von 0 auf normal.
     LayoutChildren();
     ActivateTab(index);
+    AddToRecentFiles(path);
     return true;
 }
 
@@ -328,12 +366,26 @@ void MainWindow::OnCommand(int id) {
             }
             break;
         default:
+            if (id >= ID_FILE_RECENT_FIRST && id <= ID_FILE_RECENT_LAST) {
+                const std::size_t index = static_cast<std::size_t>(id - ID_FILE_RECENT_FIRST);
+                if (index < recentShown_.size()) {
+                    // Kopie: OpenFile() aendert recentFiles_, und ein neues
+                    // Aufklappen des Menues baut recentShown_ neu auf.
+                    const std::wstring path = recentShown_[index];
+                    OpenFile(path, kDefaultFollowTail);
+                }
+            }
             break;
     }
 }
 
-// Graut Menuepunkte aus, die gerade nichts bewirken wuerden.
+// Graut Menuepunkte aus, die gerade nichts bewirken wuerden, und baut das
+// Untermenue "Open Recent Files" neu auf.
 void MainWindow::OnInitMenuPopup(HMENU menu) {
+    const HMENU fileMenu = GetSubMenu(GetMenu(hwnd_), 0);
+    if (menu == fileMenu) {
+        RebuildRecentFilesMenu(fileMenu);
+    }
     const int count = static_cast<int>(tabs_.size());
     auto enable = [menu](UINT id, bool enabled) {
         EnableMenuItem(menu, id, MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
@@ -343,6 +395,53 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
     enable(ID_FILE_CLOSE_RIGHT, activeIndex_ >= 0 && activeIndex_ < count - 1);
     enable(ID_FILE_CLOSE_LEFT, activeIndex_ > 0);
     enable(ID_FILE_CLOSE_ALL, count > 0);
+}
+
+// [12] "Open Recent Files": zuletzt geoeffnete Datei zuerst, nur noch
+// existierende Dateien, in einem Tab offene mit Haken, die ersten zehn mit
+// 0..9 als Kuerzel, lange Pfade gekuerzt. Ohne anzuzeigende Eintraege wird
+// der Menuepunkt selbst ausgegraut.
+//
+// Laeuft beim Aufklappen des File-Menues (nicht erst des Untermenues), weil
+// nur dann noch entschieden werden kann, ob "Open Recent Files" ausgegraut
+// sein muss.
+void MainWindow::RebuildRecentFilesMenu(HMENU fileMenu) {
+    // Frisch aus der Registry: eine parallel laufende AVTail-Instanz kann
+    // die Liste inzwischen ergaenzt haben.
+    recentFiles_.Assign(LoadRecentFiles());
+    recentShown_.clear();
+    for (const std::wstring& path : recentFiles_.Items()) {
+        if (IsRecentFileAvailable(path)) {
+            recentShown_.push_back(path);
+        }
+    }
+
+    constexpr int kRecentMenuPosition = 1;  // siehe IDR_MAINMENU in AVTail.rc.
+    const HMENU recentMenu = GetSubMenu(fileMenu, kRecentMenuPosition);
+    while (GetMenuItemCount(recentMenu) > 0) {
+        DeleteMenu(recentMenu, 0, MF_BYPOSITION);
+    }
+    for (std::size_t i = 0; i < recentShown_.size(); ++i) {
+        // "&0  C:\...\app.log" - die Ziffer als Kuerzel (auch ueber den
+        // Ziffernblock, da der dieselben Zeichen liefert); ab dem elften
+        // Eintrag ohne Nummer, aber buendig eingerueckt.
+        std::wstring text = i < kRecentNumberedEntries ? L"&" + std::to_wstring(i) + L"  " : L"     ";
+        text += EscapeMenuText(AbbreviatePath(recentShown_[i], kRecentPathMaxChars));
+        const UINT flags = MF_STRING | (FindTab(recentShown_[i]) >= 0 ? MF_CHECKED : MF_UNCHECKED);
+        AppendMenuW(recentMenu, flags, ID_FILE_RECENT_FIRST + i, text.c_str());
+    }
+    if (recentShown_.empty()) {
+        // Ein Popup darf nicht leer sein - Platzhalter wie in AVTail.rc.
+        AppendMenuW(recentMenu, MF_STRING | MF_GRAYED, ID_FILE_RECENT_NONE, LoadStr(IDS_RECENT_EMPTY).c_str());
+    }
+    EnableMenuItem(fileMenu, kRecentMenuPosition,
+                   MF_BYPOSITION | (recentShown_.empty() ? MF_GRAYED : MF_ENABLED));
+}
+
+void MainWindow::AddToRecentFiles(const std::wstring& path) {
+    recentFiles_.Assign(LoadRecentFiles());
+    recentFiles_.Add(path);
+    SaveRecentFiles(recentFiles_.Items());
 }
 
 void MainWindow::ShowOpenDialog() {

@@ -8,6 +8,8 @@ add_executable(AVTail WIN32
     Strings.cpp
     OpenFileDialog.h
     OpenFileDialog.cpp
+    RecentFilesRegistry.h
+    RecentFilesRegistry.cpp
     TextViewBase.h
     TextViewBase.cpp
     TextViewControl.h

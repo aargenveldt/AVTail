@@ -8,6 +8,7 @@
 
 #include "FileTab.h"
 #include "Highlighting.h"
+#include "RecentFileList.h"
 
 namespace avtail {
 
@@ -62,6 +63,8 @@ private:
     void OnCommand(int id);
     void OnInitMenuPopup(HMENU menu);
     void ShowOpenDialog();
+    void RebuildRecentFilesMenu(HMENU fileMenu);
+    void AddToRecentFiles(const std::wstring& path);
 
     void ActivateTab(int index);
     void CloseTab(int index);
@@ -82,6 +85,13 @@ private:
 
     std::vector<std::unique_ptr<FileTab>> tabs_;
     int activeIndex_ = -1;
+
+    // "Open Recent Files": die gespeicherte Liste und - beim letzten
+    // Aufklappen des File-Menues ermittelt - die davon angezeigten (noch
+    // existierenden) Eintraege; ID_FILE_RECENT_FIRST + i waehlt
+    // recentShown_[i].
+    RecentFileList recentFiles_;
+    std::vector<std::wstring> recentShown_;
 
     // Text-Highlighting ([10]): von allen Tabs gemeinsam genutzt (nur auf
     // dem UI-Thread, siehe FileTab::Open()). Eigene Regelsaetze je Datei

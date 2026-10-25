@@ -22,4 +22,25 @@ std::wstring FormatFileSize(std::int64_t bytes);
 // der ganze String, wenn er keinen Trenner enthaelt.
 std::wstring FileNameOf(const std::wstring& path);
 
+// Tab-Reiter ([12] "Anzeige in Tabs"): ein Dateiname laenger als
+// `maxChars` (mindestens 20 - kleinere Werte werden auf 20 angehoben) wird
+// auf genau `maxChars` Zeichen gekuerzt: Anfang des Namens + "..." + die
+// letzten 10 Zeichen vor der Extension + Extension, z.B. bei 30:
+// "averyveryl...0251025_01.log". Ist die Extension so lang, dass dafuer kein
+// Platz bleibt, wird einfach hinten abgeschnitten ("...").
+std::wstring AbbreviateFileName(const std::wstring& name, int maxChars);
+
+// "Open Recent Files" ([12]): ein Pfad laenger als `maxChars` wird in der
+// Mitte gekuerzt. Erhalten bleiben
+// - der Anfang: die Laufwerksangabe ("C:\") bzw. bei anderen Pfaden (UNC
+//   "\\host\...") die ersten fuenf Zeichen,
+// - der Dateiname vollstaendig, sofern das in `maxChars` passt - sonst als
+//   "erste 10 Zeichen...10 Zeichen vor der Extension.ext" (dann taucht
+//   "..." ggf. zweimal auf),
+// - vom Verzeichnisanteil so viele ganze Verzeichnisse von hinten, wie noch
+//   Platz ist ("C:\...\logs\app.log").
+// Das Ergebnis kann laenger als `maxChars` bleiben, wenn schon Anfang +
+// gekuerzter Dateiname nicht hineinpassen.
+std::wstring AbbreviatePath(const std::wstring& path, int maxChars);
+
 }  // namespace avtail

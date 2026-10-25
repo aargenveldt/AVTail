@@ -65,6 +65,7 @@ BEGIN
     IDS_FILTER_ALL_FILES "All files"
     IDS_OPEN_FOLLOW_TAIL "Follow Tail"
     IDS_ALREADY_OPEN "%ls is already open in a tab.\n\nOpen a second view of this file?\n(No switches to the open tab.)"
+    IDS_RECENT_EMPTY "(empty)"
 END
 
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled
