@@ -7,15 +7,24 @@ add_executable(AVTail WIN32
     FilterResultView.cpp
     TextViewControl.cpp
     resources/AVTail.rc
+    resources/resource.h
+)
+
+# AVTailVersion.h is generated from the project() version (root
+# CMakeLists.txt) - shared by the C++ code and AVTail.rc's VERSIONINFO.
+configure_file(resources/AVTailVersion.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/AVTailVersion.h" @ONLY)
+target_include_directories(AVTail PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}/generated"
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources"
 )
 
 # rc.exe doesn't report the files an .rc includes (RT_MANIFEST etc.) the way
 # cl.exe reports #includes, so Ninja/Make can't discover on its own that
-# AVTail.rc depends on app.manifest - without this, editing only the manifest
-# silently leaves a stale embedded copy until something else forces a
-# from-scratch rebuild.
+# AVTail.rc depends on app.manifest, the icon and the headers - without this,
+# editing only one of them silently leaves a stale embedded copy until
+# something else forces a from-scratch rebuild.
 set_source_files_properties(resources/AVTail.rc PROPERTIES
-    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest"
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest;${CMAKE_CURRENT_SOURCE_DIR}/resources/AVTail.ico;${CMAKE_CURRENT_SOURCE_DIR}/resources/resource.h;${CMAKE_CURRENT_BINARY_DIR}/generated/AVTailVersion.h"
 )
 
 # The manifest is embedded via resources/AVTail.rc instead of letting the

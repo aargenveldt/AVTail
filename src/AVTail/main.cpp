@@ -21,6 +21,7 @@
 #include "LineFilterEngine.h"
 #include "SmokeTests.h"
 #include "TextViewControl.h"
+#include "resource.h"
 
 namespace {
 
@@ -809,6 +810,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     wc.hInstance = hInstance;
     wc.lpszClassName = kWindowClassName;
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    // Explicit sizes instead of LoadIcon(): LoadIcon() always picks the
+    // SM_CXICON frame and lets Windows downscale it for the title bar, which
+    // looks blurry next to the dedicated small frame in AVTail.ico.
+    wc.hIcon = static_cast<HICON>(LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
+                                             GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
+    wc.hIconSm = static_cast<HICON>(LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
+                                               GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
     RegisterClassExW(&wc);
 
