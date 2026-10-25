@@ -108,6 +108,11 @@ public:
     // komplett neu - zurueck ans Ende, Folgen an.
     void OnResultsChanged(bool listReset);
 
+    // Liest den Text aller geladenen Treffer neu aus der Datei (nichts wird
+    // wiederverwendet) - nach einem Kodierungswechsel ([12] GUI, Phase 4).
+    // Die sichtbare Position bzw. das Folgen bleibt.
+    void ReloadTexts();
+
     bool IsFollowing() const { return following_; }
 
 protected:

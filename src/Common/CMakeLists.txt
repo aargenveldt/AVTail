@@ -34,6 +34,8 @@ add_library(AVTailCommon STATIC
     RecentFileList.cpp
     ActivityMeter.h
     ActivityMeter.cpp
+    EncodingChoice.h
+    EncodingChoice.cpp
     GuiSmokeTests.cpp
 )
 

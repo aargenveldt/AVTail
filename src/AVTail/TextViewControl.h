@@ -173,6 +173,22 @@ public:
     // otherwise this leaves auto-scroll exactly like scrolling up would.
     void ShowFileStart() { JumpToStart(); }
 
+    // Toolbar checkbox "Follow Tail" ([12] GUI, Phase 4): fired whenever
+    // IsAutoScroll() changes - edge-triggered, by any means (scrolling,
+    // Ctrl+End, SetAutoScroll(), a fresh Loaded file...). Synchronous, on the
+    // UI thread.
+    using AutoScrollChangedCallback = std::function<void(bool autoScroll)>;
+    void SetAutoScrollChangedCallback(AutoScrollChangedCallback callback) {
+        autoScrollChangedCallback_ = std::move(callback);
+    }
+
+    // File offset of the topmost visible line, and a jump to an arbitrary
+    // offset (the same jump the scrollbar thumb performs) - used to keep the
+    // position across an encoding change, which re-delivers the file as a
+    // fresh Loaded event (FileViewManager::SetEncodingOverride()).
+    std::int64_t TopFileOffset() const { return OffsetAtClampedIndex(ActiveLines(), topLineIndex_); }
+    void ShowFileOffset(std::int64_t offset) { JumpToOffset(offset); }
+
 protected:
     // TextViewBase hooks - see there.
     const std::vector<DisplayLine>& ActiveLines() const override { return autoScroll_ ? followLines_ : manualLines_; }
@@ -218,6 +234,9 @@ private:
     // ResumeFollowing(), the only two places the planner's stalled state
     // can possibly change.
     void ReportManualStallStatusIfChanged();
+    // Fires autoScrollChangedCallback_ if autoScroll_ differs from what was
+    // last reported - called right after every assignment to autoScroll_.
+    void ReportAutoScrollIfChanged();
 
     // Whether the currently active buffer's loaded bounds happen to reach
     // the file's real, current end - i.e. whether scrolling past
@@ -263,6 +282,8 @@ private:
     // delivered to manualStallStatusChangedCallback_, so it only fires on
     // an actual change.
     bool lastReportedManualStall_ = false;
+    AutoScrollChangedCallback autoScrollChangedCallback_;
+    bool lastReportedAutoScroll_ = true;
 
     // Set by JumpToOffset() for the duration of an outstanding manual-window
     // request that was triggered by a JUMP (as opposed to incremental

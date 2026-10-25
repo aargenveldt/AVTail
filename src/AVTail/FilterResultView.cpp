@@ -201,6 +201,24 @@ void FilterResultView::LoadEndWindow() {
 // Aenderungen der Liste
 // ---------------------------------------------------------------------------
 
+void FilterResultView::ReloadTexts() {
+    if (!source_) {
+        return;
+    }
+    const std::size_t previousRow = CurrentTopRow();
+    // Ohne die bisher geladenen Treffer findet LoadHits() nichts zum
+    // Wiederverwenden und liest alles neu (mit der dann gueltigen Kodierung).
+    windowHits_.clear();
+    if (following_) {
+        LoadEndWindow();
+        ApplyTop(MaxTopIndex(), previousRow);
+        return;
+    }
+    LoadAroundRow(previousRow);
+    const std::size_t windowFirstRow = WindowFirstRow();
+    ApplyTop(static_cast<int>(previousRow > windowFirstRow ? previousRow - windowFirstRow : 0), previousRow);
+}
+
 void FilterResultView::OnResultsChanged(bool listReset) {
     if (!source_) {
         return;
