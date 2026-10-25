@@ -258,3 +258,86 @@ Der mittlere bringt das aktive Tab wieder in die Anzeige, wenn der aktuell nicht
 
 Der linke Dreiecksbutton wir ausgegraut, wenn keine nach links aus dem sichtbaren Bereich herausgerollten Tabreiter vorhanden sind. Analog dazu der rechte Dreiecksbutton, wenn rechts keine nach rechts aus dem sichtbaren Bereich herausgerollten Tabreiter vorhanden sind.
 
+## Phase 4 - Symbol-/Toolleiste
+
+Unterhalb des Hauptmenüs und oberhalb der Tab Reiter wird eine Symbol-/Toolleiste dargestellt.
+
+Folgende Funktionen (von links nach rechts):
+
+* Button "Open" (mit linksbündigem Symbol/Icon)
+
+  Zeigt den Öffnen Dialog (wie File|Open).
+
+* Button "Close" (mit linksbündigem Symbol/Icon)
+
+  Schließt den aktiven Tab (wie File|Close)
+
+* Trennelement
+
+* Checkbox "Follow Tail"
+
+  Schaltet manuell zwischen dem Folgemodus (Tail) und statischer Anzeige um.
+
+* Toggle Button "Filter"
+
+  Blendet die Filteranzeige unten ein/aus
+
+* Button "Highlighting" (mit linksbündigem Symbol/Icon)
+
+  Ruft den Dialog für die Defintion des Highlightings auf.
+
+  Der Dialog selber wird in einer späteren Phase definiert. - Deshalb zunächst eine modale Messagebox als Info anzeigen.
+
+* Trennelement
+
+* Combobox zur Auswahl des Encodings
+
+  Die Combobox enthält die folgenden Einträge:
+
+  * Auto = das Encoding, das beim Öffnen der Datei ermittelt wurde
+  * Default = das Encoding, das der Benutzer in der Konfiguration als Standard ausgewählt hat (es sei denn, der Benutzer hat Auto gewählt, dann entfällt dieser Eintrag)
+  * ASCII = 7-Bit ASCII Encoding
+  * ANSI = Aktuelle Codepage des Betriebssystems
+  * UTF8
+  * Unicode = UTF16 LittleEndian
+  * Unicode BigEndian
+
+  In der Textbox kann zudem die Nummer einer Codepage direkt angegeben werden.
+
+* Combobox zur Schriftauswahl
+
+  Angeboten werden alle verfügbaren Schriften im System. In der Liste der Combobox erscheint an oberster Position immer die gewählte Standardschrift (sie wird entweder beim Start automatisch gewählt - siehe Dokumentation bzgl. des Ablaufs - oder vom Benutzer in der Konfiguration vorgegeben). Ist diese Schriftart nicht Consolas, dann erscheint Consolas an zweiter Position in der Liste, falls verfügbar. Danach eine Trennzeile, dann die übrigen verfügbaren Schriften alphabetisch aufsteigend. Der jeweilige Listeneintrag wird in der betreffenden Schriftart dargestellt.
+
+  Im Textfeld der Combobox kann per Texteingabe ein Listeneintrag gewählt werden. Die Eingabe bietet Autovervollständigen.
+
+  Die Darstellung ändert sich bei Auswahl einer Schrift aus der Liste direkt. Bei Handeingabe, sobald die Combobox verlassen wird.
+
+* Combobox zur Auswahl der Schriftgröße.
+
+  Die Liste umfasst die Einträge 8,9,10,11,12,14,16,18,20,22,24,26,28,36,48,72.
+
+  Die freie Eingabe erlaubt Größenangaben im Bereich 4..99.
+
+  Die Darstellung ändert sich bei Listenauswahl direkt. Bei Handeingabe, sobald die Combobox verlassen wird.
+
+* Button zur Vergrößerung der Schriftgröße um jeweils 1 Punkt (max. 99) - nur Symbol
+
+* Button zur Verkleinerung der Schriftgröße um jeweils 1 Punkt (min. 4) - nur Symbol
+
+* Button zur Vergrößerung des Zeilenabstands um jeweils ein Pixel - nur Symbol.
+
+  Maximalwert liegt bei einer Zeilenhöhe der gewählten Schriftart und -größe.
+
+* Button zur Verringerung des Zeilenabstands um jeweils ein Pixel - nur Symbol.
+
+  Minimalwert liegt bei 0.
+
+* Button zum Reset von Encoding, Schriftauswahl und Schriftgröße sowie Zeilenabstand auf die Standardvorgaben - nur Symbol
+
+* Trennelement
+
+* Textbox über die gesamte Restbreite bis zum rechten Fensterrand - Anzeige des vollen Pfads der Datei des aktiven Tabs (in Klammern dahinter die aktuelle Größe der Datei wie in der Titelleiste - ebenso laufend aktualisiert)
+
+Alle Funktionen der Symbolleiste (außer Open) wirken ausschließlich auf den aktiven Tab.
+
+Änderungen des Encodings, der Schriftart und Schriftgröße wirken sowohl auf die Hauptanzeige als auch die Filteranzeige.
