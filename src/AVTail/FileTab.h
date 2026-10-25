@@ -1,0 +1,136 @@
+#pragma once
+
+#include <windows.h>
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "FileViewManager.h"
+#include "FilterResultView.h"
+#include "Highlighting.h"
+#include "LineFilterEngine.h"
+#include "TextViewControl.h"
+
+namespace avtail {
+
+class FilterViewSource;
+
+// Anzeigename eines Filter-Teilzustands (Diagnose-Ausgaben, Titelzeile).
+const wchar_t* FilterPhaseName(FilterPhaseState state);
+
+// Alles, was zur Anzeige EINER Datei gehoert ([12] GUI (in Phasen).md,
+// Phase 1 "Anzeige in Tabs"; docs/Decisions.md #24): FileViewManager,
+// Zeilen-Filterung (LineFilterEngine + eigener Filtersatz), Hauptansicht,
+// Trefferansicht und der verschiebbare Trenner zwischen beiden.
+//
+// Bis Phase 1 lag all das als globale Variablen in main.cpp (genau eine
+// Datei pro Prozess). Ein FileTab besitzt dafuer ein eigenes Container-
+// Fenster (Kind des Hauptfensters), das
+// - die beiden Ansichten als Kinder traegt und den Trenner zeichnet/zieht
+//   (der Trenner ist ein Streifen Container-Hintergrund, siehe #23), und
+// - Ziel der Nachrichten ist, die FileViewManager und LineFilterEngine von
+//   ihren Hintergrund-Threads posten. Dadurch braucht es keine Tab-IDs oder
+//   Nachschlagetabellen: jede Nachricht landet automatisch beim richtigen
+//   Tab, und beim Schliessen werden nur die Nachrichten DIESES Fensters
+//   abgeraeumt (siehe Close()).
+//
+// Alle Tabs laufen permanent weiter - auch unsichtbare halten Follow-Puffer
+// und Filterergebnisse aktuell ([12]). Sichtbarkeit ist reine Sache des
+// Container-Fensters (Show()).
+//
+// Alle Methoden nur auf dem UI-Thread aufrufen.
+class FileTab {
+public:
+    // Wird nach jeder fuer das Hauptfenster relevanten Aenderung aufgerufen
+    // (Dateigroesse, Filterstatus) - synchron auf dem UI-Thread, aus der
+    // WndProc des Containers heraus.
+    using ChangeCallback = std::function<void(FileTab& tab)>;
+
+    FileTab(std::wstring path, std::shared_ptr<CompiledHighlightRules> highlightRules);
+    ~FileTab();
+
+    FileTab(const FileTab&) = delete;
+    FileTab& operator=(const FileTab&) = delete;
+
+    // Erzeugt Container und Ansichten (unsichtbar) und startet die
+    // Dateiueberwachung. false, wenn die Datei nicht geoeffnet werden
+    // konnte - der Tab ist dann bereits wieder vollstaendig abgebaut und
+    // nur noch zu zerstoeren.
+    bool Open(HWND parent, HINSTANCE instance);
+
+    // Stoppt alle Hintergrund-Threads und zerstoert die Fenster. Idempotent;
+    // der Destruktor ruft es ebenfalls auf.
+    void Close();
+
+    void SetChangeCallback(ChangeCallback callback) { changeCallback_ = std::move(callback); }
+
+    HWND Handle() const { return container_; }
+    void SetBounds(const RECT& bounds);
+    void Show(bool visible);
+    void Focus();
+
+    const std::wstring& Path() const { return path_; }
+    std::int64_t FileSize() const { return fileSize_; }
+    FilterStatus CurrentFilterStatus() const;
+
+    // F5..F9 - Entwickler-Provisorium fuer die Filtersteuerung (siehe
+    // docs/GUI-Baseline.md, Abschnitt 6). true, wenn die Taste verarbeitet
+    // wurde.
+    bool HandleFilterHotkey(WPARAM key);
+
+private:
+    static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);
+
+    void LayoutChildren();
+    void ShowFilterView();
+    bool IsOverSplitter(int y) const;
+
+    void OnLineChange(std::unique_ptr<LineChangeEvent> event);
+    void OnFilterChange();
+    std::vector<TextViewControl::DisplayLine> DecodeDisplayLines(const std::vector<TextLine>& lines) const;
+    void CheckManualWindowCompletion();
+    void ReportFollowLineLengthStatusIfChanged(const LineChangeEvent& event);
+    void DiscardPendingMessages();
+    void NotifyChanged();
+
+    std::wstring path_;
+    std::shared_ptr<CompiledHighlightRules> highlightRules_;
+    ChangeCallback changeCallback_;
+
+    HWND container_ = nullptr;
+    std::unique_ptr<TextViewControl> textView_;
+    std::unique_ptr<FilterResultView> filterView_;
+    std::unique_ptr<FileViewManager> fileViewManager_;
+    std::unique_ptr<LineFilterEngine> lineFilter_;
+    std::unique_ptr<FilterViewSource> filterSource_;
+
+    std::int64_t fileSize_ = 0;
+
+    // Trefferansicht unterhalb der Hauptansicht (docs/Decisions.md #23),
+    // bis zum ersten Filterstart ausgeblendet.
+    bool filterViewVisible_ = false;
+    int splitterY_ = 0;  // Hoehe der Hauptansicht in Pixeln.
+    bool splitterDragging_ = false;
+
+    // See CheckManualWindowCompletion() (docs/Decisions.md #15).
+    std::optional<std::pair<std::int64_t, std::size_t>> pendingManualWindowRequest_;
+
+    // Engine-Events werden gebuendelt: hoechstens EINE Filter-Nachricht ist
+    // unterwegs; ein Listen-Neubeginn (listReset) dazwischen wird gesammelt.
+    // Beide werden vom Worker-Thread der Engine geschrieben.
+    std::atomic<bool> filterMessagePosted_{false};
+    std::atomic<bool> filterListResetPending_{false};
+
+    // docs/Decisions.md #17 - nur zur Aenderungserkennung, siehe
+    // ReportFollowLineLengthStatusIfChanged().
+    bool lastReportedFollowLineLengthCapped_ = false;
+    std::int64_t lastReportedMaxObservedLineBytes_ = 0;
+};
+
+}  // namespace avtail
