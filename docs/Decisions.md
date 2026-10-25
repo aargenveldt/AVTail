@@ -2347,6 +2347,19 @@ Rückfrage festgelegt:
     kann ein UNC-Verzeichnis nicht als aktuelles Verzeichnis verwenden –
     dort `cmd /K pushd "<UNC>"`, das dafür einen temporären
     Laufwerksbuchstaben verbindet.
+    **Immer im klassischen Konsolenfenster** (Wunsch des
+    Projektverantwortlichen): ab Windows 10 kann ein Standard-Terminal
+    (Windows Terminal) neu gestartete Konsolenprogramme übernehmen – dann
+    erschien CMD als Tab von Windows Terminal. Deshalb wird dort
+    `conhost.exe "<ComSpec>" …` gestartet; ein unter conhost gestartetes
+    Programm bleibt immer im klassischen Fenster. conhost.exe gibt es nur
+    als 64-Bit-Programm – der x86-Build erreicht es unter WOW64 über
+    `%SystemRoot%\Sysnative` (System32 würde auf SysWOW64 umgeleitet, dort
+    fehlt es). Unter Windows 7 ist conhost.exe nicht zum direkten Start
+    gedacht, es gibt dort aber auch keine Übernahme – dort weiter direkt
+    `cmd.exe` mit `CREATE_NEW_CONSOLE`. Versionsprüfung per
+    `VerifyVersionInfoW` (der x86-Build zielt auf Windows 7, wo
+    `IsWindows10OrGreater()` nicht deklariert ist).
   - **Open Terminal:** `wt.exe -d "<Verzeichnis>"`. Verfügbarkeit über
     `SearchPathW("wt.exe")` (App-Ausführungsalias im PATH) bei jedem Öffnen
     des Menüs – fehlt es (z.B. Windows 7), wird der Eintrag entfernt.
@@ -2364,19 +2377,18 @@ Tab-Control, Menüauswahl per Kürzel-Zeichen, Screenshots): Menüinhalt und
 Ausgrauen je nach angeklicktem Reiter; Filename/Folder/Full Path in der
 Zwischenablage; "Close left" auf einem nicht aktiven Reiter schließt nur
 die Tabs links davon, der aktive bleibt aktiv; "Open Location" öffnet den
-Explorer mit markierter Datei; "Open Console" startet `cmd.exe` als
-Kindprozess; "Open Terminal" öffnet ein Windows-Terminal-Fenster. Tooltips
+Explorer mit markierter Datei; "Open Console" öffnet ein klassisches
+Konsolenfenster (`conhost.exe` als Kindprozess, x86 über `Sysnative`, x64
+über `System32`) mit dem Verzeichnis der Datei als aktuellem Verzeichnis,
+auch bei Windows Terminal als Standard-Terminal; "Open Terminal" öffnet ein Windows-Terminal-Fenster. Tooltips
 sind registriert (ein Tool je Reiter). Release-Builds x64/x86-win7 ohne
 Warnungen, Smoke-Suite grün (neu: `FolderOf()`).
 
 **Noch offen / zu beachten:**
 - Von Hand zu prüfen: die Tooltip-Anzeige selbst (braucht echtes Hovern)
-  und das Startverzeichnis von Konsole und Terminal.
-- Ist Windows Terminal als Standard-Terminal eingestellt (Windows 11),
-  übernimmt es auch das per "Open Console" gestartete `cmd.exe` – es
-  erscheint dann als Tab/Fenster von Windows Terminal statt im klassischen
-  Konsolenfenster. Das ist Systemverhalten; erzwingen ließe sich das
-  klassische Fenster über `conhost.exe cmd.exe`, falls gewünscht.
+  und das Startverzeichnis des Terminals.
+- Die Titelleiste der Konsole zeigt den Pfad von conhost.exe statt von
+  cmd.exe (rein kosmetisch).
 - "Open Terminal" startet das Standardprofil des Terminals (bei Windows 11
   meist PowerShell), nicht CMD.
 - Kein Kontextmenü per Tastatur (Umschalt+F10/Kontextmenütaste) – die

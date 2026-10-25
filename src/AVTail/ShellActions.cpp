@@ -16,6 +16,42 @@ bool IsUncPath(const std::wstring& path) {
     return path.size() >= 2 && path[0] == L'\\' && path[1] == L'\\';
 }
 
+bool IsWindows10OrLater() {
+    // Ohne versionhelpers.h: IsWindows10OrGreater() ist dort nur bei einem
+    // Ziel >= Windows 10 deklariert, der x86-Build zielt auf Windows 7.
+    // Liefert dank supportedOS-Eintrag im Manifest die echte Version.
+    OSVERSIONINFOEXW version{};
+    version.dwOSVersionInfoSize = sizeof(version);
+    version.dwMajorVersion = 10;
+    const DWORDLONG condition = VerSetConditionMask(0, VER_MAJORVERSION, VER_GREATER_EQUAL);
+    return VerifyVersionInfoW(&version, VER_MAJORVERSION, condition) != FALSE;
+}
+
+// conhost.exe zum direkten Starten eines klassischen Konsolenfensters, leer
+// wenn das nicht geht. Ab Windows 10: dort kann ein Standard-Terminal
+// (Windows Terminal) neu gestartete Konsolenprogramme uebernehmen - ein
+// unter conhost.exe gestartetes Programm bleibt dagegen immer im
+// klassischen Fenster (Wunsch des Projektverantwortlichen, Abschnitt 25).
+// Unter Windows 7 ist conhost.exe nicht zum direkten Start gedacht, dort
+// gibt es aber auch keine Uebernahme. conhost.exe gibt es nur als
+// 64-Bit-Programm: der x86-Build erreicht es unter WOW64 ueber "Sysnative"
+// (System32 wird fuer ihn auf SysWOW64 umgeleitet).
+std::wstring ClassicConsoleHost() {
+    if (!IsWindows10OrLater()) {
+        return std::wstring();
+    }
+    wchar_t windows[MAX_PATH] = {};
+    if (GetSystemWindowsDirectoryW(windows, MAX_PATH) == 0) {
+        return std::wstring();
+    }
+    BOOL wow64 = FALSE;
+    IsWow64Process(GetCurrentProcess(), &wow64);
+    const std::wstring path = std::wstring(windows) + (wow64 ? L"\\Sysnative" : L"\\System32") + L"\\conhost.exe";
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ? path
+                                                                                                  : std::wstring();
+}
+
 }  // namespace
 
 bool CopyTextToClipboard(HWND owner, const std::wstring& text) {
@@ -69,13 +105,23 @@ bool OpenConsole(const std::wstring& folder) {
         commandLine += L" /K pushd \"" + folder + L"\"";
         currentDirectory = nullptr;
     }
+    // Immer ein klassisches Konsolenfenster: "conhost.exe cmd.exe ...", wo
+    // moeglich (siehe ClassicConsoleHost()). conhost.exe ist selbst kein
+    // Konsolenprogramm und oeffnet das Fenster - CREATE_NEW_CONSOLE nur beim
+    // direkten Start von cmd.exe.
+    DWORD creationFlags = CREATE_NEW_CONSOLE;
+    const std::wstring host = ClassicConsoleHost();
+    if (!host.empty()) {
+        commandLine = L"\"" + host + L"\" " + commandLine;
+        creationFlags = 0;
+    }
     std::vector<wchar_t> mutableCommandLine(commandLine.begin(), commandLine.end());
     mutableCommandLine.push_back(L'\0');
 
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
-    if (!CreateProcessW(nullptr, mutableCommandLine.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr,
+    if (!CreateProcessW(nullptr, mutableCommandLine.data(), nullptr, nullptr, FALSE, creationFlags, nullptr,
                         currentDirectory, &startup, &process)) {
         return false;
     }
