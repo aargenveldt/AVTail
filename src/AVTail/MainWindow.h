@@ -12,7 +12,8 @@
 namespace avtail {
 
 // Das Hauptfenster ([12] GUI (in Phasen).md, Phase 1; docs/Decisions.md
-// #24): Titelzeile, Tab-Leiste und je geoeffneter Datei ein FileTab.
+// #24): Titelzeile, Hauptmenue, Tab-Leiste und je geoeffneter Datei ein
+// FileTab.
 //
 // Die Tab-Leiste ist ein natives Tab-Control (WC_TABCONTROL), das nur die
 // Reiter zeichnet. Die Inhalte der Tabs sind NICHT seine Kinder, sondern
@@ -33,36 +34,51 @@ public:
     bool Create(HINSTANCE instance, int showCommand);
     HWND Handle() const { return hwnd_; }
 
-    // Oeffnet `path` in einem neuen Tab am Ende und aktiviert ihn. Meldet
-    // einen Fehler selbst (MessageBox) und liefert dann false.
-    bool OpenFile(const std::wstring& path);
+    // Oeffnet `path` in einem neuen Tab am Ende und aktiviert ihn. Ist die
+    // Datei schon in einem Tab offen, wird zuerst gefragt, ob eine weitere
+    // Ansicht geoeffnet werden soll - "Nein" aktiviert den vorhandenen Tab.
+    // Meldet einen Fehler selbst (MessageBox) und liefert dann false.
+    bool OpenFile(const std::wstring& path, bool followTail);
 
     // Der Tab, auf den sich Tastatur-/Menuebefehle beziehen - nullptr, wenn
     // keine Datei geoeffnet ist.
     FileTab* ActiveTab() const;
 
-    // Fuer den Nachrichtenloop: verarbeitet Tasten, die unabhaengig vom
-    // fokussierten Kind-Fenster gelten (F5..F9). true = verbraucht.
-    bool PreTranslateMessage(const MSG& msg);
+    // Fuer den Nachrichtenloop: Tastenkuerzel (Accelerator-Tabelle) und
+    // Tasten, die unabhaengig vom fokussierten Kind-Fenster gelten (F5..F9).
+    // true = verbraucht.
+    bool PreTranslateMessage(MSG& msg);
 
 private:
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);
+    static LRESULT CALLBACK TabControlSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
+                                                   UINT_PTR id, DWORD_PTR refData);
 
     void CreateTabControl();
     void LayoutChildren();
     RECT TabContentRect() const;
+
+    void OnCommand(int id);
+    void OnInitMenuPopup(HMENU menu);
+    void ShowOpenDialog();
+
     void ActivateTab(int index);
     void CloseTab(int index);
+    // Schliesst alle Tabs in [first, last) ausser `keep` (-1 = keinen
+    // ausnehmen); der aktive Tab wird danach wie bei CloseTab() bestimmt.
+    void CloseTabs(int first, int last, int keep);
+    int FindTab(const std::wstring& path) const;
+    void RenumberViews();
     void UpdateTabLabel(int index);
     void UpdateWindowTitle();
     void OnTabChanged(FileTab& tab);
-    int IndexOf(const FileTab& tab) const;
 
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
     HWND tabControl_ = nullptr;
     HFONT uiFont_ = nullptr;
+    HACCEL accelerators_ = nullptr;
 
     std::vector<std::unique_ptr<FileTab>> tabs_;
     int activeIndex_ = -1;

@@ -51,7 +51,10 @@ public:
     // WndProc des Containers heraus.
     using ChangeCallback = std::function<void(FileTab& tab)>;
 
-    FileTab(std::wstring path, std::shared_ptr<CompiledHighlightRules> highlightRules);
+    // `followTail`: [12] "Open..." - true startet wie bisher am Dateiende im
+    // Folge-Modus, false zeigt nach dem ersten Laden den Dateianfang (siehe
+    // TextViewControl::ShowFileStart()).
+    FileTab(std::wstring path, bool followTail, std::shared_ptr<CompiledHighlightRules> highlightRules);
     ~FileTab();
 
     FileTab(const FileTab&) = delete;
@@ -76,6 +79,12 @@ public:
 
     const std::wstring& Path() const { return path_; }
     std::int64_t FileSize() const { return fileSize_; }
+
+    // Nummer dieser Ansicht, wenn dieselbe Datei in mehreren Tabs offen ist
+    // ([12]-Rueckfrage: "MyFile.txt (1)", "MyFile.txt (2)"); 0 = einzige
+    // Ansicht, keine Nummer. Vergeben vom MainWindow.
+    int ViewNumber() const { return viewNumber_; }
+    void SetViewNumber(int number) { viewNumber_ = number; }
     FilterStatus CurrentFilterStatus() const;
 
     // F5..F9 - Entwickler-Provisorium fuer die Filtersteuerung (siehe
@@ -100,6 +109,9 @@ private:
     void NotifyChanged();
 
     std::wstring path_;
+    bool followTail_ = true;
+    bool firstLoadSeen_ = false;
+    int viewNumber_ = 0;
     std::shared_ptr<CompiledHighlightRules> highlightRules_;
     ChangeCallback changeCallback_;
 

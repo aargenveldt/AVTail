@@ -166,6 +166,13 @@ public:
     bool IsAutoScroll() const { return autoScroll_; }
     void SetAutoScroll(bool enabled);
 
+    // Shows the start of the file - the same jump as Ctrl+Home. For opening
+    // a file without "Follow Tail" ([12] GUI, Phase 1, "Open..."): called
+    // once right after the first SetFollowLines(). If the whole file fits on
+    // one page, the view is already at its top and simply keeps following;
+    // otherwise this leaves auto-scroll exactly like scrolling up would.
+    void ShowFileStart() { JumpToStart(); }
+
 protected:
     // TextViewBase hooks - see there.
     const std::vector<DisplayLine>& ActiveLines() const override { return autoScroll_ ? followLines_ : manualLines_; }

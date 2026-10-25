@@ -1,5 +1,6 @@
 #include <windows.h>
 
+#include <objbase.h>
 #include <shellapi.h>
 
 #define PCRE2_CODE_UNIT_WIDTH 16
@@ -269,24 +270,35 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     CheckHighlightingSmokeTest();
     CheckLoggingSmokeTest();
 
-    // Text-Highlighting: muss vor dem ersten LineChangeEvent stehen, da die
-    // Ansichten ab dann jederzeit darauf zugreifen.
-    avtail::MainWindow mainWindow(std::make_shared<avtail::CompiledHighlightRules>(
-        BuildExampleHighlightRules(), avtail::WordBoundaryConfig{}));
-    if (!mainWindow.Create(hInstance, nCmdShow)) {
-        return 0;
-    }
-    for (const std::wstring& path : GetPathsFromCommandLine()) {
-        mainWindow.OpenFile(path);
+    // Fuer den Oeffnen-Dialog (IFileOpenDialog, OpenFileDialog.cpp) - ein
+    // Shell-Dialog verlangt ein Single-Threaded Apartment.
+    const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+
+    int exitCode = 0;
+    {
+        // Text-Highlighting: muss vor dem ersten LineChangeEvent stehen, da
+        // die Ansichten ab dann jederzeit darauf zugreifen.
+        avtail::MainWindow mainWindow(std::make_shared<avtail::CompiledHighlightRules>(
+            BuildExampleHighlightRules(), avtail::WordBoundaryConfig{}));
+        if (mainWindow.Create(hInstance, nCmdShow)) {
+            for (const std::wstring& path : GetPathsFromCommandLine()) {
+                mainWindow.OpenFile(path, /*followTail=*/true);
+            }
+
+            MSG msg{};
+            while (GetMessageW(&msg, nullptr, 0, 0)) {
+                if (mainWindow.PreTranslateMessage(msg)) {
+                    continue;
+                }
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            exitCode = static_cast<int>(msg.wParam);
+        }
     }
 
-    MSG msg{};
-    while (GetMessageW(&msg, nullptr, 0, 0)) {
-        if (mainWindow.PreTranslateMessage(msg)) {
-            continue;
-        }
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
+    if (SUCCEEDED(comResult)) {
+        CoUninitialize();
     }
-    return static_cast<int>(msg.wParam);
+    return exitCode;
 }

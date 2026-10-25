@@ -3,8 +3,10 @@
 #include <commctrl.h>
 
 #include <algorithm>
+#include <vector>
 
 #include "DisplayText.h"
+#include "OpenFileDialog.h"
 #include "Strings.h"
 #include "resource.h"
 
@@ -14,6 +16,10 @@ namespace {
 
 constexpr wchar_t kWindowClassName[] = L"AVTailMainWindow";
 constexpr int kTabControlId = 100;
+
+// [12] "Open...": ob "Follow Tail" im Oeffnen-Dialog vorausgewaehlt ist.
+// Konfigurationskandidat (docs/ToDo.md).
+constexpr bool kDefaultFollowTail = true;
 
 // Die Schrift, die Windows selbst fuer Dialoge/Meldungen verwendet
 // (Segoe UI unter Windows 7+) - DEFAULT_GUI_FONT waere das veraltete MS
@@ -25,6 +31,29 @@ HFONT CreateUiFont() {
         return nullptr;
     }
     return CreateFontIndirectW(&metrics.lfMessageFont);
+}
+
+// Absoluter, normalisierter Pfad (".."/"." aufgeloest, relative Pfade gegen
+// das aktuelle Verzeichnis) - Grundlage fuer "ist diese Datei schon offen?"
+// und fuer die Recent-Liste. Bei Fehler unveraendert.
+std::wstring FullPath(const std::wstring& path) {
+    const DWORD needed = GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
+    if (needed == 0) {
+        return path;
+    }
+    std::wstring full(needed, L'\0');
+    const DWORD written = GetFullPathNameW(path.c_str(), needed, full.data(), nullptr);
+    if (written == 0 || written >= needed) {
+        return path;
+    }
+    full.resize(written);
+    return full;
+}
+
+// Windows-Pfade sind nicht nach Gross-/Kleinschreibung unterschieden.
+bool SamePath(const std::wstring& a, const std::wstring& b) {
+    return CompareStringOrdinal(a.c_str(), static_cast<int>(a.size()), b.c_str(), static_cast<int>(b.size()),
+                                TRUE) == CSTR_EQUAL;
 }
 
 }  // namespace
@@ -62,7 +91,10 @@ bool MainWindow::Create(HINSTANCE instance, int showCommand) {
     wc.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
                                                GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+    wc.lpszMenuName = MAKEINTRESOURCEW(IDR_MAINMENU);
     RegisterClassExW(&wc);
+
+    accelerators_ = LoadAcceleratorsW(instance, MAKEINTRESOURCEW(IDR_ACCELERATORS));
 
     CreateWindowExW(0, kWindowClassName, LoadStr(IDS_APP_NAME).c_str(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                     CW_USEDEFAULT, CW_USEDEFAULT, 1000, 700, nullptr, nullptr, instance, this);
@@ -74,8 +106,20 @@ bool MainWindow::Create(HINSTANCE instance, int showCommand) {
     return true;
 }
 
-bool MainWindow::OpenFile(const std::wstring& path) {
-    auto tab = std::make_unique<FileTab>(path, highlightRules_);
+bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail) {
+    const std::wstring path = FullPath(requestedPath);
+
+    const int existing = FindTab(path);
+    if (existing >= 0) {
+        const int answer = MessageBoxW(hwnd_, FormatStr(IDS_ALREADY_OPEN, FileNameOf(path)).c_str(),
+                                       LoadStr(IDS_APP_NAME).c_str(), MB_YESNO | MB_ICONQUESTION);
+        if (answer != IDYES) {
+            ActivateTab(existing);
+            return true;
+        }
+    }
+
+    auto tab = std::make_unique<FileTab>(path, followTail, highlightRules_);
     tab->SetChangeCallback([this](FileTab& changed) { OnTabChanged(changed); });
     if (!tab->Open(hwnd_, instance_)) {
         MessageBoxW(hwnd_, FormatStr(IDS_ERROR_OPEN_FILE, path).c_str(), LoadStr(IDS_APP_NAME).c_str(),
@@ -91,9 +135,9 @@ bool MainWindow::OpenFile(const std::wstring& path) {
     tabs_.push_back(std::move(tab));
     TCITEMW item{};
     item.mask = TCIF_TEXT;
-    std::wstring label = FileNameOf(path);
-    item.pszText = label.data();
+    item.pszText = const_cast<wchar_t*>(L"");
     SendMessageW(tabControl_, TCM_INSERTITEMW, index, reinterpret_cast<LPARAM>(&item));
+    RenumberViews();
     // Der erste Reiter aendert die Hoehe der Reiterzeile von 0 auf normal.
     LayoutChildren();
     ActivateTab(index);
@@ -104,7 +148,10 @@ FileTab* MainWindow::ActiveTab() const {
     return activeIndex_ >= 0 ? tabs_[activeIndex_].get() : nullptr;
 }
 
-bool MainWindow::PreTranslateMessage(const MSG& msg) {
+bool MainWindow::PreTranslateMessage(MSG& msg) {
+    if (accelerators_ && TranslateAcceleratorW(hwnd_, accelerators_, &msg)) {
+        return true;
+    }
     // F5..F9 (Filter-Provisorium, docs/GUI-Baseline.md Abschnitt 6) gelten
     // fuer den aktiven Tab, egal welches seiner Kind-Fenster den Fokus hat.
     if (msg.message == WM_KEYDOWN) {
@@ -152,6 +199,12 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                 tab->Focus();
             }
             return 0;
+        case WM_COMMAND:
+            OnCommand(LOWORD(wParam));
+            return 0;
+        case WM_INITMENUPOPUP:
+            OnInitMenuPopup(reinterpret_cast<HMENU>(wParam));
+            return 0;
         case WM_NOTIFY: {
             const auto* header = reinterpret_cast<const NMHDR*>(lParam);
             if (header->hwndFrom == tabControl_ && header->code == TCN_SELCHANGE) {
@@ -186,6 +239,25 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
     }
 }
 
+// Mittelklick auf einen Reiter schliesst ihn ([12]-Rueckfrage 5). Das
+// Tab-Control meldet Mausklicks nicht an sein Elternfenster, deshalb per
+// Subclassing (comctl32 v6, ab XP).
+LRESULT CALLBACK MainWindow::TabControlSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR,
+                                                    DWORD_PTR refData) {
+    if (msg == WM_MBUTTONUP) {
+        auto* self = reinterpret_cast<MainWindow*>(refData);
+        TCHITTESTINFO hit{};
+        hit.pt.x = static_cast<short>(LOWORD(lParam));
+        hit.pt.y = static_cast<short>(HIWORD(lParam));
+        const int index = static_cast<int>(SendMessageW(hwnd, TCM_HITTEST, 0, reinterpret_cast<LPARAM>(&hit)));
+        if (index >= 0) {
+            self->CloseTab(index);
+        }
+        return 0;
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
 void MainWindow::CreateTabControl() {
     tabControl_ = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 0, 0,
                                   hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTabControlId)), instance_,
@@ -194,6 +266,7 @@ void MainWindow::CreateTabControl() {
     if (uiFont_) {
         SendMessageW(tabControl_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
     }
+    SetWindowSubclass(tabControl_, &MainWindow::TabControlSubclassProc, 1, reinterpret_cast<DWORD_PTR>(this));
 }
 
 void MainWindow::LayoutChildren() {
@@ -219,6 +292,69 @@ RECT MainWindow::TabContentRect() const {
     return rect;
 }
 
+void MainWindow::OnCommand(int id) {
+    const int count = static_cast<int>(tabs_.size());
+    switch (id) {
+        case ID_FILE_OPEN:
+            ShowOpenDialog();
+            break;
+        case ID_FILE_CLOSE:
+            CloseTab(activeIndex_);
+            break;
+        case ID_FILE_CLOSE_OTHERS:
+            CloseTabs(0, count, activeIndex_);
+            break;
+        case ID_FILE_CLOSE_RIGHT:
+            if (activeIndex_ >= 0) {
+                CloseTabs(activeIndex_ + 1, count, -1);
+            }
+            break;
+        case ID_FILE_CLOSE_LEFT:
+            if (activeIndex_ >= 0) {
+                CloseTabs(0, activeIndex_, -1);
+            }
+            break;
+        case ID_FILE_CLOSE_ALL:
+            CloseTabs(0, count, -1);
+            break;
+        case ID_FILE_EXIT:
+            SendMessageW(hwnd_, WM_CLOSE, 0, 0);
+            break;
+        case ID_TAB_NEXT:
+        case ID_TAB_PREVIOUS:
+            if (count > 1) {
+                const int step = id == ID_TAB_NEXT ? 1 : count - 1;
+                ActivateTab((activeIndex_ + step) % count);
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+// Graut Menuepunkte aus, die gerade nichts bewirken wuerden.
+void MainWindow::OnInitMenuPopup(HMENU menu) {
+    const int count = static_cast<int>(tabs_.size());
+    auto enable = [menu](UINT id, bool enabled) {
+        EnableMenuItem(menu, id, MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
+    };
+    enable(ID_FILE_CLOSE, activeIndex_ >= 0);
+    enable(ID_FILE_CLOSE_OTHERS, count > 1);
+    enable(ID_FILE_CLOSE_RIGHT, activeIndex_ >= 0 && activeIndex_ < count - 1);
+    enable(ID_FILE_CLOSE_LEFT, activeIndex_ > 0);
+    enable(ID_FILE_CLOSE_ALL, count > 0);
+}
+
+void MainWindow::ShowOpenDialog() {
+    const std::optional<OpenFileDialogResult> result = ShowOpenFileDialog(hwnd_, kDefaultFollowTail);
+    if (!result) {
+        return;
+    }
+    for (const std::wstring& path : result->paths) {
+        OpenFile(path, result->followTail);
+    }
+}
+
 void MainWindow::ActivateTab(int index) {
     if (index < 0 || index >= static_cast<int>(tabs_.size())) {
         index = -1;
@@ -241,31 +377,87 @@ void MainWindow::CloseTab(int index) {
     if (index < 0 || index >= static_cast<int>(tabs_.size())) {
         return;
     }
-    const bool wasActive = index == activeIndex_;
-    tabs_.erase(tabs_.begin() + index);  // FileTab's destructor stops and destroys everything.
-    SendMessageW(tabControl_, TCM_DELETEITEM, index, 0);
-    if (!wasActive) {
-        if (index < activeIndex_) {
-            --activeIndex_;
-        }
+    CloseTabs(index, index + 1, -1);
+}
+
+void MainWindow::CloseTabs(int first, int last, int keep) {
+    first = std::max(first, 0);
+    last = std::min(last, static_cast<int>(tabs_.size()));
+    if (first >= last) {
         return;
     }
-    // [12]: "Der Tab rechts davon wird zum aktuellen Tab. Ist kein rechter
-    // Tab vorhanden, dann der Tab links." Nach dem Entfernen steht der
-    // rechte Nachbar auf `index`.
+    // Rueckwaerts, damit die Indizes der noch zu schliessenden Tabs gueltig
+    // bleiben. `next` verfolgt, wo der aktive Tab bzw. - wenn er selbst
+    // geschlossen wird - sein rechter Nachbar landet ([12]: "Der Tab rechts
+    // davon wird zum aktuellen Tab. Ist kein rechter Tab vorhanden, dann der
+    // Tab links.").
+    int next = activeIndex_;
+    for (int i = last - 1; i >= first; --i) {
+        if (i == keep) {
+            continue;
+        }
+        tabs_.erase(tabs_.begin() + i);  // FileTab's destructor stops and destroys everything.
+        SendMessageW(tabControl_, TCM_DELETEITEM, i, 0);
+        if (i < next) {
+            --next;
+        }
+    }
     activeIndex_ = -1;
+    RenumberViews();
     if (tabs_.empty()) {
-        LayoutChildren();
+        LayoutChildren();  // die Reiterzeile verschwindet.
         UpdateWindowTitle();
         return;
     }
-    ActivateTab(std::min(index, static_cast<int>(tabs_.size()) - 1));
+    // Wurde der aktive Tab geschlossen, steht `next` jetzt auf seinem
+    // rechten Nachbarn (bzw. hinter dem Ende, wenn es keinen gab).
+    ActivateTab(std::min(next, static_cast<int>(tabs_.size()) - 1));
+}
+
+int MainWindow::FindTab(const std::wstring& path) const {
+    for (std::size_t i = 0; i < tabs_.size(); ++i) {
+        if (SamePath(tabs_[i]->Path(), path)) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+// Mehrere Ansichten derselben Datei werden auf dem Reiter durchnummeriert
+// ("MyFile.txt (1)", "MyFile.txt (2)"). Vergebene Nummern bleiben stabil;
+// neue Ansichten bekommen die naechste freie Nummer hinter der hoechsten.
+// Bleibt nur eine Ansicht uebrig, verliert sie ihre Nummer wieder.
+void MainWindow::RenumberViews() {
+    for (std::size_t i = 0; i < tabs_.size(); ++i) {
+        std::vector<FileTab*> group;
+        for (std::size_t j = 0; j < tabs_.size(); ++j) {
+            if (SamePath(tabs_[i]->Path(), tabs_[j]->Path())) {
+                group.push_back(tabs_[j].get());
+            }
+        }
+        if (group.size() == 1) {
+            tabs_[i]->SetViewNumber(0);
+        } else if (tabs_[i]->ViewNumber() == 0) {
+            int highest = 0;
+            for (const FileTab* tab : group) {
+                highest = std::max(highest, tab->ViewNumber());
+            }
+            tabs_[i]->SetViewNumber(highest + 1);
+        }
+    }
+    for (std::size_t i = 0; i < tabs_.size(); ++i) {
+        UpdateTabLabel(static_cast<int>(i));
+    }
 }
 
 void MainWindow::UpdateTabLabel(int index) {
+    const FileTab& tab = *tabs_[index];
+    std::wstring label = FileNameOf(tab.Path());
+    if (tab.ViewNumber() > 0) {
+        label += L" (" + std::to_wstring(tab.ViewNumber()) + L")";
+    }
     TCITEMW item{};
     item.mask = TCIF_TEXT;
-    std::wstring label = FileNameOf(tabs_[index]->Path());
     item.pszText = label.data();
     SendMessageW(tabControl_, TCM_SETITEMW, index, reinterpret_cast<LPARAM>(&item));
 }
@@ -284,15 +476,6 @@ void MainWindow::OnTabChanged(FileTab& tab) {
     if (&tab == ActiveTab()) {
         UpdateWindowTitle();
     }
-}
-
-int MainWindow::IndexOf(const FileTab& tab) const {
-    for (std::size_t i = 0; i < tabs_.size(); ++i) {
-        if (tabs_[i].get() == &tab) {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
 }
 
 }  // namespace avtail
