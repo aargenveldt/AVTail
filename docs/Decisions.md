@@ -2429,9 +2429,9 @@ Warnungen, Smoke-Suite grün (neu: `FolderOf()`).
 rechtsbündig neben den Reitern (◀, ●, ▶); die Dreiecke rollen die Reiter,
 ohne den aktiven Tab zu ändern; ● rollt den aktiven Tab mittig in den
 sichtbaren Bereich; Ausgrauen, wenn links/rechts nichts herausgerollt ist
-bzw. der aktive Tab schon sichtbar ist. Ohne Rückfrage festgelegt: die
-Buttons erscheinen nur, wenn nicht alle Reiter Platz haben (wie zuvor die
-eingebauten Pfeile des Tab-Controls).
+bzw. der aktive Tab schon sichtbar ist. Die Buttons erscheinen nur, wenn
+nicht alle Reiter Platz haben (wie zuvor die eingebauten Pfeile des
+Tab-Controls) – zunächst angenommen, vom Projektverantwortlichen bestätigt.
 
 **Ansatz: natives Tab-Control behalten, nur das Rollen selbst steuern.**
 Vorab geprüft (an der laufenden Anwendung, von außen): das Tab-Control
