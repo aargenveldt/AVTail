@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "ActivityMeter.h"
 #include "DisplayText.h"
 #include "RecentFileList.h"
 #include "SmokeTests.h"
@@ -100,6 +101,42 @@ bool RunRecentFileListSmokeTest(std::vector<std::wstring>& log) {
     ok &= Expect(log, L"assign drops empty/duplicates, trims", joined(list), L"C:\\x.log|C:\\y.log|C:\\z.log");
 
     log.push_back(ok ? L"  RecentFileList OK" : L"  RecentFileList FAILED");
+    return ok;
+}
+
+bool RunActivityMeterSmokeTest(std::vector<std::wstring>& log) {
+    log.push_back(L"[ActivityMeter]");
+    bool ok = true;
+    auto expectBars = [&](const wchar_t* what, int actual, int expected) {
+        ok &= Expect(log, what, std::to_wstring(actual), std::to_wstring(expected));
+    };
+
+    ActivityMeter meter;  // Standardwerte: 10/20/50/100 Zeilen/s, 3 s, 10 s.
+    expectBars(L"fresh tab is idle", meter.LitBars(0), ActivityMeter::kIdle);
+
+    meter.OnLinesAppended(1000, 30);  // 30 Zeilen / 3 s = 10/s -> blau.
+    expectBars(L"10 lines/s", meter.LitBars(1000), 1);
+    meter.OnLinesAppended(1500, 1);  // 31 / 3 s > 10/s -> gruen.
+    expectBars(L"just above 10 lines/s", meter.LitBars(1500), 2);
+    meter.OnLinesAppended(2000, 120);  // 151 / 3 s ~ 50.3/s -> orange.
+    expectBars(L"~50 lines/s", meter.LitBars(2000), 4);
+    meter.OnLinesAppended(2500, 200);  // 351 / 3 s = 117/s -> rot.
+    expectBars(L">100 lines/s", meter.LitBars(2500), 5);
+
+    // Fenster laeuft weiter: bei 4100 ist der Eintrag von 1000 (> 3 s alt)
+    // heraus, 321 / 3 s = 107/s -> noch rot; bei 5100 nur noch 200 -> 66/s.
+    expectBars(L"window slides (still red)", meter.LitBars(4100), 5);
+    expectBars(L"window slides (orange)", meter.LitBars(5100), 4);
+    expectBars(L"no lines in window, recent change", meter.LitBars(6000), 0);
+    expectBars(L"idle after 10 s without change", meter.LitBars(12501), ActivityMeter::kIdle);
+
+    meter.OnChange(20000);  // Rotation: aktiv, aber keine Zeilen.
+    expectBars(L"change without lines", meter.LitBars(20000), 0);
+    meter.OnOverload(21000);
+    expectBars(L"overload is red", meter.LitBars(21000), 5);
+    expectBars(L"overload expires with the window", meter.LitBars(24001), 0);
+
+    log.push_back(ok ? L"  ActivityMeter OK" : L"  ActivityMeter FAILED");
     return ok;
 }
 
