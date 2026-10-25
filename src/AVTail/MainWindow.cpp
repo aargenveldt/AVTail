@@ -71,7 +71,7 @@ void FillSolid(HDC dc, const RECT& rect, COLORREF color) {
 // Fuenf waagerechte Balken uebereinander in `area`, unten blau, oben rot.
 void DrawActivityMeter(HDC dc, const RECT& area, int litBars) {
     const int height = area.bottom - area.top;
-    const int gap = height >= 20 ? 2 : 1;
+    const int gap = 1;
     const int barHeight = std::max(1, (height - (ActivityMeter::kBars - 1) * gap) / ActivityMeter::kBars);
     const int used = ActivityMeter::kBars * barHeight + (ActivityMeter::kBars - 1) * gap;
     int bottom = area.bottom - (height - used) / 2;
