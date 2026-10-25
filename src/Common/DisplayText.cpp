@@ -28,6 +28,18 @@ std::wstring FileNameOf(const std::wstring& path) {
     return separator == std::wstring::npos ? path : path.substr(separator + 1);
 }
 
+std::wstring FolderOf(const std::wstring& path) {
+    const std::size_t separator = path.find_last_of(L"\\/");
+    if (separator == std::wstring::npos) {
+        return std::wstring();
+    }
+    // "C:\x" -> "C:\" (ohne Trenner waere "C:" das aktuelle Verzeichnis auf C:).
+    if (separator == 2 && path[1] == L':') {
+        return path.substr(0, 3);
+    }
+    return path.substr(0, separator);
+}
+
 namespace {
 
 constexpr wchar_t kEllipsis[] = L"...";

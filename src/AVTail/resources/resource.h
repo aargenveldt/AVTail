@@ -6,6 +6,7 @@
 #define IDI_APP 101
 #define IDR_MAINMENU 200
 #define IDR_ACCELERATORS 201
+#define IDR_TAB_CONTEXT_MENU 202
 
 // --- About dialog ---
 #define IDD_ABOUT 300
@@ -31,6 +32,14 @@
 #define ID_TAB_NEXT 40010
 #define ID_TAB_PREVIOUS 40011
 #define ID_HELP_ABOUT 40020
+// Tab context menu ([12] GUI, Phase 2) - the close entries reuse the
+// ID_FILE_CLOSE* commands above, applied to the right-clicked tab.
+#define ID_TAB_COPY_NAME 40030
+#define ID_TAB_COPY_FOLDER 40031
+#define ID_TAB_COPY_PATH 40032
+#define ID_TAB_OPEN_LOCATION 40033
+#define ID_TAB_OPEN_CONSOLE 40034
+#define ID_TAB_OPEN_TERMINAL 40035
 // Recent files: ID_FILE_RECENT_FIRST + list index (see RecentFiles).
 #define ID_FILE_RECENT_FIRST 41000
 #define ID_FILE_RECENT_LAST 41099
@@ -50,3 +59,4 @@
 #define IDS_ABOUT_COL_LICENSE 1013
 #define IDS_ABOUT_COL_WEBSITE 1014
 #define IDS_ABOUT_SYSTEM 1015
+#define IDS_ERROR_TAB_ACTION 1020

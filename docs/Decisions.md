@@ -2309,3 +2309,78 @@ x64 Release und x86-win7 Release; beide Release-Builds ohne Warnungen.
   (gleicher offener Punkt wie in Abschnitt 7).
 - Kein Tooltip mit dem vollständigen Pfad auf gekürzten Reitern; keine
   Statusleiste (siehe Abschnitt 17/23).
+
+## 25. GUI Phase 2: Hover-Info und Kontextmenü der Tabs
+
+**Anforderung:** [12] GUI (in Phasen).md, Phase 2. Zwei Lesarten ohne
+Rückfrage festgelegt:
+- Unter "Open..." steht zweimal "Open Terminal"; der erste Eintrag (CMD.EXE)
+  ist – wie in der Menüskizze darüber – "Open Console".
+- Das Kontextmenü wirkt auf den **angeklickten** Reiter, ohne ihn vorher zu
+  aktivieren; Close other/right/left beziehen sich auf ihn.
+
+**Bausteine:**
+- **Hover-Info:** `TCS_TOOLTIPS`; das Tab-Control legt je Reiter ein Tool
+  an und fragt den Text per `TTN_GETDISPINFOW` beim Elternfenster ab
+  (`idFrom` = Reiterindex). Der vollständige Pfad passt nicht in die
+  80 Zeichen von `szText` – deshalb zeigt `lpszText` auf einen Puffer des
+  Hauptfensters (`tooltipText_`). `TTM_SETMAXTIPWIDTH` auf die halbe
+  Bildschirmbreite, damit lange Pfade an Leerzeichen umbrechen.
+- **Kontextmenü:** Vorlage `IDR_TAB_CONTEXT_MENU` in `AVTail.rc`. Ausgelöst
+  über `WM_RBUTTONUP` im bereits vorhandenen Subclassing des Tab-Controls
+  (Abschnitt 24, Mittelklick) statt über `NM_RCLICK`: das trägt keine
+  Position, und `GetMessagePos()` liefert die echte Cursorposition – mit
+  den Koordinaten aus der Nachricht ist die Zuordnung eindeutig und auch
+  automatisiert prüfbar. `TrackPopupMenu(TPM_RETURNCMD)`, der Befehl wird
+  für den angeklickten Index ausgeführt.
+  - **Close-Befehle:** dieselben Befehls-IDs wie im Hauptmenü; beide
+    Menüs laufen über `ExecuteCloseCommand(id, index)` (Hauptmenü mit dem
+    aktiven Tab). Ausgegraut wird nach dem angeklickten Tab.
+  - **Copy to Clipboard:** `FileNameOf()`/`FolderOf()` (neu, ohne
+    abschließenden Trenner, außer beim Laufwerksstamm "C:\") bzw. der
+    vollständige Pfad, als `CF_UNICODETEXT`.
+  - **Open Location:** `SHOpenFolderAndSelectItems` – Explorer im
+    Verzeichnis, Datei markiert; gibt es die Datei nicht mehr, wird nur das
+    Verzeichnis geöffnet.
+  - **Open Console:** `%ComSpec%` per `CreateProcessW` mit
+    `CREATE_NEW_CONSOLE` und dem Verzeichnis als aktuellem Verzeichnis. CMD
+    kann ein UNC-Verzeichnis nicht als aktuelles Verzeichnis verwenden –
+    dort `cmd /K pushd "<UNC>"`, das dafür einen temporären
+    Laufwerksbuchstaben verbindet.
+  - **Open Terminal:** `wt.exe -d "<Verzeichnis>"`. Verfügbarkeit über
+    `SearchPathW("wt.exe")` (App-Ausführungsalias im PATH) bei jedem Öffnen
+    des Menüs – fehlt es (z.B. Windows 7), wird der Eintrag entfernt.
+    `wt` zerlegt seine Kommandozeile selbst: `;` trennt dort Unterbefehle
+    und wird als `\;` maskiert; ein abschließender Backslash ("C:\") würde
+    das schließende Anführungszeichen maskieren und wird zu "C:\.".
+  - Schlägt eine Aktion fehl, erscheint eine Meldung mit dem Pfad.
+- **Nebenbefund (Fehler behoben):** `TrackPopupMenu` mit dem Hauptfenster
+  als Besitzer löst dort `WM_INITMENUPOPUP` aus; `OnInitMenuPopup()` hat
+  daraufhin die Close-Einträge des Kontextmenüs nach dem *aktiven* Tab
+  umgestellt. Es behandelt jetzt nur noch das File-Menü.
+
+**Verifiziert** (x86-win7-Debug, Rechtsklick per `WM_RBUTTONUP` an das
+Tab-Control, Menüauswahl per Kürzel-Zeichen, Screenshots): Menüinhalt und
+Ausgrauen je nach angeklicktem Reiter; Filename/Folder/Full Path in der
+Zwischenablage; "Close left" auf einem nicht aktiven Reiter schließt nur
+die Tabs links davon, der aktive bleibt aktiv; "Open Location" öffnet den
+Explorer mit markierter Datei; "Open Console" startet `cmd.exe` als
+Kindprozess; "Open Terminal" öffnet ein Windows-Terminal-Fenster. Tooltips
+sind registriert (ein Tool je Reiter). Release-Builds x64/x86-win7 ohne
+Warnungen, Smoke-Suite grün (neu: `FolderOf()`).
+
+**Noch offen / zu beachten:**
+- Von Hand zu prüfen: die Tooltip-Anzeige selbst (braucht echtes Hovern)
+  und das Startverzeichnis von Konsole und Terminal.
+- Ist Windows Terminal als Standard-Terminal eingestellt (Windows 11),
+  übernimmt es auch das per "Open Console" gestartete `cmd.exe` – es
+  erscheint dann als Tab/Fenster von Windows Terminal statt im klassischen
+  Konsolenfenster. Das ist Systemverhalten; erzwingen ließe sich das
+  klassische Fenster über `conhost.exe cmd.exe`, falls gewünscht.
+- "Open Terminal" startet das Standardprofil des Terminals (bei Windows 11
+  meist PowerShell), nicht CMD.
+- Kein Kontextmenü per Tastatur (Umschalt+F10/Kontextmenütaste) – die
+  Reiter bekommen nie den Tastaturfokus.
+- Verzeichnisse über MAX_PATH: CMD kann sie nicht als aktuelles
+  Verzeichnis verwenden; die Shell markiert die Datei ggf. nicht (dann
+  nur das Verzeichnis).
