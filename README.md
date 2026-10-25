@@ -206,6 +206,7 @@ Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffn
 | Strg+O | Datei öffnen |
 | Strg+W / Strg+F4, Mittelklick auf Reiter | Tab schließen (weitere Close-Varianten im File-Menü) |
 | Maus über einem Reiter | Vollständiger Pfad als Tooltip |
+| ◀ / ● / ▶ rechts neben den Reitern (nur bei vielen Tabs) | Reiter nach links rollen / aktiven Tab mittig zeigen / nach rechts rollen (`docs/Decisions.md` §26) |
 | Rechtsklick auf einen Reiter | Kontextmenü für diesen Tab: Close-Varianten, Dateiname/Ordner/Pfad in die Zwischenablage, Explorer, Konsole, Windows Terminal (`docs/Decisions.md` §25) |
 | Strg+Tab / Strg+Umschalt+Tab | Nächster / vorheriger Tab |
 | Pfeiltasten, Bild↑/↓, Mausrad, Rollbalken | Scrollen; nach oben verlässt den Automatik-Modus (Folgen), Erreichen des Endes nimmt ihn wieder auf |

@@ -2422,3 +2422,69 @@ Warnungen, Smoke-Suite grün (neu: `FolderOf()`).
 - Verzeichnisse über MAX_PATH: CMD kann sie nicht als aktuelles
   Verzeichnis verwenden; die Shell markiert die Datei ggf. nicht (dann
   nur das Verzeichnis).
+
+## 26. GUI Phase 3: Rollen der Reiterzeile bei sehr vielen Tabs
+
+**Anforderung:** [12] GUI (in Phasen).md, Phase 3 – drei Buttons
+rechtsbündig neben den Reitern (◀, ●, ▶); die Dreiecke rollen die Reiter,
+ohne den aktiven Tab zu ändern; ● rollt den aktiven Tab mittig in den
+sichtbaren Bereich; Ausgrauen, wenn links/rechts nichts herausgerollt ist
+bzw. der aktive Tab schon sichtbar ist. Ohne Rückfrage festgelegt: die
+Buttons erscheinen nur, wenn nicht alle Reiter Platz haben (wie zuvor die
+eingebauten Pfeile des Tab-Controls).
+
+**Ansatz: natives Tab-Control behalten, nur das Rollen selbst steuern.**
+Vorab geprüft (an der laufenden Anwendung, von außen): das Tab-Control
+blendet bei Überlauf ein eigenes Up-Down-Control (`msctls_updown32`) mit
+zwei Pfeilen ein; ist es verborgen, rollt das Tab-Control trotzdem per
+`WM_HSCROLL(SB_THUMBPOSITION, n)` so, dass Reiter `n` der erste sichtbare
+ist, und der aktive Tab bleibt dabei unverändert. Damit bleiben Aussehen,
+Owner-Draw, Tooltips, Kontextmenü und Mittelklick der Reiter unangetastet.
+Verworfen: eine komplett eigene Reiterleiste (deutlich mehr Code, eigenes
+Zeichnen der Reiter, Risiko für alles bisher Abgenommene).
+
+**Bausteine** (`MainWindow`):
+- **Layout neu:** das Tab-Control umfasst nur noch die Reiterzeile
+  (Höhe aus `TCM_ADJUSTRECT`), die Inhalte der Tabs liegen in voller Breite
+  darunter (`TabContentRect()`). Bei Überlauf (Breite aller Reiter >
+  Fensterbreite) wird das Tab-Control um die drei Buttons schmaler und die
+  Buttons stehen rechts daneben – sie verdecken so nie einen Reiter, und das
+  Tab-Control beschneidet die Reiter selbst an seinem Rand.
+- **Eingebaute Pfeile unterdrückt** (`SuppressNativeUpDown()`): das
+  Up-Down-Control wird nach jedem Layout gesucht und per Subclassing an
+  jedem Anzeigen gehindert (`WM_WINDOWPOSCHANGING`: `SWP_SHOWWINDOW` weg,
+  `SWP_HIDEWINDOW` dazu) – das Tab-Control legt es bei Bedarf neu an und
+  zeigt es bei jeder Größenänderung wieder.
+- **Zustand aus `TCM_GETITEMRECT`:** herausgerollte Reiter liegen bei
+  negativem x bzw. jenseits des rechten Rands; der ausgewählte Reiter ragt
+  ein paar Pixel über seinen Platz hinaus, das wird toleriert. Daraus:
+  erster sichtbarer Reiter, Ausgrauen der Buttons
+  (`UpdateTabScrollButtons()`, nach jedem Layout, Aktivieren und Rollen).
+- **Rollen** (`ScrollTabsTo()`): begrenzt auf den kleinsten ersten Reiter,
+  ab dem der letzte vollständig sichtbar ist – das Tab-Control selbst ließe
+  bis zum letzten Reiter rollen und hätte rechts dann eine leere Fläche
+  (beim ersten Test so beobachtet, als der letzte Tab zentriert wurde).
+  "Mittig" (●) gilt deshalb, soweit es die Reiter zulassen.
+- **Buttons:** Owner-Draw (`BS_OWNERDRAW`), flach in der Farbe der
+  Reiterzeile mit dünnem Rahmen; Dreiecke spaltenweise pixelgenau
+  gezeichnet wie die Reiter-Symbole, ● als kleiner Kreis; ausgegraut in
+  `COLOR_GRAYTEXT`. Nach einem Klick geht der Tastaturfokus zurück an die
+  Ansicht des aktiven Tabs.
+
+**Verifiziert** (x86-win7 Release, 30 Tabs, Buttons per `WM_COMMAND`/
+`BN_CLICKED`, Zustände per `IsWindowEnabled`, Bildschirmaufnahmen):
+Start mit aktivem letzten Tab – ◀ aktiv, ● und ▶ grau; 12× ◀ – alle aktiv,
+aktiver Tab unverändert; ● – letzter Tab sichtbar ohne leere Fläche; Wechsel
+auf den ersten Tab (Strg+Tab) – ◀ und ● grau; 10× ▶, dann ● – zurück am
+Anfang; ein Tab aus der Mitte wird mittig gerollt; "Close other" – Buttons
+verschwinden; 5 Tabs: im schmalen Fenster erscheinen die Buttons, im
+breiten verschwinden sie wieder. Builds x86-win7 Debug/Release und x64
+Release ohne Warnungen.
+
+**Noch offen / Ideen:**
+- Rollen per Mausrad über der Reiterzeile – nicht gefordert, naheliegend.
+- Nach einer Fenstervergrößerung/-verkleinerung kann der aktive Tab aus dem
+  sichtbaren Bereich fallen (das Tab-Control rollt dabei nicht nach) –
+  dafür ist ● da.
+- Ein schmaler Rest des nächsten Reiters kann am rechten Rand vor den
+  Buttons stehen (so zeichnet das Tab-Control angeschnittene Reiter).

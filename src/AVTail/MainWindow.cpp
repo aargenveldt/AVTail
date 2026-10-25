@@ -20,6 +20,8 @@ namespace {
 
 constexpr wchar_t kWindowClassName[] = L"AVTailMainWindow";
 constexpr int kTabControlId = 100;
+// Roll-Buttons der Reiterzeile (Phase 3): links, aktiven Tab zeigen, rechts.
+constexpr int kScrollButtonFirstId = 110;
 
 // [12] "Open...": ob "Follow Tail" im Oeffnen-Dialog vorausgewaehlt ist.
 // Konfigurationskandidat (docs/ToDo.md).
@@ -356,9 +358,29 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                 tab->Focus();
             }
             return 0;
-        case WM_COMMAND:
-            OnCommand(LOWORD(wParam));
+        case WM_COMMAND: {
+            const int id = LOWORD(wParam);
+            if (lParam != 0 && id >= kScrollButtonFirstId && id < kScrollButtonFirstId + 3) {
+                if (HIWORD(wParam) == BN_CLICKED) {
+                    const int which = id - kScrollButtonFirstId;
+                    if (which == 0) {
+                        ScrollTabs(-1);
+                    } else if (which == 1) {
+                        ScrollActiveTabToCenter();
+                    } else {
+                        ScrollTabs(+1);
+                    }
+                    // Der Button hat beim Klick den Fokus bekommen - zurueck
+                    // an die Ansicht, damit die Tastatur weiter scrollt.
+                    if (FileTab* tab = ActiveTab()) {
+                        tab->Focus();
+                    }
+                }
+                return 0;
+            }
+            OnCommand(id);
             return 0;
+        }
         case WM_INITMENUPOPUP:
             OnInitMenuPopup(reinterpret_cast<HMENU>(wParam));
             return 0;
@@ -367,6 +389,12 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             if (item->hwndItem == tabControl_) {
                 DrawTab(*item);
                 return TRUE;
+            }
+            for (HWND button : scrollButtons_) {
+                if (button && item->hwndItem == button) {
+                    DrawScrollButton(*item);
+                    return TRUE;
+                }
             }
             return FALSE;
         }
@@ -509,6 +537,15 @@ void MainWindow::CreateTabControl() {
     // Balken der Aktivitaetsanzeige noch unterscheidbar sind.
     SendMessageW(tabControl_, TCM_SETPADDING, 0, MAKELPARAM(6, std::max(5, fontHeight / 3)));
 
+    // Roll-Buttons (Phase 3), anfangs verborgen - LayoutChildren() zeigt sie
+    // bei Ueberlauf. Breite relativ zur Schrift (skaliert mit der DPI).
+    scrollButtonSizePx_ = fontHeight + 8;
+    for (int i = 0; i < 3; ++i) {
+        scrollButtons_[i] = CreateWindowExW(0, WC_BUTTONW, L"", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hwnd_,
+                                            reinterpret_cast<HMENU>(static_cast<INT_PTR>(kScrollButtonFirstId + i)),
+                                            instance_, nullptr);
+    }
+
     SetTimer(hwnd_, kIndicatorTimerId, kIndicatorRefreshMs, nullptr);
 }
 
@@ -586,27 +623,255 @@ void MainWindow::RefreshTabIndicators() {
     }
 }
 
+// Layout ab GUI-Phase 3 (docs/Decisions.md #26): das Tab-Control umfasst nur
+// noch die Reiterzeile; die Inhalte der Tabs liegen in voller Breite darunter.
+// Passen nicht alle Reiter in die Zeile, wird das Tab-Control um die drei
+// Roll-Buttons schmaler, und die Buttons erscheinen rechts daneben - so
+// verdecken sie nie einen Reiter, und das Tab-Control beschneidet die Reiter
+// selbst an seinem rechten Rand. Seine eigenen Pfeiltasten (Up-Down-Control)
+// sind dauerhaft unterdrueckt (SuppressNativeUpDown()); gerollt wird ueber
+// dieselbe Nachricht, die sie senden wuerden (ScrollTabsTo()).
 void MainWindow::LayoutChildren() {
     if (!tabControl_) {
         return;
     }
     RECT client{};
     GetClientRect(hwnd_, &client);
-    SetWindowPos(tabControl_, nullptr, 0, 0, client.right, client.bottom, SWP_NOZORDER | SWP_NOACTIVATE);
+    // Hoehe der Reiterzeile: wo die Anzeigeflaeche des Tab-Controls beginnen
+    // wuerde.
+    RECT probe = client;
+    SendMessageW(tabControl_, TCM_ADJUSTRECT, FALSE, reinterpret_cast<LPARAM>(&probe));
+    const int headerHeight = std::max(0, static_cast<int>(probe.top));
+
+    // Erst in voller Breite, um festzustellen, ob alle Reiter Platz haben.
+    SetWindowPos(tabControl_, nullptr, 0, 0, client.right, headerHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+    const int count = static_cast<int>(tabs_.size());
+    bool overflow = false;
+    if (count > 0) {
+        const RECT first = TabItemRect(0);
+        const RECT last = TabItemRect(count - 1);
+        overflow = last.right - first.left > client.right;
+    }
+    const int buttonsWidth = overflow ? 3 * scrollButtonSizePx_ : 0;
+    if (overflow) {
+        SetWindowPos(tabControl_, nullptr, 0, 0, std::max(0, static_cast<int>(client.right) - buttonsWidth),
+                     headerHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    SuppressNativeUpDown();
+
+    // Buttons so hoch wie ein (nicht ausgewaehlter) Reiter, buendig mit der
+    // Reiterzeile.
+    const int buttonHeight = count > 0 ? static_cast<int>(TabItemRect(count == 1 || activeIndex_ != 0 ? 0 : 1).bottom)
+                                       : scrollButtonSizePx_;
+    for (int i = 0; i < 3; ++i) {
+        if (!scrollButtons_[i]) {
+            continue;
+        }
+        SetWindowPos(scrollButtons_[i], nullptr, client.right - buttonsWidth + i * scrollButtonSizePx_, 0,
+                     scrollButtonSizePx_, std::max(buttonHeight, 1),
+                     SWP_NOZORDER | SWP_NOACTIVATE | (overflow ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    }
+
     const RECT content = TabContentRect();
     for (const auto& tab : tabs_) {
         tab->SetBounds(content);
     }
+    UpdateTabScrollButtons();
 }
 
-// Die Anzeigeflaeche des Tab-Controls in Client-Koordinaten des
-// Hauptfensters (das Tab-Control liegt bei 0/0, die Koordinaten sind also
-// identisch).
+// Die Flaeche fuer die Inhalte der Tabs in Client-Koordinaten des
+// Hauptfensters: alles unterhalb der Reiterzeile (= des Tab-Controls).
 RECT MainWindow::TabContentRect() const {
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    RECT header{};
+    GetWindowRect(tabControl_, &header);
+    client.top = std::min(client.bottom, header.bottom - header.top);
+    return client;
+}
+
+// --- Rollen der Reiterzeile ([12] GUI, Phase 3) -----------------------------
+
+namespace {
+
+// Ein ausgewaehlter Reiter ist ein paar Pixel groesser gezeichnet als die
+// anderen (er ragt links/rechts ueber seinen Platz hinaus) - bei der Frage
+// "liegt er im sichtbaren Bereich" wird das toleriert.
+int SelectedTabOverhangPx() {
+    return 2 * GetSystemMetrics(SM_CXEDGE);
+}
+
+}  // namespace
+
+// Haelt das Up-Down-Control des Tab-Controls (seine eigenen Rollpfeile)
+// dauerhaft verborgen - die Rolle uebernehmen die eigenen Buttons. Das
+// Tab-Control legt es bei Bedarf neu an und zeigt es bei jeder Groessen-
+// aenderung wieder; deshalb per Subclassing jedes Anzeigen verhindert.
+LRESULT CALLBACK MainWindow::UpDownSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR,
+                                                DWORD_PTR) {
+    if (msg == WM_WINDOWPOSCHANGING) {
+        auto* position = reinterpret_cast<WINDOWPOS*>(lParam);
+        position->flags &= ~SWP_SHOWWINDOW;
+        position->flags |= SWP_HIDEWINDOW;
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
+void MainWindow::SuppressNativeUpDown() {
+    HWND upDown = FindWindowExW(tabControl_, nullptr, UPDOWN_CLASSW, nullptr);
+    if (upDown) {
+        SetWindowSubclass(upDown, &MainWindow::UpDownSubclassProc, 1, 0);  // mehrfach aufrufbar.
+        ShowWindow(upDown, SW_HIDE);
+    }
+}
+
+// Rechteck eines Reiters in Client-Koordinaten des Tab-Controls - beim
+// Rollen nach links herausgeschobene Reiter liegen bei negativem x.
+RECT MainWindow::TabItemRect(int index) const {
     RECT rect{};
-    GetClientRect(tabControl_, &rect);
-    SendMessageW(tabControl_, TCM_ADJUSTRECT, FALSE, reinterpret_cast<LPARAM>(&rect));
+    SendMessageW(tabControl_, TCM_GETITEMRECT, index, reinterpret_cast<LPARAM>(&rect));
     return rect;
+}
+
+int MainWindow::FirstVisibleTab() const {
+    const int count = static_cast<int>(tabs_.size());
+    for (int i = 0; i < count; ++i) {
+        if (TabItemRect(i).left >= -SelectedTabOverhangPx()) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+// Rollt so, dass `firstIndex` der erste sichtbare Reiter ist - ueber genau
+// die Nachricht, die das (verborgene) Up-Down-Control selbst senden wuerde.
+// Der aktive Tab aendert sich dabei nicht ([12]).
+//
+// Begrenzt auf den kleinsten ersten Reiter, ab dem der letzte vollstaendig
+// sichtbar ist: das Tab-Control selbst liesse bis zum letzten Reiter rollen
+// und haette rechts dann eine leere Flaeche (gesehen beim Zentrieren des
+// letzten Tabs).
+void MainWindow::ScrollTabsTo(int firstIndex) {
+    HWND upDown = FindWindowExW(tabControl_, nullptr, UPDOWN_CLASSW, nullptr);
+    if (!upDown) {
+        return;  // kein Ueberlauf - nichts zu rollen.
+    }
+    const int count = static_cast<int>(tabs_.size());
+    RECT visible{};
+    GetClientRect(tabControl_, &visible);
+    const int lastRight = TabItemRect(count - 1).right;
+    int maxFirst = count - 1;
+    for (int i = 0; i < count; ++i) {
+        if (lastRight - TabItemRect(i).left <= visible.right) {
+            maxFirst = i;
+            break;
+        }
+    }
+    firstIndex = std::clamp(firstIndex, 0, maxFirst);
+    SendMessageW(tabControl_, WM_HSCROLL, MAKEWPARAM(SB_THUMBPOSITION, firstIndex),
+                 reinterpret_cast<LPARAM>(upDown));
+    InvalidateRect(tabControl_, nullptr, TRUE);
+    UpdateTabScrollButtons();
+}
+
+void MainWindow::ScrollTabs(int delta) {
+    ScrollTabsTo(FirstVisibleTab() + delta);
+}
+
+// Mittlerer Button ([12]): den aktiven Tab mittig in den sichtbaren Bereich
+// rollen - soweit moeglich (am Ende der Zeile laesst das Tab-Control nicht
+// weiter rollen, als der letzte Reiter es erlaubt).
+void MainWindow::ScrollActiveTabToCenter() {
+    if (activeIndex_ < 0) {
+        return;
+    }
+    RECT visible{};
+    GetClientRect(tabControl_, &visible);
+    const RECT active = TabItemRect(activeIndex_);
+    const int targetOffset = std::max(0, static_cast<int>((visible.right - (active.right - active.left)) / 2));
+    int first = activeIndex_;
+    while (first > 0 && active.left - TabItemRect(first - 1).left <= targetOffset) {
+        --first;
+    }
+    ScrollTabsTo(first);
+}
+
+// Ausgrauen nach [12]: links/rechts, wenn dort keine herausgerollten Reiter
+// liegen; Mitte, wenn der aktive Tab schon sichtbar ist.
+void MainWindow::UpdateTabScrollButtons() {
+    if (!scrollButtons_[0] || !IsWindowVisible(scrollButtons_[0])) {
+        return;
+    }
+    const int count = static_cast<int>(tabs_.size());
+    RECT visible{};
+    GetClientRect(tabControl_, &visible);
+    const int tolerance = SelectedTabOverhangPx();
+    bool leftHidden = false;
+    bool rightHidden = false;
+    bool activeHidden = false;
+    if (count > 0) {
+        leftHidden = TabItemRect(0).left < -tolerance;
+        rightHidden = TabItemRect(count - 1).right > visible.right + tolerance;
+        if (activeIndex_ >= 0) {
+            const RECT active = TabItemRect(activeIndex_);
+            activeHidden = active.left < -tolerance || active.right > visible.right + tolerance;
+        }
+    }
+    const bool enabled[3] = {leftHidden, activeHidden, rightHidden};
+    for (int i = 0; i < 3; ++i) {
+        // Nur bei einer Aenderung - EnableWindow() zeichnet den Button neu.
+        if ((IsWindowEnabled(scrollButtons_[i]) != FALSE) != enabled[i]) {
+            EnableWindow(scrollButtons_[i], enabled[i] ? TRUE : FALSE);
+        }
+    }
+}
+
+// Flache Buttons passend zur Reiterzeile; Symbole wie die Reiter-Symbole
+// zeilen-/spaltenweise gezeichnet (pixelgenau). Ausgegraut: Symbol in
+// COLOR_GRAYTEXT.
+void MainWindow::DrawScrollButton(const DRAWITEMSTRUCT& item) {
+    HDC dc = item.hDC;
+    const RECT& rect = item.rcItem;
+    const bool disabled = (item.itemState & ODS_DISABLED) != 0;
+    const bool pressed = (item.itemState & ODS_SELECTED) != 0;
+
+    FillSolid(dc, rect, GetSysColor(pressed ? COLOR_3DSHADOW : COLOR_BTNFACE));
+    HBRUSH border = CreateSolidBrush(GetSysColor(COLOR_3DSHADOW));
+    FrameRect(dc, &rect, border);
+    DeleteObject(border);
+
+    const COLORREF color = GetSysColor(disabled ? COLOR_GRAYTEXT : COLOR_BTNTEXT);
+    const int size = filterSymbolWidthPx_;  // ungerade.
+    const int centerX = (rect.left + rect.right) / 2;
+    const int centerY = (rect.top + rect.bottom) / 2;
+    int which = 0;
+    for (int i = 0; i < 3; ++i) {
+        if (scrollButtons_[i] == item.hwndItem) {
+            which = i;
+        }
+    }
+    if (which == 1) {
+        // Bullet Point.
+        const int radius = std::max(2, size / 4);
+        HBRUSH brush = CreateSolidBrush(color);
+        HPEN pen = CreatePen(PS_SOLID, 1, color);
+        HGDIOBJ oldBrush = SelectObject(dc, brush);
+        HGDIOBJ oldPen = SelectObject(dc, pen);
+        Ellipse(dc, centerX - radius, centerY - radius, centerX + radius + 1, centerY + radius + 1);
+        SelectObject(dc, oldBrush);
+        SelectObject(dc, oldPen);
+        DeleteObject(brush);
+        DeleteObject(pen);
+        return;
+    }
+    // Dreieck: `size` hoch, (size+1)/2 breit, Spitze nach links bzw. rechts.
+    const int width = (size + 1) / 2;
+    const int left = centerX - width / 2;
+    for (int column = 0; column < width; ++column) {
+        // Spalte vom Spitzenende her: 1, 3, 5, ... Pixel hoch.
+        const int x = which == 0 ? left + column : left + width - 1 - column;
+        FillSolid(dc, RECT{x, centerY - column, x + 1, centerY + column + 1}, color);
+    }
 }
 
 void MainWindow::OnCommand(int id) {
@@ -847,6 +1112,8 @@ void MainWindow::ActivateTab(int index) {
             tabs_[index]->Focus();
         }
     }
+    // TCM_SETCURSEL rollt einen nicht sichtbaren Reiter selbst in die Zeile.
+    UpdateTabScrollButtons();
     UpdateWindowTitle();
 }
 
@@ -881,8 +1148,10 @@ void MainWindow::CloseTabs(int first, int last, int keep) {
     }
     activeIndex_ = -1;
     RenumberViews();
+    // Die Reiterzeile verschwindet ggf. ganz, oder alle Reiter passen wieder
+    // hinein (dann keine Roll-Buttons mehr).
+    LayoutChildren();
     if (tabs_.empty()) {
-        LayoutChildren();  // die Reiterzeile verschwindet.
         UpdateWindowTitle();
         return;
     }
