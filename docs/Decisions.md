@@ -2118,3 +2118,186 @@ Nicht-ASCII-Zeichen.
   Erweiterungen, nicht spezifiziert.
 - Statusanzeige nur im Fenstertitel – eine echte Statusleiste fehlt
   weiterhin (siehe auch Abschnitt 17).
+
+## 24. GUI Phase 1: Titelzeile, Hauptmenü, Anzeige in Tabs
+
+**Anforderung:** [12] GUI (in Phasen).md, Phase 1. Ausgangsstand ist in
+`docs/GUI-Baseline.md` festgehalten. Rückfragen und Antworten des
+Projektverantwortlichen (im Folgenden "Rückfrage n"):
+1. Recent-Liste in **HKCU** statt HKLM (pro Benutzer).
+2. Bereits offene Datei erneut öffnen → **Rückfrage**, ob eine zweite
+   Ansicht geöffnet werden soll; Ja = weiterer Tab, Reiter nummeriert
+   ("MyFile.txt (1)", "MyFile.txt (2)") – so lassen sich mehrere
+   Filtersätze parallel verfolgen; Nein = zum offenen Tab wechseln.
+3. "Follow Tail" aus = Start am Dateianfang im manuellen Modus; passt die
+   Datei auf eine Seite, ist das Ende sichtbar und das Folgen aktiv.
+4. Oberflächensprache später wählbar; Start mit Englisch, das zugleich
+   Fallback für unbekannte Sprachen ist.
+5. Tastenkürzel Strg+O, Strg+W/Strg+F4, Strg+(Umschalt+)Tab; Mittelklick
+   auf einen Reiter schließt ihn.
+6. Kommandozeile: beliebig viele Pfade, je ein Tab (Tail-Modus); ohne
+   Argument leeres Hauptfenster.
+7. Recent-Einträge nicht existierender Dateien nur ausblenden; Netzwerkpfade
+   ungeprüft anzeigen (erster Ansatz).
+8. Mehrfachauswahl im Öffnen-Dialog; auch per Kommandozeile geöffnete
+   Dateien kommen in die Recent-Liste.
+9. T-Symbol nur bei laufendem (nicht pausiertem) T.
+10. Aktivitätsanzeige zählt angehängte Zeilen; Overload = rot;
+    Rotation/Truncate zählen als Änderung, nicht als Zeilen.
+11. Dateigröße unter 1 KiB in Bytes ("512 B").
+
+**Bausteine:**
+- **`FileTab`** (`src/AVTail/FileTab.h/.cpp`) – alles, was zu einer
+  angezeigten Datei gehört und bis dahin als globale Variablen in
+  `main.cpp` lag: `FileViewManager`, `LineFilterEngine` mit eigenem
+  (heute noch fest verdrahtetem) Filtersatz, Haupt- und Trefferansicht,
+  Trenner (Abschnitt 23), `ActivityMeter`. Jeder Tab hat ein eigenes
+  **Container-Fenster**, das zugleich **Ziel der `PostMessage`s** der
+  Hintergrund-Threads ist (Zeilen-Events, Filter-Events). Damit braucht es
+  keine Tab-IDs/Nachschlagetabellen, und beim Schließen eines Tabs werden
+  nach dem Joinen der Threads gezielt nur die noch wartenden Nachrichten
+  dieses Fensters abgeräumt (`DiscardPendingMessages()`). Alle Tabs laufen
+  permanent weiter (Follow-Puffer, T-Filter, CF bis zum Ende) – Sichtbarkeit
+  ist reine Fenstersache. Die Highlighting-Regeln teilen sich alle Tabs
+  (`shared_ptr`, nur UI-Thread); eigene Regelsätze je Datei sind eine
+  spätere Phase.
+- **`MainWindow`** (`src/AVTail/MainWindow.h/.cpp`) – Titelzeile, Menü,
+  Accelerator-Tabelle, Tab-Leiste. Die Tab-Leiste ist ein **natives
+  Tab-Control**, das nur die Reiter zeichnet; die Tab-Container liegen als
+  Geschwister darüber (nicht als Kinder des Tab-Controls). Schließen:
+  der rechte Nachbar wird aktiv, sonst der linke ([12]); "Close
+  other/right/left/all" laufen über dieselbe Routine (`CloseTabs()`).
+  Menüpunkte, die nichts bewirken würden, werden ausgegraut.
+- **Titelzeile:** `AVTail - <Dateiname> (<Größe>)` des aktiven Tabs, live
+  über den Change-Callback des Tabs; `FormatFileSize()`
+  (`src/Common/DisplayText`): B unter 1 KiB, sonst KiB/MiB/GiB mit einer
+  Nachkommastelle, Punkt als Dezimaltrenner; rundet ein Wert auf 1024.0,
+  wird die nächste Einheit genommen. Der Filterstatus ist aus dem Titel
+  verschwunden (jetzt Reiter-Symbol bzw. F9-Diagnose).
+- **Öffnen-Dialog** (`OpenFileDialog.cpp`): `IFileOpenDialog` +
+  `IFileDialogCustomize::AddCheckButton()` für "Follow Tail" – ab Vista,
+  also auch Windows 7; keine eigene Dialogvorlage/Hook-Prozedur nötig, und
+  die gelieferten Pfade sind nicht auf MAX_PATH begrenzt (Abschnitt 8).
+  Verworfen: `GetOpenFileName` mit Hook-Vorlage (alter Dialogstil,
+  deutlich mehr Code für eine Checkbox). Voraussetzung: STA-COM in
+  `wWinMain`. Der Dialog pumpt die Thread-Nachrichten, die Tabs
+  aktualisieren sich also während er offen ist weiter ([12]).
+- **"Follow Tail" aus:** `FileTab` ruft nach dem *ersten* `Loaded`
+  `TextViewControl::ShowFileStart()` (= Strg+Pos1-Sprung). Passt die Datei
+  auf eine Seite, steht die Ansicht schon oben und folgt einfach weiter
+  (Rückfrage 3); spätere `Rotated`/`TruncatedInPlace` werden wie bisher als
+  neue Datei verfolgt.
+- **Mehrfachansichten:** Pfadvergleich über den vollständigen Pfad
+  (`GetFullPathNameW`) ohne Groß-/Kleinschreibung (`SamePath()`).
+  `RenumberViews()` vergibt Nummern stabil (neue Ansicht = höchste + 1) und
+  nimmt sie der letzten verbliebenen Ansicht wieder ab.
+- **Recent-Liste:** Logik in `RecentFileList` (`src/Common`, ohne
+  Persistenz), Speicherung in `RecentFilesRegistry` unter
+  `HKCU\Software\Aargenveldt\AVTail\RecentFiles` (Werte "0", "1", …).
+  **HKCU statt HKLM** (Rückfrage 1): unter HKLM darf ein normaler Benutzer
+  ohne Adminrechte nicht schreiben, und die Liste ist benutzerbezogen. Vor
+  jedem Ändern und beim Aufklappen des File-Menüs wird die Liste neu aus
+  der Registry gelesen – parallel laufende Instanzen überschreiben sich so
+  höchstens in einem schmalen Zeitfenster, statt sich gegenseitig ganze
+  Listen zu verwerfen. Das Untermenü wird beim Aufklappen des **File**-
+  Menüs (nicht erst des Untermenüs) neu aufgebaut, weil nur dann noch
+  entschieden werden kann, ob "Open Recent Files" selbst ausgegraut sein
+  muss. Kürzel `&0`–`&9` (der Ziffernblock liefert bei NumLock dieselben
+  Zeichen), Haken für offene Dateien, `&` im Pfad verdoppelt. Pfade über
+  50 Zeichen kürzt `AbbreviatePath()` nach [12]: Laufwerk bzw. erste fünf
+  Zeichen bleiben, Dateiname möglichst vollständig (sonst
+  "erste 10…10 vor der Extension.ext"), vom Verzeichnis so viele ganze
+  Ordner von hinten wie passen.
+- **Reiter** (Owner-Draw, `TCS_OWNERDRAWFIXED`): Name gekürzt per
+  `AbbreviateFileName()` (n = 30, mindestens 20), dann ein Abstand von der
+  Breite eines "W", dann Filtersymbol und Aktivitätsanzeige. Den Platz für
+  die Symbole reserviert ein **Trick**: eine Image-Liste mit einem leeren
+  Bild genau dieser Breite – das Tab-Control rechnet sie in jede
+  Reiterbreite ein, gezeichnet wird das Bild nie. Verworfen: angehängte
+  Leerzeichen im Reitertext (abhängig von Schrift/Laufweite) und
+  `TCS_FIXEDWIDTH` (alle Reiter gleich breit). Größen relativ zur
+  UI-Schrift (Segoe UI aus `SPI_GETNONCLIENTMETRICS`); leicht erhöhter
+  Innenabstand (`TCM_SETPADDING`), damit die fünf Balken unterscheidbar
+  bleiben.
+- **`ActivityMeter`** (`src/Common`): Zeilen/s über die letzten 3 s →
+  1–5 leuchtende Balken (blau ≤ 10, grün ≤ 20, gelb ≤ 50, orange ≤ 100,
+  rot darüber), keiner ohne Zeilen, grau nach 10 s ohne jede Änderung.
+  Overload = rot für die Dauer des Fensters; das erste Laden zählt nicht
+  (ein frischer Tab ist grau). Zeit wird hineingereicht (testbar ohne
+  Warten); Speicher je Ereignis ein Eintrag, begrenzt durch den Poll-Takt.
+- **Filtersymbol:** laufendes CF hat Vorrang (Dreieck mit Querstrich, grün
+  mit laufendem T, magenta ohne), sonst laufendes T (leuchtend grünes
+  Dreieck, grau wenn die Aktivitätsanzeige grau ist); pausierte
+  Teiloperationen zeigen nichts (Rückfrage 9).
+- **Aktualisierung der Reiter:** 500-ms-Timer; neu gezeichnet werden nur
+  Reiter, deren Anzeige sich gegenüber dem zuletzt gezeichneten Stand
+  geändert hat – nötig, weil z.B. das Grauwerden ohne eigenes Ereignis
+  eintritt.
+- **About-Dialog** (`AboutDialog.cpp`, Vorlage `IDD_ABOUT`): Icon, Name,
+  Autor, Hinweis auf die Mitwirkung von Claude, Version, ListView mit
+  Komponente/Version/Lizenz/Website. Versionen von PCRE2 und MSVC kommen aus
+  deren Makros (`PCRE2_MAJOR/MINOR`, `_MSC_FULL_VER`) und stimmen so auch
+  nach Updates. Links per Custom-Draw (blau, unterstrichen), Hand-Cursor
+  über Subclassing, Klick öffnet per `ShellExecuteW`.
+- **Version** 1.0.0 einmalig in `project(... VERSION ...)` (Wurzel-
+  `CMakeLists.txt`) → generiertes `AVTailVersion.h` → `VERSIONINFO` und
+  About-Dialog.
+- **Icon** (vorläufig): erzeugt von `tools/make_icon.py` (reines Python,
+  Supersampling-Rasterung einer 256er-Vektorvorlage; 16–64 px als 32-bit-DIB,
+  256 px als PNG; Strichstärken mindestens ein Zielpixel, kleine Größen mit
+  weniger, dickeren Textzeilen). Fensterklasse lädt große und kleine Größe
+  explizit (`LoadImageW`), sonst wäre das Titelleisten-Icon unscharf
+  herunterskaliert.
+- **Texte/Sprache** (Rückfrage 4): alle sichtbaren Texte stehen in
+  `resources/AVTail.rc` (`STRINGTABLE`, Menü, Dialogvorlage), heute nur
+  Englisch und als `LANG_NEUTRAL` – damit bleibt diese Fassung Fallback,
+  wenn später Sprachblöcke hinzukommen. Zugriff über `LoadStr()`/
+  `FormatStr()` (`Strings.h`). Diagnose-Ausgaben bleiben deutsch/unberührt.
+
+**Verifiziert** (x86-win7-Debug, echte Anwendung, Eingaben per
+`PostMessage`/`SendMessage` an die AVTail-Fenster, Screenshots per
+`PrintWindow`): Icon und `VERSIONINFO` in der EXE; mehrere Pfade per
+Kommandozeile, leerer Start; Reiterwechsel per Klick und Strg+Tab;
+Titelzeile mit Größe; Rückfrage bei bereits offener Datei mit Nummerierung
+und deren Rücknahme nach dem Schließen; Close mit Übergang auf den rechten
+Nachbarn; Öffnen-Dialog (Filter, Vorauswahl "All files", Checkbox);
+Start am Dateianfang (auch bei 2,7 MiB, jenseits des Follow-Fensters);
+Recent-Menü (ausgegraut wenn leer, Reihenfolge, Haken, ausgeblendete
+gelöschte Datei, Kürzung, Auswahl öffnet die Datei, Registry-Inhalt);
+Reiter mit gekürztem Namen, Aktivitätsanzeige bei 60 und 200 Zeilen/s
+(4 bzw. 5 Balken), Grauwerden, T-Symbol, CF-Symbol grün/magenta (275-MB-
+Datei); About-Dialog, Schließen über OK und Titelleiste. Smoke-Suite
+(neu: DisplayText, RecentFileList, ActivityMeter) grün auf x86-win7 Debug,
+x64 Release und x86-win7 Release; beide Release-Builds ohne Warnungen.
+
+**Nebenbefunde:**
+- **Quelltext-Kodierung (erneut):** zweimal landete ein `–` als echtes
+  UTF-8-Zeichen im Quelltext (Werkzeug-bedingt) und erschien als "â€“".
+  Unverändert gilt: Quelltexte nur ASCII, Sonderzeichen als
+  `\uXXXX`-Escape.
+- **Schreiber, die Lesezugriffe nicht teilen:** PowerShells `Add-Content`
+  (5.1) öffnet mit `FileShare.Write` (ohne Read) und scheitert deshalb,
+  solange AVTail die Datei offen hat – ein Schreiber mit
+  `FileShare.ReadWrite` funktioniert. AVTail selbst teilt alles
+  (Abschnitt 6); ein Schreiber, der jeden gleichzeitigen Leser verbietet,
+  ist mit *jedem* Tail-Programm unvereinbar, das ein Handle offen hält.
+  Nur zur Kenntnis – betrifft die Prämisse "Schreiber nie behindern" nur
+  für solche Schreiber.
+
+**Noch offen:**
+- Nicht automatisierbar, daher von Hand zu prüfen: Öffnen-Dialog bis zum
+  tatsächlichen Öffnen (der Shell-Dialog übernimmt künstlich gesetzten Text
+  nicht), Klick auf einen Link im About-Dialog, Menübedienung mit
+  Maus/Tastatur inkl. Ziffern-Kürzel, Mittelklick auf einen Reiter.
+- Texte, die Windows selbst liefert, erscheinen in der **Systemsprache**,
+  nicht in der Oberflächensprache: Schaltflächen der MessageBox ("Ja/Nein"),
+  Rahmen des Öffnen-Dialogs. Für eine durchgängig wählbare Sprache wäre die
+  Rückfrage (Rückfrage 2) als eigener Dialog umzusetzen.
+- Bei "Follow Tail" aus ist für einen Augenblick das Dateiende zu sehen,
+  bis das manuelle Fenster am Anfang geladen ist (ein Poll-Zyklus) – bei
+  großen Dateien.
+- DPI: die Reiter-Metriken (Schrift, Symbolgrößen) werden einmal beim
+  Start bestimmt; ein DPI-Wechsel zur Laufzeit skaliert sie nicht mit
+  (gleicher offener Punkt wie in Abschnitt 7).
+- Kein Tooltip mit dem vollständigen Pfad auf gekürzten Reitern; keine
+  Statusleiste (siehe Abschnitt 17/23).

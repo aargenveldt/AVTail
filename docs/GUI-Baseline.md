@@ -6,6 +6,11 @@ heute tatsächlich tut; das *Warum* steht in `docs/Decisions.md` (Verweise
 als `#NN`). Quellen: `src/AVTail/main.cpp`, `TextViewBase.*`,
 `TextViewControl.*`, `FilterResultView.*`.
 
+> **Historischer Stand.** Dieses Dokument wird nicht fortgeschrieben – es
+> ist der Vergleichspunkt für die GUI-Phasen aus `requirements/[12] GUI (in
+> Phasen).md`. Was Phase 1 geändert hat (Tabs, Menü, Titelzeile, Icon,
+> About-Dialog), steht in `docs/Decisions.md` #24.
+
 ## 1. Start
 
 - Aufruf ausschließlich über die Kommandozeile: `AVTail.exe <Dateipfad>`.
