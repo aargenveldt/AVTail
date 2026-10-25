@@ -202,8 +202,8 @@ Auf dem Tab-Reiter werden die folgenden Elemente angezeigt:
 
   * Läuft eine Filteroperation auf der gesamten Datei und der Suchdurchgang ist noch aktiv, dann
 
-    * Filter Tail Modus ist aktiv: nach unten weisendes Dreieck mit darüber liegendem Querstrich. Farbe Grün.
-    * Filter Tail Modus ist inaktiv:  nach unten weisendes Dreieck mit darüber liegendem Querstrich. Farbe Magenta.
+    * Filter Tail Modus ist aktiv: nach unten weisendes Dreieck mit zwei darüber liegenden Querstrichen. Der untere doppelt so stark wie der obere. Farbe Grün.
+    * Filter Tail Modus ist inaktiv:  nach unten weisendes Dreieck mit zwei darüber liegenden Querstrichen wie oben. Farbe Magenta.
 
 ## Phase 2 - Hover Info und Kontextmenü der Tabs
 
@@ -241,3 +241,20 @@ Hat ein Untermenü
 * "Open Location" öffnet eine Windows Explorer Fenster im Verzeichnis der Datei im Tab. Die angezeigte Datei ist dort vorausgewählt (markiert).
 * "Open Console" öffnet ein CMD.EXE Konsolenfenster mit dem Verzeichnis der im Tab angezeigten Datei als aktuellem Verzeichnis.
 * "Open Terminal" öffnet ein Windows Terminalfenster - ist Windows Terminal nicht verfügbar, dann erscheint der Menüpunkt nicht.
+
+
+
+## Phase 3 - Sehr viele offene Tabs
+
+Für den Falls, dass so viele Dateien geöffnet sind, dass die Tabs nicht alle im sichtbaren Bereich des Fensters Platz finden, muss eine Rollfunktion für Tabs bereitgestellt werden. Dafür rechtsbündig zu den Tabs drei Buttons anordnen. 
+
+* Der links hat ein linksweisendes Dreieck als Symbol. 
+* Der mittlere einen Bullet Point.
+* Der rechte ein rechtsweisendes Dreieck.
+
+Bei Betätigung der Buttons mit den Dreiecken werden die Tab Reiter nach links bzw. nach rechts gerollt, so dass sie im sichtbaren Bereich der Anzeige dargestellt und dort vom Benutzer angewählt werden können. Beim Rollen wird das aktive Tab nicht geändert.
+
+Der mittlere bringt das aktive Tab wieder in die Anzeige, wenn der aktuell nicht sichtbar ist. Der Tab wird dann mittig im sichtbaren Bereich der Anzeige platziert. Ist der aktive Tab bereits sichtbar, dann ist der mittlere Button ohne Funktion (und wird ausgegraut dargestellt).
+
+Der linke Dreiecksbutton wir ausgegraut, wenn keine nach links aus dem sichtbaren Bereich herausgerollten Tabreiter vorhanden sind. Analog dazu der rechte Dreiecksbutton, wenn rechts keine nach rechts aus dem sichtbaren Bereich herausgerollten Tabreiter vorhanden sind.
+
