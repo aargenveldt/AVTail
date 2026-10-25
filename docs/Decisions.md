@@ -2283,6 +2283,14 @@ x64 Release und x86-win7 Release; beide Release-Builds ohne Warnungen.
   ist mit *jedem* Tail-Programm unvereinbar, das ein Handle offen hält.
   Nur zur Kenntnis – betrifft die Prämisse "Schreiber nie behindern" nur
   für solche Schreiber.
+- **Startverzögerung durch Smoke-Tests:** das Hauptfenster erschien erst
+  nach ~3 s (auch im Release-Build, ohne Datei). Ursache waren nicht
+  Defender/SmartScreen, sondern die sieben Smoke-Test-Aufrufe in
+  `wWinMain` (Testdateien schreiben, auf Poll-Zyklen der Dateiüberwachung
+  warten) – ohne sie ~0,2 s. Sie stammten aus der Zeit vor dem eigenen
+  Testläufer und sind entfernt; die Smoke-Tests laufen nur noch über
+  `AVTailSmokeTests.exe`/`ctest`, die dieselben (und mehr) Prüfungen
+  enthalten.
 
 **Noch offen:**
 - Nicht automatisierbar, daher von Hand zu prüfen: Öffnen-Dialog bis zum

@@ -173,7 +173,7 @@ AVTail ist ein reines CMake-Projekt – es gibt keine `.sln`. Visual Studio öff
    "args": [ "D:\\Pfad\\zur\\datei.log" ]
    ```
 
-7. Starten mit F5 (Debugger) bzw. Strg+F5. Diagnose-Ausgaben (`OutputDebugStringW`, z.B. Ergebnisse der beim Start ausgeführten Smoke-Tests und der Filter-Engine) erscheinen im Ausgabefenster unter "Debuggen".
+7. Starten mit F5 (Debugger) bzw. Strg+F5. Diagnose-Ausgaben (`OutputDebugStringW`, z.B. Filter-Engine, Statusmeldungen zu extrem langen Zeilen) erscheinen im Ausgabefenster unter "Debuggen". Die Smoke-Tests laufen nicht beim Start von AVTail, sondern nur über `AVTailSmokeTests.exe` (siehe [Tests](#tests)).
 
 Die Smoke-Tests lassen sich in Visual Studio über den **Test-Explorer** (CTest-Integration) oder durch Starten von `AVTailSmokeTests.exe` als Startelement ausführen.
 
@@ -186,6 +186,8 @@ Die Smoke-Tests lassen sich in Visual Studio über den **Test-Explorer** (CTest-
 ```bat
 build\default\bin\AVTailSmokeTests.exe
 ```
+
+Das ist der einzige Ort, an dem die Smoke-Tests laufen – `AVTail.exe` führt sie (seit GUI-Phase 1) nicht mehr beim Start aus, weil sie das Erscheinen des Hauptfensters um rund 3 s verzögert haben (`docs/Decisions.md` §24).
 
 `ctest --test-dir build\<preset>` ruft denselben Testläufer auf (ein CTest-Eintrag), zeigt aber nur das Gesamtergebnis; für die Einzelmeldungen `--output-on-failure` oder den Testläufer direkt verwenden. Die Anzeige-Controls selbst (`src/AVTail`) haben keine automatisierten Tests – sie werden in der laufenden Anwendung geprüft (siehe Verifikationsabschnitte in `docs/Decisions.md`).
 
