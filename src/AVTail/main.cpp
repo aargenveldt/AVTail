@@ -280,16 +280,14 @@ std::vector<avtail::TextViewControl::DisplayLine> DecodeDisplayLines(const std::
     std::vector<avtail::TextViewControl::DisplayLine> decoded;
     decoded.reserve(lines.size());
     for (const avtail::TextLine& line : lines) {
-        std::wstring text = avtail::DecodeLineText(line, config);
-        // Text-Highlighting ([10] AVTail - Text Highlighting.md): laeuft
-        // direkt hier, an derselben Stelle, an der ohnehin schon jede Zeile
-        // einmal dekodiert wird - TextViewControl bekommt die fertigen
-        // Format-Segmente mitgeliefert und weiss selbst nichts von Regeln
-        // (siehe g_highlightRules' Kommentar). g_highlightRules ist bereits
-        // vor dem ersten LineChangeEvent konstruiert (siehe wWinMain).
-        std::vector<avtail::StyledSegment> segments = g_highlightRules->ComputeStyledSegments(text);
-        decoded.push_back(
-            avtail::TextViewControl::DisplayLine{line.fileOffset, std::move(text), std::move(segments)});
+        // Text-Highlighting laeuft bewusst NICHT hier (fuer jede Zeile eines
+        // ganzen 1-MiB-Fensters), sondern erst beim Zeichnen und nur fuer
+        // die sichtbaren Zeilen - siehe SetSegmentProvider() in wWinMain und
+        // docs/Decisions.md #22.
+        avtail::TextViewControl::DisplayLine displayLine;
+        displayLine.fileOffset = line.fileOffset;
+        displayLine.text = avtail::DecodeLineText(line, config);
+        decoded.push_back(std::move(displayLine));
     }
     return decoded;
 }
@@ -658,6 +656,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     // DecodeDisplayLines() ab dann jederzeit darauf zugreift.
     g_highlightRules =
         std::make_unique<avtail::CompiledHighlightRules>(BuildExampleHighlightRules(), avtail::WordBoundaryConfig{});
+    // Verzoegertes Highlighting (docs/Decisions.md #22): TextViewControl
+    // fragt die Segmente erst beim Zeichnen ab, immer auf dem UI-Thread -
+    // derselbe Thread, der g_highlightRules auch sonst ausschliesslich nutzt
+    // (CompiledHighlightRules ist nicht thread-sicher).
+    g_textView->SetSegmentProvider(
+        [](const std::wstring& text) { return g_highlightRules->ComputeStyledSegments(text); });
 
     // Encoding auto-detection, CrAndLf as the robust default line-ending mode
     // (docs/Decisions.md #12) - no CLI switches for either yet (see

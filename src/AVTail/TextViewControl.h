@@ -184,7 +184,7 @@ protected:
     void JumpToEnd() override;
     // Thumb drag: a jump to the file offset the scaled position stands for.
     void OnVerticalThumb(int trackPos) override;
-    void ForgetLineMetrics() override;
+    void ForEachLineBuffer(const std::function<void(std::vector<DisplayLine>&)>& visit) override;
     void OnLayoutChanged() override;
 
 private:
