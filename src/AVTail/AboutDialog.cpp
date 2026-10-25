@@ -1,0 +1,226 @@
+#include "AboutDialog.h"
+
+#include <commctrl.h>
+#include <shellapi.h>
+
+#define PCRE2_CODE_UNIT_WIDTH 16
+#include <pcre2.h>
+
+#include <cwchar>
+#include <string>
+
+#include "AVTailVersion.h"
+#include "Strings.h"
+#include "resource.h"
+
+namespace avtail {
+
+namespace {
+
+// Eine Zeile der Modulliste. Die Versionen kommen, wo moeglich, aus den
+// Makros der jeweiligen Bibliothek bzw. des Compilers - so stimmen sie auch
+// nach einem vcpkg-/Compiler-Update ohne Pflege an dieser Stelle.
+struct Component {
+    std::wstring name;
+    std::wstring version;
+    std::wstring license;
+    std::wstring website;
+};
+
+enum Column { kColumnName, kColumnVersion, kColumnLicense, kColumnWebsite, kColumnCount };
+
+std::wstring Pcre2Version() {
+    return std::to_wstring(PCRE2_MAJOR) + L"." + std::to_wstring(PCRE2_MINOR);
+}
+
+std::wstring MsvcVersion() {
+    // _MSC_FULL_VER: z.B. 195136231 -> "19.51.36231".
+    const long full = _MSC_FULL_VER;
+    wchar_t buffer[32];
+    swprintf_s(buffer, L"%ld.%02ld.%ld", full / 10000000, (full / 100000) % 100, full % 100000);
+    return buffer;
+}
+
+// Statisch gebunden bzw. vom System: AVTail hat (docs/Decisions.md #5)
+// ausser den Windows-Systembibliotheken keine Laufzeitabhaengigkeiten.
+Component ComponentAt(int index) {
+    switch (index) {
+        case 0:
+            return {L"PCRE2 (16-bit)", Pcre2Version(), L"BSD-3-Clause WITH PCRE2-exception",
+                    L"https://github.com/PCRE2Project/pcre2"};
+        case 1:
+            return {L"Microsoft C/C++ runtime (static)", MsvcVersion(), L"Microsoft Visual Studio license terms",
+                    L"https://visualstudio.microsoft.com/license-terms/"};
+        case 2:
+            return {L"Windows API / Common Controls 6.0", L"\u2013", LoadStr(IDS_ABOUT_SYSTEM),
+                    L"https://learn.microsoft.com/windows/win32/"};
+        default:
+            return {};
+    }
+}
+constexpr int kComponentCount = 3;
+
+struct AboutState {
+    HFONT titleFont = nullptr;
+    HFONT linkFont = nullptr;
+};
+
+// Spalte/Zeile unter einem Punkt (Client-Koordinaten der Liste); iItem < 0,
+// wenn keine Zeile getroffen wurde.
+LVHITTESTINFO HitTest(HWND list, POINT point) {
+    LVHITTESTINFO hit{};
+    hit.pt = point;
+    SendMessageW(list, LVM_SUBITEMHITTEST, 0, reinterpret_cast<LPARAM>(&hit));
+    return hit;
+}
+
+bool IsLinkCell(const LVHITTESTINFO& hit) {
+    return hit.iItem >= 0 && hit.iItem < kComponentCount && hit.iSubItem == kColumnWebsite &&
+           (hit.flags & LVHT_ONITEM) != 0 && !ComponentAt(hit.iItem).website.empty();
+}
+
+// Hand-Cursor ueber den Links - die ListView selbst kennt keine Links.
+LRESULT CALLBACK ListSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_SETCURSOR && LOWORD(lParam) == HTCLIENT) {
+        POINT point{};
+        GetCursorPos(&point);
+        ScreenToClient(hwnd, &point);
+        if (IsLinkCell(HitTest(hwnd, point))) {
+            SetCursor(LoadCursorW(nullptr, IDC_HAND));
+            return TRUE;
+        }
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
+void InitDialog(HWND dialog, AboutState& state) {
+    // Titel gross und fett, abgeleitet von der Dialogschrift.
+    LOGFONTW logFont{};
+    GetObjectW(reinterpret_cast<HFONT>(SendMessageW(dialog, WM_GETFONT, 0, 0)), sizeof(logFont), &logFont);
+    LOGFONTW title = logFont;
+    title.lfHeight = logFont.lfHeight * 8 / 5;
+    title.lfWeight = FW_BOLD;
+    state.titleFont = CreateFontIndirectW(&title);
+    SendDlgItemMessageW(dialog, IDC_ABOUT_NAME, WM_SETFONT, reinterpret_cast<WPARAM>(state.titleFont), FALSE);
+    LOGFONTW link = logFont;
+    link.lfUnderline = TRUE;
+    state.linkFont = CreateFontIndirectW(&link);
+
+    SetDlgItemTextW(dialog, IDC_ABOUT_VERSION, FormatStr(IDS_ABOUT_VERSION, AVTAIL_VERSION_WSTRING).c_str());
+
+    HWND list = GetDlgItem(dialog, IDC_ABOUT_MODULES);
+    SendMessageW(list, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+    const UINT headers[kColumnCount] = {IDS_ABOUT_COL_COMPONENT, IDS_ABOUT_COL_VERSION, IDS_ABOUT_COL_LICENSE,
+                                        IDS_ABOUT_COL_WEBSITE};
+    for (int column = 0; column < kColumnCount; ++column) {
+        std::wstring header = LoadStr(headers[column]);
+        LVCOLUMNW lvColumn{};
+        lvColumn.mask = LVCF_TEXT | LVCF_SUBITEM;
+        lvColumn.pszText = header.data();
+        lvColumn.iSubItem = column;
+        SendMessageW(list, LVM_INSERTCOLUMNW, column, reinterpret_cast<LPARAM>(&lvColumn));
+    }
+    for (int row = 0; row < kComponentCount; ++row) {
+        Component component = ComponentAt(row);
+        LVITEMW item{};
+        item.mask = LVIF_TEXT;
+        item.iItem = row;
+        item.pszText = component.name.data();
+        SendMessageW(list, LVM_INSERTITEMW, 0, reinterpret_cast<LPARAM>(&item));
+        // Der Link wird ohne "https://" angezeigt (spart Breite); geoeffnet
+        // wird die vollstaendige Adresse aus ComponentAt().
+        std::wstring shownWebsite = component.website;
+        const std::wstring scheme = L"https://";
+        if (shownWebsite.compare(0, scheme.size(), scheme) == 0) {
+            shownWebsite.erase(0, scheme.size());
+        }
+        std::wstring* cells[] = {&component.version, &component.license, &shownWebsite};
+        for (int column = kColumnVersion; column < kColumnCount; ++column) {
+            LVITEMW subItem{};
+            subItem.iSubItem = column;
+            subItem.pszText = cells[column - 1]->data();
+            SendMessageW(list, LVM_SETITEMTEXTW, row, reinterpret_cast<LPARAM>(&subItem));
+        }
+    }
+    for (int column = 0; column < kColumnCount; ++column) {
+        SendMessageW(list, LVM_SETCOLUMNWIDTH, column, LVSCW_AUTOSIZE_USEHEADER);
+    }
+    SetWindowSubclass(list, &ListSubclassProc, 1, 0);
+}
+
+// Website-Spalte als Link zeichnen: blau, unterstrichen.
+LRESULT OnListCustomDraw(const AboutState& state, NMLVCUSTOMDRAW& draw) {
+    switch (draw.nmcd.dwDrawStage) {
+        case CDDS_PREPAINT:
+            return CDRF_NOTIFYITEMDRAW;
+        case CDDS_ITEMPREPAINT:
+            return CDRF_NOTIFYSUBITEMDRAW;
+        case CDDS_ITEMPREPAINT | CDDS_SUBITEM:
+            if (draw.iSubItem == kColumnWebsite) {
+                draw.clrText = GetSysColor(COLOR_HOTLIGHT);
+                SelectObject(draw.nmcd.hdc, state.linkFont);
+                return CDRF_NEWFONT;
+            }
+            return CDRF_DODEFAULT;
+        default:
+            return CDRF_DODEFAULT;
+    }
+}
+
+INT_PTR CALLBACK AboutDialogProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM lParam) {
+    auto* state = reinterpret_cast<AboutState*>(GetWindowLongPtrW(dialog, DWLP_USER));
+    switch (msg) {
+        case WM_INITDIALOG:
+            SetWindowLongPtrW(dialog, DWLP_USER, lParam);
+            InitDialog(dialog, *reinterpret_cast<AboutState*>(lParam));
+            return TRUE;
+        case WM_COMMAND:
+            if (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL) {
+                EndDialog(dialog, LOWORD(wParam));
+                return TRUE;
+            }
+            return FALSE;
+        case WM_CLOSE:  // Schliess-Symbol in der Titelzeile.
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+        case WM_NOTIFY: {
+            auto* header = reinterpret_cast<NMHDR*>(lParam);
+            if (header->idFrom != IDC_ABOUT_MODULES || !state) {
+                return FALSE;
+            }
+            if (header->code == NM_CUSTOMDRAW) {
+                SetWindowLongPtrW(dialog, DWLP_MSGRESULT,
+                                  OnListCustomDraw(*state, *reinterpret_cast<NMLVCUSTOMDRAW*>(lParam)));
+                return TRUE;
+            }
+            if (header->code == NM_CLICK) {
+                const auto* activate = reinterpret_cast<NMITEMACTIVATE*>(lParam);
+                const LVHITTESTINFO hit = HitTest(header->hwndFrom, activate->ptAction);
+                if (IsLinkCell(hit)) {
+                    ShellExecuteW(dialog, L"open", ComponentAt(hit.iItem).website.c_str(), nullptr, nullptr,
+                                  SW_SHOWNORMAL);
+                }
+                return TRUE;
+            }
+            return FALSE;
+        }
+        default:
+            return FALSE;
+    }
+}
+
+}  // namespace
+
+void ShowAboutDialog(HINSTANCE instance, HWND owner) {
+    AboutState state;
+    DialogBoxParamW(instance, MAKEINTRESOURCEW(IDD_ABOUT), owner, &AboutDialogProc,
+                    reinterpret_cast<LPARAM>(&state));
+    if (state.titleFont) {
+        DeleteObject(state.titleFont);
+    }
+    if (state.linkFont) {
+        DeleteObject(state.linkFont);
+    }
+}
+
+}  // namespace avtail
