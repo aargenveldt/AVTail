@@ -390,11 +390,11 @@ void TextViewControl::OnVerticalThumb(int trackPos) {
     JumpToOffset(targetOffset);
 }
 
-void TextViewControl::ForgetLineMetrics() {
+void TextViewControl::ForEachLineBuffer(const std::function<void(std::vector<DisplayLine>&)>& visit) {
     // Both buffers - followLines_ keeps being fed while manual mode shows
     // manualLines_, and either can become the rendered one again.
-    ResetLineMetrics(followLines_);
-    ResetLineMetrics(manualLines_);
+    visit(followLines_);
+    visit(manualLines_);
 }
 
 void TextViewControl::OnLayoutChanged() {

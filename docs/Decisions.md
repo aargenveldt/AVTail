@@ -1965,3 +1965,71 @@ Fensters hält das Ende; horizontales Scrollen; `SB_TOP`/`SB_BOTTOM` direkt
 ans Control; Beenden ohne Absturz/Fehlerbericht.
 
 **Noch offen:** `FilterResultView` selbst (Abschnitt 20, "Noch offen").
+
+## 22. Verzögertes Highlighting: erst beim Zeichnen, nur sichtbare Zeilen
+
+**Anlass:** Vom Projektverantwortlichen gemeldet: deutliche Hänger beim
+schnellen seitenweisen Scrollen, offenbar an den Puffergrenzen. Vermutet
+wurde zunächst die neue Debug-Ausgabe der Filter-Engine (Abschnitt 20).
+
+**Messung** (temporäre, per Umgebungsvariable aktivierte Zeitmessung im
+UI-Thread, nicht eingecheckt; 300000-Zeilen-Datei, ca. 19 MB, schnelles
+Bild↑ per Eingabe-Automation): beim Eintreffen eines manuellen
+Nachladefensters (1 MiB, 16549 Zeilen) kostete `DecodeDisplayLines()` in
+`main.cpp` – Dekodieren **plus Highlighting jeder einzelnen Zeile**,
+synchron im UI-Thread –
+
+| Stand | Build | Highlighting | Dekodieren + Highlighting |
+|---|---|---|---|
+| `efceac7` (vor Abschnitt 20/21) | Debug | an | 958 ms |
+| `8fd0f17` (nach Abschnitt 21) | Debug | an | 965 ms |
+| `efceac7` | Debug | aus | 84 ms |
+| `8fd0f17` | Release | an | 115 ms |
+
+Die Filter-Engine war dabei nicht aktiv (ihre Ausgaben entstehen nur bei
+laufender Filterung); Abschnitte 20/21 sind nicht die Ursache. Die
+Ursache ist das Highlighting aus Abschnitt 18, das für jede Zeile eines
+kompletten Nachladefensters vorab lief – im Debug-Build rund 53 µs pro
+Zeile –, obwohl immer nur eine Bildschirmseite davon sichtbar ist. Vor
+Abschnitt 18 lag derselbe Pfad unter 100 ms, deshalb trat das Problem
+"früher" nicht auf.
+
+**Entscheidung:** Highlighting erfolgt – wie [10] es ohnehin formuliert
+("Das Text Highlighting erfolgt zum Anzeigezeitpunkt") – erst beim
+Zeichnen/Vermessen einer Zeile:
+
+- `TextViewBase::SetSegmentProvider()` nimmt eine Funktion Text →
+  `StyledSegment`s entgegen (`main.cpp`: `CompiledHighlightRules::
+  ComputeStyledSegments()`); `TextViewBase::SegmentsOf()` berechnet die
+  Segmente einer Zeile beim ersten Zugriff und legt sie in
+  `DisplayLine::segments` ab (`segmentsComputed` als Merker, beide
+  `mutable` wie der Zeilenhöhen-Cache). Alle Leser in `TextViewBase`
+  (Fast-Path-Prüfung, Zeilenhöhe, `DrawStyledLine()`) gehen über
+  `SegmentsOf()`.
+- Die Zeilenhöhen-Arithmetik (`CountLinesForward()`/
+  `FindTopIndexForBottom()`) fragt ohnehin nur etwa eine Bildschirmseite
+  ab – damit wird auch nur diese hervorgehoben.
+- `main.cpp`s `DecodeDisplayLines()` dekodiert nur noch.
+- `ForgetLineMetrics()` wird durch `ForEachLineBuffer()` ersetzt: die
+  abgeleitete Klasse liefert alle ihre Puffer, die Basis verwirft darüber
+  selbst jede Cache-Art (Zeilenhöhen bei `SetVerticalAlignment()`,
+  Segmente + Zeilenhöhen bei `SetSegmentProvider()` – z.B. für eine
+  künftige Regel-Rekonfiguration).
+- Thread: der Provider läuft ausschließlich auf dem UI-Thread – derselbe,
+  der `CompiledHighlightRules` (nicht thread-sicher) auch vorher schon
+  allein benutzte.
+
+**Ergebnis** (gleiche Messung, Debug): Dekodieren eines Nachladefensters
+66–72 ms, gesamter UI-Block beim Eintreffen 100–115 ms (vorher ca.
+1000 ms); `WM_PAINT` inkl. Highlighting der sichtbaren Zeilen 2–3 ms;
+Tastendruck im Mittel 2,7 ms. 1500 × Bild↑ über fünf Nachladefenster
+hinweg, Highlighting korrekt; Regel mit vergrößerter Schrift (variable
+Zeilenhöhe) im Follow-Modus beim Anhängen korrekt; Smoke-Suite grün auf
+x64 und x86-win7. Die `FilterResultView` profitiert davon automatisch.
+
+**Noch offen:**
+- Die verbleibenden ~100 ms (Debug; Release etwa ein Zehntel) sind das
+  Zerlegen und Dekodieren des ganzen 1-MiB-Fensters
+  (`FileViewManager::DisplayLines()` + `DecodeLineText()`), weiterhin im
+  UI-Thread. Ließe sich bei Bedarf auf den `FileWatchHandler`-Thread
+  verlagern (Fenster dort vor-dekodieren) – derzeit nicht nötig.

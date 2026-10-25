@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -48,14 +49,17 @@ public:
         std::wstring text;
 
         // Text-Highlighting ([10] AVTail - Text Highlighting.md,
-        // docs/Decisions.md #18): bereits fertig aufgeloeste Format-Segmente
-        // fuer `text`, wie von
-        // avtail::CompiledHighlightRules::ComputeStyledSegments() geliefert.
+        // docs/Decisions.md #18/#22): die fertig aufgeloesten Format-Segmente
+        // fuer `text`. Werden NICHT vom Aufrufer mitgeliefert, sondern erst
+        // beim ersten Zeichnen/Vermessen dieser Zeile ueber den
+        // SegmentProvider berechnet ([10]: "Das Text Highlighting erfolgt zum
+        // Anzeigezeitpunkt") und hier zwischengespeichert - siehe
+        // TextViewBase::SegmentsOf(). Nur ueber SegmentsOf() lesen.
         // Leer (der haeufige Fall - keine Regel trifft) heisst "ganz normal
         // im Standard-Stil zeichnen" - siehe PaintToBackBuffer()'s Fast-Path.
-        // Das Control selbst kennt keine Highlighting-Regeln - das Feld kommt
-        // bereits fertig berechnet vom Aufrufer (main.cpp).
-        std::vector<StyledSegment> segments;
+        // `mutable` aus demselben Grund wie cachedHeightPx unten.
+        mutable std::vector<StyledSegment> segments;
+        mutable bool segmentsComputed = false;
 
         // Variable Zeilenhoehe ([10]: "Die Zeilenhoehe wird dabei vom
         // hoechsten vertikalen Platzbedarf bestimmt"): lazy berechnete,
@@ -113,12 +117,23 @@ public:
 
     VerticalAlignment GetVerticalAlignment() const { return verticalAlignment_; }
     // Invalidiert den Hoehen-/Grundlinien-Cache aller aktuell geladenen
-    // Zeilen (ForgetLineMetrics() - die abgeleitete Klasse kennt alle ihre
-    // Puffer, nicht nur den gerade angezeigten) und stoesst ueber
-    // OnLayoutChanged() ein Neu-Klemmen/Neuzeichnen an. Kein Aufrufer heute
-    // (main.cpp setzt keinen anderen Wert als den Default) - vorbereitet fuer
-    // die kuenftige Konfigurationsschicht.
+    // Zeilen (in ALLEN Puffern der abgeleiteten Klasse, siehe
+    // ForEachLineBuffer()) und stoesst ueber OnLayoutChanged() ein
+    // Neu-Klemmen/Neuzeichnen an. Kein Aufrufer heute (main.cpp setzt keinen
+    // anderen Wert als den Default) - vorbereitet fuer die kuenftige
+    // Konfigurationsschicht.
     void SetVerticalAlignment(VerticalAlignment mode);
+
+    // Verzoegertes Highlighting (docs/Decisions.md #22): berechnet die
+    // Format-Segmente einer Zeile aus ihrem Text - typischerweise
+    // CompiledHighlightRules::ComputeStyledSegments(). Wird nur fuer
+    // tatsaechlich gezeichnete/vermessene Zeilen aufgerufen (etwa eine
+    // Bildschirmseite), jeweils hoechstens einmal pro Zeile, immer auf dem
+    // UI-Thread dieses Controls. Ohne Provider: kein Highlighting. Ein
+    // spaeterer Wechsel (z.B. neue Regeln) verwirft alle bereits berechneten
+    // Segmente und Zeilenhoehen.
+    using SegmentProvider = std::function<std::vector<StyledSegment>(const std::wstring& text)>;
+    void SetSegmentProvider(SegmentProvider provider);
 
 protected:
     TextViewBase();
@@ -144,16 +159,15 @@ protected:
     // SCROLLINFO range UpdateVerticalScrollBar() last set up.
     virtual void OnVerticalThumb(int trackPos) = 0;
 
-    // Setzt DisplayLine::cachedHeightPx aller gehaltenen Zeilen (in ALLEN
-    // Puffern) auf -1 - siehe SetVerticalAlignment().
-    virtual void ForgetLineMetrics() = 0;
+    // Ruft `visit` fuer JEDEN gehaltenen Zeilenpuffer auf, nicht nur fuer
+    // ActiveLines() - damit die Basis ihre zeilenbezogenen Caches
+    // (Segmente, Zeilenhoehen) ueberall verwerfen kann, siehe
+    // SetVerticalAlignment()/SetSegmentProvider().
+    virtual void ForEachLineBuffer(const std::function<void(std::vector<DisplayLine>&)>& visit) = 0;
 
     // After the client size or the row metrics changed: re-clamp/re-pin the
     // vertical position. Default: keep topLineIndex_ (re-clamped).
     virtual void OnLayoutChanged();
-
-    // Hilfsfunktion fuer ForgetLineMetrics()-Implementierungen.
-    static void ResetLineMetrics(std::vector<DisplayLine>& lines);
 
     // --- Hilfen fuer die abgeleitete Klasse ---
 
@@ -231,12 +245,16 @@ private:
     // aenderung). EnsureFont() wird hier bewusst NICHT aufgerufen - font_ ist
     // zu diesem Zeitpunkt immer schon gueltig (siehe EnsureFont()).
     HFONT ResolveFont(const HighlightStyle& style) const;
+
+    // Die (ggf. erst jetzt per segmentProvider_ berechneten) Segmente einer
+    // Zeile - siehe DisplayLine::segments.
+    const std::vector<StyledSegment>& SegmentsOf(const DisplayLine& line) const;
     void DrawStyledLine(HDC dc, int y, const DisplayLine& line, int width);
 
     // Variable Zeilenhoehe (docs/Decisions.md #18, Nachtrag "variable
     // Zeilenhoehe"): fuellt DisplayLine::cachedHeightPx/
     // cachedBaselineOffsetPx einmalig. Fast-Path fuer unstilisierte Zeilen
-    // (segments.empty()): Hoehe ist trivial lineHeightPx_/fontAscentPx_,
+    // (SegmentsOf(line).empty()): Hoehe ist trivial lineHeightPx_/fontAscentPx_,
     // keine GDI-Messung noetig. Sonst: ueber alle in der Zeile tatsaechlich
     // benutzten Fonts (ResolveFont()) TEXTMETRICW einholen und Ascent/
     // Descent GETRENNT maximieren (nicht nur tmHeight insgesamt - sonst
@@ -272,6 +290,7 @@ private:
     int fontAscentPx_ = 0;
 
     VerticalAlignment verticalAlignment_ = VerticalAlignment::SharedBaseline;
+    SegmentProvider segmentProvider_;
 
     mutable std::map<FontKey, HFONT> highlightFontCache_;
 

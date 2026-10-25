@@ -225,7 +225,11 @@ void TextViewBase::SetVerticalAlignment(VerticalAlignment mode) {
     // genuinely different numbers, not just a cosmetic reinterpretation of
     // the same ones, so a stale cache entry would silently keep rendering
     // in the old mode until that particular line happened to be replaced.
-    ForgetLineMetrics();
+    ForEachLineBuffer([](std::vector<DisplayLine>& lines) {
+        for (DisplayLine& line : lines) {
+            line.cachedHeightPx = -1;
+        }
+    });
     // Row heights across the whole buffer may have changed - MaxTopIndex()
     // needs recomputing, same as a resize (OnSize()).
     OnLayoutChanged();
@@ -235,10 +239,31 @@ void TextViewBase::OnLayoutChanged() {
     ScrollVerticalTo(topLineIndex_);
 }
 
-void TextViewBase::ResetLineMetrics(std::vector<DisplayLine>& lines) {
-    for (DisplayLine& line : lines) {
-        line.cachedHeightPx = -1;
+void TextViewBase::SetSegmentProvider(SegmentProvider provider) {
+    segmentProvider_ = std::move(provider);
+    // Bereits berechnete Segmente stammen vom alten Provider - verwerfen,
+    // ebenso die davon abhaengigen Zeilenhoehen. Neu berechnet wird ohnehin
+    // nur, was als Naechstes tatsaechlich gezeichnet wird.
+    ForEachLineBuffer([](std::vector<DisplayLine>& lines) {
+        for (DisplayLine& line : lines) {
+            line.segments.clear();
+            line.segmentsComputed = false;
+            line.cachedHeightPx = -1;
+        }
+    });
+    if (hwnd_) {
+        OnLayoutChanged();
     }
+}
+
+const std::vector<StyledSegment>& TextViewBase::SegmentsOf(const DisplayLine& line) const {
+    if (!line.segmentsComputed) {
+        line.segmentsComputed = true;
+        if (segmentProvider_) {
+            line.segments = segmentProvider_(line.text);
+        }
+    }
+    return line.segments;
 }
 
 // ---------------------------------------------------------------------------
@@ -275,7 +300,7 @@ void TextViewBase::EnsureLineMetricsCached(const DisplayLine& line, HDC dc) cons
     if (line.cachedHeightPx >= 0) {
         return;
     }
-    if (line.segments.empty()) {
+    if (SegmentsOf(line).empty()) {
         // Fast path - the overwhelming majority of lines: no font other than
         // font_ is ever involved, so its already-known metrics apply
         // directly, no GetTextMetricsW() call needed at all.
@@ -301,7 +326,7 @@ void TextViewBase::EnsureLineMetricsCached(const DisplayLine& line, HDC dc) cons
                                 static_cast<int>(baseMetrics.tmExternalLeading);
 
         HFONT oldFont = static_cast<HFONT>(SelectObject(measureDc, font_));
-        for (const StyledSegment& segment : line.segments) {
+        for (const StyledSegment& segment : SegmentsOf(line)) {
             HFONT hfont = ResolveFont(segment.style);
             if (hfont == font_) {
                 continue;  // already accounted for above.
@@ -328,7 +353,7 @@ void TextViewBase::EnsureLineMetricsCached(const DisplayLine& line, HDC dc) cons
         int maxHeight = static_cast<int>(baseMetrics.tmHeight);
 
         HFONT oldFont = static_cast<HFONT>(SelectObject(measureDc, font_));
-        for (const StyledSegment& segment : line.segments) {
+        for (const StyledSegment& segment : SegmentsOf(line)) {
             HFONT hfont = ResolveFont(segment.style);
             if (hfont == font_) {
                 continue;  // already accounted for above.
@@ -683,7 +708,7 @@ void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
         const RECT rowRect{0, y, width, y + rowHeight};
         if (hasLine) {
             const DisplayLine& line = active[lineIndex];
-            if (line.segments.empty()) {
+            if (SegmentsOf(line).empty()) {
                 // Fast path (docs/Decisions.md - Text-Highlighting-Abschnitt):
                 // unveraendert gegenueber vor dem Highlighting-Feature - die
                 // ueberwiegende Mehrheit der Zeilen hat keine Regel-Treffer.
@@ -859,7 +884,7 @@ void TextViewBase::DrawStyledLine(HDC dc, int y, const DisplayLine& line, int wi
     };
 
     std::size_t pos = 0;
-    for (const StyledSegment& segment : line.segments) {
+    for (const StyledSegment& segment : SegmentsOf(line)) {
         if (segment.start > pos) {
             drawRun(pos, segment.start - pos, HighlightStyle{});
         }
