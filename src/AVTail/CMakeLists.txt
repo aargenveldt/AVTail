@@ -37,8 +37,9 @@ target_include_directories(AVTail PRIVATE
 # AVTail.rc depends on app.manifest, the icon and the headers - without this,
 # editing only one of them silently leaves a stale embedded copy until
 # something else forces a from-scratch rebuild.
+file(GLOB AVTAIL_TOOLBAR_ICONS "${CMAKE_CURRENT_SOURCE_DIR}/resources/toolbar/*.ico")
 set_source_files_properties(resources/AVTail.rc PROPERTIES
-    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest;${CMAKE_CURRENT_SOURCE_DIR}/resources/AVTail.ico;${CMAKE_CURRENT_SOURCE_DIR}/resources/resource.h;${CMAKE_CURRENT_BINARY_DIR}/generated/AVTailVersion.h"
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest;${CMAKE_CURRENT_SOURCE_DIR}/resources/AVTail.ico;${CMAKE_CURRENT_SOURCE_DIR}/resources/resource.h;${CMAKE_CURRENT_BINARY_DIR}/generated/AVTailVersion.h;${AVTAIL_TOOLBAR_ICONS}"
 )
 
 # The manifest is embedded via resources/AVTail.rc instead of letting the

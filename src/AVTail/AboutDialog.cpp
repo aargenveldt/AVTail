@@ -54,11 +54,16 @@ Component ComponentAt(int index) {
         case 2:
             return {L"Windows API / Common Controls 6.0", L"\u2013", LoadStr(IDS_ABOUT_SYSTEM),
                     L"https://learn.microsoft.com/windows/win32/"};
+        case 3:
+            // CC BY 3.0 verlangt die Namensnennung des Urhebers - hier und in
+            // third_party/fugue-icons/LICENSE-ICONS.md.
+            return {L"Fugue Icons (Yusuke Kamiyamane)", L"\u2013", L"CC BY 3.0",
+                    L"https://p.yusukekamiyamane.com/"};
         default:
             return {};
     }
 }
-constexpr int kComponentCount = 3;
+constexpr int kComponentCount = 4;
 
 struct AboutState {
     HFONT titleFont = nullptr;
