@@ -2234,14 +2234,28 @@ Projektverantwortlichen (im Folgenden "Rückfrage n"):
   Overload = rot für die Dauer des Fensters; das erste Laden zählt nicht
   (ein frischer Tab ist grau). Zeit wird hineingereicht (testbar ohne
   Warten); Speicher je Ereignis ein Eintrag, begrenzt durch den Poll-Takt.
-- **Filtersymbol:** laufendes CF hat Vorrang (Dreieck mit Querstrich, grün
-  mit laufendem T, magenta ohne), sonst laufendes T (leuchtend grünes
-  Dreieck, grau wenn die Aktivitätsanzeige grau ist); pausierte
-  Teiloperationen zeigen nichts (Rückfrage 9).
+- **Filtersymbol:** laufendes CF hat Vorrang (Dreieck mit zwei
+  Querstrichen darüber, der untere doppelt so stark wie der obere – Nachtrag
+  des Projektverantwortlichen; grün mit laufendem T, magenta ohne), sonst
+  laufendes T (leuchtend grünes Dreieck, grau wenn die Aktivitätsanzeige
+  grau ist); pausierte Teiloperationen zeigen nichts (Rückfrage 9). Das
+  Dreieck hat in allen Varianten dieselbe Größe und Lage (die Querstriche
+  liegen in einem fest dafür reservierten Bereich darüber), gezeichnet
+  Zeile für Zeile statt per `Polygon()` – pixelgenau und deckungsgleich.
 - **Aktualisierung der Reiter:** 500-ms-Timer; neu gezeichnet werden nur
   Reiter, deren Anzeige sich gegenüber dem zuletzt gezeichneten Stand
   geändert hat – nötig, weil z.B. das Grauwerden ohne eigenes Ereignis
-  eintritt.
+  eintritt. **Fehler behoben:** bei diesem Neuzeichnen erneuert das
+  Tab-Control den Hintergrund nicht zuverlässig – nach dem Ende einer
+  CF-Suche blieb unter dem grauen T-Dreieck ein grüner Rand des vorherigen
+  (damals anders platzierten) Symbols stehen. Der Symbolbereich wird jetzt
+  vor dem Zeichnen mit der Reiter-Hintergrundfarbe gefüllt; die Farbe wird
+  im "W"-Abstand zwischen Name und Symbol aus dem Reiter selbst gelesen
+  (`DrawThemeBackground(TABP_TABITEM)` war unter Windows 11 sichtbar
+  heller als der tatsächliche Hintergrund). Die Akzentleiste des aktiven
+  Reiters wird danach als Letztes gezeichnet. Hinweis zur Prüfung: solche
+  Reste zeigen nur Bildschirmaufnahmen (`CopyFromScreen`) – `PrintWindow`
+  lässt das Fenster vollständig neu zeichnen und verdeckt den Fehler.
 - **About-Dialog** (`AboutDialog.cpp`, Vorlage `IDD_ABOUT`): Icon, Name,
   Autor, Hinweis auf die Mitwirkung von Claude, Version, ListView mit
   Komponente/Version/Lizenz/Website. Versionen von PCRE2 und MSVC kommen aus
