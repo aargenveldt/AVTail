@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <iterator>
 #include <string>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "FileViewManager.h"
+#include "FilterLineReader.h"
 #include "FilterResultStore.h"
 #include "LineFilterEngine.h"
 
@@ -455,6 +457,85 @@ bool RunLineFilterEngineSmokeTest(std::vector<std::wstring>& log) {
                   engine.Status().tail == FilterPhaseState::Inactive,
               L"an empty filter list does not start any filtering");
         manager.Stop();
+    }
+
+    DeleteFileW(path.c_str());
+    return allPassed;
+}
+
+bool RunFilterLineReaderSmokeTest(std::vector<std::wstring>& log) {
+    bool allPassed = true;
+    auto check = [&](bool ok, const std::wstring& what) {
+        Report(log, ok, L"FilterLineReader: " + what);
+        allPassed &= ok;
+    };
+
+    wchar_t tempDirBuffer[4096];
+    const DWORD tempDirLength = GetTempPathW(static_cast<DWORD>(std::size(tempDirBuffer)), tempDirBuffer);
+    if (tempDirLength == 0 || tempDirLength >= std::size(tempDirBuffer)) {
+        check(false, L"could not determine a temp directory");
+        return false;
+    }
+    const std::wstring path = std::wstring(tempDirBuffer, tempDirLength) + L"AVTail_FilterLineReader_SmokeTest.tmp";
+
+    // 400 Zeilen "line NNN\n" (9 Bytes Inhalt + LF = 10 Bytes je Zeile ab 000).
+    std::string content;
+    std::vector<std::int64_t> offsets;
+    for (int i = 0; i < 400; ++i) {
+        offsets.push_back(static_cast<std::int64_t>(content.size()));
+        char buffer[32];
+        std::snprintf(buffer, sizeof(buffer), "line %03d\n", i);
+        content += buffer;
+    }
+    if (!WriteWholeFile(path, content)) {
+        check(false, L"could not create temp test file");
+        return false;
+    }
+    auto hitAt = [&](int i) {
+        FilterHit hit;
+        hit.fileOffset = offsets[i];
+        hit.lineLength = 8;
+        return hit;
+    };
+    auto text = [](const std::vector<std::byte>& bytes) {
+        return std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    };
+
+    FilterLineReader reader(path);
+    {
+        // 0,1,2 direkt hintereinander, 5 mit kleiner Luecke, 399 weit weg
+        // (> kMaxGapBytes), dazwischen ein Marker.
+        FilterHit marker;
+        marker.fileOffset = offsets[100];
+        marker.filterIndex = kFilterMarkerTailGap;
+        const std::vector<FilterHit> hits{hitAt(0), hitAt(1), hitAt(2), hitAt(5), marker, hitAt(399)};
+        const FilterLineReader::Result result = reader.Read(hits);
+        const bool textOk = result.lines.size() == 6 && text(result.lines[0]) == "line 000" &&
+                            text(result.lines[1]) == "line 001" && text(result.lines[2]) == "line 002" &&
+                            text(result.lines[3]) == "line 005" && result.lines[4].empty() &&
+                            text(result.lines[5]) == "line 399";
+        check(textOk && !result.incomplete, L"reads exactly the requested line contents, markers stay empty");
+        // 400 Zeilen a 10 Bytes = 4000 Bytes < kMaxGapBytes: alles ein Block.
+        check(result.readCalls == 1, L"close hits are coalesced into a single read (" +
+                                         std::to_wstring(result.readCalls) + L" read)");
+    }
+
+    // Zweite Haelfte weit hinter die erste schieben (> kMaxGapBytes Abstand).
+    std::string padded = content + std::string(10000, 'x') + "\nfar away\n";
+    WriteWholeFile(path, padded);
+    {
+        FilterHit farHit;
+        farHit.fileOffset = static_cast<std::int64_t>(content.size()) + 10001;
+        farHit.lineLength = 8;
+        FilterHit beyond;
+        beyond.fileOffset = static_cast<std::int64_t>(padded.size()) + 50;
+        beyond.lineLength = 8;
+        const FilterLineReader::Result result = reader.Read({hitAt(3), farHit, beyond});
+        // hitAt(3) einzeln; farHit und beyond liegen dicht beieinander -> ein Block.
+        check(result.readCalls == 2 && text(result.lines[0]) == "line 003" && text(result.lines[1]) == "far away",
+              L"distant hits get separate reads; the reader follows file growth");
+        check(result.incomplete && result.lines[2].empty(),
+              L"a hit beyond the current end of file is reported as incomplete, not an error");
     }
 
     DeleteFileW(path.c_str());

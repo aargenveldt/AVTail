@@ -1879,7 +1879,7 @@ Gesamte Suite grün auf x64 und x86-win7, x64 mehrfach wiederholt ohne
 Ausfall.
 
 **Noch offen:**
-- **Phase 2 – Anzeige:** (erster Schritt umgesetzt, siehe Abschnitt 21)
+- **Phase 2 – Anzeige:** umgesetzt, siehe Abschnitte 21–23.
   vorgeschlagen und im Grundsatz abgestimmt
   (Vererbung): zuerst eine gemeinsame Basisklasse (`TextViewBase`: Fenster,
   Fonts, Back-Buffer, `DrawStyledLine`, Zeilenhöhen, horizontales Scrollen,
@@ -2033,3 +2033,88 @@ x64 und x86-win7. Die `FilterResultView` profitiert davon automatisch.
   (`FileViewManager::DisplayLines()` + `DecodeLineText()`), weiterhin im
   UI-Thread. Ließe sich bei Bedarf auf den `FileWatchHandler`-Thread
   verlagern (Fenster dort vor-dekodieren) – derzeit nicht nötig.
+
+## 23. `FilterResultView`: Anzeige der Filter-Ergebnisliste (Phase 2)
+
+**Anforderung:** [11] AVTail - Zeilen Filterung.md, Abschnitt "Anzeige".
+Vom Projektverantwortlichen abgestimmt: Trefferansicht unterhalb der
+Hauptansicht mit verschiebbarem Trenner, ausgeblendet bis zum ersten
+Filterstart; Folgen wie in der Hauptansicht (Scrollen nach oben verlässt es,
+Strg+Ende bzw. Erreichen des Endes nimmt es wieder auf), kein eigenes
+Bedienelement.
+
+**Bausteine:**
+- **`FilterResultView : TextViewBase`** (`src/AVTail/FilterResultView.h/.cpp`)
+  – erbt Rendering, Highlighting (verzögert, Abschnitt 22), Fonts und
+  Eingabe, ersetzt nur die vertikale Navigation (Abschnitt 21):
+  - **Zeilenmodell:** Zeile 0 ggf. Marker "Anfang verdrängt", dann je
+    Listeneintrag eine Zeile, am Ende ggf. Marker "Ende fehlt". Die Liste
+    liegt komplett im Speicher, die Zeilenzahl ist exakt → **zeilengenauer
+    Rollbalken** (ab 1 000 000 Zeilen skaliert, praktisch nicht erreichbar).
+  - **Fenster:** geladen werden höchstens `kWindowHits` (600) Einträge bzw.
+    `kWindowTextBudgetBytes` (2 MiB) Rohtext um die sichtbare Position;
+    näher als `kReloadMarginRows` (100) am Fensterrand → neues Fenster um
+    die Zielposition. Beim Neuladen werden bereits geladene Zeilen (gleicher
+    Offset/gleiche Länge) inkl. berechnetem Highlighting übernommen – neu
+    gelesen werden nur neue Treffer.
+  - **Anker:** wie in der Hauptansicht der Datei-Offset (Liste ist nach
+    Offset sortiert, Abschnitt 20). Ändert sich die Liste während manueller
+    Navigation, wird zuerst geprüft, ob sich der geladene Ausschnitt nur in
+    der Liste verschoben hat (CF hat davor eingefügt) – dann nur Index
+    nachführen, sonst über `LowerBound()` um die oberste sichtbare Zeile neu
+    laden.
+  - **Marker-Zeilen** (grau, je 20 Zeichen): ↑ (U+2191) Anfang verdrängt;
+    ↓ (U+2193) Ende fehlt bzw. CF gestoppt; … (U+2026) Lücke nach T-Pause.
+    Ursprünglich war für die Lücke ⋯ (U+22EF) vorgesehen – fehlt in der
+    Standardschrift (Kästchen), daher das in WGL4 enthaltene U+2026.
+  - **Ein Puffer statt zwei** – bewusste Vereinfachung gegenüber [11]
+    ("doppelte Pufferhaltung während der manuellen Navigation"): der Grund
+    für die zwei Puffer der Hauptansicht (asynchrones Nachladen von der
+    Platte, das Dateiende darf dabei nicht verloren gehen) entfällt hier –
+    das Listenende ist über den Index im Speicher jederzeit verlustfrei
+    erreichbar, die wenigen Zeilen eines Fensters werden synchron gelesen.
+- **`FilterLineReader`** (`src/Common`) – liest Trefferzeilen per
+  Offset/Länge über ein eigenes `FileWindow`; Treffer mit höchstens
+  `kMaxGapBytes` (4 KiB) Abstand werden zu einem Lesevorgang von höchstens
+  `kMaxRunBytes` (1 MiB) zusammengefasst ([11]: "Direkt aufeinander
+  folgende Zeilen in der Ergebnismenge in einem Vorgang einlesen"). Nicht
+  lesbare Zeilen (Datei inzwischen kürzer) → leerer Eintrag +
+  `incomplete`, kein Abbruch. Smoke-Test `RunFilterLineReaderSmokeTest`.
+- **`LineFilterEngine::CopyWindow()`** – Ausschnitt + Gesamtzahl + beide
+  Merker aus einem Lock, damit Fenster und Rollbalken nie aus zwei
+  Listenständen stammen.
+- **`main.cpp`:** `FilterViewSource` (Adapter Engine + Reader +
+  `FileViewManager::CurrentDecoderConfig()`); Engine-Events werden
+  gebündelt per `PostMessage` (`kFilterChangeMessage`, höchstens eine
+  unterwegs, `listReset` wird gesammelt) an den UI-Thread übergeben;
+  Trenner als Streifen Hauptfenster zwischen beiden Controls
+  (`LayoutChildren()`, Ziehen per Maus, Startaufteilung 60/40); Filterstatus
+  im Fenstertitel (es gibt noch keine Statusleiste).
+
+**Verifiziert** (echte Anwendung, Eingaben per `PostMessage`/
+`SendMessage` direkt an die AVTail-Fenster, Screenshots):
+300000-Zeilen-Datei – CF+T liefert 68572 Treffer (= erwartete Anzahl),
+Ende sichtbar, Highlighting korrekt; T folgt beim Anhängen; F7-Pause →
+Treffer aus der Pause fehlen, Lücken-Marker; Shift+F6 während CF läuft →
+Stopp-Marker nach dem letzten CF-Treffer, T-Treffer danach; manuelle
+Navigation inkl. Fenster-Nachladen, Anhängen bewegt die manuelle Ansicht
+nicht; `SB_TOP`/`SB_BOTTOM`; 600000-Zeilen-Datei, jede Zeile ein Treffer –
+nur CF: 518400 Treffer (81 Pages), ↓-Marker am Ende; CF+T: Anfang
+verdrängt (erster Treffer 076800), ↑-Marker oben; Trenner ziehen; Beenden
+ohne Absturz. Smoke-Suite grün auf x64 und x86-win7.
+
+**Nebenbefund Quelltext-Kodierung:** die Marker-Zeichen standen zuerst als
+UTF-8-Literale im Quelltext (`L'↑'`). MSVC liest Quelltexte ohne BOM als
+Windows-1252 – angezeigt wurde "â". Jetzt als Zahlenwert
+(`static_cast<wchar_t>(0x2191)`); die übrigen Quelltexte enthalten keine
+Nicht-ASCII-Zeichen.
+
+**Noch offen:**
+- Nicht automatisiert prüfbar und daher nur von Hand zu testen: Ziehen
+  des Rollbalken-Schiebers in der Trefferansicht.
+- Eine Zeile der Trefferansicht zeigt nicht, welcher Filterausdruck
+  getroffen hat (`FilterHit::filterIndex` ist vorhanden) und bietet keinen
+  Sprung zur Fundstelle in der Hauptansicht – beides naheliegende
+  Erweiterungen, nicht spezifiziert.
+- Statusanzeige nur im Fenstertitel – eine echte Statusleiste fehlt
+  weiterhin (siehe auch Abschnitt 17).

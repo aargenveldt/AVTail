@@ -215,6 +215,17 @@ std::vector<FilterHit> LineFilterEngine::CopyHits(std::size_t first, std::size_t
     return store_.CopyRange(first, count);
 }
 
+LineFilterEngine::HitWindow LineFilterEngine::CopyWindow(std::size_t first, std::size_t count) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    HitWindow window;
+    window.totalCount = store_.Count();
+    window.first = std::min(first, window.totalCount);
+    window.hits = store_.CopyRange(window.first, count);
+    window.evictedAtStart = store_.EvictedAtStart();
+    window.missingAtEnd = store_.MissingAtEnd();
+    return window;
+}
+
 std::size_t LineFilterEngine::LowerBound(std::int64_t fileOffset) const {
     std::lock_guard<std::mutex> lock(mutex_);
     return store_.LowerBound(fileOffset);

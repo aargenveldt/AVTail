@@ -178,10 +178,19 @@ bereits eingetragen).
   Highlightings): aktuell fest verdrahtet in `main.cpp`
   (`BuildExampleFilters()`), Steuerung nur über F5–F9. Offen analog zum
   Highlighting: Verwaltung/Persistenz/GUI der Filterlisten.
-- **Anzeige der Ergebnisliste (Phase 2):** eigenes Steuerelement
-  `FilterResultView` über gemeinsame Basisklasse mit `TextViewControl` –
-  siehe Abschnitt 20 "Noch offen". Dort entstehen weitere Kandidaten
-  (Fenstergröße der Trefferansicht, Follow-Umschaltung der Trefferansicht).
+- **Trefferansicht – Fenstergröße/Nachladegrenze:**
+  `FilterResultView::kWindowHits` (600 Einträge),
+  `kWindowTextBudgetBytes` (2 MiB Rohtext), `kReloadMarginRows`
+  (100 Zeilen), Abschnitt 23.
+- **Trefferansicht – Lesebündelung:** `FilterLineReader::kMaxGapBytes`
+  (4 KiB) und `kMaxRunBytes` (1 MiB), Abschnitt 23 – niedrige Priorität.
+- **Trefferansicht – Layout:** Startaufteilung Haupt-/Trefferansicht
+  (60/40, `ShowFilterView()` in `main.cpp`), Trennerbreite `kSplitterPx`
+  (6 px), Mindesthöhe je Bereich `kMinPanePx` (60 px), Abschnitt 23.
+  Perspektivisch auch: zuletzt benutzte Aufteilung merken.
+- **Trefferansicht – Marker-Zeichen/-Farbe:** `kMarkerEvicted`/
+  `kMarkerMissing`/`kMarkerGap` (↑/↓/…, je 20) und `kMarkerColor` (grau),
+  `FilterResultView`, Abschnitt 23 – niedrige Priorität.
 
 ### Diagnose
 

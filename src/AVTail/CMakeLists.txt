@@ -3,6 +3,8 @@ add_executable(AVTail WIN32
     TextViewBase.h
     TextViewBase.cpp
     TextViewControl.h
+    FilterResultView.h
+    FilterResultView.cpp
     TextViewControl.cpp
     resources/AVTail.rc
 )

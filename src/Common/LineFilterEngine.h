@@ -152,6 +152,19 @@ public:
     std::vector<FilterHit> CopyHits(std::size_t first, std::size_t count) const;
     std::size_t LowerBound(std::int64_t fileOffset) const;
 
+    // Ein Ausschnitt der Ergebnisliste plus Gesamtzahl und beide Merker -
+    // alles aus EINEM konsistenten Stand (ein Lock), damit eine Anzeige
+    // (FilterResultView, docs/Decisions.md #23) Fenster und Rollbalken nie
+    // aus zwei verschiedenen Listenstaenden zusammensetzt.
+    struct HitWindow {
+        std::size_t first = 0;  // Position von hits[0] (auf totalCount geklemmt).
+        std::vector<FilterHit> hits;
+        std::size_t totalCount = 0;
+        bool evictedAtStart = false;
+        bool missingAtEnd = false;
+    };
+    HitWindow CopyWindow(std::size_t first, std::size_t count) const;
+
     // Siehe docs/ToDo.md - Konfigurationskandidaten.
     static constexpr std::size_t kCurrentFileChunkBytes = std::size_t{1} << 20;  // 1 MiB
     static constexpr std::chrono::milliseconds kEventInterval{100};
