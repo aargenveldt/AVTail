@@ -86,8 +86,16 @@ void DrawActivityMeter(HDC dc, const RECT& area, int litBars) {
     }
 }
 
-// Nach unten weisendes Dreieck, fuer eine laufende CF-Suche mit Querstrich
-// darueber ([12]).
+// Nach unten weisendes Dreieck ([12]); fuer eine laufende CF-Suche darueber
+// zwei Querstriche, der untere doppelt so stark wie der obere (Nachtrag des
+// Projektverantwortlichen).
+//
+// Das Dreieck hat in allen Varianten dieselbe Groesse und Lage - die
+// Querstriche liegen darueber im selben, fest eingeteilten Bereich. So ist
+// das (graue oder gruene) T-Dreieck deckungsgleich mit dem des CF-Symbols.
+// Gezeichnet Zeile fuer Zeile statt per Polygon(): bei so kleinen Formen
+// ist das pixelgenau und symmetrisch (die Breite ist ungerade, die Spitze
+// genau ein Pixel).
 void DrawFilterSymbol(HDC dc, const RECT& area, TabIndicators::Filter filter, bool idle) {
     if (filter == TabIndicators::Filter::None) {
         return;
@@ -101,24 +109,42 @@ void DrawFilterSymbol(HDC dc, const RECT& area, TabIndicators::Filter filter, bo
         color = kCurrentFileOnlyColor;
     }
     const int width = area.right - area.left;
-    int top = area.top + (area.bottom - area.top - width) / 2;
-    const bool withBar = filter != TabIndicators::Filter::Tail;
-    if (withBar) {
-        const int barHeight = std::max(2, width / 5);
-        FillSolid(dc, RECT{area.left, top, area.right, top + barHeight}, color);
-        top += barHeight + std::max(1, barHeight / 2);
+    const int thinBar = std::max(1, (width + 4) / 10);
+    const int thickBar = 2 * thinBar;
+    const int gap = thinBar;
+    const int triangleHeight = (width + 1) / 2;
+    const int stackHeight = thinBar + gap + thickBar + gap + triangleHeight;
+    const int stackTop = area.top + std::max(0, (static_cast<int>(area.bottom - area.top) - stackHeight) / 2);
+    const int triangleTop = stackTop + thinBar + gap + thickBar + gap;
+
+    if (filter != TabIndicators::Filter::Tail) {
+        FillSolid(dc, RECT{area.left, stackTop, area.right, stackTop + thinBar}, color);
+        const int thickTop = stackTop + thinBar + gap;
+        FillSolid(dc, RECT{area.left, thickTop, area.right, thickTop + thickBar}, color);
     }
-    const int triangleHeight = std::max(3, (width + 1) / 2 + (withBar ? 0 : width / 4));
-    const POINT points[] = {{area.left, top}, {area.right, top}, {area.left + width / 2, top + triangleHeight}};
-    HBRUSH brush = CreateSolidBrush(color);
-    HPEN pen = CreatePen(PS_SOLID, 1, color);
-    HGDIOBJ oldBrush = SelectObject(dc, brush);
-    HGDIOBJ oldPen = SelectObject(dc, pen);
-    Polygon(dc, points, 3);
-    SelectObject(dc, oldBrush);
-    SelectObject(dc, oldPen);
-    DeleteObject(brush);
-    DeleteObject(pen);
+    for (int row = 0; row < triangleHeight; ++row) {
+        FillSolid(dc, RECT{area.left + row, triangleTop + row, area.right - row, triangleTop + row + 1}, color);
+    }
+}
+
+// Stellt den Reiterhintergrund unter `area` wieder her, bevor dort neu
+// gezeichnet wird. Noetig, weil der Timer (RefreshTabIndicators()) nur den
+// Reiter invalidiert und das Tab-Control dabei den Hintergrund nicht
+// zuverlaessig erneuert - sonst blieben Reste eines vorherigen Symbols
+// stehen (z.B. ein gruener Rand unter dem grauen Dreieck nach Ende einer
+// CF-Suche).
+//
+// Die Farbe wird an `samplePoint` aus dem Reiter selbst gelesen - einer
+// Stelle, an die nie gezeichnet wird (der "W"-Abstand zwischen Name und
+// Symbol). Verworfen: DrawThemeBackground(TABP_TABITEM) - unter Windows 11
+// weicht das Theme-Bauteil sichtbar (heller) von dem ab, was das Tab-Control
+// tatsaechlich malt.
+void RestoreTabBackground(HDC dc, POINT samplePoint, const RECT& area) {
+    COLORREF color = GetPixel(dc, samplePoint.x, samplePoint.y);
+    if (color == CLR_INVALID) {
+        color = GetSysColor(COLOR_BTNFACE);
+    }
+    FillSolid(dc, area, color);
 }
 
 // Die Schrift, die Windows selbst fuer Dialoge/Meldungen verwendet
@@ -501,18 +527,6 @@ void MainWindow::DrawTab(const DRAWITEMSTRUCT& item) {
 
     HDC dc = item.hDC;
     const bool active = (item.itemState & ODS_SELECTED) != 0;
-    if (active) {
-        // Der aktive Reiter soll deutlich hervortreten: Akzentleiste oben in
-        // der Systemhervorhebungsfarbe (zusaetzlich zur Fettschrift unten).
-        // Direkt unter dem Reiterrahmen: dessen obere Kante (SM_CYEDGE)
-        // zeichnet das Theme erst nach dem Owner-Draw und wuerde die Leiste
-        // dort teilweise ueberdecken.
-        const int edge = GetSystemMetrics(SM_CYEDGE);
-        const int top = item.rcItem.top + edge;
-        const int accentHeight = edge + 1;
-        const RECT accent{item.rcItem.left + edge, top, item.rcItem.right - edge, top + accentHeight};
-        FillSolid(dc, accent, GetSysColor(COLOR_HIGHLIGHT));
-    }
     // Waagerecht etwas Abstand zum Reiterrand; senkrecht nur fuer die
     // Symbole - der Text braucht die volle Hoehe, sonst werden bei den
     // (niedrigeren) nicht ausgewaehlten Reitern die Unterlaengen abgeschnitten.
@@ -524,6 +538,7 @@ void MainWindow::DrawTab(const DRAWITEMSTRUCT& item) {
     DrawActivityMeter(dc, meter, indicators.litBars);
     const int symbolRight = meter.left - indicatorGapPx_ / 3;
     RECT symbol{symbolRight - filterSymbolWidthPx_, meter.top, symbolRight, meter.bottom};
+    RestoreTabBackground(dc, POINT{symbol.left - indicatorGapPx_ / 2, (symbol.top + symbol.bottom) / 2}, symbol);
     DrawFilterSymbol(dc, symbol, indicators.filter, indicators.litBars == ActivityMeter::kIdle);
 
     wchar_t text[512] = {};
@@ -539,6 +554,21 @@ void MainWindow::DrawTab(const DRAWITEMSTRUCT& item) {
     HGDIOBJ oldFont = SelectObject(dc, font ? font : GetStockObject(DEFAULT_GUI_FONT));
     DrawTextW(dc, text, -1, &textRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     SelectObject(dc, oldFont);
+
+    if (active) {
+        // Der aktive Reiter soll deutlich hervortreten: Akzentleiste oben in
+        // der Systemhervorhebungsfarbe (zusaetzlich zur Fettschrift). Als
+        // Letztes gezeichnet, weil RestoreTabBackground() den Symbolbereich
+        // bis in ihre Hoehe hinein ueberdeckt. Direkt unter dem
+        // Reiterrahmen: dessen obere Kante (SM_CYEDGE) zeichnet das Theme
+        // erst nach dem Owner-Draw und wuerde die Leiste dort teilweise
+        // ueberdecken.
+        const int edge = GetSystemMetrics(SM_CYEDGE);
+        const int top = item.rcItem.top + edge;
+        const int accentHeight = edge + 1;
+        const RECT accent{item.rcItem.left + edge, top, item.rcItem.right - edge, top + accentHeight};
+        FillSolid(dc, accent, GetSysColor(COLOR_HIGHLIGHT));
+    }
 }
 
 // Zeichnet die Reiter neu, deren Anzeige sich seit dem letzten Zeichnen
