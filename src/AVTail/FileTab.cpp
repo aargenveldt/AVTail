@@ -109,8 +109,8 @@ private:
     FilterLineReader reader_;
 };
 
-FileTab::FileTab(std::wstring path, std::shared_ptr<CompiledHighlightRules> highlightRules)
-    : path_(std::move(path)), highlightRules_(std::move(highlightRules)) {}
+FileTab::FileTab(std::wstring path, bool followTail, std::shared_ptr<CompiledHighlightRules> highlightRules)
+    : path_(std::move(path)), followTail_(followTail), highlightRules_(std::move(highlightRules)) {}
 
 FileTab::~FileTab() { Close(); }
 
@@ -462,6 +462,15 @@ void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
             // (docs/Decisions.md #15), including forcing an end to manual
             // navigation if it was active.
             textView_->SetFollowLines(DecodeDisplayLines(event->newLines), event->fileSize);
+            // "Follow Tail" abgewaehlt: nur beim allerersten Laden an den
+            // Dateianfang - ein spaeteres Rotated/TruncatedInPlace ist eine
+            // neue Datei, der wie gewohnt gefolgt wird.
+            if (event->kind == FileChangeKind::Loaded && !firstLoadSeen_) {
+                firstLoadSeen_ = true;
+                if (!followTail_) {
+                    textView_->ShowFileStart();
+                }
+            }
             break;
         case FileChangeKind::Appended:
         case FileChangeKind::Overload:

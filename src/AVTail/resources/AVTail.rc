@@ -51,12 +51,50 @@ BEGIN
     END
 END
 
-// User-visible texts. English only for now - and declared LANG_NEUTRAL
-// (inherited from the LANGUAGE statement at the top) on purpose: once other
-// languages are added as their own STRINGTABLE blocks, this one remains the
-// fallback for any language without a translation (docs/Decisions.md #24).
+// User-visible texts (strings, menus). English only for now - and declared
+// LANG_NEUTRAL (inherited from the LANGUAGE statement at the top) on
+// purpose: once other languages are added as their own blocks, these remain
+// the fallback for any language without a translation (docs/Decisions.md
+// #24).
 STRINGTABLE
 BEGIN
     IDS_APP_NAME "AVTail"
     IDS_ERROR_OPEN_FILE "The file could not be opened:\n%ls"
+    IDS_FILTER_TEXT_FILES "Text files"
+    IDS_FILTER_LOG_FILES "Log files"
+    IDS_FILTER_ALL_FILES "All files"
+    IDS_OPEN_FOLLOW_TAIL "Follow Tail"
+    IDS_ALREADY_OPEN "%ls is already open in a tab.\n\nOpen a second view of this file?\n(No switches to the open tab.)"
+END
+
+// [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled
+// at runtime (WM_INITMENUPOPUP) - the placeholder only exists because a
+// popup must not be empty.
+IDR_MAINMENU MENU
+BEGIN
+    POPUP "&File"
+    BEGIN
+        MENUITEM "&Open...\tCtrl+O", ID_FILE_OPEN
+        POPUP "Open &Recent Files"
+        BEGIN
+            MENUITEM "(empty)", ID_FILE_RECENT_NONE, GRAYED
+        END
+        MENUITEM SEPARATOR
+        MENUITEM "&Close\tCtrl+W", ID_FILE_CLOSE
+        MENUITEM "Close &other", ID_FILE_CLOSE_OTHERS
+        MENUITEM "Close &right", ID_FILE_CLOSE_RIGHT
+        MENUITEM "Close &left", ID_FILE_CLOSE_LEFT
+        MENUITEM "Close &all", ID_FILE_CLOSE_ALL
+        MENUITEM SEPARATOR
+        MENUITEM "E&xit\tAlt+F4", ID_FILE_EXIT
+    END
+END
+
+IDR_ACCELERATORS ACCELERATORS
+BEGIN
+    "O", ID_FILE_OPEN, VIRTKEY, CONTROL
+    "W", ID_FILE_CLOSE, VIRTKEY, CONTROL
+    VK_F4, ID_FILE_CLOSE, VIRTKEY, CONTROL
+    VK_TAB, ID_TAB_NEXT, VIRTKEY, CONTROL
+    VK_TAB, ID_TAB_PREVIOUS, VIRTKEY, CONTROL, SHIFT
 END
