@@ -12,6 +12,7 @@
 #include "RecentFilesRegistry.h"
 #include "ShellActions.h"
 #include "Strings.h"
+#include "TextViewBase.h"
 #include "resource.h"
 
 namespace avtail {
@@ -344,6 +345,11 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE:
             CreateTabControl();
+            // Symbolleiste (Phase 4) - nach dem Tab-Control, das die
+            // UI-Schrift anlegt.
+            if (toolbar_.Create(hwnd_, instance_, uiFont_)) {
+                toolbar_.SetEventCallback([this](const MainToolbar::Event& event) { OnToolbarEvent(event); });
+            }
             return 0;
         case WM_SIZE:
             LayoutChildren();
@@ -637,6 +643,11 @@ void MainWindow::LayoutChildren() {
     }
     RECT client{};
     GetClientRect(hwnd_, &client);
+    // Symbolleiste (Phase 4) ganz oben, darunter die Reiterzeile.
+    const int toolbarHeight = toolbar_.Handle() ? toolbar_.Height() : 0;
+    if (toolbar_.Handle()) {
+        toolbar_.SetBounds(0, 0, client.right);
+    }
     // Hoehe der Reiterzeile: wo die Anzeigeflaeche des Tab-Controls beginnen
     // wuerde.
     RECT probe = client;
@@ -644,7 +655,8 @@ void MainWindow::LayoutChildren() {
     const int headerHeight = std::max(0, static_cast<int>(probe.top));
 
     // Erst in voller Breite, um festzustellen, ob alle Reiter Platz haben.
-    SetWindowPos(tabControl_, nullptr, 0, 0, client.right, headerHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(tabControl_, nullptr, 0, toolbarHeight, client.right, headerHeight,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
     const int count = static_cast<int>(tabs_.size());
     bool overflow = false;
     if (count > 0) {
@@ -654,8 +666,9 @@ void MainWindow::LayoutChildren() {
     }
     const int buttonsWidth = overflow ? 3 * scrollButtonSizePx_ : 0;
     if (overflow) {
-        SetWindowPos(tabControl_, nullptr, 0, 0, std::max(0, static_cast<int>(client.right) - buttonsWidth),
-                     headerHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(tabControl_, nullptr, 0, toolbarHeight,
+                     std::max(0, static_cast<int>(client.right) - buttonsWidth), headerHeight,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
     }
     SuppressNativeUpDown();
 
@@ -667,7 +680,8 @@ void MainWindow::LayoutChildren() {
         if (!scrollButtons_[i]) {
             continue;
         }
-        SetWindowPos(scrollButtons_[i], nullptr, client.right - buttonsWidth + i * scrollButtonSizePx_, 0,
+        SetWindowPos(scrollButtons_[i], nullptr, client.right - buttonsWidth + i * scrollButtonSizePx_,
+                     toolbarHeight,
                      scrollButtonSizePx_, std::max(buttonHeight, 1),
                      SWP_NOZORDER | SWP_NOACTIVATE | (overflow ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     }
@@ -680,13 +694,15 @@ void MainWindow::LayoutChildren() {
 }
 
 // Die Flaeche fuer die Inhalte der Tabs in Client-Koordinaten des
-// Hauptfensters: alles unterhalb der Reiterzeile (= des Tab-Controls).
+// Hauptfensters: alles unterhalb der Reiterzeile (= des Tab-Controls, das
+// unter der Symbolleiste liegt).
 RECT MainWindow::TabContentRect() const {
     RECT client{};
     GetClientRect(hwnd_, &client);
     RECT header{};
     GetWindowRect(tabControl_, &header);
-    client.top = std::min(client.bottom, header.bottom - header.top);
+    MapWindowPoints(nullptr, hwnd_, reinterpret_cast<POINT*>(&header), 2);
+    client.top = std::min(client.bottom, header.bottom);
     return client;
 }
 
@@ -1115,6 +1131,7 @@ void MainWindow::ActivateTab(int index) {
     // TCM_SETCURSEL rollt einen nicht sichtbaren Reiter selbst in die Zeile.
     UpdateTabScrollButtons();
     UpdateWindowTitle();
+    UpdateToolbar();
 }
 
 void MainWindow::CloseTab(int index) {
@@ -1153,6 +1170,7 @@ void MainWindow::CloseTabs(int first, int last, int keep) {
     LayoutChildren();
     if (tabs_.empty()) {
         UpdateWindowTitle();
+        UpdateToolbar();
         return;
     }
     // Wurde der aktive Tab geschlossen, steht `next` jetzt auf seinem
@@ -1222,6 +1240,120 @@ void MainWindow::UpdateWindowTitle() {
 void MainWindow::OnTabChanged(FileTab& tab) {
     if (&tab == ActiveTab()) {
         UpdateWindowTitle();
+        UpdateToolbar();
+    }
+}
+
+// --- Symbolleiste ([12] GUI, Phase 4) ---------------------------------------
+
+// Gibt der Symbolleiste den Stand des aktiven Tabs.
+void MainWindow::UpdateToolbar() {
+    if (!toolbar_.Handle()) {
+        return;
+    }
+    MainToolbar::State state;
+    if (FileTab* tab = ActiveTab()) {
+        state.hasTab = true;
+        state.following = tab->IsFollowing();
+        state.filterVisible = tab->IsFilterViewVisible();
+        state.encoding = tab->CurrentEncodingChoice();
+        state.effectiveEncoding = tab->EffectiveEncodingName();
+        state.fontFace = tab->FontFace().empty() ? TextViewBase::DefaultFontFace() : tab->FontFace();
+        state.fontSize = tab->FontPointSize();
+        state.canFontBigger = state.fontSize < MainToolbar::kMaxFontSize;
+        state.canFontSmaller = state.fontSize > MainToolbar::kMinFontSize;
+        const int spacing = tab->ExtraLineSpacingPx();
+        state.canSpacingBigger = spacing < tab->FontLineHeightPx();
+        state.canSpacingSmaller = spacing > 0;
+        state.pathText = tab->Path() + L" (" + FormatFileSize(tab->FileSize()) + L")";
+    }
+    toolbar_.Update(state);
+}
+
+// Schrift setzen und dabei den zusaetzlichen Zeilenabstand auf die neue
+// Obergrenze klemmen ([12]: hoechstens eine Zeilenhoehe der gewaehlten
+// Schrift und Groesse).
+void MainWindow::ApplyFont(FileTab& tab, const std::wstring& face, int pointSize, int spacing) {
+    pointSize = std::clamp(pointSize, MainToolbar::kMinFontSize, MainToolbar::kMaxFontSize);
+    tab.SetFont(face, pointSize, std::max(0, spacing));
+    const int maxSpacing = tab.FontLineHeightPx();
+    if (tab.ExtraLineSpacingPx() > maxSpacing) {
+        tab.SetFont(face, pointSize, maxSpacing);
+    }
+}
+
+void MainWindow::OnToolbarEvent(const MainToolbar::Event& event) {
+    using Kind = MainToolbar::Event::Kind;
+    if (event.kind == Kind::Open) {
+        ShowOpenDialog();
+        return;
+    }
+    FileTab* tab = ActiveTab();
+    if (!tab) {
+        return;
+    }
+    const std::wstring face = tab->FontFace();
+    const int size = tab->FontPointSize();
+    const int spacing = tab->ExtraLineSpacingPx();
+    // Nach Buttons/Checkbox geht der Tastaturfokus zurueck an die Ansicht;
+    // nach Combobox-Eingaben nicht - die kommen auch beim Verlassen der
+    // Combobox, und dann hat der Benutzer den Fokus schon woanders hin gesetzt.
+    bool refocus = true;
+    switch (event.kind) {
+        case Kind::Close:
+            CloseTab(activeIndex_);
+            return;
+        case Kind::Follow:
+            tab->SetFollowing(event.flag);
+            break;
+        case Kind::Filter:
+            tab->SetFilterViewVisible(event.flag);
+            break;
+        case Kind::Highlighting:
+            // Der Dialog folgt in einer spaeteren Phase ([12]).
+            MessageBoxW(hwnd_, LoadStr(IDS_HIGHLIGHTING_LATER).c_str(), LoadStr(IDS_APP_NAME).c_str(),
+                        MB_OK | MB_ICONINFORMATION);
+            break;
+        case Kind::Encoding:
+            tab->SetEncodingChoice(event.encoding);
+            refocus = false;
+            break;
+        case Kind::FontFace:
+            // Die Standardschrift wird als "Standard" (leer) gemerkt.
+            ApplyFont(*tab, event.text == TextViewBase::DefaultFontFace() ? std::wstring() : event.text, size,
+                      spacing);
+            refocus = false;
+            break;
+        case Kind::FontSize:
+            ApplyFont(*tab, face, event.value, spacing);
+            refocus = false;
+            break;
+        case Kind::FontBigger:
+            ApplyFont(*tab, face, size + 1, spacing);
+            break;
+        case Kind::FontSmaller:
+            ApplyFont(*tab, face, size - 1, spacing);
+            break;
+        case Kind::SpacingBigger:
+            ApplyFont(*tab, face, size, std::min(spacing + 1, tab->FontLineHeightPx()));
+            break;
+        case Kind::SpacingSmaller:
+            ApplyFont(*tab, face, size, spacing - 1);
+            break;
+        case Kind::Reset:
+            // [12]: Kodierung, Schrift, Groesse und Zeilenabstand auf die
+            // Standardvorgaben.
+            ApplyFont(*tab, std::wstring(), TextViewBase::kDefaultFontPointSize, 0);
+            if (tab->CurrentEncodingChoice().kind != EncodingChoice::Kind::Auto) {
+                tab->SetEncodingChoice(EncodingChoice{});
+            }
+            break;
+        case Kind::Open:
+            break;
+    }
+    UpdateToolbar();
+    if (refocus) {
+        tab->Focus();
     }
 }
 

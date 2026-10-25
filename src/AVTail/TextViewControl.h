@@ -164,7 +164,12 @@ public:
     // transition independently configurable (the spec's non-default policy
     // option) is deferred - see docs/Decisions.md #13.
     bool IsAutoScroll() const { return autoScroll_; }
+    // true: resume following (like Ctrl+End). false: an explicit "stop
+    // following" (toolbar, [12] GUI phase 4) - the view stays where it is,
+    // even at the file's end, until following is resumed explicitly (see
+    // followLocked_). Plain scrolling keeps its default policies.
     void SetAutoScroll(bool enabled);
+    bool IsFollowLocked() const { return followLocked_; }
 
     // Shows the start of the file - the same jump as Ctrl+Home. For opening
     // a file without "Follow Tail" ([12] GUI, Phase 1, "Open..."): called
@@ -284,6 +289,11 @@ private:
     bool lastReportedManualStall_ = false;
     AutoScrollChangedCallback autoScrollChangedCallback_;
     bool lastReportedAutoScroll_ = true;
+    // Set by SetAutoScroll(false) - the explicit "stop following" of the
+    // toolbar: while set, reaching the file's end does NOT resume following
+    // (unlike after plain scrolling). Cleared by any ResumeFollowing()
+    // (SetAutoScroll(true), Ctrl+End) and by SetFollowLines() (fresh file).
+    bool followLocked_ = false;
 
     // Set by JumpToOffset() for the duration of an outstanding manual-window
     // request that was triggered by a JUMP (as opposed to incremental

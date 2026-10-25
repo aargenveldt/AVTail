@@ -2488,3 +2488,118 @@ Release ohne Warnungen.
   dafür ist ● da.
 - Ein schmaler Rest des nächsten Reiters kann am rechten Rand vor den
   Buttons stehen (so zeichnet das Tab-Control angeschnittene Reiter).
+
+## 27. GUI Phase 4: Symbolleiste
+
+**Anforderung:** [12] GUI (in Phasen).md, Phase 4. Rückfragen, alle wie
+empfohlen beantwortet: (1) Icons aus dem Fugue-Set herunterladen und ins Repo
+übernehmen; (2) Einstellungen je Tab, ein neuer Tab startet mit den
+Standardwerten; (3) "Follow Tail" folgt den bisherigen Regeln, Abwählen hält
+die Anzeige an; (4) der Filter-Toggle blendet vor dem ersten Filterlauf eine
+leere Trefferansicht ein, F5 blendet sie ein und drückt den Toggle,
+Ausblenden lässt den Filter weiterlaufen; (5) Schriftliste ohne "@"- und
+Symbolschriften; (6) ungültige Eingaben: Warnton, bisheriger Wert erscheint
+wieder; (7) "Auto" zeigt die erkannte Kodierung mit an ("Auto (UTF-8)").
+
+**Icons:** Fugue Icons von Yusuke Kamiyamane, CC BY 3.0 (freie, auch
+kommerzielle Nutzung mit Namensnennung – im About-Dialog und in
+`third_party/fugue-icons/`). Farbig, ~3750 Icons in einheitlichem Stil; als
+Quelle die hochskalierte 32-px-Fassung (github.com/chrisjbillington/
+fugue-2x-icons), damit es auch bei hoher DPI scharf bleibt. Verworfen:
+Fluent UI System Icons (MIT, aber überwiegend einfarbig; farbige Varianten
+nur für einen Teil der Motive), famfamfam Silk (CC BY, ähnlich, aber ohne
+Motive für Schriftgröße/Zeilenabstand). Benutzt: `folder-open-document`,
+`cross`, `funnel`, `highlighter-color`, `edit-size-up/-down`,
+`arrow-circle-225-left` und `edit-line-spacing` – für Zeilenabstand +/−
+mit den Overlays `plus`/`minus` des Sets zusammengesetzt, so wie Fugue seine
+eigenen `--plus`/`--minus`-Varianten bildet (Alpha-Compositing, Ecke unten
+rechts). `tools/make_toolbar_icons.py` (reines Python inkl. kleinem
+PNG-Decoder) erzeugt daraus je Icon eine `.ico` mit 16/20/24/32 px; die
+Leiste wählt die zur System-DPI passende Größe.
+
+**Aufbau** (`MainToolbar`): ein eigenes Host-Fenster unter dem Menü (volle
+Breite) mit einem nativen, flachen Toolbar-Control für die Buttons – Open,
+Close, Filter (Toggle, `BTNS_CHECK`) und Highlighting mit Symbol und Text,
+die übrigen nur mit Symbol, Text als Tooltip (`TBSTYLE_EX_MIXEDBUTTONS`).
+Checkbox, die drei Comboboxen und das Pfadfeld sind echte Steuerelemente,
+als Geschwister des Toolbar-Controls über Platzhaltern (Trennelemente
+passender Breite) – so kommen ihre Benachrichtigungen direkt beim Host an.
+Die Leiste kennt keine Tabs: sie meldet Bedienungen als Event an das
+Hauptfenster, das sie auf den aktiven Tab anwendet und ihr per `Update()`
+dessen Stand zurückgibt (`Update()` löst selbst keine Events aus). Ohne Tab
+ist alles außer Open ausgegraut. Die Reiterzeile liegt jetzt unter der
+Leiste.
+
+**Einstellungen je Tab** (`FileTab`, wirken auf Haupt- und Trefferansicht):
+- **Schrift/Größe/Zeilenabstand:** `TextViewBase::SetFont(face, size,
+  extra)` erzeugt die Schrift neu und verwirft alle davon abgeleiteten
+  Caches (Hervorhebungs-Schriften, Zeilenhöhen, Breiten); relative
+  Schriftgrößen von Highlighting-Regeln beziehen sich jetzt auf die
+  eingestellte Größe. Der zusätzliche Zeilenabstand liegt unter der Zeile
+  (Grundlinie bleibt) und ist auf eine Zeilenhöhe der Schrift begrenzt
+  ([12]); bei einem Schriftwechsel wird er nachgeklemmt. Leerer Face-Name =
+  Standardschrift (`DefaultFontFace()`, Kette Cascadia Mono → Consolas →
+  Courier New); Reset und die Auswahl der Standardschrift speichern "leer".
+- **Kodierung:** `EncodingChoice` (`src/Common`, mit Smoke-Tests) – Einträge
+  Auto, ASCII, ANSI, UTF8, Unicode, Unicode BigEndian ("Default" entfällt,
+  solange der Standard "Auto" ist); Eingabe auch als Codepage-Nummer
+  (65001/1200/1201/20127 werden auf die Einträge abgebildet, 12000/12001
+  auf UTF-32, sonst ANSI mit dieser Codepage; geprüft per
+  `IsValidCodePage()`). Umgesetzt über `FileViewManager::SetEncodingOverride()`
+  bzw. `SetEncodingAuto()`; die Datei kommt danach als frisches `Loaded`
+  zurück – eine manuell angesteuerte Position wird wiederhergestellt
+  (`TextViewControl::ShowFileOffset()`), die Trefferansicht dekodiert ihre
+  Zeilen neu (`FilterResultView::ReloadTexts()`).
+- **Follow Tail:** `TextViewControl` meldet jeden Wechsel des Folge-Modus
+  (`SetAutoScrollChangedCallback`). **Ausdrückliches Abwählen hält jetzt
+  wirklich an**: bisher schaltete "Ende erreicht" sofort zurück ins Folgen –
+  und die Anzeige steht beim Abwählen meist am Ende. Neu: `followLocked_`
+  – nach `SetAutoScroll(false)` nimmt das Erreichen des Endes das Folgen
+  nicht wieder auf; aufgehoben durch den Haken, Strg+Ende oder eine neue
+  Datei (Rotation; ein bloßer Kodierungswechsel setzt die Sperre wieder).
+  Normales Scrollen behält die bisherigen Regeln.
+- **Filter-Toggle:** `FileTab::SetFilterViewVisible()`; die zuletzt
+  gezogene Aufteilung bleibt beim erneuten Einblenden erhalten.
+
+**Comboboxen:** Auswahl aus der Liste wirkt sofort (`CBN_SELENDOK`),
+Handeingabe beim Verlassen (`CBN_KILLFOCUS`) oder mit Enter (Subclassing des
+Eingabefelds; Escape stellt den Wert wieder her). Schriftliste: Owner-Draw,
+jeder Eintrag in seiner eigenen Schrift, oben die Standardschrift, dann
+Consolas (falls nicht selbst Standard), Trennzeile (nicht wählbar), dann
+alle übrigen alphabetisch; Autovervollständigen ergänzt beim Tippen den
+ersten passenden Eintrag und markiert die Ergänzung (nur beim Verlängern
+der Eingabe, damit Rücktaste/Entf nicht sofort wieder ergänzen). Eine
+Combobox markiert bei jeder Größenänderung ihren Text – das wird nach
+Layout/Anzeige wieder aufgehoben.
+
+**Fehler gefunden und behoben** (beide in `TextViewControl`):
+- Beim Verlassen des Folge-Modus (Abwählen, aber auch Hochscrollen in einer
+  kleinen Datei) blendet sich der Rollbalken für einen Moment aus, solange
+  das manuelle Fenster noch geladen wird; die dadurch ausgelöste
+  `OnLayoutChanged()` klemmte die Position auf den noch leeren manuellen
+  Puffer – das Fenster zentrierte sich dann auf den **Dateianfang**. Jetzt
+  bleibt die Position in dieser Lücke unangetastet.
+- Eine bisher wirkungslose Zeile `autoScroll_ = true` am Ende von
+  `ScrollVerticalTo()` schaltete mit der neuen Sperre das Folgen
+  stillschweigend wieder ein – entfernt.
+
+**Verifiziert** (x86-win7 Debug, Bedienung per Nachrichten an Toolbar-Host,
+Comboboxen und Checkbox, Bildschirmaufnahmen): alle Buttons inkl.
+Ausgrauen an den Grenzen (Schriftgröße 4/99, Zeilenabstand 0/Zeilenhöhe),
+Reset, Highlighting-Hinweis, Close; Schrift per Liste und per Eingabe
+(Schreibweise wird vereinheitlicht), ungültige Schrift/Größe/Codepage →
+alter Wert; Kodierung UTF-16-Datei: "Auto (UTF-16 LE)", UTF8, 1200 →
+"Unicode", 1252, "auto"; Filter-Toggle; Follow Tail aus am Dateiende hält
+bei angehängten Zeilen (200 und 30000 Zeilen), an → folgt wieder;
+Pfadfeld mit live aktualisierter Größe; ohne Tab alles außer Open grau.
+Smoke-Suite grün auf x86-win7 Debug/Release und x64 Release, Release-Builds
+ohne Warnungen.
+
+**Noch offen:**
+- Von Hand zu prüfen: echte Tastatur-/Mausbedienung der Comboboxen
+  (Autovervollständigen beim Tippen, Enter/Escape, Aufklappen), Tooltips der
+  Symbol-Buttons, Darstellung bei höherer DPI.
+- "Default" in der Kodierungsliste und eine vom Benutzer vorgegebene
+  Standardschrift kommen mit der Konfigurationsschicht (`docs/ToDo.md`).
+- Tastaturnavigation in die Leiste (Tab/Alt-Kürzel) gibt es nicht – sie ist
+  mausorientiert, wie die Leisten vergleichbarer Programme.

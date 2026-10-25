@@ -10,6 +10,7 @@
 
 #include "FileTab.h"
 #include "Highlighting.h"
+#include "MainToolbar.h"
 #include "RecentFileList.h"
 
 namespace avtail {
@@ -95,6 +96,9 @@ private:
     void RenumberViews();
     void UpdateTabLabel(int index);
     void UpdateWindowTitle();
+    void UpdateToolbar();
+    void OnToolbarEvent(const MainToolbar::Event& event);
+    void ApplyFont(FileTab& tab, const std::wstring& face, int pointSize, int spacing);
     void OnTabChanged(FileTab& tab);
 
     HINSTANCE instance_ = nullptr;
@@ -103,6 +107,7 @@ private:
     HFONT uiFont_ = nullptr;
     HFONT uiBoldFont_ = nullptr;  // aktiver Reiter.
     HACCEL accelerators_ = nullptr;
+    MainToolbar toolbar_;
 
     // Reiter-Anzeigen rechts neben dem Namen (siehe DrawTab()). Die
     // Image-Liste enthaelt nur ein leeres Bild genau dieser Breite - das

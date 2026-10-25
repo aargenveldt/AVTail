@@ -186,6 +186,7 @@ private:
     // neu dekodieren und ggf. die manuelle Position wiederherstellen.
     bool encodingChangePending_ = false;
     std::optional<std::int64_t> positionToRestore_;
+    bool relockFollowingAfterReload_ = false;
     TabIndicators drawnIndicators_;
 
     // Trefferansicht unterhalb der Hauptansicht (docs/Decisions.md #23),

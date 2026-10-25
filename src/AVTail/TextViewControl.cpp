@@ -63,7 +63,10 @@ void TextViewControl::SetFollowLines(std::vector<DisplayLine> lines, std::int64_
     // (docs/Decisions.md #12) as being treated the same way as a rotation
     // for exactly this reason (some loggers use it as a rotation strategy,
     // not a true in-place edit) - in neither case is there anything safe
-    // left to keep showing from a stale manual window.
+    // left to keep showing from a stale manual window. A fresh file also ends
+    // an explicit "stop following" (followLocked_) - FileTab re-applies it
+    // where the re-delivery is only an encoding change.
+    followLocked_ = false;
     if (!autoScroll_) {
         autoScroll_ = true;
         ReportAutoScrollIfChanged();
@@ -293,16 +296,17 @@ void TextViewControl::SetAutoScroll(bool enabled) {
         ResumeFollowing();
         return;
     }
+    // An explicit "stop following" (toolbar checkbox "Follow Tail", [12] GUI
+    // phase 4): unlike merely scrolling up, it must hold even while the view
+    // sits at the file's end - so reaching the end no longer resumes
+    // following until SetAutoScroll(true), Ctrl+End or a fresh file (see
+    // followLocked_).
+    followLocked_ = true;
     if (!autoScroll_) {
-        return;  // already manual - nothing to do.
+        return;  // already manual - only the lock was missing.
     }
-    // No caller currently disables auto-scroll this way (every real UI
-    // path goes through ScrollVerticalTo()'s own "leaving auto-scroll"
-    // branch, which additionally knows which direction/position the user
-    // was actually moving toward) - kept for API completeness/symmetry
-    // with SetAutoScroll(true), e.g. a future explicit "pause following"
-    // command. Enters manual mode centered on wherever the view currently
-    // is, same mechanism as ScrollVerticalTo()'s branch.
+    // Enters manual mode centered on wherever the view currently is, same
+    // mechanism as ScrollVerticalTo()'s "leaving auto-scroll" branch.
     autoScroll_ = false;
     ReportAutoScrollIfChanged();
     manualWindowLoaded_ = false;
@@ -316,6 +320,7 @@ void TextViewControl::SetAutoScroll(bool enabled) {
 
 void TextViewControl::ResumeFollowing() {
     const bool wasManual = !autoScroll_;
+    followLocked_ = false;
     autoScroll_ = true;
     ReportAutoScrollIfChanged();
     manualWindowLoaded_ = false;
@@ -412,6 +417,17 @@ void TextViewControl::ForEachLineBuffer(const std::function<void(std::vector<Dis
 }
 
 void TextViewControl::OnLayoutChanged() {
+    if (!autoScroll_ && !manualWindowLoaded_) {
+        // Manual mode was just entered and its window is still being read:
+        // topLineIndex_ still refers to followLines_ (ProvideManualWindow()
+        // re-locates exactly that position), while ActiveLines() is the
+        // still-empty manualLines_. Clamping here would reset it to 0 - and
+        // the manual window would then center on the file's START. Seen when
+        // leaving auto-scroll in a small file: the scrollbar disappears for
+        // that moment (resize -> here). Just repaint.
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return;
+    }
     // If following, re-pin to the (possibly new) bottom so a resize never
     // breaks auto-scroll.
     ScrollVerticalTo(autoScroll_ ? MaxTopIndex() : topLineIndex_);
@@ -575,11 +591,13 @@ void TextViewControl::ScrollVerticalTo(int newTopIndex) {
     // end of the file, so manual mode continues; the reload, once it
     // lands, unlocks further movement (see ProvideManualWindow()).
     if (topLineIndex_ >= MaxTopIndex() && LoadedReachesFileEnd()) {
-        if (!autoScroll_) {
+        if (!autoScroll_ && !followLocked_) {
             ResumeFollowing();  // already updates the scrollbar/repaints.
             return;
         }
-        autoScroll_ = true;  // already were following - nothing else to do.
+        // Otherwise either already following (nothing to do), or following
+        // was stopped explicitly (followLocked_) and stays stopped even here
+        // at the end - see SetAutoScroll(false).
     }
 
     UpdateVerticalScrollBar();
