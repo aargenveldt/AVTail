@@ -64,6 +64,19 @@ private:
     void DrawTab(const DRAWITEMSTRUCT& item);
     void RefreshTabIndicators();
 
+    // Rollen der Reiterzeile bei sehr vielen Tabs ([12] GUI, Phase 3;
+    // docs/Decisions.md #26) - siehe Kommentar an LayoutChildren().
+    static LRESULT CALLBACK UpDownSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id,
+                                               DWORD_PTR refData);
+    void SuppressNativeUpDown();
+    RECT TabItemRect(int index) const;
+    int FirstVisibleTab() const;
+    void ScrollTabsTo(int firstIndex);
+    void ScrollTabs(int delta);
+    void ScrollActiveTabToCenter();
+    void UpdateTabScrollButtons();
+    void DrawScrollButton(const DRAWITEMSTRUCT& item);
+
     void OnCommand(int id);
     void ExecuteCloseCommand(int id, int index);
     // `clientPoint`: Klickposition in Client-Koordinaten des Tab-Controls.
@@ -99,6 +112,11 @@ private:
     int indicatorGapPx_ = 0;       // [12]: "Platzbedarf fuer einen Grossbuchstaben W".
     int filterSymbolWidthPx_ = 0;
     int meterWidthPx_ = 0;
+
+    // Roll-Buttons rechts neben den Reitern: links / aktiven Tab zeigen /
+    // rechts. Nur sichtbar, wenn nicht alle Reiter Platz haben.
+    HWND scrollButtons_[3] = {};
+    int scrollButtonSizePx_ = 0;
 
     // Text des gerade angezeigten Reiter-Tooltips (vollstaendiger Pfad) -
     // muss ueber TTN_GETDISPINFOW hinaus gueltig bleiben.
