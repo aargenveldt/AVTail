@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <vector>
 
+#include "AboutDialog.h"
 #include "DisplayText.h"
 #include "LongPath.h"
 #include "OpenFileDialog.h"
@@ -553,6 +554,9 @@ void MainWindow::OnCommand(int id) {
             break;
         case ID_FILE_EXIT:
             SendMessageW(hwnd_, WM_CLOSE, 0, 0);
+            break;
+        case ID_HELP_ABOUT:
+            ShowAboutDialog(instance_, hwnd_);
             break;
         case ID_TAB_NEXT:
         case ID_TAB_PREVIOUS:
