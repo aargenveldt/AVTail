@@ -2,6 +2,10 @@ add_executable(AVTail WIN32
     main.cpp
     FileTab.h
     FileTab.cpp
+    MainWindow.h
+    MainWindow.cpp
+    Strings.h
+    Strings.cpp
     TextViewBase.h
     TextViewBase.cpp
     TextViewControl.h
@@ -45,4 +49,4 @@ endif()
 # PCRE2::16BIT comes in transitively via AVTailCommon (PUBLIC link there,
 # see src/Common/CMakeLists.txt) - main.cpp's own PCRE2 linkage smoke test
 # needs the same target, hence PUBLIC there rather than PRIVATE.
-target_link_libraries(AVTail PRIVATE AVTailCommon)
+target_link_libraries(AVTail PRIVATE AVTailCommon comctl32)
