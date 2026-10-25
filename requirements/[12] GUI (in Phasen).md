@@ -204,3 +204,40 @@ Auf dem Tab-Reiter werden die folgenden Elemente angezeigt:
 
     * Filter Tail Modus ist aktiv: nach unten weisendes Dreieck mit darüber liegendem Querstrich. Farbe Grün.
     * Filter Tail Modus ist inaktiv:  nach unten weisendes Dreieck mit darüber liegendem Querstrich. Farbe Magenta.
+
+## Phase 2 - Hover Info und Kontextmenü der Tabs
+
+Bei einem Hover des Mauszeigers über einem Tabreiter soll der komplette Pfad angezeigt werden.
+
+Bei Rechtsklick auf einen Tabreiter folgendes Kontextmenü bereitstellen:
+
+```
+Close
+Close other
+Close right
+Close left
+---
+Copy to Clipboard >
+	Filename only
+	Folder only
+	Full Path
+Open Location
+Open Console
+Open Terminal
+```
+
+Die Close Funktionen entsprechen ihren Pendants aus dem Hauptmenü.
+
+### Copy to Clipboard
+
+Hat ein Untermenü
+
+* "Filename only" stellt nur den Dateinamen der Datei, die im Tab angezeigt wird, in die Zwischenablage
+* "Folder only" analog dazu nur den Verzeichnispfad
+* "Full Path" analog dazu den gesamten Pfad zur Datei
+
+### Open...
+
+* "Open Location" öffnet eine Windows Explorer Fenster im Verzeichnis der Datei im Tab. Die angezeigte Datei ist dort vorausgewählt (markiert).
+* "Open Console" öffnet ein CMD.EXE Konsolenfenster mit dem Verzeichnis der im Tab angezeigten Datei als aktuellem Verzeichnis.
+* "Open Terminal" öffnet ein Windows Terminalfenster - ist Windows Terminal nicht verfügbar, dann erscheint der Menüpunkt nicht.
