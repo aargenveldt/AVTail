@@ -2218,7 +2218,16 @@ Projektverantwortlichen (im Folgenden "Rückfrage n"):
   `TCS_FIXEDWIDTH` (alle Reiter gleich breit). Größen relativ zur
   UI-Schrift (Segoe UI aus `SPI_GETNONCLIENTMETRICS`); leicht erhöhter
   Innenabstand (`TCM_SETPADDING`), damit die fünf Balken unterscheidbar
-  bleiben.
+  bleiben (Balkenabstand 1 px).
+  **Aktiver Reiter** (Nachtrag auf Wunsch des Projektverantwortlichen):
+  Name in Fettschrift und eine Akzentleiste oben in der
+  Systemhervorhebungsfarbe (`COLOR_HIGHLIGHT`). Das Tab-Control bekommt die
+  *fette* Schrift, weil es die Reiterbreiten nach seiner Schrift bemisst –
+  sonst würde der Name auf dem aktiven Reiter abgeschnitten; inaktive
+  Reiter werden normal gezeichnet und haben dadurch etwas Luft. Die Leiste
+  sitzt um `SM_CYEDGE` unter der Oberkante von `rcItem`: den Rahmen dort
+  zeichnet das Theme erst nach dem Owner-Draw und überdeckte sie sonst
+  teilweise (gemessen).
 - **`ActivityMeter`** (`src/Common`): Zeilen/s über die letzten 3 s →
   1–5 leuchtende Balken (blau ≤ 10, grün ≤ 20, gelb ≤ 50, orange ≤ 100,
   rot darüber), keiner ohne Zeilen, grau nach 10 s ohne jede Änderung.
