@@ -22,6 +22,8 @@ add_library(AVTailCommon STATIC
     FilterResultStore.cpp
     LineFilterEngine.h
     LineFilterEngine.cpp
+    FilterLineReader.h
+    FilterLineReader.cpp
     Highlighting.cpp
     SmokeTests.h
     SmokeTests.cpp

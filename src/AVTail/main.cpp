@@ -6,6 +6,7 @@
 #include <pcre2.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cwchar>
 #include <memory>
 #include <optional>
@@ -14,6 +15,8 @@
 #include <vector>
 
 #include "FileViewManager.h"
+#include "FilterLineReader.h"
+#include "FilterResultView.h"
 #include "Highlighting.h"
 #include "LineFilterEngine.h"
 #include "SmokeTests.h"
@@ -33,6 +36,10 @@ constexpr wchar_t kWindowClassName[] = L"AVTailMainWindow";
 std::unique_ptr<avtail::TextViewControl> g_textView;
 std::unique_ptr<avtail::FileViewManager> g_fileViewManager;
 constexpr UINT kLineChangeMessage = WM_APP + 1;
+// Zeilen-Filterung (docs/Decisions.md #23): "die Ergebnisliste hat sich
+// geaendert" - vom Worker-Thread der LineFilterEngine gepostet, siehe
+// g_filterMessagePosted.
+constexpr UINT kFilterChangeMessage = WM_APP + 2;
 
 // Text-Highlighting ([10] AVTail - Text Highlighting.md, docs/Decisions.md -
 // neuer Abschnitt): eine fest verdrahtete Beispiel-Regelliste, die einmal
@@ -141,6 +148,131 @@ std::optional<std::pair<std::int64_t, std::size_t>> g_pendingManualWindowRequest
 // LineFilterEngine's Konstruktor-Kommentar).
 std::unique_ptr<avtail::LineFilterEngine> g_lineFilter;
 
+// Anzeige der Ergebnisliste (docs/Decisions.md #23): unterhalb der
+// Hauptansicht, getrennt durch einen verschiebbaren Trenner (ein schmaler
+// Streifen Hauptfenster-Hintergrund zwischen beiden Controls, siehe
+// LayoutChildren()/WM_LBUTTONDOWN). Bis zum ersten Filterstart ausgeblendet.
+const wchar_t* PhaseName(avtail::FilterPhaseState state);
+
+std::unique_ptr<avtail::FilterResultView> g_filterView;
+HWND g_mainWindow = nullptr;
+bool g_filterViewVisible = false;
+int g_splitterY = 0;  // Hoehe der Hauptansicht in Pixeln.
+bool g_splitterDragging = false;
+constexpr int kSplitterPx = 6;
+constexpr int kMinPanePx = 60;
+
+// Datenquelle der Trefferansicht: Trefferliste aus der Engine, Text aus der
+// Quelldatei (FilterLineReader - eigenes Handle, gebuendelte Lesezugriffe),
+// dekodiert mit der aktuellen Kodierung des FileViewManager. Laeuft
+// vollstaendig auf dem UI-Thread.
+class FilterViewSource : public avtail::FilterResultView::Source {
+public:
+    FilterViewSource(avtail::LineFilterEngine& engine, avtail::FileViewManager& fileViewManager)
+        : engine_(engine), fileViewManager_(fileViewManager), reader_(fileViewManager.Path()) {}
+
+    Window CopyWindow(std::size_t first, std::size_t count) override {
+        avtail::LineFilterEngine::HitWindow engineWindow = engine_.CopyWindow(first, count);
+        Window window;
+        window.first = engineWindow.first;
+        window.hits = std::move(engineWindow.hits);
+        window.totalCount = engineWindow.totalCount;
+        window.evictedAtStart = engineWindow.evictedAtStart;
+        window.missingAtEnd = engineWindow.missingAtEnd;
+        return window;
+    }
+
+    std::size_t LowerBound(std::int64_t fileOffset) override { return engine_.LowerBound(fileOffset); }
+
+    std::vector<std::wstring> LoadTexts(const std::vector<avtail::FilterHit>& hits) override {
+        avtail::FilterLineReader::Result raw = reader_.Read(hits);
+        const avtail::DecoderConfig config = fileViewManager_.CurrentDecoderConfig();
+        std::vector<std::wstring> texts;
+        texts.reserve(hits.size());
+        for (std::size_t i = 0; i < hits.size(); ++i) {
+            if (raw.lines[i].empty()) {
+                // Datei inzwischen kuerzer/nicht lesbar (z.B. kurz vor einem
+                // Rollover, der die Liste gleich verwirft).
+                texts.push_back(L"[Zeile nicht lesbar]");
+                continue;
+            }
+            avtail::TextLine line;
+            line.fileOffset = hits[i].fileOffset;
+            line.bytes = std::move(raw.lines[i]);
+            texts.push_back(avtail::DecodeLineText(line, config));
+        }
+        return texts;
+    }
+
+private:
+    avtail::LineFilterEngine& engine_;
+    avtail::FileViewManager& fileViewManager_;
+    avtail::FilterLineReader reader_;
+};
+std::unique_ptr<FilterViewSource> g_filterSource;
+
+// Engine-Events werden gebuendelt: hoechstens EINE kFilterChangeMessage ist
+// unterwegs; ein Listen-Neubeginn (listReset) dazwischen wird gesammelt.
+std::atomic<bool> g_filterMessagePosted{false};
+std::atomic<bool> g_filterListResetPending{false};
+
+void LayoutChildren(HWND hwnd) {
+    RECT client{};
+    GetClientRect(hwnd, &client);
+    const int width = client.right - client.left;
+    const int height = client.bottom - client.top;
+    if (!g_textView || !g_textView->Handle()) {
+        return;
+    }
+    if (!g_filterViewVisible || !g_filterView || !g_filterView->Handle()) {
+        SetWindowPos(g_textView->Handle(), nullptr, 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+        return;
+    }
+    if (height >= 2 * kMinPanePx + kSplitterPx) {
+        g_splitterY = std::clamp(g_splitterY, kMinPanePx, height - kSplitterPx - kMinPanePx);
+    } else {
+        g_splitterY = std::max(0, (height - kSplitterPx) / 2);
+    }
+    SetWindowPos(g_textView->Handle(), nullptr, 0, 0, width, g_splitterY, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(g_filterView->Handle(), nullptr, 0, g_splitterY + kSplitterPx, width,
+                 std::max(0, height - g_splitterY - kSplitterPx), SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+void ShowFilterView() {
+    if (g_filterViewVisible || !g_filterView || !g_mainWindow) {
+        return;
+    }
+    RECT client{};
+    GetClientRect(g_mainWindow, &client);
+    g_splitterY = (client.bottom - client.top) * 3 / 5;
+    g_filterViewVisible = true;
+    ShowWindow(g_filterView->Handle(), SW_SHOWNA);
+    LayoutChildren(g_mainWindow);
+}
+
+bool IsOverSplitter(int y) {
+    return g_filterViewVisible && y >= g_splitterY && y < g_splitterY + kSplitterPx;
+}
+
+// Filterstatus im Fenstertitel - es gibt (noch) keine Statusleiste.
+void UpdateWindowTitle() {
+    if (!g_mainWindow || !g_lineFilter) {
+        return;
+    }
+    const avtail::FilterStatus status = g_lineFilter->Status();
+    if (status.currentFile == avtail::FilterPhaseState::Inactive &&
+        status.tail == avtail::FilterPhaseState::Inactive) {
+        SetWindowTextW(g_mainWindow, L"AVTail");
+        return;
+    }
+    wchar_t buffer[256];
+    swprintf_s(buffer, L"AVTail \u2013 Filter: CF %ls %.0f%% | T %ls | %zu Treffer%ls%ls",
+               PhaseName(status.currentFile), status.currentFilePercent, PhaseName(status.tail), status.hitCount,
+               status.evictedAtStart ? L" | Anfang verdraengt" : L"",
+               status.missingAtEnd ? L" | Ende unvollstaendig" : L"");
+    SetWindowTextW(g_mainWindow, buffer);
+}
+
 std::vector<avtail::SearchPattern> BuildExampleFilters() {
     return {
         avtail::SearchPattern{avtail::SearchMode::PlainText, L"error", /*caseInsensitive=*/true, /*wholeWord=*/true},
@@ -191,7 +323,9 @@ bool HandleFilterHotkey(WPARAM key) {
             const avtail::FilterMode mode = shift  ? avtail::FilterMode::CurrentFile
                                             : ctrl ? avtail::FilterMode::Tail
                                                    : avtail::FilterMode::CurrentFileAndTail;
-            g_lineFilter->Start(mode, BuildExampleFilters());
+            if (g_lineFilter->Start(mode, BuildExampleFilters())) {
+                ShowFilterView();
+            }
             break;
         }
         case VK_F6:
@@ -496,11 +630,49 @@ void CheckLoggingSmokeTest() {
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_SIZE:
-            if (g_textView && g_textView->Handle()) {
-                SetWindowPos(g_textView->Handle(), nullptr, 0, 0, LOWORD(lParam), HIWORD(lParam),
-                             SWP_NOZORDER | SWP_NOACTIVATE);
+            LayoutChildren(hwnd);
+            return 0;
+        case WM_SETCURSOR:
+            if (reinterpret_cast<HWND>(wParam) == hwnd && LOWORD(lParam) == HTCLIENT) {
+                POINT pt{};
+                GetCursorPos(&pt);
+                ScreenToClient(hwnd, &pt);
+                if (IsOverSplitter(pt.y)) {
+                    SetCursor(LoadCursorW(nullptr, IDC_SIZENS));
+                    return TRUE;
+                }
+            }
+            return DefWindowProc(hwnd, msg, wParam, lParam);
+        case WM_LBUTTONDOWN:
+            if (IsOverSplitter(static_cast<short>(HIWORD(lParam)))) {
+                g_splitterDragging = true;
+                SetCapture(hwnd);
             }
             return 0;
+        case WM_MOUSEMOVE:
+            if (g_splitterDragging) {
+                g_splitterY = static_cast<short>(HIWORD(lParam)) - kSplitterPx / 2;
+                LayoutChildren(hwnd);
+            }
+            return 0;
+        case WM_LBUTTONUP:
+        case WM_CAPTURECHANGED:
+            if (g_splitterDragging) {
+                g_splitterDragging = false;
+                if (msg == WM_LBUTTONUP) {
+                    ReleaseCapture();
+                }
+            }
+            return 0;
+        case kFilterChangeMessage: {
+            g_filterMessagePosted = false;
+            const bool listReset = g_filterListResetPending.exchange(false);
+            if (g_filterView) {
+                g_filterView->OnResultsChanged(listReset);
+            }
+            UpdateWindowTitle();
+            return 0;
+        }
         case WM_SETFOCUS:
             // The main frame window itself never displays anything and has
             // no use for keyboard input - TextViewControl is the sole
@@ -577,6 +749,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             DiscardPendingLineChangeMessages(hwnd);
             // Nach Stop() - erst dann ruft FileViewManager den Line-Observer
             // der Engine garantiert nicht mehr auf.
+            // Trefferansicht + Datenquelle vor der Engine abbauen - die Quelle
+            // verweist auf sie.
+            g_filterView.reset();
+            g_filterSource.reset();
             g_lineFilter.reset();
             g_fileViewManager.reset();
             g_textView.reset();
@@ -663,6 +839,16 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     g_textView->SetSegmentProvider(
         [](const std::wstring& text) { return g_highlightRules->ComputeStyledSegments(text); });
 
+    // Trefferansicht (docs/Decisions.md #23): gleiche Highlighting-Regeln,
+    // bis zum ersten Filterstart ausgeblendet. Die Datenquelle wird unten
+    // gesetzt, sobald Engine und FileViewManager existieren.
+    g_mainWindow = hwnd;
+    g_filterView = std::make_unique<avtail::FilterResultView>();
+    g_filterView->Create(hwnd, hInstance, /*id=*/2, 0, 0, 0, 0);
+    ShowWindow(g_filterView->Handle(), SW_HIDE);
+    g_filterView->SetSegmentProvider(
+        [](const std::wstring& text) { return g_highlightRules->ComputeStyledSegments(text); });
+
     // Encoding auto-detection, CrAndLf as the robust default line-ending mode
     // (docs/Decisions.md #12) - no CLI switches for either yet (see
     // FileViewManager::SetEncodingOverride()/SetEncodingAuto() for later
@@ -715,10 +901,21 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     });
     // Zeilen-Filterung (docs/Decisions.md #20): vor Start(), da sich die
     // Engine als Line-Observer registriert. Der Event-Callback feuert auf dem
-    // Worker-Thread der Engine - OutputDebugStringW ist dort unbedenklich,
-    // eine echte Anzeige (Phase 2) muesste per PostMessage marshallen.
+    // Worker-Thread der Engine - die Trefferansicht wird deshalb nur per
+    // PostMessage benachrichtigt (gebuendelt, siehe g_filterMessagePosted);
+    // OutputDebugStringW ist dort unbedenklich.
     g_lineFilter = std::make_unique<avtail::LineFilterEngine>(*g_fileViewManager);
-    g_lineFilter->SetEventCallback([](const avtail::FilterEvent& event) {
+    g_filterSource = std::make_unique<FilterViewSource>(*g_lineFilter, *g_fileViewManager);
+    g_filterView->SetSource(g_filterSource.get());
+    g_lineFilter->SetEventCallback([hwnd](const avtail::FilterEvent& event) {
+        if (event.listReset) {
+            g_filterListResetPending = true;
+        }
+        if (!g_filterMessagePosted.exchange(true)) {
+            if (!PostMessageW(hwnd, kFilterChangeMessage, 0, 0)) {
+                g_filterMessagePosted = false;
+            }
+        }
         std::wstring what;
         if (event.listReset) what += L"neu ";
         if (event.stateChanged) what += L"zustand ";
