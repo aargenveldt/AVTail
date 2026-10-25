@@ -4,13 +4,11 @@
 
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <optional>
-#include <string>
 #include <vector>
 
-#include "Highlighting.h"
 #include "ManualWindowPlanner.h"
+#include "TextViewBase.h"
 
 namespace avtail {
 
@@ -18,6 +16,12 @@ namespace avtail {
 // (no RichEdit/ListView underneath - see docs/Decisions.md #1 on why), no
 // line wrap, native scrollbars, keyboard navigation, hardcoded default
 // font/colors (no user configuration yet).
+//
+//
+// Rendering, fonts, variable row heights, horizontal scrolling and the
+// raw input handling live in TextViewBase (docs/Decisions.md #21) - this
+// class adds only the data sources and the vertical navigation in file
+// byte offsets described below.
 //
 // --- Two independent data sources, one rendered view (docs/Decisions.md #15) ---
 // The control's own class comment used to say it is "decoupled from
@@ -63,65 +67,13 @@ namespace avtail {
 // 64-bit). An exact, file-wide line index (which would allow a truly
 // line-precise scrollbar even for a huge file) is still explicitly future
 // work - see docs/Decisions.md #12's "Der Zeilen-Offset-Index".
-class TextViewControl {
+class TextViewControl : public TextViewBase {
 public:
-    // One line as TextViewControl knows it: already-decoded display text
-    // plus the absolute file offset its content begins at. The offset is
-    // not just metadata - it is the coordinate system this whole class
-    // navigates in (see class comment): unlike a plain array index, a file
-    // offset stays meaningful across a follow<->manual mode switch or a
-    // manual-window reload, which is what lets both happen without the
-    // visible content jumping (docs/Decisions.md #15).
-    struct DisplayLine {
-        std::int64_t fileOffset = 0;
-        std::wstring text;
-
-        // Text-Highlighting ([10] AVTail - Text Highlighting.md,
-        // docs/Decisions.md - neuer Abschnitt): bereits fertig aufgeloeste
-        // Format-Segmente fuer `text`, wie von
-        // avtail::CompiledHighlightRules::ComputeStyledSegments() geliefert.
-        // Leer (der haeufige Fall - keine Regel trifft) heisst "ganz normal
-        // im Standard-Stil zeichnen", genau wie vor Einfuehrung dieses
-        // Felds - siehe PaintToBackBuffer()'s Fast-Path. TextViewControl
-        // selbst kennt keine Highlighting-Regeln - das Feld kommt bereits
-        // fertig berechnet vom Aufrufer (main.cpp), analog dazu, dass
-        // TextViewControl auch die Text-Dekodierung selbst nicht kennt (vgl.
-        // Klassenkommentar oben).
-        std::vector<StyledSegment> segments;
-
-        // Variable Zeilenhoehe ([10] AVTail - Text Highlighting.md: "Die
-        // Zeilenhoehe wird dabei vom hoechsten vertikalen Platzbedarf
-        // bestimmt"): lazy berechnete, gecachte Pixel-Hoehe dieser Zeile
-        // ueber alle ihre Laufweiten hinweg, plus der y-Versatz der
-        // gemeinsamen Grundlinie ab Zeilenanfang - siehe
-        // TextViewControl::EnsureLineMetricsCached(). -1 = noch nicht
-        // berechnet. `mutable`, aus demselben Grund wie `segments` oben
-        // keins ist: die Berechnung passiert erst on-demand in
-        // TextViewControl (const-Zugriff ueber ActiveLines()), aber die
-        // Cache-Lebensdauer ist an genau diese DisplayLine-Instanz
-        // gebunden - kein separates Invalidieren noetig, sie verschwindet
-        // automatisch mit ihrer Zeile (Trim/Ersetzen).
-        mutable int cachedHeightPx = -1;
-        mutable int cachedBaselineOffsetPx = 0;
-    };
-
     TextViewControl();
-    ~TextViewControl();
+    ~TextViewControl() override;
 
     TextViewControl(const TextViewControl&) = delete;
     TextViewControl& operator=(const TextViewControl&) = delete;
-
-    // Registers the window class once per process - safe to call more than
-    // once (a static guard makes repeats a no-op), so callers do not need
-    // to coordinate this among themselves. Also called by Create().
-    static void RegisterWindowClass(HINSTANCE instance);
-
-    // Creates the child window. `id` is the child-window ID (HMENU slot) -
-    // unused today (no WM_COMMAND notifications are sent yet), but a normal
-    // Win32 child window needs one regardless.
-    HWND Create(HWND parent, HINSTANCE instance, int id, int x, int y, int width, int height);
-
-    HWND Handle() const { return hwnd_; }
 
     // --- Follow-buffer feed (docs/Decisions.md #15) ---
     // Both keep followLines_ up to date REGARDLESS of the current mode -
@@ -214,128 +166,28 @@ public:
     bool IsAutoScroll() const { return autoScroll_; }
     void SetAutoScroll(bool enabled);
 
-    // [10] AVTail - Text Highlighting.md, Abschnitt "Optionen fuer das
-    // Highlighting": wie eine Zeile mit unterschiedlich hohen Laufweiten
-    // (verschiedene Schriftgroessen/-arten durch Highlighting-Regeln)
-    // vertikal ausgerichtet wird, sobald ihre Hoehe dadurch variiert - siehe
-    // EnsureLineMetricsCached()/DrawStyledLine() in der .cpp fuer die beiden
-    // grundverschiedenen Berechnungen. Anwendungsweite Einstellung (keine
-    // Konfigurationsschicht/UI dafuer bisher, siehe docs/ToDo.md) -
-    // `SharedBaseline` ist der in [10] spezifizierte Standard.
-    enum class VerticalAlignment {
-        // Alle Laufweiten teilen sich eine gemeinsame Grundlinie (maxAscent
-        // separat von maxDescent maximiert) - siehe docs/Decisions.md #18.
-        SharedBaseline,
-        // Trivialer Ansatz (Auftraggeber-Entscheidung): kein
-        // Grundlinien-Ausgleich. Die Zeilenhoehe ist schlicht das groesste
-        // tmHeight aller in der Zeile benutzten Fonts; jeder Lauf wird
-        // bezogen auf sein EIGENES tmHeight vertikal in dieser Box
-        // zentriert. Bei stark unterschiedlichen Ascent-/Descent-
-        // Verhaeltnissen zwischen den Fonts einer Zeile wirkt das optisch
-        // unruhig (keine gemeinsame Grundlinie mehr) - das ist hier bewusst
-        // in Kauf genommen, nicht ausgeglichen.
-        Centered,
-    };
-    VerticalAlignment GetVerticalAlignment() const { return verticalAlignment_; }
-    // Invalidiert den Hoehen-/Grundlinien-Cache aller aktuell geladenen
-    // Zeilen (followLines_ UND manualLines_ - beide koennen Segmente mit
-    // gecachten Werten unter der ALTEN Ausrichtung tragen) und stoesst ein
-    // Neuzeichnen an. Kein Aufrufer heute (main.cpp setzt keinen anderen
-    // Wert als den Default) - vorbereitet fuer die kuenftige
-    // Konfigurationsschicht.
-    void SetVerticalAlignment(VerticalAlignment mode);
-
-private:
-    static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
-    LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);
-
-    void OnCreate();
-    void OnDestroy();
-    void OnSize(int width, int height);
-    void OnPaint();
-    void OnVScroll(WPARAM wParam);
-    void OnHScroll(WPARAM wParam);
-    void OnKeyDown(WPARAM key);
-    void OnMouseWheel(short wheelDelta);
-
-    void EnsureFont();
-    void RecomputeMaxLineWidth();
-    void UpdateVerticalScrollBar();
-    void UpdateHorizontalScrollBar();
-
-    // Text-Highlighting-Rendering (docs/Decisions.md - neuer Abschnitt): ein
-    // Segment-Stil ist weiterhin optional-feldig (siehe StyledSegment) - erst
-    // hier, beim tatsaechlichen Zeichnen, werden fehlende Felder gegen
-    // font_/kTextColor/kBackgroundColor aufgeloest. `FontKey` identifiziert
-    // eine konkrete GDI-Schriftart (Familie + Punktgroesse + Dekoration);
-    // ResolveFont() erzeugt sie lazy per CreateFontIndirectW() und haelt sie
-    // im Cache fuer die Fensterlebensdauer (Freigabe in OnDestroy()) - eine
-    // neue Regel-Konfiguration erzeugt ohnehin ein neues TextViewControl-
-    // Fenster nicht, aber die Anzahl unterschiedlicher, tatsaechlich
-    // benutzter Stile ist durch die Regelanzahl begrenzt, nie durch die
-    // Zeilenzahl.
-    struct FontKey {
-        std::wstring family;
-        int pointSizeTenths = 0;  // Punktgroesse * 10, um float-Rundung als Map-Key zu vermeiden.
-        Decoration decoration = Decoration::None;
-        bool operator<(const FontKey& other) const;
-    };
-    // const, weil auch von der (const) Scroll-Arithmetik unten ueber
-    // EnsureLineMetricsCached() erreicht - highlightFontCache_ ist deshalb
-    // `mutable` (ein reiner Speicher-Cache, keine beobachtbare Zustands-
-    // aenderung). EnsureFont() wird hier bewusst NICHT aufgerufen (waere ein
-    // echter, nicht nur Cache-Zustand, den man dafuer mutable machen
-    // muesste) - font_ ist zu diesem Zeitpunkt immer schon gueltig, da
-    // SetFollowLines() selbst EnsureFont() als ersten Schritt aufruft, bevor
-    // ueberhaupt eine DisplayLine existiert, die hier ankommen koennte.
-    HFONT ResolveFont(const HighlightStyle& style) const;
-    void DrawStyledLine(HDC dc, int y, const DisplayLine& line, int width);
-
-    mutable std::map<FontKey, HFONT> highlightFontCache_;
-
-    // Variable Zeilenhoehe (docs/Decisions.md - Text-Highlighting-Abschnitt,
-    // Nachtrag "variable Zeilenhoehe"): fuellt DisplayLine::cachedHeightPx/
-    // cachedBaselineOffsetPx einmalig. Fast-Path fuer unstilisierte Zeilen
-    // (segments.empty()): Hoehe ist trivial lineHeightPx_/fontAscentPx_,
-    // keine GDI-Messung noetig - das macht CountLinesForward()/
-    // FindTopIndexForBottom() unten fuer den unveraenderten Fall (keine
-    // Regel setzt eine abweichende Schriftgroesse) exakt gleichwertig zur
-    // alten festen Anzahl*lineHeightPx_-Arithmetik. Sonst: ueber alle in der
-    // Zeile tatsaechlich benutzten Fonts (ResolveFont()) TEXTMETRICW
-    // einholen und Ascent/Descent GETRENNT maximieren (nicht nur tmHeight
-    // insgesamt - sonst verschiebt sich die gemeinsame Grundlinie falsch,
-    // wenn ein Font einen groesseren Ascent, ein anderer einen groesseren
-    // Descent hat als die uebrigen). `dc` optional (nullptr = eigenes
-    // GetDC(hwnd_)/ReleaseDC()) - Aufrufer mit bereits vorhandenem DC
-    // (Rendering) vermeiden so ein zusaetzliches GetDC-Paar pro Zeile, ein
-    // mehrzeiliger Scroll-Arithmetik-Durchlauf (CountLinesForward() etc.)
-    // holt sich stattdessen selbst EIN DC fuer den ganzen Durchlauf.
-    void EnsureLineMetricsCached(const DisplayLine& line, HDC dc = nullptr) const;
-    int LineHeightPx(const DisplayLine& line, HDC dc = nullptr) const;
-    int LineBaselineOffsetPx(const DisplayLine& line, HDC dc = nullptr) const;
-
-    // Vorwaerts-/Rueckwaerts-Zeilenzaehlung ueber variable Hoehen - die neue
-    // Grundlage von VisibleLineCount()/MaxTopIndex() (siehe dort). Beide
-    // zaehlen mindestens eine Zeile, auch wenn schon die erste allein
-    // budgetPx sprengt (gleiche Floor-Semantik wie die bisherige
-    // max(1, ...)-Formel).
-    int CountLinesForward(int startIndex, int budgetPx) const;
-    int FindTopIndexForBottom(int budgetPx) const;
-    // Die alte max(1, clientHeightPx_/lineHeightPx_)-Formel - nur noch
-    // Fallback fuer ActiveLines().empty() (z.B. direkt nach Create(), bevor
-    // die erste Zeile geladen ist), wo es nichts zu durchlaufen gibt, aber
-    // UpdateVerticalScrollBar()s Bytes-Schaetzung weiterhin eine grobe
-    // Zeilenzahl braucht.
-    int FlatLineCountEstimate() const;
+protected:
+    // TextViewBase hooks - see there.
+    const std::vector<DisplayLine>& ActiveLines() const override { return autoScroll_ ? followLines_ : manualLines_; }
 
     // Ordinary, incremental vertical scrolling: `newTopIndex` is an index
     // into the CURRENTLY active buffer (followLines_ while auto-scrolling,
-    // manualLines_ in manual mode) - same shape every caller (OnKeyDown,
-    // OnVScroll, OnMouseWheel, OnSize, AppendFollowLines) already computed
-    // in section 13, unchanged. See the .cpp for the mode-transition and
+    // manualLines_ in manual mode). See the .cpp for the mode-transition and
     // manual-reload-margin logic layered underneath this in section 15.
-    void ScrollVerticalTo(int newTopIndex);
+    void ScrollVerticalTo(int newTopIndex) override;
+    void UpdateVerticalScrollBar() override;
+    // Ctrl+Home/SB_TOP: a jump to file offset 0 (JumpToOffset()).
+    void JumpToStart() override;
+    // Ctrl+End/SB_BOTTOM: always exactly SetAutoScroll(true)'s effect
+    // (reaching the end always means "resume following", regardless of
+    // how you got there - same default policy as ordinary scrolling).
+    void JumpToEnd() override;
+    // Thumb drag: a jump to the file offset the scaled position stands for.
+    void OnVerticalThumb(int trackPos) override;
+    void ForgetLineMetrics() override;
+    void OnLayoutChanged() override;
 
+private:
     // A JUMP to an arbitrary file offset, as opposed to an incremental
     // move - used for Ctrl+Home (offset 0), and for a scrollbar-thumb drag
     // (SB_THUMBTRACK/SB_THUMBPOSITION), which can land anywhere in the file
@@ -344,12 +196,6 @@ private:
     // ScrollVerticalTo() (the target is very likely not even in the
     // currently loaded buffer at all).
     void JumpToOffset(std::int64_t targetOffset);
-
-    // Ctrl+End: always exactly SetAutoScroll(true)'s effect (reaching the
-    // end always means "resume following", regardless of how you got
-    // there - same default policy as ordinary scrolling), spelled out as
-    // its own name at that call site for clarity.
-    void JumpToEnd();
 
     // Shared by the "scrolled down to the file's true current end"
     // detection inside ScrollVerticalTo() and by SetAutoScroll(true)/
@@ -366,15 +212,6 @@ private:
     // can possibly change.
     void ReportManualStallStatusIfChanged();
 
-    void ScrollHorizontalTo(int newLeftPx);
-    int VisibleLineCount() const;
-    // Highest index `topLineIndex_` may take within the CURRENTLY active
-    // buffer, purely from its loaded size (not file-wide - see class
-    // comment; a manual buffer's true "is this the file's real end"
-    // question is answered separately, by LoadedReachesFileEnd()).
-    int MaxTopIndex() const;
-    int MaxHorizontalScroll() const;
-
     // Whether the currently active buffer's loaded bounds happen to reach
     // the file's real, current end - i.e. whether scrolling past
     // MaxTopIndex() would need another disk read at all, or whether there
@@ -389,10 +226,6 @@ private:
     // is for reaching the end.
     bool LoadedReachesFileEnd() const;
 
-    // The buffer currently driving rendering/scrolling - followLines_ or
-    // manualLines_, selected by autoScroll_. See class comment.
-    const std::vector<DisplayLine>& ActiveLines() const { return autoScroll_ ? followLines_ : manualLines_; }
-
     // Drops complete lines from the FRONT of followLines_ until its byte
     // span (last line's offset minus first line's offset) no longer
     // exceeds a small multiple of ManualWindowPlanner::Config::windowSize -
@@ -403,42 +236,8 @@ private:
     // session - see docs/Decisions.md #15).
     void TrimFollowLinesToBudget();
 
-    // Locates, by binary search (both buffers are always kept sorted
-    // ascending by fileOffset - each is either a full re-decode or an
-    // append/prepend, never reordered), the index of the line closest to
-    // `offset` without overshooting past the end - the mechanism behind
-    // every "keep the same file position visible across a buffer swap"
-    // moment (mode transitions, manual-window reloads, ProvideManualWindow()).
-    static int FindLineIndexForOffset(const std::vector<DisplayLine>& lines, std::int64_t offset);
-
-    // The file offset of the line at `index`, clamped into `lines`' valid
-    // range - 0 for an empty `lines` (std::clamp() itself requires lo <=
-    // hi, so `index` cannot simply be clamped against [0, lines.size()-1]
-    // when lines.size() is 0; every "which offset should the view be
-    // centered/preserved on" call site in this file goes through this
-    // helper instead of repeating that guard inline).
-    static std::int64_t OffsetAtClampedIndex(const std::vector<DisplayLine>& lines, int index);
-
-    void ResizeBackBuffer(int width, int height);
-    void ReleaseBackBuffer();
-    void PaintToBackBuffer(HDC dc, int width, int height);
-
-    HWND hwnd_ = nullptr;
-    HFONT font_ = nullptr;
-    int lineHeightPx_ = 0;
-    int charWidthPx_ = 0;
-    // font_'s ascent (TEXTMETRICW::tmAscent) - the reference baseline offset
-    // within a row that every highlighted run aligns to (docs/Decisions.md -
-    // "gemeinsame Grundlinie" per [10]), see DrawStyledLine().
-    int fontAscentPx_ = 0;
-
-    // See VerticalAlignment/SetVerticalAlignment() above.
-    VerticalAlignment verticalAlignment_ = VerticalAlignment::SharedBaseline;
-
     std::vector<DisplayLine> followLines_;
     std::vector<DisplayLine> manualLines_;
-    int topLineIndex_ = 0;  // index into ActiveLines().
-    int maxLineWidthPx_ = 0;  // measured over ActiveLines() only - see RecomputeMaxLineWidth().
 
     std::int64_t fileSize_ = 0;
 
@@ -466,25 +265,7 @@ private:
     // JumpToOffset()'s .cpp comment).
     std::optional<std::int64_t> pendingJumpOffset_;
 
-    int horizontalScrollPx_ = 0;
     bool autoScroll_ = true;
-
-    int clientWidthPx_ = 0;
-    int clientHeightPx_ = 0;
-
-    // Double-buffer to avoid flicker: WM_ERASEBKGND is suppressed, and
-    // WM_PAINT repaints every pixel of this buffer from scratch before
-    // blitting it in one BitBlt(). Recreated whenever the client area size
-    // changes. (Unrelated to the manual-window "double buffering" described
-    // in the class comment/docs/Decisions.md #15 - this one is a GDI
-    // rendering technique, that one is about not disrupting the visible
-    // scroll position while a background disk read is in flight. Same word,
-    // two different problems, both solved in this class.)
-    HDC backBufferDc_ = nullptr;
-    HBITMAP backBufferBitmap_ = nullptr;
-    HBITMAP backBufferOldBitmap_ = nullptr;
-    int backBufferWidthPx_ = 0;
-    int backBufferHeightPx_ = 0;
 };
 
 }  // namespace avtail

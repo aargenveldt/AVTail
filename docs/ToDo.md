@@ -82,8 +82,8 @@ bereits eingetragen).
 ### Ausgabeformat/Darstellung
 
 - **Schriftart:** aktuell feste Fallback-Kette Cascadia Mono → Consolas →
-  Courier New (`kFontFallbackChain`, `src/AVTail/TextViewControl.cpp`),
-  Abschnitt 13.
+  Courier New (`kFontFallbackChain`, seit Abschnitt 21 in
+  `src/AVTail/TextViewBase.cpp`), Abschnitt 13.
 - **Schriftgröße:** `kDefaultFontPointSize` (10 pt), gleiche Datei.
 - **Schriftschnitt/Auszeichnung** (fett, kursiv, unterstrichen,
   durchgestrichen, doppelt durchgestrichen, gesperrt): je Highlighting-Regel
@@ -95,11 +95,11 @@ bereits eingetragen).
   Zeile variabel (an den tatsächlichen Bedarf angepasst), das ist davon
   unabhängig.
 - **Text-/Hintergrundfarbe:** `kTextColor`/`kBackgroundColor`
-  (`src/AVTail/TextViewControl.cpp`), Abschnitt 13.
+  (`src/AVTail/TextViewBase.cpp`), Abschnitt 13.
 - Weitere, geringer priorisierte Kandidaten aus derselben Schicht: horizontale
   Bildlauf-Schrittweite (aktuell eine Zeichenbreite), Bild-Hoch/-Runter-
   Überlappung (aktuell fix eine Zeile lt. Spezifikation) – beide in
-  `TextViewControl`, Abschnitt 13.
+  `TextViewBase` (gilt damit für Haupt- und Trefferansicht), Abschnitt 13.
 
 ### Verhalten
 
@@ -149,7 +149,7 @@ bereits eingetragen).
   (`HighlightRule`) sowie die eigentlichen Muster/Stile selbst (das ist
   letztlich identisch mit "das Regelwerk konfigurierbar machen" oben).
 - **Grundlinie vs. vertikal zentriert** ([10], Abschnitt "Optionen für das
-  Highlighting") – Rendering-seitig umgesetzt (`TextViewControl::
+  Highlighting") – Rendering-seitig umgesetzt (`TextViewBase::
   VerticalAlignment`, Standard `SharedBaseline`; `Centered` per trivialem
   Ansatz ohne Grundlinien-Ausgleich, siehe Abschnitt 18 "Zweiter
   Ausrichtungsmodus"). Noch offen: die eigentliche Konfigurationsanbindung

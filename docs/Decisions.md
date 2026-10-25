@@ -1879,7 +1879,8 @@ Gesamte Suite grün auf x64 und x86-win7, x64 mehrfach wiederholt ohne
 Ausfall.
 
 **Noch offen:**
-- **Phase 2 – Anzeige:** vorgeschlagen und im Grundsatz abgestimmt
+- **Phase 2 – Anzeige:** (erster Schritt umgesetzt, siehe Abschnitt 21)
+  vorgeschlagen und im Grundsatz abgestimmt
   (Vererbung): zuerst eine gemeinsame Basisklasse (`TextViewBase`: Fenster,
   Fonts, Back-Buffer, `DrawStyledLine`, Zeilenhöhen, horizontales Scrollen,
   Eingabe → virtuelle Scroll-Aktionen) aus `TextViewControl` herausziehen,
@@ -1901,3 +1902,66 @@ Ausfall.
 - Nach einem Kodierungswechsel bleiben bereits gefundene Treffer stehen
   (Offsets bleiben gültig), sie werden nicht unter der neuen Kodierung neu
   bewertet.
+
+## 21. `TextViewBase`: gemeinsame Basis für Haupt- und Trefferansicht
+
+**Anlass:** Phase 2 der Zeilen-Filterung (Abschnitt 20, "Noch offen"): die
+Trefferliste bekommt ein eigenes Steuerelement (`FilterResultView`), das per
+Vererbung auf dem vorhandenen Anzeige-Control aufbaut – vom
+Projektverantwortlichen so gewünscht. Direkt von `TextViewControl` zu erben
+scheidet aus, weil dessen gesamte vertikale Navigation (Rollbalken in
+Datei-Bytes, `ManualWindowPlanner`, Follow-/Manual-Puffer) für eine dünn
+besetzte Trefferliste nicht passt und in einer Unterklasse nur mitgeschleppt
+und bekämpft würde. Deshalb zuerst dieser reine Umbau ohne
+Verhaltensänderung.
+
+**Entscheidung:** Neue abstrakte Basisklasse `TextViewBase`
+(`src/AVTail/TextViewBase.h/.cpp`) mit allem, was von der Datenquelle
+unabhängig ist: Fensterklasse/WndProc, Standardschrift und
+Highlight-Font-Cache, Double-Buffer-Rendering, `DrawStyledLine()`, variable
+Zeilenhöhe inkl. `VerticalAlignment` (Abschnitt 18), horizontales Scrollen,
+Tastatur/Mausrad/Rollbalken-Dispatch. `DisplayLine` und `VerticalAlignment`
+wandern mit (für Aufrufer über `TextViewControl::DisplayLine` weiterhin
+unverändert erreichbar – `main.cpp` musste nicht angepasst werden).
+`TextViewControl` erbt davon und behält nur Follow-/Manual-Puffer,
+`ManualWindowPlanner`, den dateigrößen-skalierten Rollbalken und alle
+Modus-Übergänge.
+
+**Schnittstelle (Template-Method-Muster)** – die Basis ruft, die abgeleitete
+Klasse entscheidet:
+- `ActiveLines()` – der gerade gerenderte Puffer.
+- `ScrollVerticalTo(index)` – Pfeiltasten, Bild↑/↓, Mausrad,
+  Rollbalken-Pfeile; zuständig für Klemmen, Modus-/Nachladelogik,
+  vertikalen Rollbalken, Neuzeichnen.
+- `UpdateVerticalScrollBar()`.
+- `JumpToStart()`/`JumpToEnd()` – Strg+Pos1/Strg+Ende, `SB_TOP`/`SB_BOTTOM`
+  (bei `TextViewControl`: Sprung zu Offset 0 bzw. Follow-Modus).
+- `OnVerticalThumb(trackPos)` – Ziehen des Schiebers; was eine Position
+  bedeutet, weiß nur die abgeleitete Klasse (bei `TextViewControl` die
+  `kScrollRangeMax`-Skalierung auf Datei-Bytes).
+- `ForgetLineMetrics()` – Zeilenhöhen-Cache in ALLEN Puffern verwerfen
+  (`SetVerticalAlignment()`).
+- `OnLayoutChanged()` – nach Größen-/Metrikänderung neu klemmen
+  (`TextViewControl`: im Follow-Modus wieder ans Ende heften).
+
+**Zerstörung:** der Basis-Destruktor läuft, wenn der abgeleitete Teil
+bereits abgebaut ist – eine von `DestroyWindow()` ausgelöste Nachricht
+dürfte dann keine virtuelle Methode mehr erreichen. Das Fenster wird deshalb
+vorher vom Objekt gelöst (`GWLP_USERDATA` = 0), `OnDestroy()` (nicht
+virtuell) danach direkt aufgerufen. Zusätzlich löst `WM_NCDESTROY` die
+Verbindung, falls das Fenster zuerst von außen zerstört wird, damit der
+Destruktor es nicht ein zweites Mal zerstört.
+
+**Verifiziert:** Build x64 und x86-win7 ohne Warnungen, Smoke-Suite grün
+(betrifft das Control nicht direkt, aber den gemeinsamen Build). Manuell in
+der echten Anwendung per Tastatur-/Nachrichten-Automation plus Screenshots
+mit einer 50000-Zeilen-Datei (ca. 3 MB): Start im Follow-Modus am
+Dateiende, Highlighting unverändert; Anhängen folgt dem Ende; Bild↑ ×3
+wechselt in den manuellen Modus (exakt 3 × Seitenhöhe); Anhängen im
+manuellen Modus bewegt die Ansicht nicht; Strg+Pos1 springt an den
+Dateianfang (Nachladen über `JumpToStart()`); Strg+Ende zurück in den
+Follow-Modus inkl. der zwischenzeitlich angehängten Zeilen; Verkleinern des
+Fensters hält das Ende; horizontales Scrollen; `SB_TOP`/`SB_BOTTOM` direkt
+ans Control; Beenden ohne Absturz/Fehlerbericht.
+
+**Noch offen:** `FilterResultView` selbst (Abschnitt 20, "Noch offen").
