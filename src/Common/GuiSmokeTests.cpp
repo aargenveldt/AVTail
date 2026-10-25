@@ -44,6 +44,11 @@ bool RunDisplayTextSmokeTest(std::vector<std::wstring>& log) {
     ok &= Expect(log, L"name of forward slashes", FileNameOf(L"C:/a/b.txt"), L"b.txt");
     ok &= Expect(log, L"name without separator", FileNameOf(L"plain.txt"), L"plain.txt");
 
+    ok &= Expect(log, L"folder of path", FolderOf(L"C:\\logs\\app.log"), L"C:\\logs");
+    ok &= Expect(log, L"folder of drive root file", FolderOf(L"C:\\app.log"), L"C:\\");
+    ok &= Expect(log, L"folder of UNC", FolderOf(L"\\\\host\\share\\x.txt"), L"\\\\host\\share");
+    ok &= Expect(log, L"folder without separator", FolderOf(L"plain.txt"), L"");
+
     // Tab-Reiter ([12]: n = 30, Minimum 20).
     ok &= Expect(log, L"tab name short", AbbreviateFileName(L"short.log", 30), L"short.log");
     ok &= Expect(log, L"tab name long", AbbreviateFileName(L"averyverylongfilename_20251025_01.log", 30),

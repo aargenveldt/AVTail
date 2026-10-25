@@ -10,6 +10,7 @@
 #include "LongPath.h"
 #include "OpenFileDialog.h"
 #include "RecentFilesRegistry.h"
+#include "ShellActions.h"
 #include "Strings.h"
 #include "resource.h"
 
@@ -346,9 +347,19 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             return 0;
         case WM_NOTIFY: {
-            const auto* header = reinterpret_cast<const NMHDR*>(lParam);
+            auto* header = reinterpret_cast<NMHDR*>(lParam);
             if (header->hwndFrom == tabControl_ && header->code == TCN_SELCHANGE) {
                 ActivateTab(static_cast<int>(SendMessageW(tabControl_, TCM_GETCURSEL, 0, 0)));
+            } else if (header->code == TTN_GETDISPINFOW &&
+                       header->hwndFrom == reinterpret_cast<HWND>(SendMessageW(tabControl_, TCM_GETTOOLTIPS, 0, 0))) {
+                // [12] Phase 2: Hover ueber einem Reiter zeigt den
+                // vollstaendigen Pfad. idFrom ist der Index des Reiters. Der
+                // Text muss den Aufruf ueberleben (szText fasst nur 80
+                // Zeichen) - daher tooltipText_.
+                auto* info = reinterpret_cast<NMTTDISPINFOW*>(lParam);
+                const std::size_t index = static_cast<std::size_t>(header->idFrom);
+                tooltipText_ = index < tabs_.size() ? tabs_[index]->Path() : std::wstring();
+                info->lpszText = tooltipText_.data();
             }
             return 0;
         }
@@ -384,16 +395,22 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
     }
 }
 
-// Mittelklick auf einen Reiter schliesst ihn ([12]-Rueckfrage 5). Das
-// Tab-Control meldet Mausklicks nicht an sein Elternfenster, deshalb per
-// Subclassing (comctl32 v6, ab XP).
+// Mausklicks auf die Reiter, per Subclassing (comctl32 v6, ab XP) - das
+// Tab-Control meldet den Mittelklick gar nicht und den Rechtsklick nur als
+// NM_RCLICK ohne Position an sein Elternfenster:
+// - Mittelklick schliesst den Reiter ([12]-Rueckfrage 5),
+// - Rechtsklick oeffnet sein Kontextmenue ([12] Phase 2).
 LRESULT CALLBACK MainWindow::TabControlSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR,
                                                     DWORD_PTR refData) {
-    if (msg == WM_MBUTTONUP) {
+    if (msg == WM_MBUTTONUP || msg == WM_RBUTTONUP) {
         auto* self = reinterpret_cast<MainWindow*>(refData);
+        const POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+        if (msg == WM_RBUTTONUP) {
+            self->ShowTabContextMenu(point);
+            return 0;
+        }
         TCHITTESTINFO hit{};
-        hit.pt.x = static_cast<short>(LOWORD(lParam));
-        hit.pt.y = static_cast<short>(HIWORD(lParam));
+        hit.pt = point;
         const int index = static_cast<int>(SendMessageW(hwnd, TCM_HITTEST, 0, reinterpret_cast<LPARAM>(&hit)));
         if (index >= 0) {
             self->CloseTab(index);
@@ -404,12 +421,20 @@ LRESULT CALLBACK MainWindow::TabControlSubclassProc(HWND hwnd, UINT msg, WPARAM 
 }
 
 void MainWindow::CreateTabControl() {
-    tabControl_ = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | TCS_OWNERDRAWFIXED,
-                                  0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTabControlId)),
-                                  instance_, nullptr);
+    tabControl_ = CreateWindowExW(
+        0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | TCS_OWNERDRAWFIXED | TCS_TOOLTIPS, 0, 0, 0,
+        0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTabControlId)), instance_, nullptr);
     uiFont_ = CreateUiFont();
     if (uiFont_) {
         SendMessageW(tabControl_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
+    }
+    // Pfad-Tooltips (Phase 2): ohne eine maximale Breite schneidet das
+    // Tooltip-Control nicht ab, bricht aber auch nicht um - lange Pfade
+    // sollen dagegen notfalls an Leerzeichen umbrechen statt aus dem
+    // Bildschirm zu ragen.
+    HWND tooltips = reinterpret_cast<HWND>(SendMessageW(tabControl_, TCM_GETTOOLTIPS, 0, 0));
+    if (tooltips) {
+        SendMessageW(tooltips, TTM_SETMAXTIPWIDTH, 0, GetSystemMetrics(SM_CXSCREEN) / 2);
     }
     SetWindowSubclass(tabControl_, &MainWindow::TabControlSubclassProc, 1, reinterpret_cast<DWORD_PTR>(this));
 
@@ -534,20 +559,10 @@ void MainWindow::OnCommand(int id) {
             ShowOpenDialog();
             break;
         case ID_FILE_CLOSE:
-            CloseTab(activeIndex_);
-            break;
         case ID_FILE_CLOSE_OTHERS:
-            CloseTabs(0, count, activeIndex_);
-            break;
         case ID_FILE_CLOSE_RIGHT:
-            if (activeIndex_ >= 0) {
-                CloseTabs(activeIndex_ + 1, count, -1);
-            }
-            break;
         case ID_FILE_CLOSE_LEFT:
-            if (activeIndex_ >= 0) {
-                CloseTabs(0, activeIndex_, -1);
-            }
+            ExecuteCloseCommand(id, activeIndex_);
             break;
         case ID_FILE_CLOSE_ALL:
             CloseTabs(0, count, -1);
@@ -579,13 +594,119 @@ void MainWindow::OnCommand(int id) {
     }
 }
 
+// Close / Close other / right / left bezogen auf den Tab `index` - aus dem
+// Hauptmenue der aktive Tab, aus dem Kontextmenue der angeklickte
+// ([12] Phase 2: "Die Close Funktionen entsprechen ihren Pendants aus dem
+// Hauptmenue").
+void MainWindow::ExecuteCloseCommand(int id, int index) {
+    const int count = static_cast<int>(tabs_.size());
+    if (index < 0 || index >= count) {
+        return;
+    }
+    switch (id) {
+        case ID_FILE_CLOSE:
+            CloseTab(index);
+            break;
+        case ID_FILE_CLOSE_OTHERS:
+            CloseTabs(0, count, index);
+            break;
+        case ID_FILE_CLOSE_RIGHT:
+            CloseTabs(index + 1, count, -1);
+            break;
+        case ID_FILE_CLOSE_LEFT:
+            CloseTabs(0, index, -1);
+            break;
+        default:
+            break;
+    }
+}
+
+// Kontextmenue eines Reiters ([12] GUI, Phase 2) - wirkt auf den
+// angeklickten Tab, ohne ihn vorher zu aktivieren.
+void MainWindow::ShowTabContextMenu(POINT clientPoint) {
+    POINT screen = clientPoint;
+    ClientToScreen(tabControl_, &screen);
+    TCHITTESTINFO hit{};
+    hit.pt = clientPoint;
+    const int index = static_cast<int>(SendMessageW(tabControl_, TCM_HITTEST, 0, reinterpret_cast<LPARAM>(&hit)));
+    if (index < 0 || index >= static_cast<int>(tabs_.size())) {
+        return;
+    }
+
+    HMENU menuBar = LoadMenuW(instance_, MAKEINTRESOURCEW(IDR_TAB_CONTEXT_MENU));
+    HMENU menu = GetSubMenu(menuBar, 0);
+    const int count = static_cast<int>(tabs_.size());
+    auto enable = [menu](UINT id, bool enabled) {
+        EnableMenuItem(menu, id, MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
+    };
+    enable(ID_FILE_CLOSE_OTHERS, count > 1);
+    enable(ID_FILE_CLOSE_RIGHT, index < count - 1);
+    enable(ID_FILE_CLOSE_LEFT, index > 0);
+    // [12]: "ist Windows Terminal nicht verfuegbar, dann erscheint der
+    // Menuepunkt nicht" - bei jedem Oeffnen neu geprueft (billig), so wirkt
+    // eine Installation waehrend der Laufzeit sofort.
+    const std::wstring terminal = FindWindowsTerminal();
+    if (terminal.empty()) {
+        DeleteMenu(menu, ID_TAB_OPEN_TERMINAL, MF_BYCOMMAND);
+    }
+
+    const int command = static_cast<int>(
+        TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, hwnd_, nullptr));
+    DestroyMenu(menuBar);
+    if (command == 0 || index >= static_cast<int>(tabs_.size())) {
+        return;
+    }
+
+    // Kopie: die Close-Befehle zerstoeren den Tab.
+    const std::wstring path = tabs_[index]->Path();
+    bool ok = true;
+    switch (command) {
+        case ID_FILE_CLOSE:
+        case ID_FILE_CLOSE_OTHERS:
+        case ID_FILE_CLOSE_RIGHT:
+        case ID_FILE_CLOSE_LEFT:
+            ExecuteCloseCommand(command, index);
+            break;
+        case ID_TAB_COPY_NAME:
+            ok = CopyTextToClipboard(hwnd_, FileNameOf(path));
+            break;
+        case ID_TAB_COPY_FOLDER:
+            ok = CopyTextToClipboard(hwnd_, FolderOf(path));
+            break;
+        case ID_TAB_COPY_PATH:
+            ok = CopyTextToClipboard(hwnd_, path);
+            break;
+        case ID_TAB_OPEN_LOCATION:
+            ok = OpenFileLocation(path);
+            break;
+        case ID_TAB_OPEN_CONSOLE:
+            ok = OpenConsole(FolderOf(path));
+            break;
+        case ID_TAB_OPEN_TERMINAL:
+            ok = OpenTerminal(terminal, FolderOf(path));
+            break;
+        default:
+            break;
+    }
+    if (!ok) {
+        MessageBoxW(hwnd_, FormatStr(IDS_ERROR_TAB_ACTION, path).c_str(), LoadStr(IDS_APP_NAME).c_str(),
+                    MB_OK | MB_ICONERROR);
+    }
+}
+
 // Graut Menuepunkte aus, die gerade nichts bewirken wuerden, und baut das
 // Untermenue "Open Recent Files" neu auf.
+//
+// Nur fuer das File-Menue: auch das Kontextmenue der Reiter enthaelt die
+// Close-Befehle und loest (ueber TrackPopupMenu mit diesem Fenster als
+// Besitzer) WM_INITMENUPOPUP aus - dort beziehen sie sich aber auf den
+// angeklickten, nicht den aktiven Tab (ShowTabContextMenu()).
 void MainWindow::OnInitMenuPopup(HMENU menu) {
     const HMENU fileMenu = GetSubMenu(GetMenu(hwnd_), 0);
-    if (menu == fileMenu) {
-        RebuildRecentFilesMenu(fileMenu);
+    if (menu != fileMenu) {
+        return;
     }
+    RebuildRecentFilesMenu(fileMenu);
     const int count = static_cast<int>(tabs_.size());
     auto enable = [menu](UINT id, bool enabled) {
         EnableMenuItem(menu, id, MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));

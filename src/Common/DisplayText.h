@@ -22,6 +22,12 @@ std::wstring FormatFileSize(std::int64_t bytes);
 // der ganze String, wenn er keinen Trenner enthaelt.
 std::wstring FileNameOf(const std::wstring& path);
 
+// Der Verzeichnisanteil eines Pfads ohne abschliessenden Trenner
+// ("C:\logs\app.log" -> "C:\logs") - ausser beim Laufwerks-Stamm, der seinen
+// Trenner behaelt ("C:\app.log" -> "C:\"). Leer, wenn der Pfad keinen
+// Trenner enthaelt.
+std::wstring FolderOf(const std::wstring& path);
+
 // Tab-Reiter ([12] "Anzeige in Tabs"): ein Dateiname laenger als
 // `maxChars` (mindestens 20 - kleinere Werte werden auf 20 angehoben) wird
 // auf genau `maxChars` Zeichen gekuerzt: Anfang des Namens + "..." + die

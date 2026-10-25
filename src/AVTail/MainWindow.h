@@ -65,6 +65,9 @@ private:
     void RefreshTabIndicators();
 
     void OnCommand(int id);
+    void ExecuteCloseCommand(int id, int index);
+    // `clientPoint`: Klickposition in Client-Koordinaten des Tab-Controls.
+    void ShowTabContextMenu(POINT clientPoint);
     void OnInitMenuPopup(HMENU menu);
     void ShowOpenDialog();
     void RebuildRecentFilesMenu(HMENU fileMenu);
@@ -95,6 +98,10 @@ private:
     int indicatorGapPx_ = 0;       // [12]: "Platzbedarf fuer einen Grossbuchstaben W".
     int filterSymbolWidthPx_ = 0;
     int meterWidthPx_ = 0;
+
+    // Text des gerade angezeigten Reiter-Tooltips (vollstaendiger Pfad) -
+    // muss ueber TTN_GETDISPINFOW hinaus gueltig bleiben.
+    std::wstring tooltipText_;
 
     std::vector<std::unique_ptr<FileTab>> tabs_;
     int activeIndex_ = -1;

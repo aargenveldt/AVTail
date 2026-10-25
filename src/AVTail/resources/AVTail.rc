@@ -73,6 +73,7 @@ BEGIN
     IDS_ABOUT_COL_LICENSE "License"
     IDS_ABOUT_COL_WEBSITE "Website"
     IDS_ABOUT_SYSTEM "part of Windows"
+    IDS_ERROR_TAB_ACTION "The action could not be carried out for:\n%ls"
 END
 
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled
@@ -99,6 +100,30 @@ BEGIN
     POPUP "&Help"
     BEGIN
         MENUITEM "&About", ID_HELP_ABOUT
+    END
+END
+
+// [12] GUI, Phase 2: context menu of a tab label (right click). Applies to
+// the clicked tab; "Open Terminal" is removed at runtime when Windows
+// Terminal is not installed.
+IDR_TAB_CONTEXT_MENU MENU
+BEGIN
+    POPUP "Tab"
+    BEGIN
+        MENUITEM "&Close", ID_FILE_CLOSE
+        MENUITEM "Close &other", ID_FILE_CLOSE_OTHERS
+        MENUITEM "Close &right", ID_FILE_CLOSE_RIGHT
+        MENUITEM "Close &left", ID_FILE_CLOSE_LEFT
+        MENUITEM SEPARATOR
+        POPUP "Copy to Clip&board"
+        BEGIN
+            MENUITEM "&Filename only", ID_TAB_COPY_NAME
+            MENUITEM "F&older only", ID_TAB_COPY_FOLDER
+            MENUITEM "Full &Path", ID_TAB_COPY_PATH
+        END
+        MENUITEM "Open Locatio&n", ID_TAB_OPEN_LOCATION
+        MENUITEM "Open Con&sole", ID_TAB_OPEN_CONSOLE
+        MENUITEM "Open &Terminal", ID_TAB_OPEN_TERMINAL
     END
 END
 
