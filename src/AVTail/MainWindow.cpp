@@ -32,6 +32,93 @@ constexpr int kRecentPathMaxChars = 50;
 // anwaehlbar ([12]).
 constexpr std::size_t kRecentNumberedEntries = 10;
 
+// [12] "Anzeige in Tabs": Dateinamen auf dem Reiter werden ab dieser Laenge
+// gekuerzt (Minimum 20, siehe AbbreviateFileName()). Konfigurationskandidat
+// (docs/ToDo.md).
+constexpr int kTabNameMaxChars = 30;
+
+// Takt, in dem die Reiter-Anzeigen (Aktivitaet, Filtersymbol) aktualisiert
+// werden. Neu gezeichnet werden nur Reiter, deren Anzeige sich geaendert hat.
+constexpr UINT_PTR kIndicatorTimerId = 1;
+constexpr UINT kIndicatorRefreshMs = 500;
+
+// Farben der Aktivitaetsanzeige ([12]): je Balken hell (erreicht) und dunkel
+// (nicht erreicht), von unten (blau, <= 10 Zeilen/s) nach oben (rot,
+// > 100 Zeilen/s); grau, wenn laenger keine Aenderung.
+struct MeterColors {
+    COLORREF lit;
+    COLORREF dark;
+};
+constexpr MeterColors kMeterColors[ActivityMeter::kBars] = {
+    {RGB(40, 120, 255), RGB(20, 45, 90)},   // blau
+    {RGB(40, 200, 40), RGB(20, 70, 20)},    // gruen
+    {RGB(245, 220, 0), RGB(90, 80, 10)},    // gelb
+    {RGB(255, 140, 0), RGB(95, 55, 10)},    // orange
+    {RGB(235, 30, 30), RGB(90, 20, 20)},    // rot
+};
+constexpr COLORREF kIdleColor = RGB(170, 170, 170);
+constexpr COLORREF kTailSymbolColor = RGB(0, 210, 0);        // "leuchtend gruen"
+constexpr COLORREF kCurrentFileTailColor = RGB(0, 170, 0);   // CF + T: gruen
+constexpr COLORREF kCurrentFileOnlyColor = RGB(200, 0, 200); // CF ohne T: magenta
+
+void FillSolid(HDC dc, const RECT& rect, COLORREF color) {
+    HBRUSH brush = CreateSolidBrush(color);
+    FillRect(dc, &rect, brush);
+    DeleteObject(brush);
+}
+
+// Fuenf waagerechte Balken uebereinander in `area`, unten blau, oben rot.
+void DrawActivityMeter(HDC dc, const RECT& area, int litBars) {
+    const int height = area.bottom - area.top;
+    const int gap = height >= 20 ? 2 : 1;
+    const int barHeight = std::max(1, (height - (ActivityMeter::kBars - 1) * gap) / ActivityMeter::kBars);
+    const int used = ActivityMeter::kBars * barHeight + (ActivityMeter::kBars - 1) * gap;
+    int bottom = area.bottom - (height - used) / 2;
+    for (int bar = 0; bar < ActivityMeter::kBars; ++bar) {
+        const RECT rect{area.left, bottom - barHeight, area.right, bottom};
+        const COLORREF color = litBars == ActivityMeter::kIdle ? kIdleColor
+                               : bar < litBars                 ? kMeterColors[bar].lit
+                                                               : kMeterColors[bar].dark;
+        FillSolid(dc, rect, color);
+        bottom -= barHeight + gap;
+    }
+}
+
+// Nach unten weisendes Dreieck, fuer eine laufende CF-Suche mit Querstrich
+// darueber ([12]).
+void DrawFilterSymbol(HDC dc, const RECT& area, TabIndicators::Filter filter, bool idle) {
+    if (filter == TabIndicators::Filter::None) {
+        return;
+    }
+    COLORREF color = kTailSymbolColor;
+    if (filter == TabIndicators::Filter::Tail && idle) {
+        color = kIdleColor;
+    } else if (filter == TabIndicators::Filter::CurrentFileWithTail) {
+        color = kCurrentFileTailColor;
+    } else if (filter == TabIndicators::Filter::CurrentFileOnly) {
+        color = kCurrentFileOnlyColor;
+    }
+    const int width = area.right - area.left;
+    int top = area.top + (area.bottom - area.top - width) / 2;
+    const bool withBar = filter != TabIndicators::Filter::Tail;
+    if (withBar) {
+        const int barHeight = std::max(2, width / 5);
+        FillSolid(dc, RECT{area.left, top, area.right, top + barHeight}, color);
+        top += barHeight + std::max(1, barHeight / 2);
+    }
+    const int triangleHeight = std::max(3, (width + 1) / 2 + (withBar ? 0 : width / 4));
+    const POINT points[] = {{area.left, top}, {area.right, top}, {area.left + width / 2, top + triangleHeight}};
+    HBRUSH brush = CreateSolidBrush(color);
+    HPEN pen = CreatePen(PS_SOLID, 1, color);
+    HGDIOBJ oldBrush = SelectObject(dc, brush);
+    HGDIOBJ oldPen = SelectObject(dc, pen);
+    Polygon(dc, points, 3);
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldPen);
+    DeleteObject(brush);
+    DeleteObject(pen);
+}
+
 // Die Schrift, die Windows selbst fuer Dialoge/Meldungen verwendet
 // (Segoe UI unter Windows 7+) - DEFAULT_GUI_FONT waere das veraltete MS
 // Shell Dlg. Muss vom Aufrufer per DeleteObject() freigegeben werden.
@@ -171,8 +258,9 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail) {
     const int index = static_cast<int>(tabs_.size());
     tabs_.push_back(std::move(tab));
     TCITEMW item{};
-    item.mask = TCIF_TEXT;
+    item.mask = TCIF_TEXT | TCIF_IMAGE;
     item.pszText = const_cast<wchar_t*>(L"");
+    item.iImage = 0;  // reserviert die Breite der Reiter-Anzeigen, siehe indicatorSpacer_.
     SendMessageW(tabControl_, TCM_INSERTITEMW, index, reinterpret_cast<LPARAM>(&item));
     RenumberViews();
     // Der erste Reiter aendert die Hoehe der Reiterzeile von 0 auf normal.
@@ -243,6 +331,19 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_INITMENUPOPUP:
             OnInitMenuPopup(reinterpret_cast<HMENU>(wParam));
             return 0;
+        case WM_DRAWITEM: {
+            const auto* item = reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
+            if (item->hwndItem == tabControl_) {
+                DrawTab(*item);
+                return TRUE;
+            }
+            return FALSE;
+        }
+        case WM_TIMER:
+            if (wParam == kIndicatorTimerId) {
+                RefreshTabIndicators();
+            }
+            return 0;
         case WM_NOTIFY: {
             const auto* header = reinterpret_cast<const NMHDR*>(lParam);
             if (header->hwndFrom == tabControl_ && header->code == TCN_SELCHANGE) {
@@ -251,9 +352,14 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         }
         case WM_DESTROY:
+            KillTimer(hwnd_, kIndicatorTimerId);
             // Joins every tab's background threads (FileTab::Close()).
             tabs_.clear();
             activeIndex_ = -1;
+            if (indicatorSpacer_) {
+                ImageList_Destroy(indicatorSpacer_);
+                indicatorSpacer_ = nullptr;
+            }
             PostQuitMessage(0);
             return 0;
         case WM_DPICHANGED: {
@@ -297,14 +403,104 @@ LRESULT CALLBACK MainWindow::TabControlSubclassProc(HWND hwnd, UINT msg, WPARAM 
 }
 
 void MainWindow::CreateTabControl() {
-    tabControl_ = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 0, 0,
-                                  hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTabControlId)), instance_,
-                                  nullptr);
+    tabControl_ = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | TCS_OWNERDRAWFIXED,
+                                  0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTabControlId)),
+                                  instance_, nullptr);
     uiFont_ = CreateUiFont();
     if (uiFont_) {
         SendMessageW(tabControl_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
     }
     SetWindowSubclass(tabControl_, &MainWindow::TabControlSubclassProc, 1, reinterpret_cast<DWORD_PTR>(this));
+
+    // Groessen der Reiter-Anzeigen relativ zur Schrift - skaliert so
+    // automatisch mit der System-DPI.
+    HDC dc = GetDC(tabControl_);
+    HGDIOBJ oldFont = SelectObject(dc, uiFont_ ? uiFont_ : GetStockObject(DEFAULT_GUI_FONT));
+    TEXTMETRICW metrics{};
+    GetTextMetricsW(dc, &metrics);
+    SIZE letterW{};
+    GetTextExtentPoint32W(dc, L"W", 1, &letterW);
+    SelectObject(dc, oldFont);
+    ReleaseDC(tabControl_, dc);
+    const int fontHeight = static_cast<int>(metrics.tmHeight);
+    indicatorGapPx_ = static_cast<int>(letterW.cx);
+    filterSymbolWidthPx_ = std::max(7, fontHeight * 2 / 3) | 1;  // ungerade: symmetrische Spitze.
+    meterWidthPx_ = std::max(6, fontHeight / 2);
+    const int spacerWidth = indicatorGapPx_ + filterSymbolWidthPx_ + indicatorGapPx_ / 3 + meterWidthPx_;
+
+    indicatorSpacer_ = ImageList_Create(spacerWidth, 1, ILC_COLOR32, 1, 0);
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = spacerWidth;
+    info.bmiHeader.biHeight = 1;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    void* bits = nullptr;
+    HBITMAP blank = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);  // nullinitialisiert.
+    ImageList_Add(indicatorSpacer_, blank, nullptr);
+    DeleteObject(blank);
+    SendMessageW(tabControl_, TCM_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(indicatorSpacer_));
+    // Etwas hoehere Reiter als Standard (Innenabstand 6/3), damit die fuenf
+    // Balken der Aktivitaetsanzeige noch unterscheidbar sind.
+    SendMessageW(tabControl_, TCM_SETPADDING, 0, MAKELPARAM(6, std::max(5, fontHeight / 3)));
+
+    SetTimer(hwnd_, kIndicatorTimerId, kIndicatorRefreshMs, nullptr);
+}
+
+// Owner-Draw eines Reiters ([12] "Anzeige in Tabs"): linksbuendig der
+// (gekuerzte) Dateiname, dann ein Abstand von der Breite eines "W", dann
+// rechtsbuendig Filtersymbol und Aktivitaetsanzeige. Rahmen und Hintergrund
+// des Reiters zeichnet das Tab-Control selbst.
+void MainWindow::DrawTab(const DRAWITEMSTRUCT& item) {
+    const int index = static_cast<int>(item.itemID);
+    if (index < 0 || index >= static_cast<int>(tabs_.size())) {
+        return;
+    }
+    FileTab& tab = *tabs_[index];
+    const TabIndicators indicators = tab.Indicators(static_cast<std::int64_t>(GetTickCount64()));
+    tab.SetDrawnIndicators(indicators);
+
+    HDC dc = item.hDC;
+    // Waagerecht etwas Abstand zum Reiterrand; senkrecht nur fuer die
+    // Symbole - der Text braucht die volle Hoehe, sonst werden bei den
+    // (niedrigeren) nicht ausgewaehlten Reitern die Unterlaengen abgeschnitten.
+    RECT rect = item.rcItem;
+    InflateRect(&rect, -GetSystemMetrics(SM_CXEDGE) * 2, 0);
+    const int symbolPadding = GetSystemMetrics(SM_CYEDGE) + 1;
+
+    RECT meter{rect.right - meterWidthPx_, rect.top + symbolPadding, rect.right, rect.bottom - symbolPadding};
+    DrawActivityMeter(dc, meter, indicators.litBars);
+    const int symbolRight = meter.left - indicatorGapPx_ / 3;
+    RECT symbol{symbolRight - filterSymbolWidthPx_, meter.top, symbolRight, meter.bottom};
+    DrawFilterSymbol(dc, symbol, indicators.filter, indicators.litBars == ActivityMeter::kIdle);
+
+    wchar_t text[512] = {};
+    TCITEMW tcItem{};
+    tcItem.mask = TCIF_TEXT;
+    tcItem.pszText = text;
+    tcItem.cchTextMax = ARRAYSIZE(text);
+    SendMessageW(tabControl_, TCM_GETITEMW, index, reinterpret_cast<LPARAM>(&tcItem));
+    RECT textRect{rect.left, rect.top, symbol.left - indicatorGapPx_, rect.bottom};
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
+    HGDIOBJ oldFont = SelectObject(dc, uiFont_ ? uiFont_ : GetStockObject(DEFAULT_GUI_FONT));
+    DrawTextW(dc, text, -1, &textRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(dc, oldFont);
+}
+
+// Zeichnet die Reiter neu, deren Anzeige sich seit dem letzten Zeichnen
+// geaendert hat (Timer, siehe kIndicatorRefreshMs) - z.B. das Grauwerden
+// nach 10 s ohne Aenderung, das ohne eigenes Ereignis eintritt.
+void MainWindow::RefreshTabIndicators() {
+    const std::int64_t now = static_cast<std::int64_t>(GetTickCount64());
+    for (std::size_t i = 0; i < tabs_.size(); ++i) {
+        if (tabs_[i]->Indicators(now) != tabs_[i]->DrawnIndicators()) {
+            RECT rect{};
+            if (SendMessageW(tabControl_, TCM_GETITEMRECT, i, reinterpret_cast<LPARAM>(&rect))) {
+                InvalidateRect(tabControl_, &rect, FALSE);
+            }
+        }
+    }
 }
 
 void MainWindow::LayoutChildren() {
@@ -551,13 +747,14 @@ void MainWindow::RenumberViews() {
 
 void MainWindow::UpdateTabLabel(int index) {
     const FileTab& tab = *tabs_[index];
-    std::wstring label = FileNameOf(tab.Path());
+    std::wstring label = AbbreviateFileName(FileNameOf(tab.Path()), kTabNameMaxChars);
     if (tab.ViewNumber() > 0) {
         label += L" (" + std::to_wstring(tab.ViewNumber()) + L")";
     }
     TCITEMW item{};
-    item.mask = TCIF_TEXT;
+    item.mask = TCIF_TEXT | TCIF_IMAGE;
     item.pszText = label.data();
+    item.iImage = 0;
     SendMessageW(tabControl_, TCM_SETITEMW, index, reinterpret_cast<LPARAM>(&item));
 }
 

@@ -27,11 +27,12 @@ int main() {
     const bool loggingOk = avtail::RunLoggingSmokeTest(log);
     const bool displayTextOk = avtail::RunDisplayTextSmokeTest(log);
     const bool recentFileListOk = avtail::RunRecentFileListSmokeTest(log);
+    const bool activityMeterOk = avtail::RunActivityMeterSmokeTest(log);
     const bool allPassed = longPathOk && fileWindowOk && fileWindowRefreshOk && fileWatchHandlerOk &&
                             textDecoderOk && fileViewManagerOk && truncateRewriteRaceOk &&
                             manualWindowPlannerOk && highlightingOk && filterResultStoreOk &&
                             lineFilterEngineOk && filterLineReaderOk && loggingOk && displayTextOk &&
-                            recentFileListOk;
+                            recentFileListOk && activityMeterOk;
 
     for (const std::wstring& line : log) {
         std::fwprintf(stdout, L"%ls\n", line.c_str());

@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <commctrl.h>
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -59,6 +61,8 @@ private:
     void CreateTabControl();
     void LayoutChildren();
     RECT TabContentRect() const;
+    void DrawTab(const DRAWITEMSTRUCT& item);
+    void RefreshTabIndicators();
 
     void OnCommand(int id);
     void OnInitMenuPopup(HMENU menu);
@@ -82,6 +86,15 @@ private:
     HWND tabControl_ = nullptr;
     HFONT uiFont_ = nullptr;
     HACCEL accelerators_ = nullptr;
+
+    // Reiter-Anzeigen rechts neben dem Namen (siehe DrawTab()). Die
+    // Image-Liste enthaelt nur ein leeres Bild genau dieser Breite - das
+    // Tab-Control rechnet sie in jede Reiterbreite ein und reserviert so den
+    // Platz, den wir beim Owner-Draw selbst fuellen.
+    HIMAGELIST indicatorSpacer_ = nullptr;
+    int indicatorGapPx_ = 0;       // [12]: "Platzbedarf fuer einen Grossbuchstaben W".
+    int filterSymbolWidthPx_ = 0;
+    int meterWidthPx_ = 0;
 
     std::vector<std::unique_ptr<FileTab>> tabs_;
     int activeIndex_ = -1;

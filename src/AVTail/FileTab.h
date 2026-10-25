@@ -10,6 +10,7 @@
 #include <string>
 #include <utility>
 
+#include "ActivityMeter.h"
 #include "FileViewManager.h"
 #include "FilterResultView.h"
 #include "Highlighting.h"
@@ -22,6 +23,25 @@ class FilterViewSource;
 
 // Anzeigename eines Filter-Teilzustands (Diagnose-Ausgaben, Titelzeile).
 const wchar_t* FilterPhaseName(FilterPhaseState state);
+
+// Was der Tab-Reiter rechts neben dem Namen zeigt ([12] "Anzeige in Tabs").
+struct TabIndicators {
+    // Symbol fuer eine laufende Filteroperation.
+    enum class Filter {
+        None,
+        Tail,                  // nur T laeuft: Dreieck nach unten.
+        CurrentFileWithTail,   // CF laeuft, T ebenfalls: Dreieck mit Querstrich, gruen.
+        CurrentFileOnly,       // CF laeuft, T nicht: Dreieck mit Querstrich, magenta.
+    };
+    Filter filter = Filter::None;
+    // ActivityMeter::LitBars(): ActivityMeter::kIdle (grau) oder 0..5.
+    int litBars = -1;
+
+    bool operator==(const TabIndicators& other) const {
+        return filter == other.filter && litBars == other.litBars;
+    }
+    bool operator!=(const TabIndicators& other) const { return !(*this == other); }
+};
 
 // Alles, was zur Anzeige EINER Datei gehoert ([12] GUI (in Phasen).md,
 // Phase 1 "Anzeige in Tabs"; docs/Decisions.md #24): FileViewManager,
@@ -85,6 +105,13 @@ public:
     // Ansicht, keine Nummer. Vergeben vom MainWindow.
     int ViewNumber() const { return viewNumber_; }
     void SetViewNumber(int number) { viewNumber_ = number; }
+
+    // Aktueller Stand der Reiter-Anzeigen; `nowMs` aus GetTickCount64().
+    TabIndicators Indicators(std::int64_t nowMs);
+    // Zuletzt auf dem Reiter gezeichneter Stand - nur, damit das
+    // Hauptfenster bloss geaenderte Reiter neu zeichnet.
+    const TabIndicators& DrawnIndicators() const { return drawnIndicators_; }
+    void SetDrawnIndicators(const TabIndicators& indicators) { drawnIndicators_ = indicators; }
     FilterStatus CurrentFilterStatus() const;
 
     // F5..F9 - Entwickler-Provisorium fuer die Filtersteuerung (siehe
@@ -123,6 +150,8 @@ private:
     std::unique_ptr<FilterViewSource> filterSource_;
 
     std::int64_t fileSize_ = 0;
+    ActivityMeter activity_;
+    TabIndicators drawnIndicators_;
 
     // Trefferansicht unterhalb der Hauptansicht (docs/Decisions.md #23),
     // bis zum ersten Filterstart ausgeblendet.

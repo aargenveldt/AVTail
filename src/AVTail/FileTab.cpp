@@ -272,6 +272,23 @@ FilterStatus FileTab::CurrentFilterStatus() const {
     return lineFilter_ ? lineFilter_->Status() : FilterStatus{};
 }
 
+// [12] "Anzeige in Tabs": eine laufende CF-Suche hat Vorrang vor dem
+// T-Symbol (sie zeigt T ueber ihre Farbe mit an). Pausierte Teiloperationen
+// zeigen kein Symbol ([12]-Rueckfrage 9).
+TabIndicators FileTab::Indicators(std::int64_t nowMs) {
+    TabIndicators indicators;
+    indicators.litBars = activity_.LitBars(nowMs);
+    const FilterStatus status = CurrentFilterStatus();
+    const bool tailRunning = status.tail == FilterPhaseState::Running;
+    if (status.currentFile == FilterPhaseState::Running) {
+        indicators.filter = tailRunning ? TabIndicators::Filter::CurrentFileWithTail
+                                        : TabIndicators::Filter::CurrentFileOnly;
+    } else if (tailRunning) {
+        indicators.filter = TabIndicators::Filter::Tail;
+    }
+    return indicators;
+}
+
 // F5 = Start CF+T, Shift+F5 = Start CF, Ctrl+F5 = Start T,
 // F6 = CF pausieren/fortsetzen, Shift+F6 = CF stoppen,
 // F7 = T pausieren/fortsetzen, F8 = Ergebnisliste abloeschen,
@@ -484,6 +501,28 @@ void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
         case FileChangeKind::Deleted:
             break;  // nothing left to show - no display change.
     }
+    // Aktivitaetsanzeige des Reiters ([12]-Rueckfrage 10): angehaengte
+    // Zeilen zaehlen, Overload ist rot, Rotation/Truncate/Loeschen sind nur
+    // "Aenderung"; das erste Laden zaehlt nicht.
+    const std::int64_t now = static_cast<std::int64_t>(GetTickCount64());
+    switch (event->kind) {
+        case FileChangeKind::Appended:
+            activity_.OnLinesAppended(now, event->newLines.size());
+            break;
+        case FileChangeKind::Overload:
+            activity_.OnLinesAppended(now, event->newLines.size());
+            activity_.OnOverload(now);
+            break;
+        case FileChangeKind::Rotated:
+        case FileChangeKind::TruncatedInPlace:
+        case FileChangeKind::Deleted:
+            activity_.OnChange(now);
+            break;
+        case FileChangeKind::Loaded:
+        case FileChangeKind::Unchanged:
+            break;
+    }
+
     // Every LineChangeEvent doubles as the manual-window-completion poll
     // (FileWatchHandler's Unchanged heartbeat guarantees one per poll cycle,
     // docs/Decisions.md #11) and carries the current extreme-line-length
