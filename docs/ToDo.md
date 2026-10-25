@@ -225,6 +225,10 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   Niedrige Priorität.
 - **Aktualisierungstakt der Reiter-Anzeigen:** `kIndicatorRefreshMs`
   (500 ms, `MainWindow.cpp`) – niedrige Priorität.
+- **Tab schließen per Mittelklick auf den Reiter – abwählbar:** heute immer
+  aktiv (`TabControlSubclassProc()`, `WM_MBUTTONUP`, `MainWindow.cpp`).
+  Soll per Konfiguration abgeschaltet werden können (Vorgabe des
+  Projektverantwortlichen); Standard: eingeschaltet.
 - **Sprache der Oberfläche:** soll später auswählbar werden
   ([12]-Rückfrage 4). Heute nur Englisch, alle sichtbaren Texte in der
   `STRINGTABLE`/den Menü- und Dialogvorlagen von `resources/AVTail.rc`
