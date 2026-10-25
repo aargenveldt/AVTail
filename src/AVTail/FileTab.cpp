@@ -1,0 +1,577 @@
+#include "FileTab.h"
+
+#include <algorithm>
+#include <cwchar>
+#include <vector>
+
+#include "FilterLineReader.h"
+
+namespace avtail {
+
+namespace {
+
+constexpr wchar_t kContainerClassName[] = L"AVTailFileTab";
+
+// Vom Hintergrund-Thread an das Container-Fenster gepostet (siehe
+// FileTab-Klassenkommentar). kLineChangeMessage traegt im lParam ein
+// heap-alloziertes LineChangeEvent, dessen Besitz der Empfaenger uebernimmt.
+constexpr UINT kLineChangeMessage = WM_APP + 1;
+// Zeilen-Filterung (docs/Decisions.md #23): "die Ergebnisliste hat sich
+// geaendert" - vom Worker-Thread der LineFilterEngine gepostet, siehe
+// filterMessagePosted_.
+constexpr UINT kFilterChangeMessage = WM_APP + 2;
+
+constexpr int kSplitterPx = 6;
+constexpr int kMinPanePx = 60;
+
+// Fest verdrahteter Filtersatz (Entwickler-Provisorium, siehe
+// docs/GUI-Baseline.md Abschnitt 6) - jeder Tab bekommt seine eigene Kopie
+// ([12]: "Fuer jede Datei wird ein eigener Satz Filterbedingungen
+// verwaltet"); ein Dialog zum Bearbeiten folgt in einer spaeteren Phase.
+std::vector<SearchPattern> BuildExampleFilters() {
+    return {
+        SearchPattern{SearchMode::PlainText, L"error", /*caseInsensitive=*/true, /*wholeWord=*/true},
+        SearchPattern{SearchMode::Regex, L"\\bWARN(ING)?\\b", /*caseInsensitive=*/false, false},
+    };
+}
+
+void LogFilterStatus(const wchar_t* prefix, const FilterStatus& status) {
+    wchar_t buffer[512];
+    swprintf_s(buffer,
+               L"AVTail: [Filter] %ls CF=%ls (%.1f%%, %lld/%lld) T=%ls Treffer=%zu Anfang-fehlt=%d "
+               L"Ende-fehlt=%d verdraengt=%llu\n",
+               prefix, FilterPhaseName(status.currentFile), status.currentFilePercent,
+               static_cast<long long>(status.currentFilePosition), static_cast<long long>(status.currentFileTarget),
+               FilterPhaseName(status.tail), status.hitCount, status.evictedAtStart ? 1 : 0,
+               status.missingAtEnd ? 1 : 0, static_cast<unsigned long long>(status.evictedHitCount));
+    OutputDebugStringW(buffer);
+}
+
+}  // namespace
+
+const wchar_t* FilterPhaseName(FilterPhaseState state) {
+    switch (state) {
+        case FilterPhaseState::Inactive: return L"inaktiv";
+        case FilterPhaseState::Running: return L"laeuft";
+        case FilterPhaseState::Paused: return L"pausiert";
+        case FilterPhaseState::Finished: return L"fertig";
+        case FilterPhaseState::Stopped: return L"gestoppt";
+        case FilterPhaseState::Aborted: return L"abgebrochen";
+    }
+    return L"?";
+}
+
+// Datenquelle der Trefferansicht: Trefferliste aus der Engine, Text aus der
+// Quelldatei (FilterLineReader - eigenes Handle, gebuendelte Lesezugriffe),
+// dekodiert mit der aktuellen Kodierung des FileViewManager. Laeuft
+// vollstaendig auf dem UI-Thread.
+class FilterViewSource : public FilterResultView::Source {
+public:
+    FilterViewSource(LineFilterEngine& engine, FileViewManager& fileViewManager)
+        : engine_(engine), fileViewManager_(fileViewManager), reader_(fileViewManager.Path()) {}
+
+    Window CopyWindow(std::size_t first, std::size_t count) override {
+        LineFilterEngine::HitWindow engineWindow = engine_.CopyWindow(first, count);
+        Window window;
+        window.first = engineWindow.first;
+        window.hits = std::move(engineWindow.hits);
+        window.totalCount = engineWindow.totalCount;
+        window.evictedAtStart = engineWindow.evictedAtStart;
+        window.missingAtEnd = engineWindow.missingAtEnd;
+        return window;
+    }
+
+    std::size_t LowerBound(std::int64_t fileOffset) override { return engine_.LowerBound(fileOffset); }
+
+    std::vector<std::wstring> LoadTexts(const std::vector<FilterHit>& hits) override {
+        FilterLineReader::Result raw = reader_.Read(hits);
+        const DecoderConfig config = fileViewManager_.CurrentDecoderConfig();
+        std::vector<std::wstring> texts;
+        texts.reserve(hits.size());
+        for (std::size_t i = 0; i < hits.size(); ++i) {
+            if (raw.lines[i].empty()) {
+                // Datei inzwischen kuerzer/nicht lesbar (z.B. kurz vor einem
+                // Rollover, der die Liste gleich verwirft).
+                texts.push_back(L"[Zeile nicht lesbar]");
+                continue;
+            }
+            TextLine line;
+            line.fileOffset = hits[i].fileOffset;
+            line.bytes = std::move(raw.lines[i]);
+            texts.push_back(DecodeLineText(line, config));
+        }
+        return texts;
+    }
+
+private:
+    LineFilterEngine& engine_;
+    FileViewManager& fileViewManager_;
+    FilterLineReader reader_;
+};
+
+FileTab::FileTab(std::wstring path, std::shared_ptr<CompiledHighlightRules> highlightRules)
+    : path_(std::move(path)), highlightRules_(std::move(highlightRules)) {}
+
+FileTab::~FileTab() { Close(); }
+
+bool FileTab::Open(HWND parent, HINSTANCE instance) {
+    static bool classRegistered = false;
+    if (!classRegistered) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = &FileTab::StaticWndProc;
+        wc.hInstance = instance;
+        wc.lpszClassName = kContainerClassName;
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        // Sichtbar nur als Trenner zwischen den beiden Ansichten (#23).
+        wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+        RegisterClassExW(&wc);
+        classRegistered = true;
+    }
+    // container_ is set by StaticWndProc's WM_NCCREATE already.
+    CreateWindowExW(0, kContainerClassName, L"", WS_CHILD | WS_CLIPCHILDREN, 0, 0, 0, 0, parent, nullptr, instance,
+                    this);
+    if (!container_) {
+        return false;
+    }
+
+    textView_ = std::make_unique<TextViewControl>();
+    textView_->Create(container_, instance, /*id=*/1, 0, 0, 0, 0);
+
+    // Verzoegertes Highlighting (docs/Decisions.md #22): die Ansichten fragen
+    // die Segmente erst beim Zeichnen ab, immer auf dem UI-Thread - derselbe
+    // Thread, der die (gemeinsam genutzten, nicht thread-sicheren)
+    // CompiledHighlightRules auch sonst ausschliesslich nutzt.
+    CompiledHighlightRules* rules = highlightRules_.get();
+    textView_->SetSegmentProvider([rules](const std::wstring& text) { return rules->ComputeStyledSegments(text); });
+
+    // Trefferansicht (docs/Decisions.md #23): gleiche Highlighting-Regeln,
+    // bis zum ersten Filterstart ausgeblendet.
+    filterView_ = std::make_unique<FilterResultView>();
+    filterView_->Create(container_, instance, /*id=*/2, 0, 0, 0, 0);
+    ShowWindow(filterView_->Handle(), SW_HIDE);
+    filterView_->SetSegmentProvider(
+        [rules](const std::wstring& text) { return rules->ComputeStyledSegments(text); });
+
+    // Encoding auto-detection, CrAndLf as the robust default line-ending mode
+    // (docs/Decisions.md #12) - no GUI for either yet.
+    fileViewManager_ = std::make_unique<FileViewManager>(path_, EncodingConfig{}, LineEndingMode::CrAndLf);
+
+    // Manual/display-window plumbing (docs/Decisions.md #15): TextViewControl
+    // only ever asks for a byte range and later receives decoded lines for
+    // one - it has no reference to FileViewManager itself. Both callbacks run
+    // synchronously on the UI thread (they only ever fire from inside
+    // TextViewControl's own WndProc), so no PostMessage marshalling here.
+    textView_->SetManualWindowRequestCallback([this](std::int64_t offset, std::size_t length) {
+        pendingManualWindowRequest_ = std::make_pair(offset, length);
+        fileViewManager_->RequestDisplayWindow(offset, length);
+    });
+    textView_->SetManualWindowReleaseCallback([this]() {
+        fileViewManager_->ReleaseManualWindow();
+        // Whatever request was still in flight for the manual session that
+        // just ended is moot now.
+        pendingManualWindowRequest_.reset();
+    });
+    // docs/Decisions.md #17: no status-line UI exists yet - see
+    // ReportFollowLineLengthStatusIfChanged().
+    textView_->SetManualStallStatusChangedCallback([](bool stalled) {
+        OutputDebugStringW(stalled ? L"AVTail: [Status] manual-navigation-stalled=true (keine "
+                                     L"Zeilengrenze in der Naehe gefunden)\n"
+                                   : L"AVTail: [Status] manual-navigation-stalled=false\n");
+    });
+
+    HWND target = container_;
+    fileViewManager_->SetLineChangeCallback([target](const LineChangeEvent& event) {
+        // Fires on FileWatchHandler's background thread (docs/Decisions.md
+        // #11/#12) - TextViewControl is not thread-safe, so only a copy of
+        // the event is handed over here; all real work happens back on the
+        // UI thread in OnLineChange().
+        auto* heapEvent = new LineChangeEvent(event);
+        if (!PostMessageW(target, kLineChangeMessage, 0, reinterpret_cast<LPARAM>(heapEvent))) {
+            delete heapEvent;
+        }
+    });
+
+    // Zeilen-Filterung (docs/Decisions.md #20): vor Start(), da sich die
+    // Engine als Line-Observer registriert. Der Event-Callback feuert auf dem
+    // Worker-Thread der Engine - die Trefferansicht wird deshalb nur per
+    // PostMessage benachrichtigt (gebuendelt, siehe filterMessagePosted_).
+    lineFilter_ = std::make_unique<LineFilterEngine>(*fileViewManager_);
+    filterSource_ = std::make_unique<FilterViewSource>(*lineFilter_, *fileViewManager_);
+    filterView_->SetSource(filterSource_.get());
+    lineFilter_->SetEventCallback([this, target](const FilterEvent& event) {
+        if (event.listReset) {
+            filterListResetPending_ = true;
+        }
+        if (!filterMessagePosted_.exchange(true)) {
+            if (!PostMessageW(target, kFilterChangeMessage, 0, 0)) {
+                filterMessagePosted_ = false;
+            }
+        }
+        std::wstring what;
+        if (event.listReset) what += L"neu ";
+        if (event.stateChanged) what += L"zustand ";
+        if (event.currentFileFinished) what += L"CF-ende ";
+        if (event.evicted) what += L"verdraengt ";
+        if (event.resultsChanged) what += L"treffer ";
+        if (event.progress) what += L"fortschritt ";
+        LogFilterStatus(what.c_str(), event.status);
+    });
+
+    if (!fileViewManager_->Start()) {
+        Close();
+        return false;
+    }
+    return true;
+}
+
+void FileTab::Close() {
+    if (fileViewManager_) {
+        // Stop() joins FileWatchHandler's background thread, so no further
+        // kLineChangeMessage can be posted after this returns - and
+        // FileViewManager no longer calls the engine's line observer.
+        fileViewManager_->Stop();
+    }
+    // Trefferansicht + Datenquelle vor der Engine abbauen - die Quelle
+    // verweist auf sie. Die Engine joint ihren Worker im Destruktor.
+    filterView_.reset();
+    filterSource_.reset();
+    lineFilter_.reset();
+    // Erst jetzt kann garantiert nichts mehr nachkommen.
+    DiscardPendingMessages();
+    fileViewManager_.reset();
+    textView_.reset();
+    pendingManualWindowRequest_.reset();
+    if (container_) {
+        HWND container = container_;
+        container_ = nullptr;
+        DestroyWindow(container);
+    }
+}
+
+void FileTab::SetBounds(const RECT& bounds) {
+    if (container_) {
+        SetWindowPos(container_, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
+                     bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
+void FileTab::Show(bool visible) {
+    if (container_) {
+        ShowWindow(container_, visible ? SW_SHOWNA : SW_HIDE);
+    }
+}
+
+void FileTab::Focus() {
+    if (textView_ && textView_->Handle()) {
+        SetFocus(textView_->Handle());
+    }
+}
+
+FilterStatus FileTab::CurrentFilterStatus() const {
+    return lineFilter_ ? lineFilter_->Status() : FilterStatus{};
+}
+
+// F5 = Start CF+T, Shift+F5 = Start CF, Ctrl+F5 = Start T,
+// F6 = CF pausieren/fortsetzen, Shift+F6 = CF stoppen,
+// F7 = T pausieren/fortsetzen, F8 = Ergebnisliste abloeschen,
+// F9 = Status + die ersten/letzten Treffer ausgeben.
+bool FileTab::HandleFilterHotkey(WPARAM key) {
+    if (!lineFilter_ || key < VK_F5 || key > VK_F9) {
+        return false;
+    }
+    const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    const FilterStatus status = lineFilter_->Status();
+    switch (key) {
+        case VK_F5: {
+            const FilterMode mode = shift  ? FilterMode::CurrentFile
+                                    : ctrl ? FilterMode::Tail
+                                           : FilterMode::CurrentFileAndTail;
+            if (lineFilter_->Start(mode, BuildExampleFilters())) {
+                ShowFilterView();
+            }
+            break;
+        }
+        case VK_F6:
+            if (shift) {
+                lineFilter_->StopCurrentFile();
+            } else if (status.currentFile == FilterPhaseState::Paused) {
+                lineFilter_->ResumeCurrentFile();
+            } else {
+                lineFilter_->PauseCurrentFile();
+            }
+            break;
+        case VK_F7:
+            if (status.tail == FilterPhaseState::Paused) {
+                lineFilter_->ResumeTail();
+            } else {
+                lineFilter_->PauseTail();
+            }
+            break;
+        case VK_F8:
+            lineFilter_->ClearResults();
+            break;
+        case VK_F9: {
+            LogFilterStatus(L"Status:", status);
+            auto logHits = [](const std::vector<FilterHit>& hits) {
+                for (const FilterHit& hit : hits) {
+                    wchar_t buffer[160];
+                    swprintf_s(buffer, L"AVTail: [Filter]   offset=%lld len=%u filter=%d\n",
+                               static_cast<long long>(hit.fileOffset), hit.lineLength, hit.filterIndex);
+                    OutputDebugStringW(buffer);
+                }
+            };
+            logHits(lineFilter_->CopyHits(0, 5));
+            if (status.hitCount > 10) {
+                OutputDebugStringW(L"AVTail: [Filter]   ...\n");
+            }
+            if (status.hitCount > 5) {
+                const std::size_t tail = std::min<std::size_t>(5, status.hitCount - 5);
+                logHits(lineFilter_->CopyHits(status.hitCount - tail, tail));
+            }
+            break;
+        }
+    }
+    return true;
+}
+
+LRESULT CALLBACK FileTab::StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == WM_NCCREATE) {
+        auto* created = reinterpret_cast<FileTab*>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(created));
+        created->container_ = hwnd;
+    }
+    auto* self = reinterpret_cast<FileTab*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (!self) {
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+    if (msg == WM_NCDESTROY) {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        self->container_ = nullptr;
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+    return self->WndProc(msg, wParam, lParam);
+}
+
+LRESULT FileTab::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
+    HWND hwnd = container_;
+    switch (msg) {
+        case WM_SIZE:
+            LayoutChildren();
+            return 0;
+        case WM_SETCURSOR:
+            if (reinterpret_cast<HWND>(wParam) == hwnd && LOWORD(lParam) == HTCLIENT) {
+                POINT pt{};
+                GetCursorPos(&pt);
+                ScreenToClient(hwnd, &pt);
+                if (IsOverSplitter(pt.y)) {
+                    SetCursor(LoadCursorW(nullptr, IDC_SIZENS));
+                    return TRUE;
+                }
+            }
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+        case WM_LBUTTONDOWN:
+            if (IsOverSplitter(static_cast<short>(HIWORD(lParam)))) {
+                splitterDragging_ = true;
+                SetCapture(hwnd);
+            }
+            return 0;
+        case WM_MOUSEMOVE:
+            if (splitterDragging_) {
+                splitterY_ = static_cast<short>(HIWORD(lParam)) - kSplitterPx / 2;
+                LayoutChildren();
+            }
+            return 0;
+        case WM_LBUTTONUP:
+        case WM_CAPTURECHANGED:
+            if (splitterDragging_) {
+                splitterDragging_ = false;
+                if (msg == WM_LBUTTONUP) {
+                    ReleaseCapture();
+                }
+            }
+            return 0;
+        case WM_SETFOCUS:
+            // The container itself never displays anything and has no use
+            // for keyboard input - hand focus on to the main view (same
+            // reasoning as the main window's WM_SETFOCUS).
+            Focus();
+            return 0;
+        case kLineChangeMessage:
+            // Takes ownership of the heap-allocated event the background
+            // thread posted (see the SetLineChangeCallback() lambda in Open()).
+            OnLineChange(std::unique_ptr<LineChangeEvent>(reinterpret_cast<LineChangeEvent*>(lParam)));
+            return 0;
+        case kFilterChangeMessage:
+            OnFilterChange();
+            return 0;
+        default:
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+}
+
+void FileTab::LayoutChildren() {
+    if (!container_ || !textView_ || !textView_->Handle()) {
+        return;
+    }
+    RECT client{};
+    GetClientRect(container_, &client);
+    const int width = client.right - client.left;
+    const int height = client.bottom - client.top;
+    if (!filterViewVisible_ || !filterView_ || !filterView_->Handle()) {
+        SetWindowPos(textView_->Handle(), nullptr, 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+        return;
+    }
+    if (height >= 2 * kMinPanePx + kSplitterPx) {
+        splitterY_ = std::clamp(splitterY_, kMinPanePx, height - kSplitterPx - kMinPanePx);
+    } else {
+        splitterY_ = std::max(0, (height - kSplitterPx) / 2);
+    }
+    SetWindowPos(textView_->Handle(), nullptr, 0, 0, width, splitterY_, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(filterView_->Handle(), nullptr, 0, splitterY_ + kSplitterPx, width,
+                 std::max(0, height - splitterY_ - kSplitterPx), SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+void FileTab::ShowFilterView() {
+    if (filterViewVisible_ || !filterView_ || !container_) {
+        return;
+    }
+    RECT client{};
+    GetClientRect(container_, &client);
+    splitterY_ = (client.bottom - client.top) * 3 / 5;
+    filterViewVisible_ = true;
+    ShowWindow(filterView_->Handle(), SW_SHOWNA);
+    LayoutChildren();
+}
+
+bool FileTab::IsOverSplitter(int y) const {
+    return filterViewVisible_ && y >= splitterY_ && y < splitterY_ + kSplitterPx;
+}
+
+void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
+    if (!textView_) {
+        return;
+    }
+    switch (event->kind) {
+        case FileChangeKind::Loaded:
+        case FileChangeKind::Rotated:
+        case FileChangeKind::TruncatedInPlace:
+            // All three hand back the decoder's full re-decode of the
+            // current follow window from scratch - treated as a fresh file
+            // (docs/Decisions.md #15), including forcing an end to manual
+            // navigation if it was active.
+            textView_->SetFollowLines(DecodeDisplayLines(event->newLines), event->fileSize);
+            break;
+        case FileChangeKind::Appended:
+        case FileChangeKind::Overload:
+            textView_->AppendFollowLines(DecodeDisplayLines(event->newLines), event->fileSize);
+            break;
+        case FileChangeKind::Unchanged:
+            // The alive-beacon - keeps the file-size-oriented scrollbar
+            // (docs/Decisions.md #15) current, even in manual mode.
+            textView_->SetKnownFileSize(event->fileSize);
+            break;
+        case FileChangeKind::Deleted:
+            break;  // nothing left to show - no display change.
+    }
+    // Every LineChangeEvent doubles as the manual-window-completion poll
+    // (FileWatchHandler's Unchanged heartbeat guarantees one per poll cycle,
+    // docs/Decisions.md #11) and carries the current extreme-line-length
+    // status (#17).
+    ReportFollowLineLengthStatusIfChanged(*event);
+    CheckManualWindowCompletion();
+
+    if (event->kind != FileChangeKind::Deleted && event->fileSize != fileSize_) {
+        fileSize_ = event->fileSize;
+        NotifyChanged();
+    }
+}
+
+void FileTab::OnFilterChange() {
+    filterMessagePosted_ = false;
+    const bool listReset = filterListResetPending_.exchange(false);
+    if (filterView_) {
+        filterView_->OnResultsChanged(listReset);
+    }
+    NotifyChanged();
+}
+
+// Decodes raw TextLine entries to TextViewControl::DisplayLine under the
+// encoding currently in effect, paired with each line's absolute file
+// offset - the anchor TextViewControl navigates by (docs/Decisions.md #15).
+// Highlighting deliberately does NOT happen here but only at paint time for
+// the visible lines (docs/Decisions.md #22).
+std::vector<TextViewControl::DisplayLine> FileTab::DecodeDisplayLines(const std::vector<TextLine>& lines) const {
+    const DecoderConfig config = fileViewManager_->CurrentDecoderConfig();
+    std::vector<TextViewControl::DisplayLine> decoded;
+    decoded.reserve(lines.size());
+    for (const TextLine& line : lines) {
+        TextViewControl::DisplayLine displayLine;
+        displayLine.fileOffset = line.fileOffset;
+        displayLine.text = DecodeLineText(line, config);
+        decoded.push_back(std::move(displayLine));
+    }
+    return decoded;
+}
+
+// Polls FileViewManager for whether the manual/display window most recently
+// requested via TextViewControl's ManualWindowRequestCallback has actually
+// been read back yet - servicing RequestDisplayWindow() fires no event of
+// its own (docs/Decisions.md #15). "Has it landed" is recognized by
+// comparing the display snapshot's start offset against what was requested -
+// sufficient because ManualWindowPlanner never re-requests an already-loaded
+// range, so two different requests in a row essentially never share a start.
+void FileTab::CheckManualWindowCompletion() {
+    if (!pendingManualWindowRequest_ || !fileViewManager_ || !textView_) {
+        return;
+    }
+    const FileViewManager::DisplayWindowInfo info = fileViewManager_->CurrentDisplayWindow();
+    if (!info.hasSnapshot || info.start != pendingManualWindowRequest_->first) {
+        return;  // still showing the previous window - not serviced yet.
+    }
+    textView_->ProvideManualWindow(DecodeDisplayLines(fileViewManager_->DisplayLines()), info.start, info.end,
+                                    info.fileSize);
+    pendingManualWindowRequest_.reset();
+}
+
+// docs/Decisions.md #17: reports a change in the follow-side extreme-line-
+// length diagnostics. No status-line UI exists yet (docs/ToDo.md) - so this
+// is deliberately just a development-visible OutputDebugStringW line.
+void FileTab::ReportFollowLineLengthStatusIfChanged(const LineChangeEvent& event) {
+    if (event.followLineLengthCapped == lastReportedFollowLineLengthCapped_ &&
+        event.maxObservedLineBytes == lastReportedMaxObservedLineBytes_) {
+        return;
+    }
+    lastReportedFollowLineLengthCapped_ = event.followLineLengthCapped;
+    lastReportedMaxObservedLineBytes_ = event.maxObservedLineBytes;
+    wchar_t buffer[160];
+    swprintf_s(buffer, L"AVTail: [Status] follow-line-length-capped=%ls, max-observed-line-bytes=%lld\n",
+               event.followLineLengthCapped ? L"true" : L"false",
+               static_cast<long long>(event.maxObservedLineBytes));
+    OutputDebugStringW(buffer);
+}
+
+// Drains and discards any messages still queued for this container (posted
+// before the background threads were joined, but not yet dispatched),
+// freeing the heap-allocated LineChangeEvent payloads - otherwise they would
+// leak, or be delivered after the views are gone.
+void FileTab::DiscardPendingMessages() {
+    if (!container_) {
+        return;
+    }
+    MSG msg{};
+    while (PeekMessageW(&msg, container_, kLineChangeMessage, kLineChangeMessage, PM_REMOVE)) {
+        delete reinterpret_cast<LineChangeEvent*>(msg.lParam);
+    }
+    while (PeekMessageW(&msg, container_, kFilterChangeMessage, kFilterChangeMessage, PM_REMOVE)) {
+    }
+}
+
+void FileTab::NotifyChanged() {
+    if (changeCallback_) {
+        changeCallback_(*this);
+    }
+}
+
+}  // namespace avtail
