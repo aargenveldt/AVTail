@@ -2316,10 +2316,11 @@ x64 Release und x86-win7 Release; beide Release-Builds ohne Warnungen.
   enthalten.
 
 **Noch offen:**
-- Nicht automatisierbar, daher von Hand zu prüfen: Öffnen-Dialog bis zum
-  tatsächlichen Öffnen (der Shell-Dialog übernimmt künstlich gesetzten Text
-  nicht), Klick auf einen Link im About-Dialog, Menübedienung mit
-  Maus/Tastatur inkl. Ziffern-Kürzel, Mittelklick auf einen Reiter.
+- Nicht automatisierbar, daher von Hand zu prüfen: Klick auf einen Link im
+  About-Dialog, Menübedienung mit Maus/Tastatur inkl. Ziffern-Kürzel,
+  Mittelklick auf einen Reiter. (Der Öffnen-Dialog bis zum tatsächlichen
+  Öffnen – vom Shell-Dialog nicht automatisierbar – wurde vom
+  Projektverantwortlichen von Hand geprüft: in Ordnung.)
 - Texte, die Windows selbst liefert, erscheinen in der **Systemsprache**,
   nicht in der Oberflächensprache: Schaltflächen der MessageBox ("Ja/Nein"),
   Rahmen des Öffnen-Dialogs. Für eine durchgängig wählbare Sprache wäre die
@@ -2408,8 +2409,9 @@ sind registriert (ein Tool je Reiter). Release-Builds x64/x86-win7 ohne
 Warnungen, Smoke-Suite grün (neu: `FolderOf()`).
 
 **Noch offen / zu beachten:**
-- Von Hand zu prüfen: die Tooltip-Anzeige selbst (braucht echtes Hovern)
-  und das Startverzeichnis des Terminals.
+- Von Hand zu prüfen: das Startverzeichnis des Terminals. (Die
+  Tooltip-Anzeige wurde vom Projektverantwortlichen von Hand geprüft: in
+  Ordnung.)
 - Die Titelleiste der Konsole zeigt den Pfad von conhost.exe statt von
   cmd.exe (rein kosmetisch).
 - "Open Terminal" startet das Standardprofil des Terminals (bei Windows 11
