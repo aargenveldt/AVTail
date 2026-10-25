@@ -10,14 +10,11 @@
 #include <string>
 #include <vector>
 
-#include "FileTab.h"
 #include "Highlighting.h"
+#include "MainWindow.h"
 #include "SmokeTests.h"
-#include "resource.h"
 
 namespace {
-
-constexpr wchar_t kWindowClassName[] = L"AVTailMainWindow";
 
 // Text-Highlighting ([10] AVTail - Text Highlighting.md, docs/Decisions.md -
 // neuer Abschnitt): eine fest verdrahtete Beispiel-Regelliste, die einmal
@@ -29,7 +26,6 @@ constexpr wchar_t kWindowClassName[] = L"AVTailMainWindow";
 // Wissen "was ist eine Regel" - die Ansichten bekommen nur schon fertig
 // berechnete StyledSegments. Von allen Tabs gemeinsam genutzt (nur auf dem
 // UI-Thread, siehe FileTab::Open()).
-std::shared_ptr<avtail::CompiledHighlightRules> g_highlightRules;
 
 std::vector<avtail::HighlightRule> BuildExampleHighlightRules() {
     std::vector<avtail::HighlightRule> rules;
@@ -104,18 +100,23 @@ std::vector<avtail::HighlightRule> BuildExampleHighlightRules() {
     return rules;
 }
 
-// Only the first command-line argument is used - a target file path.
-// CommandLineToArgvW (rather than wWinMain's own pCmdLine) is used so a path
-// containing spaces, passed quoted, is split correctly.
-std::wstring GetTargetPathFromCommandLine() {
+// Every command-line argument is a file to open, one tab each ([12] GUI,
+// Phase 1 - Rueckfrage 6). CommandLineToArgvW (rather than wWinMain's own
+// pCmdLine) so a path containing spaces, passed quoted, is split correctly.
+std::vector<std::wstring> GetPathsFromCommandLine() {
+    std::vector<std::wstring> paths;
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!argv) {
-        return {};
+        return paths;
     }
-    std::wstring path = argc > 1 ? argv[1] : std::wstring();
+    for (int i = 1; i < argc; ++i) {
+        if (argv[i][0] != L'\0') {
+            paths.emplace_back(argv[i]);
+        }
+    }
     LocalFree(argv);
-    return path;
+    return paths;
 }
 
 // DPI_AWARENESS_CONTEXT and its PerMonitorV2 value only exist in the Windows
@@ -256,80 +257,6 @@ void CheckLoggingSmokeTest() {
                                   : L"AVTail: Logging smoke test FAILED\n");
 }
 
-// Bis zur Tab-Leiste (naechster Schritt) genau ein Tab, der die ganze
-// Client-Flaeche fuellt.
-std::unique_ptr<avtail::FileTab> g_tab;
-
-// Filterstatus im Fenstertitel - es gibt (noch) keine Statusleiste.
-void UpdateWindowTitle(HWND hwnd) {
-    if (!g_tab) {
-        SetWindowTextW(hwnd, L"AVTail");
-        return;
-    }
-    const avtail::FilterStatus status = g_tab->CurrentFilterStatus();
-    if (status.currentFile == avtail::FilterPhaseState::Inactive &&
-        status.tail == avtail::FilterPhaseState::Inactive) {
-        SetWindowTextW(hwnd, L"AVTail");
-        return;
-    }
-    wchar_t buffer[256];
-    swprintf_s(buffer, L"AVTail \u2013 Filter: CF %ls %.0f%% | T %ls | %zu Treffer%ls%ls",
-               avtail::FilterPhaseName(status.currentFile), status.currentFilePercent,
-               avtail::FilterPhaseName(status.tail), status.hitCount,
-               status.evictedAtStart ? L" | Anfang verdraengt" : L"",
-               status.missingAtEnd ? L" | Ende unvollstaendig" : L"");
-    SetWindowTextW(hwnd, buffer);
-}
-
-LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    switch (msg) {
-        case WM_SIZE:
-            if (g_tab) {
-                RECT client{};
-                GetClientRect(hwnd, &client);
-                g_tab->SetBounds(client);
-            }
-            return 0;
-        case WM_SETFOCUS:
-            // The main frame window itself never displays anything and has
-            // no use for keyboard input - without this, it receives focus
-            // (e.g. right after ShowWindow(), on alt-tab back into the app or
-            // a click on its title bar) and silently swallows every
-            // keystroke. Hand it on to the active tab's main view.
-            if (g_tab) {
-                g_tab->Focus();
-            }
-            return 0;
-        case WM_DESTROY:
-            g_tab.reset();  // joins the tab's background threads (FileTab::Close()).
-            g_highlightRules.reset();
-            PostQuitMessage(0);
-            return 0;
-        case WM_DPICHANGED: {
-            // Only reached on Windows 10 1607+, where the manifest (see
-            // resources/app.manifest) opts us into PerMonitorV2: Windows
-            // does not rescale the window for us, it just suggests a new
-            // size/position via lParam that keeps the window's on-screen
-            // extent visually consistent across the DPI change. Windows 7
-            // never sends this message (it only ever grants System DPI
-            // Aware), so this handler is inert there.
-            //
-            // This only repositions the window frame. Rescaling the actual
-            // text rendering (fonts, line/column metrics) is still open -
-            // see docs/Decisions.md #7.
-            const RECT* suggestedRect = reinterpret_cast<RECT*>(lParam);
-            SetWindowPos(hwnd, nullptr,
-                         suggestedRect->left, suggestedRect->top,
-                         suggestedRect->right - suggestedRect->left,
-                         suggestedRect->bottom - suggestedRect->top,
-                         SWP_NOZORDER | SWP_NOACTIVATE);
-            return 0;
-        }
-        default:
-            return DefWindowProc(hwnd, msg, wParam, lParam);
-    }
-}
-
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
@@ -342,70 +269,24 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     CheckHighlightingSmokeTest();
     CheckLoggingSmokeTest();
 
-    const std::wstring targetPath = GetTargetPathFromCommandLine();
-    if (targetPath.empty()) {
-        MessageBoxW(nullptr, L"Verwendung: AVTail.exe <Dateipfad>", L"AVTail", MB_OK | MB_ICONINFORMATION);
-        return 0;
-    }
-
-    WNDCLASSEXW wc{};
-    wc.cbSize = sizeof(wc);
-    wc.lpfnWndProc = WindowProc;
-    wc.hInstance = hInstance;
-    wc.lpszClassName = kWindowClassName;
-    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    // Explicit sizes instead of LoadIcon(): LoadIcon() always picks the
-    // SM_CXICON frame and lets Windows downscale it for the title bar, which
-    // looks blurry next to the dedicated small frame in AVTail.ico.
-    wc.hIcon = static_cast<HICON>(LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
-                                             GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
-    wc.hIconSm = static_cast<HICON>(LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
-                                               GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
-    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
-    RegisterClassExW(&wc);
-
-    HWND hwnd = CreateWindowExW(
-        0, kWindowClassName, L"AVTail",
-        WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-        CW_USEDEFAULT, CW_USEDEFAULT, 1000, 700,
-        nullptr, nullptr, hInstance, nullptr);
-
-    if (!hwnd) {
-        return 0;
-    }
-
     // Text-Highlighting: muss vor dem ersten LineChangeEvent stehen, da die
     // Ansichten ab dann jederzeit darauf zugreifen.
-    g_highlightRules =
-        std::make_shared<avtail::CompiledHighlightRules>(BuildExampleHighlightRules(), avtail::WordBoundaryConfig{});
-
-    g_tab = std::make_unique<avtail::FileTab>(targetPath, g_highlightRules);
-    g_tab->SetChangeCallback([hwnd](avtail::FileTab&) { UpdateWindowTitle(hwnd); });
-    if (!g_tab->Open(hwnd, hInstance)) {
-        g_tab.reset();
-        MessageBoxW(hwnd, (L"Datei konnte nicht geoeffnet werden:\n" + targetPath).c_str(), L"AVTail",
-                    MB_OK | MB_ICONERROR);
-        DestroyWindow(hwnd);
+    avtail::MainWindow mainWindow(std::make_shared<avtail::CompiledHighlightRules>(
+        BuildExampleHighlightRules(), avtail::WordBoundaryConfig{}));
+    if (!mainWindow.Create(hInstance, nCmdShow)) {
         return 0;
     }
-    RECT client{};
-    GetClientRect(hwnd, &client);
-    g_tab->SetBounds(client);
-    g_tab->Show(true);
-
-    ShowWindow(hwnd, nCmdShow);
-    UpdateWindow(hwnd);
+    for (const std::wstring& path : GetPathsFromCommandLine()) {
+        mainWindow.OpenFile(path);
+    }
 
     MSG msg{};
-    while (GetMessage(&msg, nullptr, 0, 0)) {
-        // F5..F9 im Nachrichtenloop abgefangen, weil der Fokus immer in
-        // einer der Ansichten liegt - eine Menue-/Accelerator-Infrastruktur
-        // gibt es noch nicht.
-        if (msg.message == WM_KEYDOWN && g_tab && g_tab->HandleFilterHotkey(msg.wParam)) {
+    while (GetMessageW(&msg, nullptr, 0, 0)) {
+        if (mainWindow.PreTranslateMessage(msg)) {
             continue;
         }
         TranslateMessage(&msg);
-        DispatchMessage(&msg);
+        DispatchMessageW(&msg);
     }
     return static_cast<int>(msg.wParam);
 }

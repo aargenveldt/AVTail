@@ -28,6 +28,9 @@ add_library(AVTailCommon STATIC
     SmokeTests.h
     SmokeTests.cpp
     FilterSmokeTests.cpp
+    DisplayText.h
+    DisplayText.cpp
+    GuiSmokeTests.cpp
 )
 
 target_include_directories(AVTailCommon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

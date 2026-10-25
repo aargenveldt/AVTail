@@ -25,10 +25,11 @@ int main() {
     const bool lineFilterEngineOk = avtail::RunLineFilterEngineSmokeTest(log);
     const bool filterLineReaderOk = avtail::RunFilterLineReaderSmokeTest(log);
     const bool loggingOk = avtail::RunLoggingSmokeTest(log);
+    const bool displayTextOk = avtail::RunDisplayTextSmokeTest(log);
     const bool allPassed = longPathOk && fileWindowOk && fileWindowRefreshOk && fileWatchHandlerOk &&
                             textDecoderOk && fileViewManagerOk && truncateRewriteRaceOk &&
                             manualWindowPlannerOk && highlightingOk && filterResultStoreOk &&
-                            lineFilterEngineOk && filterLineReaderOk && loggingOk;
+                            lineFilterEngineOk && filterLineReaderOk && loggingOk && displayTextOk;
 
     for (const std::wstring& line : log) {
         std::fwprintf(stdout, L"%ls\n", line.c_str());

@@ -50,3 +50,13 @@ BEGIN
         VALUE "Translation", 0x0409, 1200
     END
 END
+
+// User-visible texts. English only for now - and declared LANG_NEUTRAL
+// (inherited from the LANGUAGE statement at the top) on purpose: once other
+// languages are added as their own STRINGTABLE blocks, this one remains the
+// fallback for any language without a translation (docs/Decisions.md #24).
+STRINGTABLE
+BEGIN
+    IDS_APP_NAME "AVTail"
+    IDS_ERROR_OPEN_FILE "The file could not be opened:\n%ls"
+END
