@@ -135,6 +135,27 @@ public:
     using SegmentProvider = std::function<std::vector<StyledSegment>(const std::wstring& text)>;
     void SetSegmentProvider(SegmentProvider provider);
 
+    // --- Schrift und Zeilenabstand ([12] GUI, Phase 4; docs/Decisions.md
+    // #27) ---
+    // Standardschrift: die erste installierte aus Cascadia Mono -> Consolas
+    // -> Courier New (feste Kette aus der Spezifikation, Abschnitt 13). Leer,
+    // wenn keine davon installiert ist (dann waehlt GDI eine Monospace-Ersatz-
+    // schrift).
+    static const std::wstring& DefaultFontFace();
+    static constexpr int kDefaultFontPointSize = 10;
+
+    // Setzt Schriftart (leer = DefaultFontFace()), Groesse in Punkt und
+    // zusaetzlichen Zeilenabstand in Pixeln (unter jeder Zeile). Verwirft
+    // alle davon abhaengigen Caches (Hervorhebungs-Schriften, Zeilenhoehen,
+    // Breiten) und zeichnet neu; die oberste sichtbare Zeile bleibt.
+    void SetFont(const std::wstring& face, int pointSize, int extraLineSpacingPx);
+    const std::wstring& FontFace() const { return fontFace_; }
+    int FontPointSize() const { return fontPointSize_; }
+    int ExtraLineSpacingPx() const { return extraLineSpacingPx_; }
+    // Zeilenhoehe der Schrift selbst (ohne zusaetzlichen Abstand) - die
+    // Obergrenze fuer den zusaetzlichen Zeilenabstand ([12]).
+    int FontLineHeightPx();
+
 protected:
     TextViewBase();
 
@@ -282,7 +303,11 @@ private:
     void PaintToBackBuffer(HDC dc, int width, int height);
 
     HFONT font_ = nullptr;
-    int lineHeightPx_ = 0;
+    std::wstring fontFace_;  // leer = DefaultFontFace().
+    int fontPointSize_ = kDefaultFontPointSize;
+    int extraLineSpacingPx_ = 0;
+    int fontLineHeightPx_ = 0;  // ohne extraLineSpacingPx_.
+    int lineHeightPx_ = 0;      // inkl. extraLineSpacingPx_.
     int charWidthPx_ = 0;
     // font_'s ascent (TEXTMETRICW::tmAscent) - the reference baseline offset
     // within a row that every highlighted run aligns to ("gemeinsame

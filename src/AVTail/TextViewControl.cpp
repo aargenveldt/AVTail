@@ -66,6 +66,7 @@ void TextViewControl::SetFollowLines(std::vector<DisplayLine> lines, std::int64_
     // left to keep showing from a stale manual window.
     if (!autoScroll_) {
         autoScroll_ = true;
+        ReportAutoScrollIfChanged();
         manualWindowLoaded_ = false;
         pendingJumpOffset_.reset();
         manualLines_.clear();
@@ -177,6 +178,16 @@ void TextViewControl::SetManualWindowReleaseCallback(ManualWindowReleaseCallback
 
 void TextViewControl::SetManualStallStatusChangedCallback(ManualStallStatusChangedCallback callback) {
     manualStallStatusChangedCallback_ = std::move(callback);
+}
+
+void TextViewControl::ReportAutoScrollIfChanged() {
+    if (autoScroll_ == lastReportedAutoScroll_) {
+        return;
+    }
+    lastReportedAutoScroll_ = autoScroll_;
+    if (autoScrollChangedCallback_) {
+        autoScrollChangedCallback_(autoScroll_);
+    }
 }
 
 void TextViewControl::ReportManualStallStatusIfChanged() {
@@ -293,6 +304,7 @@ void TextViewControl::SetAutoScroll(bool enabled) {
     // command. Enters manual mode centered on wherever the view currently
     // is, same mechanism as ScrollVerticalTo()'s branch.
     autoScroll_ = false;
+    ReportAutoScrollIfChanged();
     manualWindowLoaded_ = false;
     const std::int64_t centerOffset = OffsetAtClampedIndex(followLines_, topLineIndex_);
     const FileByteRange requested = manualPlanner_.BeginAt(centerOffset, fileSize_);
@@ -305,6 +317,7 @@ void TextViewControl::SetAutoScroll(bool enabled) {
 void TextViewControl::ResumeFollowing() {
     const bool wasManual = !autoScroll_;
     autoScroll_ = true;
+    ReportAutoScrollIfChanged();
     manualWindowLoaded_ = false;
     pendingJumpOffset_.reset();
     manualLines_.clear();  // no longer needed until manual mode is entered again - see ActiveLines().
@@ -347,6 +360,7 @@ void TextViewControl::JumpToOffset(std::int64_t targetOffset) {
     // the literally invisible reloads ordinary scrolling gets (see
     // docs/Decisions.md #15).
     autoScroll_ = false;
+    ReportAutoScrollIfChanged();
     manualWindowLoaded_ = false;
     pendingJumpOffset_ = targetOffset;
     const FileByteRange requested = manualPlanner_.BeginAt(targetOffset, fileSize_);
@@ -501,6 +515,7 @@ void TextViewControl::ScrollVerticalTo(int newTopIndex) {
         // scrolling faster than a reload can complete.
         topLineIndex_ = newTopIndex;
         autoScroll_ = false;
+        ReportAutoScrollIfChanged();
         manualWindowLoaded_ = false;
         const std::int64_t centerOffset = OffsetAtClampedIndex(followLines_, topLineIndex_);
         const FileByteRange requested = manualPlanner_.BeginAt(centerOffset, fileSize_);

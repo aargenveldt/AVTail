@@ -174,6 +174,9 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     });
     // docs/Decisions.md #17: no status-line UI exists yet - see
     // ReportFollowLineLengthStatusIfChanged().
+    // Symbolleiste "Follow Tail" (Phase 4) haelt sich ueber den
+    // ChangeCallback aktuell.
+    textView_->SetAutoScrollChangedCallback([this](bool) { NotifyChanged(); });
     textView_->SetManualStallStatusChangedCallback([](bool stalled) {
         OutputDebugStringW(stalled ? L"AVTail: [Status] manual-navigation-stalled=true (keine "
                                      L"Zeilengrenze in der Naehe gefunden)\n"
@@ -451,15 +454,99 @@ void FileTab::LayoutChildren() {
 }
 
 void FileTab::ShowFilterView() {
-    if (filterViewVisible_ || !filterView_ || !container_) {
+    SetFilterViewVisible(true);
+}
+
+void FileTab::SetFilterViewVisible(bool visible) {
+    if (visible == filterViewVisible_ || !filterView_ || !container_) {
         return;
     }
-    RECT client{};
-    GetClientRect(container_, &client);
-    splitterY_ = (client.bottom - client.top) * 3 / 5;
-    filterViewVisible_ = true;
-    ShowWindow(filterView_->Handle(), SW_SHOWNA);
+    filterViewVisible_ = visible;
+    if (visible) {
+        // Beim ersten Einblenden 60/40 aufteilen; danach die zuletzt
+        // gezogene Aufteilung behalten.
+        if (splitterY_ <= 0) {
+            RECT client{};
+            GetClientRect(container_, &client);
+            splitterY_ = (client.bottom - client.top) * 3 / 5;
+        }
+        ShowWindow(filterView_->Handle(), SW_SHOWNA);
+    } else {
+        // Hatte die Trefferansicht den Fokus, geht er an die Hauptansicht.
+        if (GetFocus() == filterView_->Handle()) {
+            Focus();
+        }
+        ShowWindow(filterView_->Handle(), SW_HIDE);
+    }
     LayoutChildren();
+    NotifyChanged();
+}
+
+void FileTab::SetFont(const std::wstring& face, int pointSize, int extraLineSpacingPx) {
+    if (textView_) {
+        textView_->SetFont(face, pointSize, extraLineSpacingPx);
+    }
+    if (filterView_) {
+        filterView_->SetFont(face, pointSize, extraLineSpacingPx);
+    }
+    NotifyChanged();
+}
+
+const std::wstring& FileTab::FontFace() const {
+    static const std::wstring empty;
+    return textView_ ? textView_->FontFace() : empty;
+}
+
+int FileTab::FontPointSize() const {
+    return textView_ ? textView_->FontPointSize() : TextViewBase::kDefaultFontPointSize;
+}
+
+int FileTab::ExtraLineSpacingPx() const {
+    return textView_ ? textView_->ExtraLineSpacingPx() : 0;
+}
+
+int FileTab::FontLineHeightPx() const {
+    return textView_ ? textView_->FontLineHeightPx() : 0;
+}
+
+void FileTab::SetEncodingChoice(const EncodingChoice& choice) {
+    if (!fileViewManager_) {
+        return;
+    }
+    encodingChoice_ = choice;
+    // Die Neudekodierung kommt als frisches Loaded zurueck und springt dabei
+    // ans Ende - eine manuelle Position merken (siehe OnLineChange()).
+    positionToRestore_.reset();
+    if (textView_ && !textView_->IsAutoScroll()) {
+        positionToRestore_ = textView_->TopFileOffset();
+    }
+    encodingChangePending_ = true;
+    Encoding encoding = Encoding::Utf8;
+    unsigned int codePage = 0;
+    if (ToDecoderEncoding(choice, encoding, codePage)) {
+        fileViewManager_->SetEncodingOverride(encoding, codePage);
+    } else {
+        fileViewManager_->SetEncodingAuto();
+    }
+    NotifyChanged();
+}
+
+std::wstring FileTab::EffectiveEncodingName() const {
+    if (!fileViewManager_) {
+        return std::wstring();
+    }
+    const DecoderConfig config = fileViewManager_->CurrentDecoderConfig();
+    return EncodingShortName(config.encoding, config.ansiCodePage);
+}
+
+bool FileTab::IsFollowing() const {
+    return textView_ ? textView_->IsAutoScroll() : true;
+}
+
+void FileTab::SetFollowing(bool follow) {
+    if (textView_ && textView_->IsAutoScroll() != follow) {
+        textView_->SetAutoScroll(follow);
+    }
 }
 
 bool FileTab::IsOverSplitter(int y) const {
@@ -487,6 +574,20 @@ void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
                 if (!followTail_) {
                     textView_->ShowFileStart();
                 }
+            } else if (event->kind == FileChangeKind::Loaded && encodingChangePending_) {
+                // Neu dekodiert nach einem Kodierungswechsel (SetEncodingChoice()):
+                // SetFollowLines() hat - wie bei jeder frischen Datei - an das
+                // Ende gesprungen; eine vorher manuell angesteuerte Stelle
+                // wieder zeigen, und die Treffer neu dekodieren.
+                encodingChangePending_ = false;
+                if (positionToRestore_) {
+                    textView_->ShowFileOffset(*positionToRestore_);
+                    positionToRestore_.reset();
+                }
+                if (filterView_) {
+                    filterView_->ReloadTexts();
+                }
+                NotifyChanged();  // die erkannte Kodierung kann sich geaendert haben.
             }
             break;
         case FileChangeKind::Appended:

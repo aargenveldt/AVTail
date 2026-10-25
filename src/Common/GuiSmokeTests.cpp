@@ -1,11 +1,13 @@
 // Smoke tests for the pure (window-less) helpers behind the GUI ([12] GUI
 // (in Phasen).md, Phase 1) - same pattern as SmokeTests.cpp: each test
 // appends human-readable lines to `log` and returns overall success.
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "ActivityMeter.h"
 #include "DisplayText.h"
+#include "EncodingChoice.h"
 #include "RecentFileList.h"
 #include "SmokeTests.h"
 
@@ -106,6 +108,44 @@ bool RunRecentFileListSmokeTest(std::vector<std::wstring>& log) {
     ok &= Expect(log, L"assign drops empty/duplicates, trims", joined(list), L"C:\\x.log|C:\\y.log|C:\\z.log");
 
     log.push_back(ok ? L"  RecentFileList OK" : L"  RecentFileList FAILED");
+    return ok;
+}
+
+bool RunEncodingChoiceSmokeTest(std::vector<std::wstring>& log) {
+    log.push_back(L"[EncodingChoice]");
+    bool ok = true;
+    auto parsed = [](const wchar_t* text) {
+        const std::optional<EncodingChoice> choice = ParseEncodingChoice(text);
+        return choice ? EncodingChoiceLabel(*choice) : std::wstring(L"<invalid>");
+    };
+    ok &= Expect(log, L"auto", parsed(L"Auto"), L"Auto");
+    ok &= Expect(log, L"auto with detected", parsed(L"Auto (UTF-8)"), L"Auto");
+    ok &= Expect(log, L"case-insensitive", parsed(L"  unicode bigendian "), L"Unicode BigEndian");
+    ok &= Expect(log, L"utf8", parsed(L"UTF8"), L"UTF8");
+    ok &= Expect(log, L"codepage", parsed(L"1252"), L"1252");
+    ok &= Expect(log, L"65001 -> UTF8", parsed(L"65001"), L"UTF8");
+    ok &= Expect(log, L"1201 -> BE", parsed(L"1201"), L"Unicode BigEndian");
+    ok &= Expect(log, L"20127 -> ASCII", parsed(L"20127"), L"ASCII");
+    ok &= Expect(log, L"zero invalid", parsed(L"0"), L"<invalid>");
+    ok &= Expect(log, L"too big invalid", parsed(L"70000"), L"<invalid>");
+    ok &= Expect(log, L"text invalid", parsed(L"Latin1"), L"<invalid>");
+    ok &= Expect(log, L"autox invalid", parsed(L"Autox"), L"<invalid>");
+
+    Encoding encoding = Encoding::Utf8;
+    unsigned int codePage = 99;
+    ok &= Expect(log, L"auto has no override",
+                 ToDecoderEncoding(EncodingChoice{EncodingChoice::Kind::Auto, 0}, encoding, codePage) ? L"yes" : L"no",
+                 L"no");
+    ToDecoderEncoding(EncodingChoice{EncodingChoice::Kind::Ascii, 0}, encoding, codePage);
+    ok &= Expect(log, L"ascii -> ansi 20127", EncodingShortName(encoding, codePage), L"ASCII");
+    ToDecoderEncoding(EncodingChoice{EncodingChoice::Kind::CodePage, 932}, encoding, codePage);
+    ok &= Expect(log, L"cp 932", EncodingShortName(encoding, codePage), L"CP 932");
+    ToDecoderEncoding(EncodingChoice{EncodingChoice::Kind::CodePage, 12001}, encoding, codePage);
+    ok &= Expect(log, L"12001 -> utf-32 be", EncodingShortName(encoding, codePage), L"UTF-32 BE");
+    ToDecoderEncoding(EncodingChoice{EncodingChoice::Kind::Ansi, 0}, encoding, codePage);
+    ok &= Expect(log, L"ansi system", EncodingShortName(encoding, codePage), L"ANSI");
+
+    log.push_back(ok ? L"  EncodingChoice OK" : L"  EncodingChoice FAILED");
     return ok;
 }
 

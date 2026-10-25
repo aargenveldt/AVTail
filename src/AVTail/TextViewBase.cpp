@@ -8,7 +8,6 @@ namespace avtail {
 namespace {
 
 constexpr wchar_t kWindowClassName[] = L"AVTailTextView";
-constexpr int kDefaultFontPointSize = 10;
 constexpr COLORREF kTextColor = RGB(0, 0, 0);
 constexpr COLORREF kBackgroundColor = RGB(255, 255, 255);
 
@@ -175,44 +174,95 @@ void TextViewBase::OnDestroy() {
     highlightFontCache_.clear();
 }
 
+const std::wstring& TextViewBase::DefaultFontFace() {
+    // Einmal je Prozess bestimmt - die installierten Schriften aendern sich
+    // waehrend der Laufzeit praktisch nie.
+    static const std::wstring face = [] {
+        HDC screenDc = GetDC(nullptr);
+        std::wstring chosen;
+        for (const wchar_t* candidate : kFontFallbackChain) {
+            if (FontFaceExists(screenDc, candidate)) {
+                chosen = candidate;
+                break;
+            }
+        }
+        ReleaseDC(nullptr, screenDc);
+        return chosen;
+    }();
+    return face;
+}
+
 void TextViewBase::EnsureFont() {
     if (font_) {
         return;
     }
     HDC screenDc = GetDC(nullptr);
 
-    const wchar_t* chosenFace = nullptr;
-    for (const wchar_t* candidate : kFontFallbackChain) {
-        if (FontFaceExists(screenDc, candidate)) {
-            chosenFace = candidate;
-            break;
-        }
-    }
-
+    const std::wstring& face = fontFace_.empty() ? DefaultFontFace() : fontFace_;
     LOGFONTW logFont{};
-    logFont.lfHeight = -MulDiv(kDefaultFontPointSize, GetDeviceCaps(screenDc, LOGPIXELSY), 72);
+    logFont.lfHeight = -MulDiv(fontPointSize_, GetDeviceCaps(screenDc, LOGPIXELSY), 72);
     logFont.lfWeight = FW_NORMAL;
     logFont.lfCharSet = DEFAULT_CHARSET;
     logFont.lfOutPrecision = OUT_TT_PRECIS;
     logFont.lfQuality = CLEARTYPE_QUALITY;
     // FIXED_PITCH|FF_MODERN: if none of the fallback chain's faces are
     // installed, this still steers GDI's own substitution towards some
-    // monospace font instead of a proportional default.
+    // monospace font instead of a proportional default. For an explicitly
+    // chosen face (toolbar, phase 4) the face name wins anyway.
     logFont.lfPitchAndFamily = FIXED_PITCH | FF_MODERN;
-    if (chosenFace) {
-        wcsncpy_s(logFont.lfFaceName, chosenFace, LF_FACESIZE - 1);
+    if (!face.empty()) {
+        wcsncpy_s(logFont.lfFaceName, face.c_str(), LF_FACESIZE - 1);
     }
     font_ = CreateFontIndirectW(&logFont);
 
     HFONT oldFont = static_cast<HFONT>(SelectObject(screenDc, font_));
     TEXTMETRICW metrics{};
     GetTextMetricsW(screenDc, &metrics);
-    lineHeightPx_ = metrics.tmHeight + metrics.tmExternalLeading;
+    fontLineHeightPx_ = metrics.tmHeight + metrics.tmExternalLeading;
+    lineHeightPx_ = fontLineHeightPx_ + extraLineSpacingPx_;
     charWidthPx_ = metrics.tmAveCharWidth;
     fontAscentPx_ = metrics.tmAscent;
     SelectObject(screenDc, oldFont);
 
     ReleaseDC(nullptr, screenDc);
+}
+
+int TextViewBase::FontLineHeightPx() {
+    EnsureFont();
+    return fontLineHeightPx_;
+}
+
+void TextViewBase::SetFont(const std::wstring& face, int pointSize, int extraLineSpacingPx) {
+    if (face == fontFace_ && pointSize == fontPointSize_ && extraLineSpacingPx == extraLineSpacingPx_ && font_) {
+        return;
+    }
+    fontFace_ = face;
+    fontPointSize_ = pointSize;
+    extraLineSpacingPx_ = std::max(0, extraLineSpacingPx);
+
+    // Alles verwerfen, was aus der alten Schrift abgeleitet war: die
+    // Schrift selbst, die Hervorhebungs-Schriften (ihre Basis sind Face und
+    // Groesse von font_, siehe ResolveFont()) und je Zeile Hoehe/Grundlinie.
+    if (font_) {
+        DeleteObject(font_);
+        font_ = nullptr;
+    }
+    for (auto& [key, hfont] : highlightFontCache_) {
+        DeleteObject(hfont);
+    }
+    highlightFontCache_.clear();
+    ForEachLineBuffer([](std::vector<DisplayLine>& lines) {
+        for (DisplayLine& line : lines) {
+            line.cachedHeightPx = -1;
+        }
+    });
+    EnsureFont();
+    RecomputeMaxLineWidth();
+    UpdateHorizontalScrollBar();
+    OnLayoutChanged();
+    if (hwnd_) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
 }
 
 void TextViewBase::SetVerticalAlignment(VerticalAlignment mode) {
@@ -304,7 +354,7 @@ void TextViewBase::EnsureLineMetricsCached(const DisplayLine& line, HDC dc) cons
         // Fast path - the overwhelming majority of lines: no font other than
         // font_ is ever involved, so its already-known metrics apply
         // directly, no GetTextMetricsW() call needed at all.
-        line.cachedHeightPx = lineHeightPx_;
+        line.cachedHeightPx = lineHeightPx_;  // inkl. extraLineSpacingPx_.
         line.cachedBaselineOffsetPx = fontAscentPx_;
         return;
     }
@@ -368,6 +418,10 @@ void TextViewBase::EnsureLineMetricsCached(const DisplayLine& line, HDC dc) cons
         line.cachedBaselineOffsetPx = 0;
         line.cachedHeightPx = maxHeight;
     }
+
+    // Zusaetzlicher Zeilenabstand (Phase 4) liegt unter der Zeile - die
+    // Grundlinie bleibt, wo sie ist.
+    line.cachedHeightPx += extraLineSpacingPx_;
 
     if (ownDc) {
         ReleaseDC(hwnd_, ownDc);
@@ -769,14 +823,16 @@ HFONT TextViewBase::ResolveFont(const HighlightStyle& style) const {
     LOGFONTW baseLogFont{};
     GetObjectW(font_, sizeof(baseLogFont), &baseLogFont);
 
-    float pointSize = static_cast<float>(kDefaultFontPointSize);
+    // Relativ zur aktuell eingestellten Groesse (Phase 4: per Symbolleiste
+    // aenderbar), nicht mehr zur festen Standardgroesse.
+    float pointSize = static_cast<float>(fontPointSize_);
     if (style.fontSize) {
         if (style.fontSize->kind == FontSizeSpec::Kind::Absolute) {
             pointSize = style.fontSize->absolutePoints;
         } else {
             // [10]: drei Abstufungen je Richtung, je 10% - relativeSteps ist
             // negativ (kleiner) oder positiv (groesser).
-            pointSize = kDefaultFontPointSize * (1.0f + 0.10f * style.fontSize->relativeSteps);
+            pointSize = fontPointSize_ * (1.0f + 0.10f * style.fontSize->relativeSteps);
         }
     }
 

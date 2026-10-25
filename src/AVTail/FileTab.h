@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "ActivityMeter.h"
+#include "EncodingChoice.h"
 #include "FileViewManager.h"
 #include "FilterResultView.h"
 #include "Highlighting.h"
@@ -106,6 +107,34 @@ public:
     int ViewNumber() const { return viewNumber_; }
     void SetViewNumber(int number) { viewNumber_ = number; }
 
+    // --- Einstellungen der Anzeige, je Tab ([12] GUI, Phase 4) ---
+    // Wirken auf Haupt- und Trefferansicht. Ein neuer Tab startet mit den
+    // Standardwerten (Rueckfrage 2 zu Phase 4).
+    void SetFont(const std::wstring& face, int pointSize, int extraLineSpacingPx);
+    const std::wstring& FontFace() const;  // leer = Standardschrift.
+    int FontPointSize() const;
+    int ExtraLineSpacingPx() const;
+    int FontLineHeightPx() const;
+
+    // Kodierung: "Auto" erkennt neu, alles andere legt fest. Asynchron (siehe
+    // FileViewManager::SetEncodingOverride()) - die Datei wird danach als
+    // frisches Loaded neu geliefert; eine manuell angesteuerte Position
+    // bleibt dabei erhalten, die Trefferansicht wird neu dekodiert.
+    void SetEncodingChoice(const EncodingChoice& choice);
+    const EncodingChoice& CurrentEncodingChoice() const { return encodingChoice_; }
+    // Die tatsaechlich verwendete Kodierung, z.B. fuer "Auto (UTF-8)".
+    std::wstring EffectiveEncodingName() const;
+
+    // Folge-Modus (Symbolleiste "Follow Tail"); Aenderungen - auch durch
+    // Scrollen - melden sich ueber den ChangeCallback.
+    bool IsFollowing() const;
+    void SetFollowing(bool follow);
+
+    // Trefferansicht ein-/ausblenden (Symbolleiste "Filter"). Ein Filterstart
+    // (F5) blendet sie ebenfalls ein.
+    bool IsFilterViewVisible() const { return filterViewVisible_; }
+    void SetFilterViewVisible(bool visible);
+
     // Aktueller Stand der Reiter-Anzeigen; `nowMs` aus GetTickCount64().
     TabIndicators Indicators(std::int64_t nowMs);
     // Zuletzt auf dem Reiter gezeichneter Stand - nur, damit das
@@ -151,6 +180,12 @@ private:
 
     std::int64_t fileSize_ = 0;
     ActivityMeter activity_;
+
+    EncodingChoice encodingChoice_;
+    // Nach SetEncodingChoice() bis zum folgenden Loaded: dann Trefferansicht
+    // neu dekodieren und ggf. die manuelle Position wiederherstellen.
+    bool encodingChangePending_ = false;
+    std::optional<std::int64_t> positionToRestore_;
     TabIndicators drawnIndicators_;
 
     // Trefferansicht unterhalb der Hauptansicht (docs/Decisions.md #23),
