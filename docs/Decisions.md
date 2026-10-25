@@ -2596,9 +2596,10 @@ Smoke-Suite grün auf x86-win7 Debug/Release und x64 Release, Release-Builds
 ohne Warnungen.
 
 **Noch offen:**
-- Von Hand zu prüfen: echte Tastatur-/Mausbedienung der Comboboxen
-  (Autovervollständigen beim Tippen, Enter/Escape, Aufklappen), Tooltips der
-  Symbol-Buttons, Darstellung bei höherer DPI.
+- Von Hand geprüft durch den Projektverantwortlichen, in Ordnung: echte
+  Tastatur-/Mausbedienung der Comboboxen (Autovervollständigen beim Tippen,
+  Enter/Escape, Aufklappen) und Tooltips der Symbol-Buttons. Noch zu prüfen:
+  Darstellung bei höherer DPI.
 - "Default" in der Kodierungsliste und eine vom Benutzer vorgegebene
   Standardschrift kommen mit der Konfigurationsschicht (`docs/ToDo.md`).
 - Tastaturnavigation in die Leiste (Tab/Alt-Kürzel) gibt es nicht – sie ist
