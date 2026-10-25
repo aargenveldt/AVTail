@@ -88,6 +88,7 @@ private:
     HWND hwnd_ = nullptr;
     HWND tabControl_ = nullptr;
     HFONT uiFont_ = nullptr;
+    HFONT uiBoldFont_ = nullptr;  // aktiver Reiter.
     HACCEL accelerators_ = nullptr;
 
     // Reiter-Anzeigen rechts neben dem Namen (siehe DrawTab()). Die

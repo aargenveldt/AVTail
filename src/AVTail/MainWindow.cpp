@@ -193,6 +193,9 @@ MainWindow::~MainWindow() {
     if (uiFont_) {
         DeleteObject(uiFont_);
     }
+    if (uiBoldFont_) {
+        DeleteObject(uiBoldFont_);
+    }
 }
 
 bool MainWindow::Create(HINSTANCE instance, int showCommand) {
@@ -425,8 +428,18 @@ void MainWindow::CreateTabControl() {
         0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | TCS_OWNERDRAWFIXED | TCS_TOOLTIPS, 0, 0, 0,
         0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTabControlId)), instance_, nullptr);
     uiFont_ = CreateUiFont();
+    // Der aktive Reiter steht in Fettschrift (siehe DrawTab()). Das
+    // Tab-Control bemisst die Reiterbreiten nach SEINER Schrift - deshalb
+    // bekommt es die fette, sonst wuerde der Name auf dem aktiven Reiter
+    // abgeschnitten; inaktive Reiter haben dadurch etwas Luft.
     if (uiFont_) {
-        SendMessageW(tabControl_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
+        LOGFONTW bold{};
+        GetObjectW(uiFont_, sizeof(bold), &bold);
+        bold.lfWeight = FW_BOLD;
+        uiBoldFont_ = CreateFontIndirectW(&bold);
+    }
+    if (uiBoldFont_) {
+        SendMessageW(tabControl_, WM_SETFONT, reinterpret_cast<WPARAM>(uiBoldFont_), FALSE);
     }
     // Pfad-Tooltips (Phase 2): ohne eine maximale Breite schneidet das
     // Tooltip-Control nicht ab, bricht aber auch nicht um - lange Pfade
@@ -487,6 +500,19 @@ void MainWindow::DrawTab(const DRAWITEMSTRUCT& item) {
     tab.SetDrawnIndicators(indicators);
 
     HDC dc = item.hDC;
+    const bool active = (item.itemState & ODS_SELECTED) != 0;
+    if (active) {
+        // Der aktive Reiter soll deutlich hervortreten: Akzentleiste oben in
+        // der Systemhervorhebungsfarbe (zusaetzlich zur Fettschrift unten).
+        // Direkt unter dem Reiterrahmen: dessen obere Kante (SM_CYEDGE)
+        // zeichnet das Theme erst nach dem Owner-Draw und wuerde die Leiste
+        // dort teilweise ueberdecken.
+        const int edge = GetSystemMetrics(SM_CYEDGE);
+        const int top = item.rcItem.top + edge;
+        const int accentHeight = edge + 1;
+        const RECT accent{item.rcItem.left + edge, top, item.rcItem.right - edge, top + accentHeight};
+        FillSolid(dc, accent, GetSysColor(COLOR_HIGHLIGHT));
+    }
     // Waagerecht etwas Abstand zum Reiterrand; senkrecht nur fuer die
     // Symbole - der Text braucht die volle Hoehe, sonst werden bei den
     // (niedrigeren) nicht ausgewaehlten Reitern die Unterlaengen abgeschnitten.
@@ -509,7 +535,8 @@ void MainWindow::DrawTab(const DRAWITEMSTRUCT& item) {
     RECT textRect{rect.left, rect.top, symbol.left - indicatorGapPx_, rect.bottom};
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
-    HGDIOBJ oldFont = SelectObject(dc, uiFont_ ? uiFont_ : GetStockObject(DEFAULT_GUI_FONT));
+    HFONT font = active && uiBoldFont_ ? uiBoldFont_ : uiFont_;
+    HGDIOBJ oldFont = SelectObject(dc, font ? font : GetStockObject(DEFAULT_GUI_FONT));
     DrawTextW(dc, text, -1, &textRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     SelectObject(dc, oldFont);
 }
