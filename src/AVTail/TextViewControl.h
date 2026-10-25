@@ -85,8 +85,16 @@ public:
     // which is indistinguishable from a freshly opened file as far as this
     // control is concerned. `fileSize` is threaded through on every call -
     // see SetKnownFileSize().
-    void SetFollowLines(std::vector<DisplayLine> lines, std::int64_t fileSize);
-    void AppendFollowLines(std::vector<DisplayLine> newLines, std::int64_t fileSize);
+    //
+    // `pendingLine`: the current, not yet terminated last line of the file
+    // (LineChangeEvent::pendingLeftover) - [03]/[04] want it shown live
+    // while it is being written. It is kept as the last entry of
+    // followLines_ and replaced on every call; once terminated it arrives as
+    // an ordinary line with the same file offset.
+    void SetFollowLines(std::vector<DisplayLine> lines, std::optional<DisplayLine> pendingLine,
+                        std::int64_t fileSize);
+    void AppendFollowLines(std::vector<DisplayLine> newLines, std::optional<DisplayLine> pendingLine,
+                           std::int64_t fileSize);
 
     // Updates only the scrollbar's file-size bound, touching neither
     // followLines_ nor manualLines_ - for LineChangeEvent kinds that carry
@@ -294,6 +302,9 @@ private:
     // (unlike after plain scrolling). Cleared by any ResumeFollowing()
     // (SetAutoScroll(true), Ctrl+End) and by SetFollowLines() (fresh file).
     bool followLocked_ = false;
+    // Whether the last entry of followLines_ is the pending (not yet
+    // terminated) last line - see SetFollowLines()/AppendFollowLines().
+    bool followHasPendingLine_ = false;
 
     // Set by JumpToOffset() for the duration of an outstanding manual-window
     // request that was triggered by a JUMP (as opposed to incremental

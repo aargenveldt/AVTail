@@ -362,8 +362,16 @@ void TextViewBase::EnsureLineMetricsCached(const DisplayLine& line, HDC dc) cons
     HDC ownDc = dc ? nullptr : GetDC(hwnd_);
     HDC measureDc = dc ? dc : ownDc;
 
+    // font_ explicitly selected for the base metrics: called from paint
+    // (font_ already selected) as well as from scrolling/layout code with a
+    // fresh GetDC() - which carries the SYSTEM font. Measuring that instead
+    // gave styled lines a wrong (too small) height as soon as font_ grew
+    // beyond ~10 pt: uneven rows from 12 pt, overlapping rows from 14 pt
+    // (found with the toolbar's font size, phase 4).
     TEXTMETRICW baseMetrics{};
-    GetTextMetricsW(measureDc, &baseMetrics);  // whatever font_ measures as on THIS dc - see DrawStyledLine()'s own selection.
+    HGDIOBJ baseOldFont = SelectObject(measureDc, font_);
+    GetTextMetricsW(measureDc, &baseMetrics);
+    SelectObject(measureDc, baseOldFont);
 
     if (verticalAlignment_ == VerticalAlignment::SharedBaseline) {
         // Ascent/descent are maximized SEPARATELY, not tmHeight as a whole -

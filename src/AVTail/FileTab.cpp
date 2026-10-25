@@ -566,7 +566,8 @@ void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
             // current follow window from scratch - treated as a fresh file
             // (docs/Decisions.md #15), including forcing an end to manual
             // navigation if it was active.
-            textView_->SetFollowLines(DecodeDisplayLines(event->newLines), event->fileSize);
+            textView_->SetFollowLines(DecodeDisplayLines(event->newLines), DecodePendingLine(*event),
+                                      event->fileSize);
             // "Follow Tail" abgewaehlt: nur beim allerersten Laden an den
             // Dateianfang - ein spaeteres Rotated/TruncatedInPlace ist eine
             // neue Datei, der wie gewohnt gefolgt wird.
@@ -598,7 +599,8 @@ void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
             break;
         case FileChangeKind::Appended:
         case FileChangeKind::Overload:
-            textView_->AppendFollowLines(DecodeDisplayLines(event->newLines), event->fileSize);
+            textView_->AppendFollowLines(DecodeDisplayLines(event->newLines), DecodePendingLine(*event),
+                                         event->fileSize);
             break;
         case FileChangeKind::Unchanged:
             // The alive-beacon - keeps the file-size-oriented scrollbar
@@ -657,6 +659,16 @@ void FileTab::OnFilterChange() {
 // offset - the anchor TextViewControl navigates by (docs/Decisions.md #15).
 // Highlighting deliberately does NOT happen here but only at paint time for
 // the visible lines (docs/Decisions.md #22).
+std::optional<TextViewControl::DisplayLine> FileTab::DecodePendingLine(const LineChangeEvent& event) const {
+    if (!event.pendingLeftover || event.pendingLeftover->bytes.empty()) {
+        return std::nullopt;
+    }
+    TextViewControl::DisplayLine line;
+    line.fileOffset = event.pendingLeftover->fileOffset;
+    line.text = DecodeLineText(*event.pendingLeftover, fileViewManager_->CurrentDecoderConfig());
+    return line;
+}
+
 std::vector<TextViewControl::DisplayLine> FileTab::DecodeDisplayLines(const std::vector<TextLine>& lines) const {
     const DecoderConfig config = fileViewManager_->CurrentDecoderConfig();
     std::vector<TextViewControl::DisplayLine> decoded;

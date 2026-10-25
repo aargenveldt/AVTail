@@ -159,6 +159,9 @@ private:
     void OnLineChange(std::unique_ptr<LineChangeEvent> event);
     void OnFilterChange();
     std::vector<TextViewControl::DisplayLine> DecodeDisplayLines(const std::vector<TextLine>& lines) const;
+    // Die noch nicht abgeschlossene letzte Zeile eines Ereignisses, dekodiert
+    // ([03]/[04]: live anzeigen, waehrend sie geschrieben wird).
+    std::optional<TextViewControl::DisplayLine> DecodePendingLine(const LineChangeEvent& event) const;
     void CheckManualWindowCompletion();
     void ReportFollowLineLengthStatusIfChanged(const LineChangeEvent& event);
     void DiscardPendingMessages();

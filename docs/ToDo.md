@@ -266,3 +266,13 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   nur überschreiben, ohne erkennbaren Zusatznutzen.
 - `kScrollRangeMax` (Rollbalken-Skalierungsauflösung, Abschnitt 15): rein
   technische Implementierungskonstante ohne sichtbares Nutzerverhalten dahinter.
+
+## Offene Prüfungen
+
+- **Darstellung bei hoher DPI** (Skalierung > 100 %, auch Wechsel zwischen
+  Monitoren mit unterschiedlicher DPI): Symbolleiste (Icon-Größe 20/24/32 px,
+  Comboboxen, Pfadfeld), Reiter mit Aktivitätsanzeige/Filtersymbol,
+  Roll-Buttons, About-Dialog, Textansichten. Vom Projektverantwortlichen auf
+  später verschoben (GUI-Phase 4, Abschnitt 27). Bekannt vorab: Schrift und
+  Reiter-Metriken werden einmal beim Start bestimmt und bei einem DPI-Wechsel
+  zur Laufzeit nicht nachgeführt (Abschnitte 7, 24).

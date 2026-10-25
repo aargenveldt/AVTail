@@ -2604,3 +2604,30 @@ ohne Warnungen.
   Standardschrift kommen mit der Konfigurationsschicht (`docs/ToDo.md`).
 - Tastaturnavigation in die Leiste (Tab/Alt-Kürzel) gibt es nicht – sie ist
   mausorientiert, wie die Leisten vergleichbarer Programme.
+
+**Nachtrag – zwei vom Projektverantwortlichen gemeldete Fehler:**
+- **Ungleichmäßige/überlappende Zeilen ab ~12 pt:** `EnsureLineMetricsCached()`
+  maß bei Zeilen mit Highlighting-Segmenten die Grundschrift auf dem
+  übergebenen DC – außerhalb des Zeichnens (Scrollen, Sichtbarkeits-
+  berechnung) war das ein frisches `GetDC()` mit der *Systemschrift*. Diese
+  Zeilen bekamen so die Höhe der Systemschrift (~16 px) statt der
+  eingestellten; bei 10 pt fiel das kaum auf, ab 12 pt wurden die Abstände
+  ungleich, ab 14 pt überlappten die Zeilen. Jetzt wird `font_` für die
+  Basismessung ausdrücklich ausgewählt. (Bestand seit Abschnitt 18,
+  unsichtbar bis die Schriftgröße änderbar wurde.)
+- **"Unicode" auf eine UTF-8-Datei zeigte nichts:** als UTF-16 gelesen
+  enthält UTF-8-Text keinen Zeilenumbruch (`0A 00`) – die ganze Datei ist
+  eine einzige, noch nicht abgeschlossene Zeile. Die zeigte AVTail bisher
+  nie an, obwohl [03]/[04] das verlangen ("damit der Nutzer auch
+  unvollständig bereits sehen kann, was gerade geschrieben wird") und
+  `FileViewManager` sie in jedem Ereignis mitliefert
+  (`LineChangeEvent::pendingLeftover`). Jetzt hängt `TextViewControl` sie im
+  Folge-Puffer als letzte Zeile an und ersetzt sie bei jedem Ereignis
+  (`SetFollowLines()`/`AppendFollowLines()` mit `pendingLine`,
+  `followHasPendingLine_`); abgeschlossen kommt sie mit demselben
+  Datei-Offset als normale Zeile. Gekennzeichnet ist sie durch das "..." am
+  Ende, das der Decoder für solche Zeilen bereits anhängt. Im manuellen
+  Modus wird sie – wie in [03] festgelegt – weiterhin verworfen.
+  Verifiziert: UTF-8-Datei als "Unicode" → Zeichensalat; Zeile wird
+  stückweise geschrieben → erscheint live, nach dem Zeilenende ohne
+  Duplikat; 14 und 20 pt mit Highlighting gleichmäßig, auch nach Scrollen.

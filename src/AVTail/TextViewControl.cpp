@@ -46,9 +46,15 @@ TextViewControl::~TextViewControl() = default;
 // Follow-buffer feed (docs/Decisions.md #15)
 // ---------------------------------------------------------------------------
 
-void TextViewControl::SetFollowLines(std::vector<DisplayLine> lines, std::int64_t fileSize) {
+void TextViewControl::SetFollowLines(std::vector<DisplayLine> lines, std::optional<DisplayLine> pendingLine,
+                                     std::int64_t fileSize) {
     EnsureFont();
     followLines_ = std::move(lines);
+    // See AppendFollowLines() on the pending (not yet terminated) last line.
+    followHasPendingLine_ = pendingLine.has_value();
+    if (pendingLine) {
+        followLines_.push_back(std::move(*pendingLine));
+    }
     TrimFollowLinesToBudget();
     fileSize_ = fileSize;
 
@@ -90,7 +96,28 @@ void TextViewControl::SetFollowLines(std::vector<DisplayLine> lines, std::int64_
     ScrollVerticalTo(MaxTopIndex());
 }
 
-void TextViewControl::AppendFollowLines(std::vector<DisplayLine> newLines, std::int64_t fileSize) {
+void TextViewControl::AppendFollowLines(std::vector<DisplayLine> newLines, std::optional<DisplayLine> pendingLine,
+                                        std::int64_t fileSize) {
+    // The not yet terminated last line ([03]/[04]: shown live while it is
+    // being written) is always the last entry of followLines_ and is
+    // replaced on every event: drop the previous one, append the new lines,
+    // then the current pending line (if any). Once it is terminated it
+    // arrives in newLines with the same file offset.
+    if (followHasPendingLine_ || pendingLine) {
+        if (followHasPendingLine_ && !followLines_.empty()) {
+            followLines_.pop_back();
+        }
+        followHasPendingLine_ = false;
+        if (pendingLine) {
+            newLines.push_back(std::move(*pendingLine));
+            followHasPendingLine_ = true;
+        }
+        if (newLines.empty()) {
+            // Only a pending line vanished (e.g. it turned out to be a lone
+            // line terminator) - widths may shrink.
+            RecomputeMaxLineWidth();
+        }
+    }
     fileSize_ = fileSize;
     if (newLines.empty()) {
         // Even with nothing new to show, fileSize_ may have moved (e.g. an
@@ -161,6 +188,8 @@ void TextViewControl::TrimFollowLinesToBudget() {
     // trimming from the front never reaches that far. While autoScroll_ is
     // false, followLines_ is not rendered at all (see ActiveLines()), so
     // trimming it cannot move anything visible either way.
+    // (Never removes the last entry - so a pending last line, see
+    // followHasPendingLine_, always survives.)
     while (followLines_.size() > 1 &&
            followLines_.back().fileOffset - followLines_.front().fileOffset > kFollowLinesBudgetBytes) {
         followLines_.erase(followLines_.begin());
