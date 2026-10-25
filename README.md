@@ -167,7 +167,7 @@ AVTail ist ein reines CMake-Projekt – es gibt keine `.sln`. Visual Studio öff
 3. In der Symbolleiste das **Konfigurationspreset** auswählen: "x64 (Debug)", "x64 (Release)", "x86 (Windows 7 target, Debug)" oder "x86 (Windows 7 target, Release)". Die passende Compiler-Umgebung lädt Visual Studio dabei selbst.
 4. **Erstellen → Alle erstellen** (Strg+Umschalt+B).
 5. Als **Startelement** in der Symbolleiste `AVTail.exe` wählen. Die Projektstruktur erscheint im Projektmappen-Explorer über die Ansicht "CMake-Ziele" wie eine Projektmappe mit mehreren Projekten (AVTail, AVTailCommon, AVTailSmokeTests, TestDataGenerator).
-6. **Startargument festlegen:** AVTail erwartet den Pfad der zu öffnenden Datei als Kommandozeilenargument (ohne Argument erscheint nur ein Hinweis). Dazu im Menü **Debuggen → Debug- und Starteinstellungen für AVTail** wählen; Visual Studio legt `.vs/launch.vs.json` an (lokal, nicht versioniert). Dort beim Eintrag für `AVTail.exe` ergänzen:
+6. **Startargument festlegen (optional):** Dateien lassen sich über **File → Open…** öffnen; zum Testen kann es bequemer sein, einen oder mehrere Pfade als Kommandozeilenargumente mitzugeben (je ein Tab). Dazu im Menü **Debuggen → Debug- und Starteinstellungen für AVTail** wählen; Visual Studio legt `.vs/launch.vs.json` an (lokal, nicht versioniert). Dort beim Eintrag für `AVTail.exe` ergänzen:
 
    ```json
    "args": [ "D:\\Pfad\\zur\\datei.log" ]
@@ -181,7 +181,7 @@ Die Smoke-Tests lassen sich in Visual Studio über den **Test-Explorer** (CTest-
 
 ## Tests
 
-`AVTailSmokeTests.exe` führt alle Smoke-Tests der gemeinsamen Logikschicht aus (Dateifenster inkl. Offsets > 4 GiB, Dateiüberwachung, Dekodierung, Management-Ebene, Truncate-/Rewrite-Rennen, manuelle Navigation, Highlighting, Filter-Ergebnisliste, Filter-Engine, Filter-Zeilenleser, Logging) und meldet je Prüfung `PASS`/`FAIL`, am Ende `ALL SMOKE TESTS PASSED` bzw. `SMOKE TESTS FAILED` mit entsprechendem Exit-Code:
+`AVTailSmokeTests.exe` führt alle Smoke-Tests der gemeinsamen Logikschicht aus (Dateifenster inkl. Offsets > 4 GiB, Dateiüberwachung, Dekodierung, Management-Ebene, Truncate-/Rewrite-Rennen, manuelle Navigation, Highlighting, Filter-Ergebnisliste, Filter-Engine, Filter-Zeilenleser, Logging, GUI-Hilfsfunktionen wie Größenformat/Pfadkürzung, Recent-Liste und Aktivitätsanzeige) und meldet je Prüfung `PASS`/`FAIL`, am Ende `ALL SMOKE TESTS PASSED` bzw. `SMOKE TESTS FAILED` mit entsprechendem Exit-Code:
 
 ```bat
 build\default\bin\AVTailSmokeTests.exe
@@ -194,23 +194,28 @@ build\default\bin\AVTailSmokeTests.exe
 ## Anwendung starten
 
 ```bat
-build\default\bin\AVTail.exe "D:\Pfad\zur\datei.log"
+build\default\bin\AVTail.exe ["D:\Pfad\zur\datei.log" ...]
 ```
 
-Bedienung in der aktuellen Ausbaustufe (noch ohne Menüs/Konfigurationsschicht):
+Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffnet; ohne Argument startet ein leeres Fenster. Weitere Dateien über **File → Open…** (Mehrfachauswahl, Option "Follow Tail") oder **File → Open Recent Files**; die Recent-Liste liegt unter `HKCU\Software\Aargenveldt\AVTail\RecentFiles`. Der Reiter zeigt rechts ein Filtersymbol und eine Aktivitätsanzeige (Details: `docs/Decisions.md` §24).
 
 | Eingabe | Wirkung |
 |---|---|
+| Strg+O | Datei öffnen |
+| Strg+W / Strg+F4, Mittelklick auf Reiter | Tab schließen (weitere Close-Varianten im File-Menü) |
+| Strg+Tab / Strg+Umschalt+Tab | Nächster / vorheriger Tab |
 | Pfeiltasten, Bild↑/↓, Mausrad, Rollbalken | Scrollen; nach oben verlässt den Automatik-Modus (Folgen), Erreichen des Endes nimmt ihn wieder auf |
 | Strg+Pos1 / Strg+Ende | Dateianfang / Dateiende (Folgen) |
 | Pos1 / Ende, ←/→ | Horizontal scrollen |
-| F5 / Shift+F5 / Strg+F5 | Zeilen-Filterung starten: Current File + Tail / nur Current File / nur Tail (fest eingebaute Beispiel-Filterliste) |
+| F5 / Shift+F5 / Strg+F5 | Zeilen-Filterung im aktiven Tab starten: Current File + Tail / nur Current File / nur Tail (fest eingebaute Beispiel-Filterliste) |
 | F6 / Shift+F6 | Current-File-Durchlauf pausieren bzw. fortsetzen / stoppen |
 | F7 | Tail-Filterung pausieren bzw. fortsetzen |
 | F8 | Ergebnisliste ablöschen |
 | F9 | Filterstatus und erste/letzte Treffer ins Debug-Ausgabefenster |
 
-Highlighting-Regeln und Filterausdrücke sind derzeit fest im Code hinterlegt (`BuildExampleHighlightRules()`/`BuildExampleFilters()` in `src/AVTail/main.cpp`); eine Konfigurationsschicht ist geplant (`docs/ToDo.md`).
+Highlighting-Regeln und Filterausdrücke sind derzeit fest im Code hinterlegt (`BuildExampleHighlightRules()` in `src/AVTail/main.cpp`, `BuildExampleFilters()` in `src/AVTail/FileTab.cpp`); eine Konfigurationsschicht ist geplant (`docs/ToDo.md`).
+
+Das Anwendungs-Icon wird von `tools/make_icon.py` erzeugt (reines Python ohne Zusatzpakete): `python tools/make_icon.py` schreibt `src/AVTail/resources/AVTail.ico` neu.
 
 Testdateien lassen sich mit `TestDataGenerator.exe` erzeugen (Bedienung siehe `requirements/[09] Testdatengenerator.md` bzw. `TestDataGenerator.exe --help`).
 

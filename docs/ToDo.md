@@ -31,8 +31,8 @@ nicht) – Fundstelle jeweils angegeben.
   "Verworfene Alternative").
 - **Follow-Fenster (Rohbytes) beim `FileWatchHandler`:**
   Konstruktorparameter `followWindowSize` von `FileWatchHandler`/
-  `FileViewManager` (Standard 1 MiB), Abschnitt 11. Aktuell nirgends von
-  `main.cpp` überschrieben.
+  `FileViewManager` (Standard 1 MiB), Abschnitt 11. Aktuell nirgends
+  überschrieben (`FileTab::Open()` nutzt den Default).
 - **Follow-Zeilenpuffer-Budget bei `TextViewControl`:** eigenständig von
   obigem – begrenzt, wie viel *dekodierten* Zeileninhalt
   `TextViewControl::followLines_` vorhält, unabhängig von der
@@ -70,10 +70,10 @@ bereits eingetragen).
 - **Echte Statuszeile/UI-Anzeige** für die beiden neuen Diagnosewerte
   (`LineChangeEvent::followLineLengthCapped`/`maxObservedLineBytes`,
   `TextViewControl::ManualStallStatusChangedCallback`) – die Infrastruktur
-  (Event, aktueller Wert, Änderungserkennung) steht bereits bis `main.cpp`,
-  dort aber bewusst nur als `OutputDebugStringW`-Diagnose verdrahtet, noch
-  ohne sichtbare GUI-Anzeige (kein Statuszeilen-Control existiert bisher
-  überhaupt in `TextViewControl`/`main.cpp`).
+  (Event, aktueller Wert, Änderungserkennung) steht bereits bis `FileTab`
+  (seit Abschnitt 24, vorher `main.cpp`), dort aber bewusst nur als
+  `OutputDebugStringW`-Diagnose verdrahtet, noch ohne sichtbare
+  GUI-Anzeige (eine Statuszeile gibt es auch nach GUI-Phase 1 nicht).
 - Adaptive Fenstervergrößerung (Maßnahme 1 aus der ursprünglichen
   Diskussion) wurde nicht umgesetzt – bewusst zurückgestellt, da Maßnahme 2
   allein bereits die geforderte Konsistenz/Speichersicherheit liefert; bei
@@ -111,7 +111,8 @@ bereits eingetragen).
   nicht umgesetzt. Siehe Abschnitt 13 ("Noch offen") und Abschnitt 15
   (`ScrollVerticalTo()`/`ResumeFollowing()`).
 - **Zeilenende-Modus:** aktuell fest `LineEndingMode::CrAndLf` in
-  `main.cpp` verdrahtet, obwohl `FileViewManager` `Lf`/`Cr` bereits
+  `FileTab::Open()` (`src/AVTail/FileTab.cpp`, bis Abschnitt 24 in
+  `main.cpp`) verdrahtet, obwohl `FileViewManager` `Lf`/`Cr` bereits
   unterstützt, Abschnitt 12/14.
 - **Kodierung:** Auto-Erkennung vs. feste Kodierung
   (`EncodingConfig::mode`), Fallback-Kodierung bei fehlgeschlagener
@@ -165,7 +166,7 @@ bereits eingetragen).
 - **Page-Größe der Ergebnisliste:** `FilterResultStore::Config::pageBytes`
   (Standard 100 KiB ≙ 6400 Treffer, [11]), Abschnitt 20. Beide Werte
   werden aktuell nur über den Konstruktor von `LineFilterEngine`
-  durchgereicht, `main.cpp` nutzt die Defaults.
+  durchgereicht, `FileTab::Open()` nutzt die Defaults.
 - **Blockgröße des CF-Durchlaufs:** `LineFilterEngine::kCurrentFileChunkBytes`
   (1 MiB), Abschnitt 20 – niedrige Priorität.
 - **Event-Takt der Filterung:** `LineFilterEngine::kEventInterval` (100 ms,
@@ -175,9 +176,10 @@ bereits eingetragen).
 - **Filterausdrücke selbst** (je Ausdruck `SearchPattern`: Modus,
   Muster, `caseInsensitive`, `wholeWord`) sowie die Wortgrenzen-Konfiguration
   der Filterung (`WordBoundaryConfig`, eigene Instanz neben der des
-  Highlightings): aktuell fest verdrahtet in `main.cpp`
-  (`BuildExampleFilters()`), Steuerung nur über F5–F9. Offen analog zum
-  Highlighting: Verwaltung/Persistenz/GUI der Filterlisten.
+  Highlightings): aktuell fest verdrahtet in `src/AVTail/FileTab.cpp`
+  (`BuildExampleFilters()`, je Tab eine eigene Kopie), Steuerung nur über
+  F5–F9 für den aktiven Tab. Offen analog zum Highlighting:
+  Verwaltung/Persistenz/GUI der Filterlisten.
 - **Trefferansicht – Fenstergröße/Nachladegrenze:**
   `FilterResultView::kWindowHits` (600 Einträge),
   `kWindowTextBudgetBytes` (2 MiB Rohtext), `kReloadMarginRows`
@@ -185,9 +187,51 @@ bereits eingetragen).
 - **Trefferansicht – Lesebündelung:** `FilterLineReader::kMaxGapBytes`
   (4 KiB) und `kMaxRunBytes` (1 MiB), Abschnitt 23 – niedrige Priorität.
 - **Trefferansicht – Layout:** Startaufteilung Haupt-/Trefferansicht
-  (60/40, `ShowFilterView()` in `main.cpp`), Trennerbreite `kSplitterPx`
-  (6 px), Mindesthöhe je Bereich `kMinPanePx` (60 px), Abschnitt 23.
+  (60/40, `FileTab::ShowFilterView()`), Trennerbreite `kSplitterPx`
+  (6 px), Mindesthöhe je Bereich `kMinPanePx` (60 px), Abschnitt 23/24.
   Perspektivisch auch: zuletzt benutzte Aufteilung merken.
+
+### Oberfläche (GUI Phase 1, Abschnitt 24)
+
+Alle Werte aus [12] GUI (in Phasen).md, Phase 1, dort ausdrücklich als
+Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
+
+- **"Follow Tail" vorausgewählt im Öffnen-Dialog:** `kDefaultFollowTail`
+  (Standard `true`, `src/AVTail/MainWindow.cpp`). Gilt auch für Dateien aus
+  der Recent-Liste; Dateien von der Kommandozeile starten immer im
+  Tail-Modus.
+- **Anzahl gemerkter Dateien (Recent-Liste, n):** `kRecentFilesCapacity`
+  (Standard 15, `MainWindow.cpp`).
+- **Pfadlänge im Recent-Menü, ab der gekürzt wird (x):**
+  `kRecentPathMaxChars` (Standard 50, `MainWindow.cpp`); Kürzungsregeln in
+  `AbbreviatePath()` (`src/Common/DisplayText.cpp`).
+- **Speicherort der Recent-Liste:** heute fest die Registry,
+  `HKCU\Software\Aargenveldt\AVTail\RecentFiles`
+  (`src/AVTail/RecentFilesRegistry.cpp`). HKCU statt des in [12] genannten
+  HKLM – Begründung siehe Abschnitt 24.
+- **Recent-Liste – Existenzprüfung von Netzwerkpfaden:** UNC-Pfade und
+  verbundene Netzlaufwerke werden heute nicht geprüft und immer angezeigt
+  (`IsRecentFileAvailable()`, `MainWindow.cpp`) – als erster Ansatz
+  abgestimmt; denkbar wäre eine Prüfung mit Zeitlimit im Hintergrund.
+  (Kein [12]-Konfigurationswert, eher Verhaltenspunkt.)
+- **Maximale Länge des Dateinamens auf dem Tab-Reiter (n):**
+  `kTabNameMaxChars` (Standard 30, Minimum 20 – erzwungen in
+  `AbbreviateFileName()`), `MainWindow.cpp`.
+- **Aktivitätsanzeige – Grenzwerte:** `ActivityMeter::Config::thresholds`
+  (Standard 10/20/50/100 Zeilen/s, `src/Common/ActivityMeter.h`).
+- **Aktivitätsanzeige – Zeitfenster für den Durchsatz und Idle-Grenze:**
+  `ActivityMeter::Config::windowMs` (3 s) und `idleMs` (10 s) – in [12]
+  als feste Werte genannt, technisch aber bereits konfigurierbar.
+  Niedrige Priorität.
+- **Aktualisierungstakt der Reiter-Anzeigen:** `kIndicatorRefreshMs`
+  (500 ms, `MainWindow.cpp`) – niedrige Priorität.
+- **Sprache der Oberfläche:** soll später auswählbar werden
+  ([12]-Rückfrage 4). Heute nur Englisch, alle sichtbaren Texte in der
+  `STRINGTABLE`/den Menü- und Dialogvorlagen von `resources/AVTail.rc`
+  (LANG_NEUTRAL = Fallback für unbekannte Sprachen). Siehe Abschnitt 24
+  zu den Texten, die Windows selbst in der Systemsprache liefert.
+- Perspektivisch (nicht in [12]): Fenstergröße/-position und zuletzt
+  geöffnete Tabs beim nächsten Start wiederherstellen.
 - **Trefferansicht – Marker-Zeichen/-Farbe:** `kMarkerEvicted`/
   `kMarkerMissing`/`kMarkerGap` (↑/↓/…, je 20) und `kMarkerColor` (grau),
   `FilterResultView`, Abschnitt 23 – niedrige Priorität.
