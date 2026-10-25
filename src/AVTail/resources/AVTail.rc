@@ -86,6 +86,16 @@ BEGIN
     IDS_ABOUT_COL_WEBSITE "Website"
     IDS_ABOUT_SYSTEM "part of Windows"
     IDS_ERROR_TAB_ACTION "The action could not be carried out for:\n%ls"
+    IDS_TB_OPEN "Open"
+    IDS_TB_CLOSE "Close"
+    IDS_TB_FILTER "Filter"
+    IDS_TB_HIGHLIGHTING "Highlighting"
+    IDS_TB_FONT_BIGGER "Increase font size"
+    IDS_TB_FONT_SMALLER "Decrease font size"
+    IDS_TB_SPACING_BIGGER "Increase line spacing"
+    IDS_TB_SPACING_SMALLER "Decrease line spacing"
+    IDS_TB_RESET "Reset encoding, font, font size and line spacing to the defaults"
+    IDS_HIGHLIGHTING_LATER "The dialog for defining the highlighting rules will be available in a later version."
 END
 
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled

@@ -1,0 +1,145 @@
+#pragma once
+
+#include <windows.h>
+
+#include <commctrl.h>
+
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "EncodingChoice.h"
+
+namespace avtail {
+
+// Die Symbolleiste unter dem Hauptmenue ([12] GUI (in Phasen).md, Phase 4;
+// docs/Decisions.md #27).
+//
+// Aufbau: ein eigenes Host-Fenster (Hoehe der Leiste, volle Breite) mit
+// - einem nativen Toolbar-Control (ToolbarWindow32, flach) fuer die Buttons -
+//   Open/Close/Filter/Highlighting mit Symbol und Text, die uebrigen nur mit
+//   Symbol (Text als Tooltip, TBSTYLE_EX_MIXEDBUTTONS);
+// - Checkbox, drei Comboboxen und dem Pfadfeld als echte Steuerelemente.
+//   Sie sind Geschwister des Toolbar-Controls (nicht seine Kinder) und
+//   liegen ueber Platzhaltern (Trennelemente passender Breite) in der Leiste
+//   - so kommen alle ihre Benachrichtigungen direkt beim Host an.
+//
+// Die Leiste kennt keine Tabs: sie meldet Bedienungen als Event an das
+// Hauptfenster, und das Hauptfenster gibt ihr per Update() den Stand des
+// aktiven Tabs zurueck. Update() loest selbst keine Events aus.
+class MainToolbar {
+public:
+    struct Event {
+        enum class Kind {
+            Open,
+            Close,
+            Follow,          // `flag`
+            Filter,          // `flag`
+            Highlighting,
+            Encoding,        // `encoding`
+            FontFace,        // `text`
+            FontSize,        // `value`
+            FontBigger,
+            FontSmaller,
+            SpacingBigger,
+            SpacingSmaller,
+            Reset,
+        };
+        Kind kind = Kind::Open;
+        bool flag = false;
+        int value = 0;
+        std::wstring text;
+        EncodingChoice encoding;
+    };
+    using EventCallback = std::function<void(const Event& event)>;
+
+    // Was die Leiste anzeigt - der Stand des aktiven Tabs.
+    struct State {
+        bool hasTab = false;
+        bool following = true;
+        bool filterVisible = false;
+        EncodingChoice encoding;
+        std::wstring effectiveEncoding;  // fuer "Auto (UTF-8)".
+        std::wstring fontFace;           // tatsaechlich verwendete Schrift.
+        int fontSize = 10;
+        bool canFontBigger = false;
+        bool canFontSmaller = false;
+        bool canSpacingBigger = false;
+        bool canSpacingSmaller = false;
+        std::wstring pathText;           // "C:\...\x.log (1.2 MiB)".
+    };
+
+    static constexpr int kMinFontSize = 4;
+    static constexpr int kMaxFontSize = 99;
+
+    MainToolbar() = default;
+    ~MainToolbar();
+
+    MainToolbar(const MainToolbar&) = delete;
+    MainToolbar& operator=(const MainToolbar&) = delete;
+
+    // `uiFont`: Schrift fuer Texte/Steuerelemente (gehoert dem Aufrufer).
+    bool Create(HWND parent, HINSTANCE instance, HFONT uiFont);
+    void SetEventCallback(EventCallback callback) { eventCallback_ = std::move(callback); }
+
+    HWND Handle() const { return host_; }
+    int Height() const { return height_; }
+    // Positioniert die Leiste (volle Breite) und richtet das Pfadfeld auf
+    // die Restbreite aus.
+    void SetBounds(int x, int y, int width);
+
+    void Update(const State& state);
+
+private:
+    static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);
+    static LRESULT CALLBACK ComboEditSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id,
+                                                  DWORD_PTR refData);
+
+    void CreateToolbar();
+    void CreateControls();
+    void FillFontList();
+    void Layout();
+    void PositionOverPlaceholder(HWND control, int buttonIndex, int width);
+
+    void OnCommand(int id, int code, HWND control);
+    void CommitCombo(HWND combo);
+    void CommitEncodingText();
+    void CommitFontText();
+    void CommitSizeText();
+    void AutoCompleteFont();
+    void ShowEncoding();
+    void ShowFont();
+    void ShowSize();
+    void Fire(const Event& event);
+    void MeasureFontItem(MEASUREITEMSTRUCT& item);
+    void DrawFontItem(const DRAWITEMSTRUCT& item);
+    HFONT PreviewFont(const std::wstring& face);
+
+    HINSTANCE instance_ = nullptr;
+    HWND host_ = nullptr;
+    HWND toolbar_ = nullptr;
+    HWND followCheck_ = nullptr;
+    HWND encodingCombo_ = nullptr;
+    HWND fontCombo_ = nullptr;
+    HWND sizeCombo_ = nullptr;
+    HWND pathEdit_ = nullptr;
+    HFONT uiFont_ = nullptr;
+    HIMAGELIST images_ = nullptr;
+    int height_ = 0;
+    int width_ = 0;
+
+    EventCallback eventCallback_;
+    State state_;
+    bool updating_ = false;  // Update() setzt Steuerelemente - keine Events.
+    bool initialized_ = false;  // erstes Update() setzt alles.
+    std::vector<std::wstring> buttonTexts_;  // muessen fuer das Toolbar-Control bestehen bleiben.
+    std::size_t lastFontTextLength_ = 0;
+
+    // Index in der Schriftliste, der die Trennzeile ist (-1: keine).
+    int fontSeparatorIndex_ = -1;
+    std::map<std::wstring, HFONT> previewFonts_;
+};
+
+}  // namespace avtail

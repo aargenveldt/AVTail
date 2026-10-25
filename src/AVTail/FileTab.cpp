@@ -520,6 +520,7 @@ void FileTab::SetEncodingChoice(const EncodingChoice& choice) {
     if (textView_ && !textView_->IsAutoScroll()) {
         positionToRestore_ = textView_->TopFileOffset();
     }
+    relockFollowingAfterReload_ = textView_ && textView_->IsFollowLocked();
     encodingChangePending_ = true;
     Encoding encoding = Encoding::Utf8;
     unsigned int codePage = 0;
@@ -583,6 +584,11 @@ void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
                 if (positionToRestore_) {
                     textView_->ShowFileOffset(*positionToRestore_);
                     positionToRestore_.reset();
+                }
+                if (relockFollowingAfterReload_) {
+                    // War das Folgen per Symbolleiste angehalten, bleibt es das.
+                    textView_->SetAutoScroll(false);
+                    relockFollowingAfterReload_ = false;
                 }
                 if (filterView_) {
                     filterView_->ReloadTexts();

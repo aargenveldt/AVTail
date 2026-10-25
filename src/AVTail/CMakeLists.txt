@@ -14,6 +14,8 @@ add_executable(AVTail WIN32
     AboutDialog.cpp
     ShellActions.h
     ShellActions.cpp
+    MainToolbar.h
+    MainToolbar.cpp
     TextViewBase.h
     TextViewBase.cpp
     TextViewControl.h

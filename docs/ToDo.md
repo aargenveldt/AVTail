@@ -81,10 +81,16 @@ bereits eingetragen).
 
 ### Ausgabeformat/Darstellung
 
-- **Schriftart:** aktuell feste Fallback-Kette Cascadia Mono → Consolas →
-  Courier New (`kFontFallbackChain`, seit Abschnitt 21 in
-  `src/AVTail/TextViewBase.cpp`), Abschnitt 13.
-- **Schriftgröße:** `kDefaultFontPointSize` (10 pt), gleiche Datei.
+- **Standardschrift:** aktuell feste Fallback-Kette Cascadia Mono → Consolas →
+  Courier New (`kFontFallbackChain`/`TextViewBase::DefaultFontFace()` in
+  `src/AVTail/TextViewBase.cpp`), Abschnitt 13. Seit GUI-Phase 4 (Abschnitt
+  27) je Tab über die Symbolleiste änderbar; [12] sieht ausdrücklich eine
+  vom Benutzer in der Konfiguration vorgegebene Standardschrift vor (sie
+  steht dann zuoberst in der Schriftliste und gilt für Reset/neue Tabs).
+- **Standard-Schriftgröße:** `TextViewBase::kDefaultFontPointSize` (10 pt),
+  gleiche Datei – je Tab über die Symbolleiste änderbar (4..99).
+- **Standard-Zeilenabstand:** 0 zusätzliche Pixel (Reset/neue Tabs),
+  Abschnitt 27.
 - **Schriftschnitt/Auszeichnung** (fett, kursiv, unterstrichen,
   durchgestrichen, doppelt durchgestrichen, gesperrt): je Highlighting-Regel
   bereits unterstützt (Abschnitt 18) - nur die Standardschrift der Zeile
@@ -191,6 +197,10 @@ bereits eingetragen).
   (6 px), Mindesthöhe je Bereich `kMinPanePx` (60 px), Abschnitt 23/24.
   Perspektivisch auch: zuletzt benutzte Aufteilung merken.
 
+- **Trefferansicht – Marker-Zeichen/-Farbe:** `kMarkerEvicted`/
+  `kMarkerMissing`/`kMarkerGap` (↑/↓/…, je 20) und `kMarkerColor` (grau),
+  `FilterResultView`, Abschnitt 23 – niedrige Priorität.
+
 ### Oberfläche (GUI Phase 1, Abschnitt 24)
 
 Alle Werte aus [12] GUI (in Phasen).md, Phase 1, dort ausdrücklich als
@@ -229,6 +239,12 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   aktiv (`TabControlSubclassProc()`, `WM_MBUTTONUP`, `MainWindow.cpp`).
   Soll per Konfiguration abgeschaltet werden können (Vorgabe des
   Projektverantwortlichen); Standard: eingeschaltet.
+- **Standard-Kodierung ("Default" in der Kodierungsliste):** [12] Phase 4
+  sieht einen Eintrag "Default" vor = die vom Benutzer konfigurierte
+  Standard-Kodierung; er entfällt, solange diese "Auto" ist – und das ist
+  ohne Konfigurationsschicht immer so (`EncodingChoice`,
+  `src/Common/EncodingChoice.h`, Abschnitt 27). Zusammen mit dem
+  Kodierungs-Punkt unter "Verhalten" umzusetzen.
 - **Sprache der Oberfläche:** soll später auswählbar werden
   ([12]-Rückfrage 4). Heute nur Englisch, alle sichtbaren Texte in der
   `STRINGTABLE`/den Menü- und Dialogvorlagen von `resources/AVTail.rc`
@@ -236,9 +252,6 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   zu den Texten, die Windows selbst in der Systemsprache liefert.
 - Perspektivisch (nicht in [12]): Fenstergröße/-position und zuletzt
   geöffnete Tabs beim nächsten Start wiederherstellen.
-- **Trefferansicht – Marker-Zeichen/-Farbe:** `kMarkerEvicted`/
-  `kMarkerMissing`/`kMarkerGap` (↑/↓/…, je 20) und `kMarkerColor` (grau),
-  `FilterResultView`, Abschnitt 23 – niedrige Priorität.
 
 ### Diagnose
 
