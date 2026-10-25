@@ -1,0 +1,229 @@
+# AVTail
+
+**AVTail** ("Aargenveldt's Visual Tail") ist ein ressourcenschonender Windows-Desktop-Viewer zum Verfolgen ("tailen") und Durchsuchen von Textdateien, insbesondere Log-Dateien – mit Automatik-/Manuell-Modus, Text-Highlighting über Suchtexte und reguläre Ausdrücke sowie einer Zeilen-Filterung mit eigener Trefferansicht.
+
+Technische Eckdaten: C++20 mit rohem Win32-API (kein GUI-Framework), PCRE2 (16 Bit/UTF-16) für reguläre Ausdrücke, CMake + vcpkg, statisch gelinkt – das Ergebnis ist eine einzelne EXE ohne zu installierende Laufzeitumgebung. Zielplattformen: x64 (aktuelle Windows-Baseline) und x86 mit Windows 7 SP1 als Mindest-Zielsystem.
+
+---
+
+## Inhalt
+
+1. [Dokumente und ihre Rollen](#dokumente-und-ihre-rollen)
+2. [Verzeichnisstruktur](#verzeichnisstruktur)
+3. [Entwicklungsumgebung einrichten](#entwicklungsumgebung-einrichten)
+4. [Nach dem Auschecken](#nach-dem-auschecken)
+5. [Build auf der Konsole](#build-auf-der-konsole)
+6. [Build in Visual Studio](#build-in-visual-studio)
+7. [Tests](#tests)
+8. [Anwendung starten](#anwendung-starten)
+9. [Fehlerbehebung](#fehlerbehebung)
+
+---
+
+## Dokumente und ihre Rollen
+
+| Dokument | Rolle | Verbindlichkeit |
+|---|---|---|
+| `README.md` (dieses Dokument) | Einstieg: Überblick über die Dokumente, Einrichten der Entwicklungsumgebung, Build | gepflegt |
+| `requirements/[00] Prämissen.md` | Globale Vorgaben für alle Komponenten: Auslieferung als einzelne EXE, Zielplattformen, Ressourcenverbrauch, Umgang mit überwachten Dateien, Phaseneinteilung v1/v2, Konfigurierbarkeit | **verbindlich**, wird von allen anderen Anforderungsdokumenten vorausgesetzt |
+| `requirements/[01]` … `[11]` | Anforderungsdokumente je Projektbestandteil (siehe Tabelle unten) | **verbindlich** für das *Was* |
+| `docs/Decisions.md` | Architektur- und Technologieentscheidungen mit Begründung (*Warum* und *warum so und nicht anders*), verworfene Alternativen, Stolpersteine, Umsetzungsstand und "Noch offen" je Thema. Nummerierte Abschnitte, wird bei einer Revidierung aktualisiert, nicht nur ergänzt | **verbindlich** für das *Wie/Warum* |
+| `docs/ToDo.md` | Zurückgestellte Arbeiten und die vollständige Liste aller künftigen Konfigurationskandidaten (heute noch feste Konstanten im Code, jeweils mit Fundstelle) | gepflegt |
+| `requirements/_summaries/` | Zusammenfassungen früherer Arbeitssitzungen, jeweils zum Sitzungsende eingefroren | **historisch**, nicht verbindlich (siehe `requirements/_summaries/README.md`) |
+| Quelltext-Kommentare | Das *Was* einer Klasse/Methode und lokale Begründungen; verweisen auf die Abschnitte in `docs/Decisions.md` | gepflegt |
+
+Die Anforderungsdokumente im Einzelnen:
+
+| Datei | Inhalt |
+|---|---|
+| `[00] Prämissen.md` | Globale Rahmenbedingungen (siehe oben) |
+| `[01] AVTail - Beschreibung.md` | Funktionale Gesamtbeschreibung des Projekts (Zielbild) |
+| `[02] Datei-Zugriff und Änderungsüberwachung.md` | Gleitendes Dateifenster, Erkennung von Wachstum/Kürzung/Rotation, Hintergrund-Polling |
+| `[03] Text-Dekodierung.md` | Kodierungserkennung, Zeilenende-Modi, Rohbytes zu Textzeilen |
+| `[04] FileView-Managementebene.md` | Schnittstelle zwischen Dateiüberwachung/Dekodierung und Anzeige, Ereignismodell |
+| `[05] Textanzeige-Steuerelement.md` | Das eigene Anzeige-Control (Rendering, Bedienung, Automatik-/Manuell-Modus) |
+| `[06] Manuelle Navigation und dateigrößenorientierter Rollbalken.md` | Eigener Navigationspuffer, Rollbalken bezogen auf die Dateigröße |
+| `[07] Robustheit bei Extremfällen und Ressourcengrenzen.md` | Extrem lange Zeilen, harte Speichergrenzen, Statuswerte |
+| `[08] Diagnose-Logging.md` | Diagnose-Logdatei |
+| `[09] Testdatengenerator.md` | Kommandozeilenwerkzeug `TestDataGenerator` zum Erzeugen von Testdateien |
+| `[10] AVTail - Text Highlighting.md` | Highlighting-Regelwerk, Prioritäten, Stil-Layering, Darstellungsoptionen |
+| `[11] AVTail - Zeilen Filterung.md` | Filtermodi (Current File / Tail / beides), Ergebnisliste, Steuerung, Trefferansicht |
+
+---
+
+## Verzeichnisstruktur
+
+```
+AVTail/
+├─ CMakeLists.txt          Wurzel-Build (C++20, statische CRT, Ausgabe nach build/<preset>/bin)
+├─ CMakePresets.json       Konfigurations-/Build-Presets (siehe unten)
+├─ vcpkg.json              Abhängigkeiten (pcre2) im vcpkg-Manifest-Modus, inkl. builtin-baseline
+├─ docs/                   Decisions.md, ToDo.md
+├─ requirements/           Anforderungsdokumente, _summaries/ (Sitzungsprotokolle)
+└─ src/
+   ├─ Common/              Gemeinsame, HWND-unabhängige Logik: Dateifenster, Dateiüberwachung,
+   │                       Dekodierung, Management-Ebene, Highlighting, Filter-Engine, Smoke-Tests
+   ├─ AVTail/              Die Windows-Anwendung: main.cpp, Anzeige-Controls,
+   │                       resources/ (Manifest, .rc)
+   ├─ AVTailSmokeTests/    Konsolen-Testläufer für die Smoke-Tests aus src/Common
+   └─ TestDataGenerator/   Eigenständiges Werkzeug zum Erzeugen von Testdateien
+```
+
+Nicht versioniert (siehe `.gitignore`): `build/`, `out/`, `.vs/`, `vcpkg_installed/`, `CMakeUserPresets.json`.
+
+---
+
+## Entwicklungsumgebung einrichten
+
+Benötigt wird **Visual Studio 2022 (ab 17.6) oder Visual Studio 2026** (Community genügt) mit folgendem Umfang. Alles Weitere – CMake, Ninja und vcpkg – bringt Visual Studio selbst mit; ein separater Download ist nicht nötig.
+
+1. **Workload "Desktopentwicklung mit C++"** im Visual Studio Installer auswählen.
+2. In den Einzelkomponenten dieses Workloads sicherstellen, dass ausgewählt sind:
+   - **MSVC-Buildtools für x64/x86** (aktuelle Version) – enthält beide Zielarchitekturen.
+   - **Windows SDK** (Windows 11 SDK, aktuelle Version).
+   - **C++-CMake-Tools für Windows** – liefert CMake (≥ 3.23 erforderlich) und Ninja.
+   - **vcpkg-Paket-Manager** – die mit Visual Studio gebündelte vcpkg-Instanz.
+3. **Git für Windows** – zum Auschecken; außerdem lädt vcpkg beim ersten Konfigurieren seine Paketdefinitionen per Git (Komponente "Git für Windows" im Installer oder separat installiert).
+4. **Internetzugang beim ersten Konfigurieren:** vcpkg lädt die PCRE2-Quellen und baut sie einmalig; danach liegt das Ergebnis im vcpkg-Binärcache (`%LOCALAPPDATA%\vcpkg\archives`) und weitere Konfigurationsläufe – auch in neuen Klonen – dauern nur Sekunden.
+
+Python wird für den Build **nicht** benötigt.
+
+**Woher kennen die Presets vcpkg?** `CMakePresets.json` setzt die CMake-Toolchain auf `$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake`. Die Umgebungsvariable `VCPKG_ROOT` muss daher beim Konfigurieren gesetzt sein:
+
+- **In Visual Studio** ist sie automatisch gesetzt.
+- **Auf der Konsole** setzt sie die "Developer Command Prompt"/"Developer PowerShell" bzw. `VsDevCmd.bat` (zeigt dann auf `<VS-Installationsverzeichnis>\VC\vcpkg`). In einer normalen Eingabeaufforderung ist sie **nicht** gesetzt.
+- Wer eine eigene, separat installierte vcpkg-Instanz verwenden möchte, setzt `VCPKG_ROOT` dauerhaft auf deren Verzeichnis; das funktioniert ebenso (siehe `docs/Decisions.md` §4 zu den Gründen für die gebündelte Instanz).
+
+---
+
+## Nach dem Auschecken
+
+```bash
+git clone https://github.com/aargenveldt/AVTail.git
+```
+
+Danach ist **kein weiterer manueller Schritt** nötig:
+
+- Es gibt keine eingecheckten Build-Verzeichnisse, Projektmappen (`.sln`/`.vcxproj`) oder Abhängigkeiten – alles entsteht beim ersten Konfigurieren unter `build/<preset>/`.
+- vcpkg installiert PCRE2 im Manifest-Modus automatisch während `cmake --preset …` bzw. beim Öffnen in Visual Studio (nach `build/<preset>/vcpkg_installed`).
+- Die `builtin-baseline` in `vcpkg.json` legt die PCRE2-Version reproduzierbar fest. Sie stammt aus der mit Visual Studio gebündelten vcpkg-Instanz (Feld `embeddedsha` in `VC\vcpkg\vcpkg-bundle.json`, da diese Instanz kein Git-Repository ist – siehe `docs/Decisions.md` §4). Nur wenn die Baseline bewusst aktualisiert werden soll, ist sie dort neu auszulesen.
+
+Optional: Persönliche Zusatz-Presets (z.B. abweichende Build-Verzeichnisse) gehören in eine eigene `CMakeUserPresets.json` – diese Datei ist von Git ausgenommen.
+
+---
+
+## Build auf der Konsole
+
+### Presets
+
+| Configure-/Build-Preset | Architektur | Konfiguration | Windows-Mindestversion | Build-Verzeichnis |
+|---|---|---|---|---|
+| `default` | x64 | Debug | aktuelle Baseline (`0x0A00`) | `build/default` |
+| `release` | x64 | Release | aktuelle Baseline | `build/release` |
+| `x86-win7` | x86 | Debug | Windows 7 (`0x0601`) | `build/x86-win7` |
+| `x86-win7-release` | x86 | Release | Windows 7 | `build/x86-win7-release` |
+
+Alle Presets verwenden den Generator **Ninja** und statisch gelinkte Bibliotheken (vcpkg-Triplets `x64-windows-static` bzw. `x86-windows-static`). Alle Programme landen in `build/<preset>/bin/`: `AVTail.exe`, `AVTailSmokeTests.exe`, `TestDataGenerator.exe`.
+
+### Ablauf
+
+Die Presets verwenden `"strategy": "external"` für die Architektur – **die Compiler-Umgebung der passenden Zielarchitektur muss deshalb vorher geladen sein**. Am einfachsten über `VsDevCmd.bat` (oder für x64 direkt die "x64 Native Tools Command Prompt"):
+
+```bat
+rem x64-Build (Debug); für Visual Studio 2022 "18" durch "2022" ersetzen
+call "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+cd /d D:\dev\AVTail
+cmake --preset default
+cmake --build --preset default
+ctest --test-dir build\default --output-on-failure
+```
+
+Für das **Windows-7-Ziel (x86)** in einer **neuen** Konsole die x86-Umgebung laden (eine Konsole kann nicht zwischen x64- und x86-Umgebung wechseln):
+
+```bat
+call "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\VsDevCmd.bat" -arch=x86 -host_arch=x64
+cd /d D:\dev\AVTail
+cmake --preset x86-win7
+cmake --build --preset x86-win7
+ctest --test-dir build\x86-win7 --output-on-failure
+```
+
+Release-Builds analog mit `release` bzw. `x86-win7-release`.
+
+- `cmake --preset …` (Konfigurieren) ist nur beim ersten Mal und nach Änderungen an `CMakePresets.json` nötig; Änderungen an `CMakeLists.txt` oder an Quelldateien erkennt `cmake --build` selbst.
+- Einzelnes Ziel bauen: `cmake --build --preset default --target AVTail` (bzw. `AVTailSmokeTests`, `TestDataGenerator`).
+- Kompletter Neuaufbau: `build/<preset>` löschen und neu konfigurieren.
+
+Dieser Ablauf ist für alle Presets an einem frischen Klon verifiziert (Visual Studio 2026, CMake 4.3, MSVC 19.51).
+
+---
+
+## Build in Visual Studio
+
+AVTail ist ein reines CMake-Projekt – es gibt keine `.sln`. Visual Studio öffnet es über seine native CMake-Unterstützung (`docs/Decisions.md` §3):
+
+1. **Datei → Öffnen → Ordner…** und das Projektverzeichnis (`AVTail`, mit `CMakeLists.txt`) wählen.
+2. Visual Studio erkennt `CMakePresets.json` und konfiguriert automatisch; vcpkg installiert dabei PCRE2 (Fortschritt im Ausgabefenster unter "CMake"). Beim allerersten Mal dauert das einige Minuten.
+3. In der Symbolleiste das **Konfigurationspreset** auswählen: "x64 (Debug)", "x64 (Release)", "x86 (Windows 7 target, Debug)" oder "x86 (Windows 7 target, Release)". Die passende Compiler-Umgebung lädt Visual Studio dabei selbst.
+4. **Erstellen → Alle erstellen** (Strg+Umschalt+B).
+5. Als **Startelement** in der Symbolleiste `AVTail.exe` wählen. Die Projektstruktur erscheint im Projektmappen-Explorer über die Ansicht "CMake-Ziele" wie eine Projektmappe mit mehreren Projekten (AVTail, AVTailCommon, AVTailSmokeTests, TestDataGenerator).
+6. **Startargument festlegen:** AVTail erwartet den Pfad der zu öffnenden Datei als Kommandozeilenargument (ohne Argument erscheint nur ein Hinweis). Dazu im Menü **Debuggen → Debug- und Starteinstellungen für AVTail** wählen; Visual Studio legt `.vs/launch.vs.json` an (lokal, nicht versioniert). Dort beim Eintrag für `AVTail.exe` ergänzen:
+
+   ```json
+   "args": [ "D:\\Pfad\\zur\\datei.log" ]
+   ```
+
+7. Starten mit F5 (Debugger) bzw. Strg+F5. Diagnose-Ausgaben (`OutputDebugStringW`, z.B. Ergebnisse der beim Start ausgeführten Smoke-Tests und der Filter-Engine) erscheinen im Ausgabefenster unter "Debuggen".
+
+Die Smoke-Tests lassen sich in Visual Studio über den **Test-Explorer** (CTest-Integration) oder durch Starten von `AVTailSmokeTests.exe` als Startelement ausführen.
+
+---
+
+## Tests
+
+`AVTailSmokeTests.exe` führt alle Smoke-Tests der gemeinsamen Logikschicht aus (Dateifenster inkl. Offsets > 4 GiB, Dateiüberwachung, Dekodierung, Management-Ebene, Truncate-/Rewrite-Rennen, manuelle Navigation, Highlighting, Filter-Ergebnisliste, Filter-Engine, Filter-Zeilenleser, Logging) und meldet je Prüfung `PASS`/`FAIL`, am Ende `ALL SMOKE TESTS PASSED` bzw. `SMOKE TESTS FAILED` mit entsprechendem Exit-Code:
+
+```bat
+build\default\bin\AVTailSmokeTests.exe
+```
+
+`ctest --test-dir build\<preset>` ruft denselben Testläufer auf (ein CTest-Eintrag), zeigt aber nur das Gesamtergebnis; für die Einzelmeldungen `--output-on-failure` oder den Testläufer direkt verwenden. Die Anzeige-Controls selbst (`src/AVTail`) haben keine automatisierten Tests – sie werden in der laufenden Anwendung geprüft (siehe Verifikationsabschnitte in `docs/Decisions.md`).
+
+---
+
+## Anwendung starten
+
+```bat
+build\default\bin\AVTail.exe "D:\Pfad\zur\datei.log"
+```
+
+Bedienung in der aktuellen Ausbaustufe (noch ohne Menüs/Konfigurationsschicht):
+
+| Eingabe | Wirkung |
+|---|---|
+| Pfeiltasten, Bild↑/↓, Mausrad, Rollbalken | Scrollen; nach oben verlässt den Automatik-Modus (Folgen), Erreichen des Endes nimmt ihn wieder auf |
+| Strg+Pos1 / Strg+Ende | Dateianfang / Dateiende (Folgen) |
+| Pos1 / Ende, ←/→ | Horizontal scrollen |
+| F5 / Shift+F5 / Strg+F5 | Zeilen-Filterung starten: Current File + Tail / nur Current File / nur Tail (fest eingebaute Beispiel-Filterliste) |
+| F6 / Shift+F6 | Current-File-Durchlauf pausieren bzw. fortsetzen / stoppen |
+| F7 | Tail-Filterung pausieren bzw. fortsetzen |
+| F8 | Ergebnisliste ablöschen |
+| F9 | Filterstatus und erste/letzte Treffer ins Debug-Ausgabefenster |
+
+Highlighting-Regeln und Filterausdrücke sind derzeit fest im Code hinterlegt (`BuildExampleHighlightRules()`/`BuildExampleFilters()` in `src/AVTail/main.cpp`); eine Konfigurationsschicht ist geplant (`docs/ToDo.md`).
+
+Testdateien lassen sich mit `TestDataGenerator.exe` erzeugen (Bedienung siehe `requirements/[09] Testdatengenerator.md` bzw. `TestDataGenerator.exe --help`).
+
+---
+
+## Fehlerbehebung
+
+| Symptom | Ursache / Abhilfe |
+|---|---|
+| `cmake --preset` meldet `Could not find toolchain file: "/scripts/buildsystems/vcpkg.cmake"` | `VCPKG_ROOT` ist nicht gesetzt – Konsole über `VsDevCmd.bat`/Developer Command Prompt öffnen (siehe oben) oder `VCPKG_ROOT` dauerhaft setzen. |
+| `cmake` oder `ninja` wird nicht gefunden | Developer-Umgebung nicht geladen, oder die Komponente "C++-CMake-Tools für Windows" fehlt. |
+| `VsDevCmd.bat` meldet `Der Befehl "vswhere.exe" ist entweder falsch geschrieben …` | Harmlos, wenn danach die Umgebung steht (`cmake --version` funktioniert, `VCPKG_ROOT` ist gesetzt) – tritt auf, wenn der Visual-Studio-Installer-Ordner nicht im `PATH` liegt. |
+| Compiler/Linker für die falsche Architektur, Linkfehler mit `x86`/`x64`-Mischung | Konsole mit falscher `-arch` geöffnet – für `x86-win7*` eine Konsole mit `-arch=x86`, für `default`/`release` mit `-arch=x64` verwenden. |
+| vcpkg bricht mit fehlendem/ungültigem Baseline-Commit ab | Keine Internet-/Git-Verbindung beim ersten Konfigurieren, oder die `builtin-baseline` passt nicht zur vcpkg-Instanz – siehe `docs/Decisions.md` §4. |
+| `LNK1168: "bin\AVTail.exe" kann nicht zum Schreiben geöffnet werden` | AVTail läuft noch (z.B. eine Testinstanz) – beenden und erneut bauen. |
+| Sonderzeichen erscheinen in der Anzeige als `â` o.ä. | Nicht-ASCII-Zeichen direkt im Quelltext: MSVC liest Quelldateien ohne BOM als Windows-1252. Im Code Unicode-Zeichen als Zahlenwert schreiben (z.B. `static_cast<wchar_t>(0x2191)`), siehe `docs/Decisions.md` §23. |
