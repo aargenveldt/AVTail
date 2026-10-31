@@ -368,3 +368,33 @@ Alle Funktionen der Symbolleiste (außer Open) wirken ausschließlich auf den ak
 
   Die Standardeinstellung ist "oben". Das ist auch die Einstellung, falls beim Programmstart keine Konfigurationsvorgaben gefunden werden.
 
+  Die Position der Tab-Leiste kann über das Hauptmenü gewählt werden. Neuer Menüpunkt "View", Untermnüpunkt "Tab Position" - dort die vier möglichen Positionierungen: Top, Bottom, Left, Right. Die aktuelle Einstellung wird gekennzeichnet.
+
+
+
+## Phase 6 - Textanzeige mit Zeilenumbruch am Fensterrand
+
+Aktuell erfolgt die Textanzeige ohne Zeilenumbruch. Optional soll der Benutzer eine Anzeige mit Zeilenumbruch am rechten Fensterrand aktivieren können, so dass überlange Textzeilen in mehreren Zeilen dargestellt werden. Der horizontale Rollbalken kann dann entfallen. Zwischen den Darstellungen ohne und mit Zeilenumbruch soll jederzeit umgeschaltet werden können. Die Anzeige ohne Zeilenumbruch ist die Standardeinstellung. Die Standardeinstellung ist eine Konfigurationsoption für den Benutzer.
+
+Die Umschaltung erfolgt getrennt für Haupt- und Trefferansicht. Die Trefferansicht erhält in einer späteren Phase eine eigene Kopfzeile, in der ein Toggle-Button platziert werden wird. Für die Hauptanzeige einen Toggle-Button in der Symbolleiste neben "Follow Tail". Im Hauptmenü (unter "View") für Haupt- und Trefferansicht eine Umschaltoption bereitstellen.
+
+Am linken Fensterrand wird permanent eine vertikale Leiste angezeigt, in der eine Markierung beim Start einer neuen Zeile erfolgt. Der Inhalt der Leiste muss beim Rollen der Anzeige also entsprechend aktualisiert werden. Die Hintergrundfarbe der Leiste ist standardmäßig Dunkelgrau. Rechts weist sie eine schwarze Linie als Abgrenzung zur Textanzeige auf. Das Symbol für die Anzeige einer Zeile ist ein kleiner Kreis mit schwarzem Rand und hellgrauer Füllung (die Farbe der Füllung wird später zur Signalisierung weiterer Zustände dienen). Der Kreis wird horizontal in der Leiste zentriert. Vertikal ist er auf die Textzeile (bei Darstellung ohne Umbruch) oder die erste Zeile in der Darstellung (bei Darstellung mit Umbruch) zentriert. Der Durchmesser des Kreises beträgt standardmäßig 6 Pixel. Die Breite der Leiste 12 Pixel (ohne den rechten Rahmen bzw. die rechte Linie).
+
+Die Farben sind später eine Konfigurationsoption. Dito die Breite der Spalte und die Größe des Anzeigesymbols.
+
+Die Textdarstellung erfolgt mit einem linksseitigem Padding, so dass ein Abstand zur vertikalen Leiste entsteht. Der Standardwert ist 3 Pixel. Der Wert kann 0 sein - aber nie negativ. Auch dieser Wert ist eine Konfigurationsoption.
+
+Beim Umbrechen einer Zeile am rechten Fensterrand sollen die Folgezeilen leicht eingerückt dargestellt werden. Standardmäßig um die Breite die 2x dem Großbuchstaben W der ausgewählten Schriftart und Schriftgröße entspricht. Auch die Einrückung ist eine Konfigurationsoption. Die Einrückung kann auch 0 sein - aber nie negativ. 
+
+Beispiel für Darstellung:
+
+```
+ o |kurze Zeile
+ o |kurze Zeile
+ o |überlange Zeile....
+   |  ...Fortsetzung der überlangen Zeile...
+   |  ...Ende der überlangen Zeile
+ o |kurze Zeile
+```
+
+Die Angabe von "..." in obigem Beispiel deutet die Fortsetzung an - sie sollen der Textanzeige nicht hinzugefügt werden.
