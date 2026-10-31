@@ -206,6 +206,12 @@ protected:
     void ScrollHorizontalTo(int newLeftPx);
     int MaxHorizontalScroll() const;
 
+    // Linker Rand des Textes: Leiste mit den Zeilenanfangs-Markierungen,
+    // Trennlinie und Abstand ([12] GUI, Phase 6) - und die Breite, die
+    // rechts davon fuer Text bleibt.
+    static int TextLeftPx();
+    int TextAreaWidthPx() const;
+
     // Rows that fit on screen starting at topLineIndex_ (variable row
     // heights, at least 1), resp. the highest topLineIndex_ that still fills
     // the screen down to the last line of ActiveLines().
@@ -301,6 +307,7 @@ private:
     void ResizeBackBuffer(int width, int height);
     void ReleaseBackBuffer();
     void PaintToBackBuffer(HDC dc, int width, int height);
+    void PaintGutter(HDC dc, int height, const std::vector<int>& markerCentersY) const;
 
     HFONT font_ = nullptr;
     std::wstring fontFace_;  // leer = DefaultFontFace().

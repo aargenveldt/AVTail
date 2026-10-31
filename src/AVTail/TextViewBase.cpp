@@ -11,6 +11,19 @@ constexpr wchar_t kWindowClassName[] = L"AVTailTextView";
 constexpr COLORREF kTextColor = RGB(0, 0, 0);
 constexpr COLORREF kBackgroundColor = RGB(255, 255, 255);
 
+// Linke Leiste mit den Zeilenanfangs-Markierungen ([12] GUI, Phase 6;
+// docs/Decisions.md #29). Werte aus [12], spaeter konfigurierbar
+// (docs/ToDo.md). "Dunkelgrau" bewusst nicht zu dunkel, damit der schwarze
+// Rand der Markierung sichtbar bleibt (Rueckfrage 6).
+constexpr int kGutterWidthPx = 12;      // ohne die Trennlinie rechts.
+constexpr int kGutterLinePx = 1;
+constexpr int kTextPaddingPx = 3;       // Abstand Leiste -> Text, >= 0.
+constexpr int kMarkerDiameterPx = 6;
+constexpr COLORREF kGutterColor = RGB(96, 96, 96);
+constexpr COLORREF kGutterLineColor = RGB(0, 0, 0);
+constexpr COLORREF kMarkerBorderColor = RGB(0, 0, 0);
+constexpr COLORREF kMarkerFillColor = RGB(211, 211, 211);
+
 // Font fallback chain from the feature spec: Cascadia Mono if installed,
 // else Consolas, else Courier New. Checked in this order because later
 // entries are progressively older/more universally present on Windows.
@@ -500,8 +513,16 @@ int TextViewBase::MaxTopIndex() const {
     return FindTopIndexForBottom(clientHeightPx_);
 }
 
+int TextViewBase::TextLeftPx() {
+    return kGutterWidthPx + kGutterLinePx + std::max(0, kTextPaddingPx);
+}
+
+int TextViewBase::TextAreaWidthPx() const {
+    return std::max(0, clientWidthPx_ - TextLeftPx());
+}
+
 int TextViewBase::MaxHorizontalScroll() const {
-    return std::max(0, maxLineWidthPx_ - clientWidthPx_);
+    return std::max(0, maxLineWidthPx_ - TextAreaWidthPx());
 }
 
 std::int64_t TextViewBase::OffsetAtClampedIndex(const std::vector<DisplayLine>& lines, int index) {
@@ -540,7 +561,7 @@ void TextViewBase::UpdateHorizontalScrollBar() {
     si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
     si.nMin = 0;
     si.nMax = maxLineWidthPx_ > 0 ? maxLineWidthPx_ - 1 : 0;
-    si.nPage = static_cast<UINT>(clientWidthPx_);
+    si.nPage = static_cast<UINT>(TextAreaWidthPx());
     si.nPos = horizontalScrollPx_;
     SetScrollInfo(hwnd_, SB_HORZ, &si, TRUE);
 }
@@ -761,13 +782,25 @@ void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
     // "Rest unterhalb der letzten Zeile"-Fall ab (kein eigener Block mehr
     // noetig): sobald keine Zeile mehr da ist, liefert jede weitere
     // Iteration einfach eine leere, lineHeightPx_ hohe Zeile.
+    //
+    // Text nur rechts der linken Leiste (Phase 6): der Clip-Bereich haelt
+    // auch waagerecht gerollten Text und Hervorhebungs-Laeufe von der Leiste
+    // fern; die Leiste wird danach ohne Clip darueber gezeichnet.
+    const int textLeft = TextLeftPx();
+    IntersectClipRect(dc, textLeft, 0, width, height);
+    std::vector<int> markerCentersY;
     const std::vector<DisplayLine>& active = ActiveLines();
     int y = 0;
     int lineIndex = topLineIndex_;
     while (y < height) {
         const bool hasLine = lineIndex >= 0 && lineIndex < static_cast<int>(active.size());
         const int rowHeight = hasLine ? LineHeightPx(active[lineIndex], dc) : lineHeightPx_;
-        const RECT rowRect{0, y, width, y + rowHeight};
+        const RECT rowRect{textLeft, y, width, y + rowHeight};
+        if (hasLine) {
+            // Markierung mittig auf der Textzeile (ohne den zusaetzlichen
+            // Zeilenabstand darunter).
+            markerCentersY.push_back(y + (rowHeight - extraLineSpacingPx_) / 2);
+        }
         if (hasLine) {
             const DisplayLine& line = active[lineIndex];
             if (SegmentsOf(line).empty()) {
@@ -785,7 +818,7 @@ void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
                 // line is scrolled into view.
                 SetBkColor(dc, kBackgroundColor);
                 SetTextColor(dc, kTextColor);
-                ExtTextOutW(dc, -horizontalScrollPx_, y, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str(),
+                ExtTextOutW(dc, textLeft - horizontalScrollPx_, y, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str(),
                             static_cast<UINT>(line.text.size()), nullptr);
             } else {
                 DrawStyledLine(dc, y, line, width);
@@ -803,7 +836,40 @@ void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
         ++lineIndex;
     }
 
+    SelectClipRgn(dc, nullptr);
+    PaintGutter(dc, height, markerCentersY);
     SelectObject(dc, oldFont);
+}
+
+// Linke Leiste ([12] GUI, Phase 6): Hintergrund, Trennlinie, Abstand zum
+// Text und je Zeilenanfang ein Kreis - waagerecht in der Leiste, senkrecht
+// auf der (ersten) Textzeile zentriert.
+void TextViewBase::PaintGutter(HDC dc, int height, const std::vector<int>& markerCentersY) const {
+    auto fill = [dc](int left, int right, int bottom, COLORREF color) {
+        if (right <= left) {
+            return;
+        }
+        SetBkColor(dc, color);
+        const RECT rect{left, 0, right, bottom};
+        ExtTextOutW(dc, 0, 0, ETO_OPAQUE, &rect, nullptr, 0, nullptr);
+    };
+    fill(0, kGutterWidthPx, height, kGutterColor);
+    fill(kGutterWidthPx, kGutterWidthPx + kGutterLinePx, height, kGutterLineColor);
+    fill(kGutterWidthPx + kGutterLinePx, TextLeftPx(), height, kBackgroundColor);
+
+    HPEN pen = CreatePen(PS_SOLID, 1, kMarkerBorderColor);
+    HBRUSH brush = CreateSolidBrush(kMarkerFillColor);
+    HGDIOBJ oldPen = SelectObject(dc, pen);
+    HGDIOBJ oldBrush = SelectObject(dc, brush);
+    const int left = (kGutterWidthPx - kMarkerDiameterPx) / 2;
+    for (int centerY : markerCentersY) {
+        const int top = centerY - kMarkerDiameterPx / 2;
+        Ellipse(dc, left, top, left + kMarkerDiameterPx, top + kMarkerDiameterPx);
+    }
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldPen);
+    DeleteObject(brush);
+    DeleteObject(pen);
 }
 
 bool TextViewBase::FontKey::operator<(const FontKey& other) const {
@@ -897,8 +963,8 @@ HFONT TextViewBase::ResolveFont(const HighlightStyle& style) const {
 void TextViewBase::DrawStyledLine(HDC dc, int y, const DisplayLine& line, int width) {
     const int rowHeight = LineHeightPx(line, dc);
     const int baselineOffsetPx = LineBaselineOffsetPx(line, dc);
-    const RECT rowRect{0, y, width, y + rowHeight};
-    int xPx = -horizontalScrollPx_;
+    const RECT rowRect{TextLeftPx(), y, width, y + rowHeight};
+    int xPx = TextLeftPx() - horizontalScrollPx_;
 
     auto drawRun = [&](std::size_t start, std::size_t length, const HighlightStyle& style) {
         if (length == 0) {
