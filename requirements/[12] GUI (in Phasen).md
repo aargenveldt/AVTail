@@ -341,3 +341,30 @@ Folgende Funktionen (von links nach rechts):
 Alle Funktionen der Symbolleiste (außer Open) wirken ausschließlich auf den aktiven Tab.
 
 Änderungen des Encodings, der Schriftart und Schriftgröße wirken sowohl auf die Hauptanzeige als auch die Filteranzeige.
+
+## Phase 5 - Rearrange für Tabs und Tab-Positionen
+
+* Tabs sollen per Drag & Drop neu angeordnet werden können
+
+  Ziehen mit gedrückter linker Maustaste. Eine Einfügemarke zeigt den aktuellen Einfügeort. Am Rand der Tab-Leiste wird automatisch gerollt. Der gezogene Tab wird der aktive Tab. Die Taste ESC bricht die Operation ab.
+
+  Die Tab-Reihenfolge wird nicht gespeichert.
+
+* Die Position der Tab-Leiste soll frei wählbar sein:
+
+  * oben (das ist die aktuelle Implementierung)
+
+  * unten
+
+    Anzeige erfolgt gespiegelt zur Anordnung oben. Die Akzentleiste zur Kennzeichnung des aktiven Tabs also an der Unterkante.
+
+  * links
+
+  * rechts
+
+  Anordnung links/recht: Die Tabs erscheinen horizontal in einer vertikalen Listenanordnung (also für den Benutzer lesbar) - nicht um 90° gedreht. Die Breite der Anzeige richtet sich nach dem breitesten Tab. Begrenzung des Texts/Titels wie ursprgl. beschrieben + Platz für die Symbole/Ikonen. Das Control für das Rollen, wenn die Tab-Leiste überfüllt ist, wird adaptiert und zeigt dann nach oben bzw. unten weisende Dreiecke (statt links-/rechtsweisende). Das Control wird im Bedarfsfall unten angezeigt.
+
+  Die Position der Tab-Leiste ist eine Konfigurationsoption für den Benutzer.
+
+  Die Standardeinstellung ist "oben". Das ist auch die Einstellung, falls beim Programmstart keine Konfigurationsvorgaben gefunden werden.
+
