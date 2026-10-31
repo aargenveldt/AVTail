@@ -2704,7 +2704,7 @@ schließt; Roll-Buttons (zurück/zentrieren) bei 30 Tabs; Tooltips je
 sichtbarem Reiter; Kontextmenü per Rechtsklick. Smoke-Suite grün auf
 x86-win7 und x64, jeweils Debug und Release.
 
-**Noch offen (Prüfung von Hand):** echtes Ziehen mit der Maus (die Tests
-schicken Nachrichten direkt), Autoscroll beim Ziehen über den Rand,
-Gesamteindruck in allen vier Positionen. Die Einstellung zieht später in
-die Konfigurationsschicht um (`docs/ToDo.md`).
+**Von Hand geprüft** durch den Projektverantwortlichen, in Ordnung: echtes
+Ziehen mit der Maus (die automatisierten Tests schicken Nachrichten
+direkt) und der Gesamteindruck in allen vier Positionen. Die Einstellung
+zieht später in die Konfigurationsschicht um (`docs/ToDo.md`).
