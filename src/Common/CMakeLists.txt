@@ -40,6 +40,8 @@ add_library(AVTailCommon STATIC
     TabStripModel.cpp
     TextWrap.h
     TextWrap.cpp
+    LineSelection.h
+    LineSelection.cpp
     GuiSmokeTests.cpp
 )
 
