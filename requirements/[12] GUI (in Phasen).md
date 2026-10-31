@@ -398,3 +398,210 @@ Beispiel für Darstellung:
 ```
 
 Die Angabe von "..." in obigem Beispiel deutet die Fortsetzung an - sie sollen der Textanzeige nicht hinzugefügt werden.
+
+## Phase 7 - Zeile(n) markieren
+
+Definition: Aktuelle Zeile
+
+Die aktuelle Zeile ist die aktuell in der Ansicht ausgewählte Zeile (siehe unten). Hat der Benutzer keine Zeile ausgewählt, dann ist die aktuelle Zeile die jeweils letzte Zeile der Hauptansicht.
+
+
+
+Im Hauptmenü einen neuen Menüpunkt "Edit" vorsehen (rechts neben dem File Menüpunkt).
+
+
+
+Unabhängig von der Zeilenmarkierung:
+
+* einen "Goto Line" Dialog bereitstellen
+
+  Der Dialog bietet eine Eingabezeile, in der positive oder negative Ganzzahlwerte eingegeben werden können. Die Anzeige springt dann von der aktuellen Zeile relativ zur angegebenen Zeile: Bei positiven Werten Richtung Dateiende - bei negativen Werten Richtung Dateianfang. Natürlich maximal bis zur letzten bzw. ersten Zeile. Bei Eingabe von 0 wird zur aktuellen Zeile gesprungen (die kann außerhalb des aktuell sichtbaren Bereichs liegen).
+
+  Liegt das Ziel außerhalb des aktuell sichtbaren Bereichs, dann die Anzeige so positionieren, dass die Zielzeile möglichst vertikal mittig erscheint - bei Zeilenumbruch soll die erste ausgegebene Zeile möglichst mittig angezeigt werden.
+
+  Das Springen in der Hauptansicht ist nicht trivial, wenn die angegebene Differenz den aktuellen Puffer überschreitet. Dann muss entsprechend sukzessiv nachgeladen werden - so als ob der Benutzer beim manuellen Rollen an die Puffergrenze gelangt wäre. Während dieser Zeit die Aktualisierung der Darstellung aussetzen. Erste wenn das Sprungziel erreicht ist die Anzeige einmalig aktualisieren.
+
+  Der "Goto Line" Dialog erhält außerdem eine Checkbox "Select range". Wenn aktiviert, dann wird der Bereich von der aktuellen Zeile bis zum Sprungziel (jeweils inkl. der jeweiligen Zeile) markiert (siehe auch unten für Details zur Markierung).
+
+  Für den "Goto Line" Dialog eine Menüpunkt im "Edit" Menü erzeugen.
+
+  Der "Goto Line" Dialog bezieht sich auf die Ansicht, in der als letztes eine Markierung stattgefunden hat (also in der Haupt- oder Suchansicht). Er wird dann jeweils zentriert in der jeweiligen Ansicht angezeigt.
+
+  Der "Goto Line" Dialog bekommt außerdem "OK" und "Cancel" Button. Der Cancel Button bricht ab, ohne dass die Position verändert wird. Dito bei Schließen des Dialogs über das Schließen Symbol in der Titelleiste des Dialogs - oder Betätigung von ESC. Nur bei OK erfolgt die Positionierung. OK wird auch angenommen, wenn der Benutzer die ENTER Taste betätigt.
+
+
+
+Sowohl in der Hauptansicht als auch in der Suchanzeige kann der Benutzer eine oder mehrere Zeilen markieren. Die Markierung ist wie folgt möglich:
+
+* Markierung einer Zeile per Linksklick an beliebigem Ort in der Darstellung der Zeile
+
+  (dies ist insbesondere relevant bei umbrochen dargestellten Zeilen)
+
+* Markierung erweitern nach oben/unten durch ziehen mit der Maus bei gedrückt gehaltener linker Maustaste
+
+  Automatisches Rollen bei Erreichen des oberen/unteren Fensterrandes. Dabei beachten, dass die oberste/unterste Zeile markiert werden kann, ohne dass unabsichtlich ein Rollen ausgelöst wird.
+
+  Rollgeschwindigkeit steigern, wenn die Maus über den Rand hinaus gezogen wird.
+
+  * alternativ: Der Benutzer markiert eine Zeile, positioniert dann manuell und klickt eine weitere Zeile mit gehaltener Shift-Taste und Linksklick an.
+
+    Der gesamte Bereich zwischen erste und zweiter angeklickter Zeile (inkl. der Zeilen) gilt als ausgewählt.
+
+  * alternativ: Der Benutzer markiert eine Zeile und wählt weitere Zeilen per Tastatur aus.
+
+    Mit gehaltener Shift-Taste und Cursor hoch/runter, um die Markierung zeilenweise zu erweitern (oder mindern) - Seite hoch/runter für seitenweise Erweiterung.
+
+  * alternativ: Der Benutzer kann einen "Goto Line" Dialog aufrufen
+
+* Markierung um unzusammenhängende Bereiche erweitern, indem weitere Zeilen bei gehaltener Ctrl-Taste ausgewählt werden.
+
+  Einzelzeilen durch Linksklick hinzufügen.
+  Ausgehend von der letzten ausgewählten Zeile stehen die oben beschriebenen Möglichkeiten zur Erweiterung zur Verfügung - solange die Ctrl-Taste gedrückt bleibt. Für den "Goto Line" Dialog gilt: Bei Beenidung mit OK (oder Enter) muss die CTRL Taste gedrückt werden, damit die Auswahl erweitert wird.
+
+  Bei Überscheidungen zweier unzusammenhängend ausgewählter Bereiche werden diese verschmolzen.
+
+Es gilt:
+
+* Der Benutzer kann die Ansicht manuell über die Rollbalken verschieben. Dabei bleibt die bisherige Markierung erhalten. Erst wenn er eine Zeile ohne Shift/Ctrl anklickt wird diese als einzige Zeile markiert (vorherige Markierungen werden dann verworfen).
+
+* Es können beliebig viele Zeilen/Bereiche markiert werden. Hierfür eine Liste zur Verwaltung vorsehen, die bei Bedarf wachsen kann.
+
+  Es ist nicht damit zu rechnen, dass der Benutzer nennenswert Einzelzeilen auswählen wird...
+
+* markierte Bereiche, die aneinander grenzen oder sich überschneiden immer verschmelzen
+
+
+
+Der Inhalt aller markierten Zeilen kann in die Zwischenablage kopiert werden. Dafür im "Edit" Menü einen Menüpunkt "Copy" vorsehen - mit den üblichen Hotkeys (CTRL+C, CTRL+INSERT). Der Text wird gemäß der aktuellen Kodierung in die Zwischenablage gestellt. Der Text wird immer in der korrekten Reihenfolge (von der ersten zur letzten Zeile) in die Zwischenablage gestellt - egal  in welcher Richtung zuvor die Markierung erfolgt ist - oder in welcher Reihenfolge unzusammenhängende Bereiche markiert wurden.
+Eine umbrochene Darstellung hat keine Auswirkung auf das Kopieren des Texts in die Zwischenablage (dort immer ohne zusätzliche Zeilenumbrüche - der Text so, wie er in der Quelle erscheint).
+
+Optional auch das Highlighting mit Kopieren (eigener Menüpunkt "Copy with Highlighting" und Hotkey STRG+Shift+C).
+
+Details zum Kopieren mit Highlighting:
+
+* Die Zwischenablage nimmt denselben Inhalt in mehreren Formaten gleichzeitig auf. Das Zielprogramm wählt beim Einfügen das reichste Format, das es versteht.
+
+  * "Copy" (CTRL+C, CTRL+INSERT) stellt nur reinen Text bereit (Format CF_UNICODETEXT).
+  * "Copy with Highlighting" (CTRL+Shift+C) stellt denselben reinen Text bereit und zusätzlich eine HTML-Fassung (Format "HTML Format"). Diese verstehen u.a. Word, Outlook, Teams, OneNote und Browser-basierte Anwendungen (z.B. Confluence, Jira). Programme ohne HTML-Unterstützung (Texteditoren, Konsole) erhalten weiterhin den reinen Text.
+  * RTF ("Rich Text Format") wird vorerst nicht bereitgestellt - erst, falls sich ein relevantes Zielprogramm findet, das kein HTML versteht.
+
+* Für den Inhalt gelten dieselben Regeln wie für den reinen Text: alle markierten Zeilen in der Reihenfolge der Quelle, umbrochene Zeilen ohne zusätzliche Zeilenumbrüche, Text gemäß der aktuellen Kodierung.
+
+* Das Highlighting wird so übernommen, wie es in der Ansicht erscheint (Ergebnis der Prioritäts- und Layering-Regeln aus [10]):
+
+  * Vordergrund- und Hintergrundfarbe
+  * Schriftart und Schriftgröße
+  * fett, kursiv, unterstrichen, durchgestrichen
+  * doppelt durchgestrichen (HTML: doppelte Durchstreichung)
+  * gesperrt (HTML: Zeichenabstand)
+  * Regeln für die ganze Zeile: ihre Formatierung gilt für die gesamte Zeile (Hintergrund über die volle Zeile, nicht nur hinter dem Text).
+
+* Grundschrift ist die im Tab eingestellte Schriftart und Schriftgröße der jeweiligen Ansicht (Monospace), damit Spalten im Ziel ausgerichtet bleiben. Leerzeichen und Tabulatoren bleiben erhalten.
+
+* Nicht übernommen werden: die Markierungsfarbe der Auswahl, die Leiste mit den Zeilenanfangs-Markierungen und der Einzug umbrochener Zeilen.
+
+* In der Trefferansicht werden die Marker-Zeilen (Lücken- bzw. Fehlt-Markierungen) weder als Text noch als HTML kopiert.
+
+* Größenbegrenzung: Die HTML-Fassung ist ein Vielfaches größer als der Text. Übersteigt der markierte Text eine Grenze (Standard 10 MB Text - später eine Konfigurationsoption), dann wird nur der reine Text kopiert und der Benutzer per Hinweis darüber informiert.
+
+Ergänzungen und Festlegungen (Rückfragen zu Phase 7):
+
+* Aktuelle Zeile:
+
+  * Ohne Auswahl ist die aktuelle Zeile die letzte Zeile der jeweiligen Ansicht (Haupt- bzw. Suchansicht).
+  * Bei einem markierten Bereich ist die aktuelle Zeile dessen zuletzt bewegtes Ende (die zuletzt angeklickte Zeile, das Ziel eines Shift-Klicks bzw. das Ende nach Shift+Cursor).
+
+* Tastatur:
+
+  * Cursor hoch/runter und Seite hoch/runter ohne Shift rollen die Ansicht wie bisher und verändern die Markierung nicht.
+  * Shift+Cursor bzw. Shift+Seite bewegen die aktuelle Zeile (und damit das Ende des Bereichs) und halten sie sichtbar.
+  * Mit zusätzlich gehaltener Ctrl-Taste wird der zuletzt hinzugefügte Bereich erweitert.
+
+* Ctrl+Linksklick auf eine bereits markierte Zeile hebt deren Markierung auf (wie im Windows Explorer). Ein Bereich zerfällt dabei ggf. in zwei Bereiche.
+
+* Markieren in der Hauptansicht hält das Folgen ("Follow Tail") an - wie das Abwählen von "Follow Tail" in der Symbolleiste. Ctrl+Ende oder "Follow Tail" nehmen das Folgen wieder auf.
+
+* Darstellung der Markierung: Systemfarben für die Markierung (Hintergrund und Text), jeweils über die volle Zeile inkl. umbrochener Folgezeilen; das Highlighting tritt in markierten Zeilen zurück. Hat die Ansicht nicht den Fokus, wird die Markierung grau dargestellt. Die Kreise in der linken Leiste bleiben unverändert.
+
+* Die Markierung bleibt beim Rollen, beim Nachladen des Anzeigepuffers und beim Umschalten des Zeilenumbruchs erhalten. In der Hauptansicht wird sie verworfen, wenn die Datei rotiert bzw. gekürzt wird; in der Suchansicht bei einem Neustart der Filterung.
+
+* "Goto Line" Dialog:
+
+  * Hotkey CTRL+G.
+  * Es sind nur Ganzzahlen zulässig; bei ungültiger Eingabe ertönt ein Warnton.
+  * Bei einem erneuten Aufruf steht die vorherige Eingabe weiter im Eingabefeld - dort aber markiert, so dass eine neue Eingabe sie überschreibt bzw. die Betätigung mit Enter ein Weiterspringen um denselben Wert erlaubt.
+  * Ctrl+Enter bzw. OK mit gehaltener Ctrl-Taste erweitert die bestehende Auswahl (statt sie zu ersetzen).
+  * Springen über den Anzeigepuffer hinaus: Statt den Puffer sukzessiv nachzuladen, zählt ein Hintergrund-Thread die Zeilen ab der aktuellen Zeile direkt in der Datei (blockweise, mit demselben Dekodierer wie die Anzeige, also gemäß der aktuellen Kodierung). Erst wenn das Ziel gefunden ist, wird einmalig dorthin gesprungen und die Anzeige aktualisiert. Bis dahin bleibt die Anzeige unverändert. Bei langen Sprüngen erscheint der Wartecursor; ESC bricht den Sprung ab.
+
+* Kopieren in die Zwischenablage:
+
+  * Die Zeilen werden mit CRLF verbunden - nach der letzten Zeile folgt kein CRLF. Unzusammenhängende Bereiche folgen ohne Trennzeichen direkt aufeinander.
+  * Die noch nicht abgeschlossene letzte Zeile der Datei ist markierbar und wird mit ihrem bisherigen Inhalt kopiert - ohne das in der Anzeige angehängte "...".
+  * Was außerhalb des aktuellen Anzeigepuffers liegt, wird aus der Datei gelesen.
+  * Bis 100 MB Text wird direkt kopiert (mit Wartecursor), darüber erst nach einer Rückfrage an den Benutzer. Die Grenze wird später eine Konfigurationsoption.
+
+* "Copy", "Copy with Highlighting" und "Goto Line" stehen außer im "Edit" Menü auch im Kontextmenü (rechte Maustaste) der Haupt- und der Suchansicht zur Verfügung.
+
+
+
+## Phase Z - Umbauten...
+
+### Symbolleiste
+
+* Alle Einträge, für die ein Symbol erscheint (mit oder ohne Text - nicht die Auswahlboxen) erhalten eine Konfigurationsoption, ob sie mit oder ohne Text dargestellt werden sollen. Die Konfiguration kann für jedes Element einzeln erfolgen.
+
+* Alle Einträge in der Symbolleiste erhalten ein Tooltip.
+
+* Die Symbolleiste kann vom Benutzer konfiguriert werden.
+
+  Der Benutzer erhält einen Pool aller verfügbaren Elemente (Open, Close, Follow Tail, Highlighting usw. bis zur Textbox mit der Pfad- und Längenanzeige [mit Spring Darstellung zum Füllen des verfügbaren Platzes] - dies kann dann dazu führen, dass in der Symbolleiste Elemente rechtsbündig darzustellen sind, wenn sie rechts von der Textbox platziert werden). Er können dann aus diesem Pool diejenigen Optionen auswählen, die angezeigt werden sollen (dabei die oben beschriebene Konfigurationsoption für Darstellung von Symbolen mit/ohne Text berücksichtigen). Außerdem kann der Benutzer vertikale Trennelemente beliebig platzieren.
+
+  * Dialog für die Konfiguration der Symbolleiste:
+
+    Zwei Listboxen: Links der Pool verfügbarer Elemente - das Trennelement erhält einen fixen Eintrag an erster Position in dieser Listbox. Die anderen Elemente erscheinen entweder in der Standardreihenfolge - oder alphabetisch aufsteigend sortiert. Der Benutzer kann per Button zwischen den Ansichten umschalten.
+
+    Rechts die für die Darstellung ausgewählten Elemente. Das oberste Element wird ganz links in der Symbolleiste dargestellt - die folgenden dann rechts davon in der Reihenfolge.
+
+    Wird ein Element für die Darstellung ausgewählt, dann verschwindet es aus der linken Listbox (keine Mehrfachauswahl eines Elements).
+
+    In beinen Listen kann ein Element sowohl mit Maus als auch Tastatur ausgewählt werden.
+
+    Zwischen den Listboxen können Elemente per Maus und Drag & Drop verschoben werden. In der rechten Listbox werden sie an der markierten Einfügeposition platziert. Links erscheinen sie an der Stelle, die die oben beschriebene Darstellungsweise vorgibt.
+
+    Alternativ können Elemente mit Tastatur verschoben werden. Auswahl mit Cursortasten hoch runter - verschieben mit Enter von der einen in die andere Listbox. Einfügepositionen links gemäß der ausgewähjlten Darstellungsoption rechts wie unten für die Verschiebbuttons beschrieben.
+
+    Zwischen den Listboxen vier Buttons:
+
+    * Pfeil rechts - verschiebt das markierte Element von der linken in die rechten Liste, rechts wird es unter dem markierten Element eingefügt. Ist dort kein Element markiert, dann am Ende. Links wird das folgende Element als nächstes markiert. Gibt es kein folgendes Element mehr, dann das davor.
+
+    * Pfeil links
+
+      Verschiebt das markierte Element von der rechten in die linke Listbox. Eiinsortierung dort gemäß der oben beschriebenen Darstellungsweise.
+
+    * Doppelpfeil rechts
+
+      Alle Elemente von links nach rechts - Reihenfolge entsprechend der ausgewählten Darstellungsweise. Befinden sich rechts bereits Einträge, dann hinter dem markierten Eintrag einfügen - bzw. wenn kein Eintrag markiert, dann am Ende.
+
+    * Doppelpfeil links
+
+      Alle Elemente von rechts nach links verschieben. Einordnung links entsprechend der ausgewählten Darstellungsweise.
+
+    Das Verschieben von links nach rechts entfernt links den Eintrag - mit Ausnahme des fixen Eintrags für Trennelemente am Anfang der Liste.
+
+    In der rechten Listbox können die Elemente beliebig umsortiert werden:
+
+    * per Drag & Drop
+    * über zwei Buttons (Pfeil  hoch, Pfeil runter), die das markierte Element eine Position nach oben bzw. unten verschiebt (bis an den Anfang bzw. Ende der Liste). Das markierte Element bleibt auch nach dem Verschieben um eine Position das markierte  Element.
+    * Per Tastatur: Das Element wird mit SPACE markiert und mit Cursor hoch/runter verschoben.
+
+* Das Auswahlelement für die Schriftart wird standardmäßig nicht mehr in der Symbolleiste angezeigt
+
+  Der Benutzer kann es wie oben beschrieben optional für die Anzeige auswählen.
+
+  Im View Menü des Hauptmenüs einen Menüpunkt vorsehen, der einen Konfgurationsdialog für die Schriftart anzeigt. Die Listung der Schriftarten erfolgt wie bei dem Steuerlement in der Symbolleiste - aber als Combobox mit permanent angezeigtem Listenelement. Durch Eingabe in die Textbox der Combobox kann die Anzeige der Listbox gefiltert bzw. ein Eintrag direkt ausgewählt werden.
+
+  Ansonsten erlaubt der Dialog nur noch die Auswahl der Schriftgröße (im Bereich 4 bis 99).
+
+* Das Auswahlelement für die Schriftgröße (mit Auswahl 8,9,10...) wird standardmäßig nicht mehr in der Symbolleiste angezeigt (die Symbole für Schrift vergrößern/verkleinern verbleiben dort)
+
+  Im "View" Menüpunkt des Hauptmenüs ein Untermenü bereitstellen, über das die Schriftgröße entsprechend gewählt werden kann.
