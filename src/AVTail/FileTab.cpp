@@ -459,6 +459,30 @@ void FileTab::ShowFilterView() {
     SetFilterViewVisible(true);
 }
 
+bool FileTab::IsWordWrap() const {
+    return textView_ && textView_->IsWordWrap();
+}
+
+void FileTab::SetWordWrap(bool enabled) {
+    if (!textView_ || enabled == textView_->IsWordWrap()) {
+        return;
+    }
+    textView_->SetWordWrap(enabled);
+    NotifyChanged();
+}
+
+bool FileTab::IsFilterViewWordWrap() const {
+    return filterView_ && filterView_->IsWordWrap();
+}
+
+void FileTab::SetFilterViewWordWrap(bool enabled) {
+    if (!filterView_ || enabled == filterView_->IsWordWrap()) {
+        return;
+    }
+    filterView_->SetWordWrap(enabled);
+    NotifyChanged();
+}
+
 void FileTab::SetFilterViewVisible(bool visible) {
     if (visible == filterViewVisible_ || !filterView_ || !container_) {
         return;

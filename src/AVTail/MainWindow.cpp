@@ -449,6 +449,19 @@ void MainWindow::OnCommand(int id) {
         case ID_VIEW_TABS_RIGHT:
             SetTabPosition(static_cast<TabStrip::Position>(id - ID_VIEW_TABS_TOP));
             break;
+        // [12] GUI, Phase 6: Umbruch des aktiven Tabs, Haupt- und
+        // Trefferansicht getrennt (der Schalter der Trefferansicht wandert
+        // spaeter in deren eigene Kopfleiste).
+        case ID_VIEW_WORD_WRAP:
+            if (FileTab* tab = ActiveTab()) {
+                tab->SetWordWrap(!tab->IsWordWrap());
+            }
+            break;
+        case ID_VIEW_FILTER_WORD_WRAP:
+            if (FileTab* tab = ActiveTab()) {
+                tab->SetFilterViewWordWrap(!tab->IsFilterViewWordWrap());
+            }
+            break;
         case ID_TAB_NEXT:
         case ID_TAB_PREVIOUS:
             if (count > 1) {
@@ -574,10 +587,22 @@ void MainWindow::ShowTabContextMenu(int index, POINT screen) {
 // angeklickten, nicht den aktiven Tab (ShowTabContextMenu()).
 void MainWindow::OnInitMenuPopup(HMENU menu) {
     // View -> Tab Position: die aktuelle Lage als Optionspunkt markieren.
-    const HMENU tabPositionMenu = GetSubMenu(GetSubMenu(GetMenu(hwnd_), 1), 0);
+    const HMENU viewMenu = GetSubMenu(GetMenu(hwnd_), 1);
+    const HMENU tabPositionMenu = GetSubMenu(viewMenu, 0);
     if (menu == tabPositionMenu) {
         CheckMenuRadioItem(menu, ID_VIEW_TABS_TOP, ID_VIEW_TABS_RIGHT,
                            ID_VIEW_TABS_TOP + static_cast<UINT>(tabStrip_.GetPosition()), MF_BYCOMMAND);
+        return;
+    }
+    if (menu == viewMenu) {
+        // Umbruch: Haken nach dem aktiven Tab, ohne Tab ausgegraut.
+        const FileTab* tab = ActiveTab();
+        auto setItem = [menu, tab](UINT id, bool checked) {
+            EnableMenuItem(menu, id, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
+            CheckMenuItem(menu, id, MF_BYCOMMAND | (tab && checked ? MF_CHECKED : MF_UNCHECKED));
+        };
+        setItem(ID_VIEW_WORD_WRAP, tab && tab->IsWordWrap());
+        setItem(ID_VIEW_FILTER_WORD_WRAP, tab && tab->IsFilterViewWordWrap());
         return;
     }
     const HMENU fileMenu = GetSubMenu(GetMenu(hwnd_), 0);
@@ -791,6 +816,7 @@ void MainWindow::UpdateToolbar() {
         state.hasTab = true;
         state.following = tab->IsFollowing();
         state.filterVisible = tab->IsFilterViewVisible();
+        state.wordWrap = tab->IsWordWrap();
         state.encoding = tab->CurrentEncodingChoice();
         state.effectiveEncoding = tab->EffectiveEncodingName();
         state.fontFace = tab->FontFace().empty() ? TextViewBase::DefaultFontFace() : tab->FontFace();
@@ -843,6 +869,9 @@ void MainWindow::OnToolbarEvent(const MainToolbar::Event& event) {
             break;
         case Kind::Filter:
             tab->SetFilterViewVisible(event.flag);
+            break;
+        case Kind::WordWrap:
+            tab->SetWordWrap(event.flag);
             break;
         case Kind::Highlighting:
             // Der Dialog folgt in einer spaeteren Phase ([12]).

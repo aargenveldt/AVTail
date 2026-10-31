@@ -18,7 +18,7 @@ namespace avtail {
 //
 // Aufbau: ein eigenes Host-Fenster (Hoehe der Leiste, volle Breite) mit
 // - einem nativen Toolbar-Control (ToolbarWindow32, flach) fuer die Buttons -
-//   Open/Close/Filter/Highlighting mit Symbol und Text, die uebrigen nur mit
+//   Open/Close/Filter/Word Wrap/Highlighting mit Symbol und Text, die uebrigen nur mit
 //   Symbol (Text als Tooltip, TBSTYLE_EX_MIXEDBUTTONS);
 // - Checkbox, drei Comboboxen und dem Pfadfeld als echte Steuerelemente.
 //   Sie sind Geschwister des Toolbar-Controls (nicht seine Kinder) und
@@ -36,6 +36,7 @@ public:
             Close,
             Follow,          // `flag`
             Filter,          // `flag`
+            WordWrap,        // `flag` - Hauptansicht (Phase 6)
             Highlighting,
             Encoding,        // `encoding`
             FontFace,        // `text`
@@ -59,6 +60,7 @@ public:
         bool hasTab = false;
         bool following = true;
         bool filterVisible = false;
+        bool wordWrap = false;           // Hauptansicht des aktiven Tabs.
         EncodingChoice encoding;
         std::wstring effectiveEncoding;  // fuer "Auto (UTF-8)".
         std::wstring fontFace;           // tatsaechlich verwendete Schrift.

@@ -34,6 +34,7 @@ IDI_TB_FONT_SMALLER ICON "toolbar/font-smaller.ico"
 IDI_TB_SPACING_BIGGER ICON "toolbar/spacing-bigger.ico"
 IDI_TB_SPACING_SMALLER ICON "toolbar/spacing-smaller.ico"
 IDI_TB_RESET ICON "toolbar/reset.ico"
+IDI_TB_WORD_WRAP ICON "toolbar/word-wrap.ico"
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION AVTAIL_VERSION_MAJOR, AVTAIL_VERSION_MINOR, AVTAIL_VERSION_PATCH, 0
@@ -96,6 +97,7 @@ BEGIN
     IDS_TB_SPACING_SMALLER "Decrease line spacing"
     IDS_TB_RESET "Reset encoding, font, font size and line spacing to the defaults"
     IDS_HIGHLIGHTING_LATER "The dialog for defining the highlighting rules will be available in a later version."
+    IDS_TB_WORD_WRAP "Word Wrap"
 END
 
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled
@@ -120,6 +122,8 @@ BEGIN
         MENUITEM "E&xit\tAlt+F4", ID_FILE_EXIT
     END
     // [12] GUI, Phase 5: position of the tab bar (user setting, saved).
+    // Phase 6: word wrap of the active tab, main view and filter result view
+    // separately.
     POPUP "&View"
     BEGIN
         POPUP "&Tab Position"
@@ -129,6 +133,9 @@ BEGIN
             MENUITEM "&Left", ID_VIEW_TABS_LEFT
             MENUITEM "&Right", ID_VIEW_TABS_RIGHT
         END
+        MENUITEM SEPARATOR
+        MENUITEM "&Word Wrap\tAlt+Z", ID_VIEW_WORD_WRAP
+        MENUITEM "Word Wrap in &Filter Results", ID_VIEW_FILTER_WORD_WRAP
     END
     POPUP "&Help"
     BEGIN
@@ -186,4 +193,5 @@ BEGIN
     VK_F4, ID_FILE_CLOSE, VIRTKEY, CONTROL
     VK_TAB, ID_TAB_NEXT, VIRTKEY, CONTROL
     VK_TAB, ID_TAB_PREVIOUS, VIRTKEY, CONTROL, SHIFT
+    "Z", ID_VIEW_WORD_WRAP, VIRTKEY, ALT
 END

@@ -16,7 +16,9 @@ is a 2x2 rebin, which the fugue-2x README describes as near-identical to the
 original 16 px icons; 20/24 px are area-averaged. The two line-spacing icons
 do not exist in the set and are composed the way Fugue builds its own
 "--plus"/"--minus" variants: the matching overlay alpha-composited into the
-bottom right corner of the base icon.
+bottom right corner of the base icon. "Word Wrap" (phase 6) is composed the
+same way: the text lines of edit-alignment with the return arrow
+arrow-return-180, scaled down to 20 px, in the bottom right corner.
 """
 
 import os
@@ -32,7 +34,8 @@ SOURCE = os.path.join(ROOT, "third_party", "fugue-icons")
 TARGET = os.path.join(ROOT, "src", "AVTail", "resources", "toolbar")
 SIZES = [16, 20, 24, 32]
 
-# target name -> (base icon, overlay or None)
+# target name -> (base icon, overlay or None). An overlay is either the name
+# of a full-size image in overlays/ or (icon in icons-2x/, size in px).
 ICONS = {
     "open": ("folder-open-document", None),
     "close": ("cross", None),
@@ -43,6 +46,7 @@ ICONS = {
     "spacing-bigger": ("edit-line-spacing", "plus"),
     "spacing-smaller": ("edit-line-spacing", "minus"),
     "reset": ("arrow-circle-225-left", None),
+    "word-wrap": ("edit-alignment", ("arrow-return-180", 20)),
 }
 
 
@@ -171,7 +175,11 @@ def main():
     os.makedirs(TARGET, exist_ok=True)
     for name, (base_name, overlay_name) in ICONS.items():
         image = read_png(os.path.join(SOURCE, "icons-2x", base_name + ".png"))
-        if overlay_name:
+        if isinstance(overlay_name, tuple):
+            overlay_icon, overlay_size = overlay_name
+            overlay = resample(read_png(os.path.join(SOURCE, "icons-2x", overlay_icon + ".png")), overlay_size)
+            image = composite(image, overlay)
+        elif overlay_name:
             image = composite(image, read_png(os.path.join(SOURCE, "overlays", overlay_name + ".png")))
         images = [(size, encode_dib(resample(image, size))) for size in SIZES]
         target = os.path.join(TARGET, name + ".ico")

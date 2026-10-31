@@ -102,6 +102,20 @@ bereits eingetragen).
   unabhängig.
 - **Text-/Hintergrundfarbe:** `kTextColor`/`kBackgroundColor`
   (`src/AVTail/TextViewBase.cpp`), Abschnitt 13.
+- **Zeilenumbruch – Standardeinstellung** (GUI Phase 6, Abschnitt 29): in
+  [12] als Konfigurationsoption verlangt; heute startet jeder Tab ohne
+  Umbruch (Default von `TextViewBase::wordWrap_`), für Haupt- und
+  Trefferansicht. Umschalten je Tab über Symbolleiste/Menü.
+- **Einzug der Folgezeilen beim Umbruch:** 2× die Breite von "W" der
+  eingestellten Schrift (`wrapIndentPx_`, `TextViewBase::EnsureFont()`),
+  laut [12] konfigurierbar, ≥ 0.
+- **Linke Leiste mit Zeilenanfangs-Markierung** (Abschnitt 29), laut [12]
+  später konfigurierbar, alle in `src/AVTail/TextViewBase.cpp`: Farben
+  (`kGutterColor` RGB 96/96/96, `kGutterLineColor`, `kMarkerBorderColor`,
+  `kMarkerFillColor`), Breite der Leiste `kGutterWidthPx` (12 px ohne
+  Trennlinie), Kreisdurchmesser `kMarkerDiameterPx` (6 px), Abstand zum Text
+  `kTextPaddingPx` (3 px, ≥ 0). Die Füllfarbe soll später weitere Zustände
+  der Zeile anzeigen ([12]).
 - Weitere, geringer priorisierte Kandidaten aus derselben Schicht: horizontale
   Bildlauf-Schrittweite (aktuell eine Zeichenbreite), Bild-Hoch/-Runter-
   Überlappung (aktuell fix eine Zeile lt. Spezifikation) – beide in
@@ -265,6 +279,18 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   per Drag & Drop eingestellten Reihenfolge (heute nicht gespeichert,
   Abschnitt 28).
 
+### Leistung
+
+- **Highlighting sehr langer Zeilen:** Bei einer Zeile von ~1 MB dauert die
+  Auswertung der Highlighting-Regeln (`SegmentsOf()` →
+  `CompiledHighlightRules::ComputeStyledSegments()`) rund 8 s (x86 Release)
+  und blockiert die Oberfläche. Da das Ergebnis an der `DisplayLine` hängt,
+  fällt die Zeit nach jedem Neuladen des Manual-Fensters erneut an. Gemessen
+  in GUI-Phase 6 (Abschnitt 29), aber älter (Phase 5 verhält sich gleich).
+  Denkbar: Highlighting nur für den sichtbaren Teil einer Zeile, eine
+  Längengrenze dafür, oder die Ergebnisse über den Pufferwechsel hinweg
+  behalten.
+
 ### Diagnose
 
 - **Logging – Mindest-Level und Zieldatei:** Modul (`avtail::log`) ist
@@ -288,4 +314,6 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   (Breite, Abschnitt 28). Vom Projektverantwortlichen auf
   später verschoben (GUI-Phase 4, Abschnitt 27). Bekannt vorab: Schrift und
   Reiter-Metriken werden einmal beim Start bestimmt und bei einem DPI-Wechsel
-  zur Laufzeit nicht nachgeführt (Abschnitte 7, 24).
+  zur Laufzeit nicht nachgeführt (Abschnitte 7, 24). Die linke Leiste der
+  Textansichten (Abschnitt 29) hat feste Pixelmaße aus [12] (12/6/3 px) –
+  bei hoher DPI prüfen, ob sie mitskalieren sollen.

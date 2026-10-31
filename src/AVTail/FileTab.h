@@ -135,6 +135,13 @@ public:
     bool IsFilterViewVisible() const { return filterViewVisible_; }
     void SetFilterViewVisible(bool visible);
 
+    // Zeilenumbruch ([12] GUI, Phase 6), fuer Haupt- und Trefferansicht
+    // getrennt (Rueckfrage 3). Ein neuer Tab startet ohne Umbruch.
+    bool IsWordWrap() const;
+    void SetWordWrap(bool enabled);
+    bool IsFilterViewWordWrap() const;
+    void SetFilterViewWordWrap(bool enabled);
+
     // Aktueller Stand der Reiter-Anzeigen; `nowMs` aus GetTickCount64().
     TabIndicators Indicators(std::int64_t nowMs);
     FilterStatus CurrentFilterStatus() const;
