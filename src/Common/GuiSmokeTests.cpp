@@ -1,6 +1,8 @@
 // Smoke tests for the pure (window-less) helpers behind the GUI ([12] GUI
 // (in Phasen).md, Phase 1) - same pattern as SmokeTests.cpp: each test
 // appends human-readable lines to `log` and returns overall success.
+#include <windows.h>
+
 #include <optional>
 #include <string>
 #include <vector>
@@ -8,6 +10,7 @@
 #include "ActivityMeter.h"
 #include "DisplayText.h"
 #include "EncodingChoice.h"
+#include "FileLineScanner.h"
 #include "LineSelection.h"
 #include "RecentFileList.h"
 #include "TabStripModel.h"
@@ -243,6 +246,85 @@ bool RunLineSelectionSmokeTest(std::vector<std::wstring>& log) {
     ok &= Expect(log, L"cleared", t.Empty() ? L"yes" : L"no", L"yes");
 
     log.push_back(ok ? L"  LineSelection OK" : L"  LineSelection FAILED");
+    return ok;
+}
+
+bool RunFileLineScannerSmokeTest(std::vector<std::wstring>& log) {
+    log.push_back(L"[FileLineScanner]");
+    bool ok = true;
+    wchar_t tempDir[MAX_PATH + 1] = {};
+    GetTempPathW(MAX_PATH, tempDir);
+    const std::wstring path = std::wstring(tempDir) + L"AVTail_FileLineScanner_SmokeTest.tmp";
+
+    // Zeilen 0..4; die letzte ohne Terminator (noch nicht abgeschlossen),
+    // Zeile 2 laenger als die kleinen Testbloecke.
+    const std::vector<std::wstring> lines = {L"alpha", L"", L"gamma-a-rather-long-line-spanning-several-blocks",
+                                             L"delta", L"eps"};
+    struct Variant {
+        const wchar_t* name;
+        Encoding encoding;
+        std::size_t bom;
+    };
+    for (const Variant& variant : {Variant{L"UTF-8", Encoding::Utf8, 0}, Variant{L"UTF-16LE", Encoding::Utf16LE, 2}}) {
+        std::string bytes;
+        std::vector<std::int64_t> starts;
+        if (variant.encoding == Encoding::Utf16LE) {
+            bytes += "\xFF\xFE";
+        }
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            starts.push_back(static_cast<std::int64_t>(bytes.size()));
+            std::wstring text = lines[i] + (i + 1 < lines.size() ? L"\r\n" : L"");
+            for (wchar_t c : text) {
+                bytes += static_cast<char>(c & 0xFF);
+                if (variant.encoding == Encoding::Utf16LE) {
+                    bytes += static_cast<char>(c >> 8);
+                }
+            }
+        }
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        DWORD written = 0;
+        WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
+        CloseHandle(file);
+
+        DecoderConfig config;
+        config.encoding = variant.encoding;
+        config.contentStartOffset = variant.bom;
+        for (std::size_t blockBytes : {std::size_t{8}, FileLineScanner::kBlockBytes}) {
+            FileLineScanner scanner(path, config, blockBytes);
+            const std::wstring what = std::wstring(variant.name) + L", block " + std::to_wstring(blockBytes) + L": ";
+
+            std::wstring read;
+            scanner.ForEachLine(starts[1], [&](TextLine& line) {
+                const bool leftover = line.isLeftover;
+                line.isLeftover = false;
+                read += L"[" + DecodeLineText(line, config) + (leftover ? L"]*" : L"]");
+                return true;
+            });
+            ok &= Expect(log, (what + L"lines from line 1").c_str(), read,
+                         L"[][gamma-a-rather-long-line-spanning-several-blocks][delta][eps]*");
+
+            auto seek = [&](int from, std::int64_t delta) {
+                std::int64_t result = -1;
+                scanner.SeekLines(starts[static_cast<std::size_t>(from)], delta, result);
+                for (std::size_t i = 0; i < starts.size(); ++i) {
+                    if (starts[i] == result) {
+                        return std::to_wstring(i);
+                    }
+                }
+                return L"offset " + std::to_wstring(result);
+            };
+            ok &= Expect(log, (what + L"+2").c_str(), seek(0, 2), L"2");
+            ok &= Expect(log, (what + L"+1 onto the unterminated line").c_str(), seek(3, 1), L"4");
+            ok &= Expect(log, (what + L"+100 clamps to the last line").c_str(), seek(0, 100), L"4");
+            ok &= Expect(log, (what + L"0").c_str(), seek(2, 0), L"2");
+            ok &= Expect(log, (what + L"-1").c_str(), seek(4, -1), L"3");
+            ok &= Expect(log, (what + L"-3 across the long line").c_str(), seek(4, -3), L"1");
+            ok &= Expect(log, (what + L"-4 to the first line").c_str(), seek(4, -4), L"0");
+            ok &= Expect(log, (what + L"-100 clamps to the first line").c_str(), seek(4, -100), L"0");
+        }
+    }
+    DeleteFileW(path.c_str());
+    log.push_back(ok ? L"  FileLineScanner OK" : L"  FileLineScanner FAILED");
     return ok;
 }
 

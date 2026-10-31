@@ -330,8 +330,15 @@ struct ScanResult {
 // DecodeWindowedLines() and StreamingTextDecoder::Feed(). `data`/`length`
 // must already be aligned to a code-unit boundary of `encoding` (callers'
 // responsibility - see AlignmentSkip()).
+//
+// A CR as the very last unit of `data` in CrAndLf mode is ambiguous: the LF
+// of a CRLF may simply not have arrived yet (a writer flushing "\r" and
+// "\n" separately, or a block boundary while reading in chunks). Unless
+// `endIsLineBoundary`, it is left in the remainder - otherwise the LF in the
+// next chunk would end a second, spurious empty line (found while reading
+// files in blocks for GUI phase 7, docs/Decisions.md #31).
 ScanResult FindLineBoundaries(const std::byte* data, std::size_t length, Encoding encoding,
-                               LineEndingMode mode) {
+                               LineEndingMode mode, bool endIsLineBoundary = false) {
     const std::size_t unit = CodeUnitSize(encoding);
     const std::size_t scanLimit = length - (length % unit);
     const bool checkLf = mode != LineEndingMode::Cr;
@@ -355,6 +362,9 @@ ScanResult FindLineBoundaries(const std::byte* data, std::size_t length, Encodin
         }
         if (checkCr && IsCarriageReturnUnit(data + pos, encoding)) {
             std::size_t afterTerminator = pos + unit;
+            if (mode == LineEndingMode::CrAndLf && afterTerminator >= scanLimit && !endIsLineBoundary) {
+                break;  // possibly the first half of a CRLF - see above.
+            }
             // In CrAndLf mode, a following LF is part of the same CRLF
             // terminator, not a second (empty) line.
             if (mode == LineEndingMode::CrAndLf && afterTerminator + unit <= scanLimit &&
@@ -460,7 +470,8 @@ std::wstring DecodeLineText(const TextLine& line, const DecoderConfig& config) {
 }
 
 std::vector<TextLine> DecodeWindowedLines(std::int64_t windowStartOffset, const std::byte* data,
-                                           std::size_t length, const DecoderConfig& config) {
+                                           std::size_t length, const DecoderConfig& config,
+                                           bool endIsLineBoundary) {
     const std::size_t unit = CodeUnitSize(config.encoding);
     const std::size_t skip = AlignmentSkip(windowStartOffset, config.contentStartOffset, unit);
     if (skip >= length) {
@@ -471,7 +482,7 @@ std::vector<TextLine> DecodeWindowedLines(std::int64_t windowStartOffset, const 
     const std::int64_t alignedStart = windowStartOffset + static_cast<std::int64_t>(skip);
 
     const ScanResult scan = FindLineBoundaries(alignedData, alignedLength, config.encoding,
-                                                config.lineEndingMode);
+                                                config.lineEndingMode, endIsLineBoundary);
 
     // Not a confirmed real line start unless this window happens to begin
     // exactly at the file's actual content start - so the first found line
@@ -661,6 +672,13 @@ std::optional<TextLine> StreamingTextDecoder::PendingLeftover() const {
     TextLine line;
     line.fileOffset = pendingStartOffset_;
     line.bytes = pendingBytes_;
+    // A trailing CR left pending by FindLineBoundaries() (possibly half of a
+    // CRLF) is a terminator, not content - not shown.
+    const std::size_t unit = CodeUnitSize(config_.encoding);
+    if (config_.lineEndingMode == LineEndingMode::CrAndLf && line.bytes.size() >= unit &&
+        IsCarriageReturnUnit(line.bytes.data() + line.bytes.size() - unit, config_.encoding)) {
+        line.bytes.resize(line.bytes.size() - unit);
+    }
     line.isLeftover = true;
     return line;
 }

@@ -1,0 +1,150 @@
+#include "FileLineScanner.h"
+
+#include <algorithm>
+#include <utility>
+
+namespace avtail {
+
+namespace {
+
+bool IsCancelled(const std::atomic<bool>* cancel) {
+    return cancel && cancel->load();
+}
+
+}  // namespace
+
+FileLineScanner::FileLineScanner(std::wstring path, DecoderConfig config, std::size_t blockBytes)
+    : path_(std::move(path)), config_(config), blockBytes_(std::max<std::size_t>(blockBytes, 4)) {}
+
+bool FileLineScanner::EnsureOpen() {
+    if (!window_.IsOpen()) {
+        return window_.Open(path_);
+    }
+    // Die Datei kann seit dem letzten Lesen gewachsen sein - ohne Refresh()
+    // klemmt SetWindow() auf die alte Groesse (wie FilterLineReader).
+    static_cast<void>(window_.Refresh());
+    return true;
+}
+
+FileLineScanner::Status FileLineScanner::ForEachLine(std::int64_t lineStart,
+                                                     const std::function<bool(TextLine& line)>& visit,
+                                                     const std::atomic<bool>* cancel) {
+    if (!EnsureOpen()) {
+        return Status::Failed;
+    }
+    // Der Dekodierer verwirft das erste Stueck, wenn er nicht am
+    // Inhaltsanfang beginnt (es koennte ein Zeilenrest sein). Deshalb eine
+    // Code-Einheit frueher anfangen: das ist das Ende des Terminators der
+    // Vorzeile - verworfen wird dann genau dieser, und die Zeile bei
+    // `lineStart` kommt vollstaendig.
+    const std::int64_t contentStart = static_cast<std::int64_t>(config_.contentStartOffset);
+    const std::int64_t unit = static_cast<std::int64_t>(CodeUnitSize(config_.encoding));
+    const std::int64_t start = lineStart > contentStart ? lineStart - unit : contentStart;
+
+    StreamingTextDecoder decoder(config_);
+    decoder.Reset(start, config_);
+    std::int64_t position = start;
+    while (true) {
+        if (IsCancelled(cancel)) {
+            return Status::Cancelled;
+        }
+        if (!window_.SetWindow(position, blockBytes_) || window_.Size() == 0) {
+            break;  // Dateiende (oder Lesefehler - dann wie Dateiende).
+        }
+        std::vector<TextLine> lines = decoder.Feed(window_.WindowStart(), window_.Data(), window_.Size());
+        for (TextLine& line : lines) {
+            if (line.fileOffset < lineStart) {
+                continue;
+            }
+            if (!visit(line)) {
+                return Status::Ok;
+            }
+        }
+        position = window_.WindowStart() + static_cast<std::int64_t>(window_.Size());
+        if (window_.Size() < blockBytes_) {
+            break;
+        }
+    }
+    if (std::optional<TextLine> leftover = decoder.PendingLeftover();
+        leftover && leftover->fileOffset >= lineStart && !leftover->bytes.empty()) {
+        visit(*leftover);
+    }
+    return Status::Ok;
+}
+
+FileLineScanner::Status FileLineScanner::SeekLines(std::int64_t lineStart, std::int64_t delta, std::int64_t& result,
+                                                   const std::atomic<bool>* cancel) {
+    result = lineStart;
+    if (delta == 0) {
+        return EnsureOpen() ? Status::Ok : Status::Failed;
+    }
+    if (delta < 0) {
+        return SeekBackward(lineStart, -delta, result, cancel);
+    }
+    // Vorwaerts: Zeile 0 ist die bei lineStart; das Ziel ist Zeile `delta`,
+    // hoechstens die letzte vorhandene.
+    std::int64_t index = -1;
+    const Status status = ForEachLine(
+        lineStart,
+        [&](TextLine& line) {
+            ++index;
+            result = line.fileOffset;
+            return index < delta;
+        },
+        cancel);
+    return status;
+}
+
+FileLineScanner::Status FileLineScanner::SeekBackward(std::int64_t lineStart, std::int64_t count,
+                                                      std::int64_t& result, const std::atomic<bool>* cancel) {
+    if (!EnsureOpen()) {
+        return Status::Failed;
+    }
+    // Rueckwaerts blockweise: DecodeWindowedLines() liefert die vollstaendigen
+    // Zeilen eines Blocks [blockStart, end) - ohne das erste Stueck, sofern
+    // der Block nicht am Inhaltsanfang beginnt (es koennte ein Zeilenrest
+    // sein; seine Zeile findet der naechste, fruehere Block). `end` ist
+    // immer ein Zeilenanfang, der Block endet also mit einem Terminator.
+    const std::int64_t contentStart = static_cast<std::int64_t>(config_.contentStartOffset);
+    std::int64_t end = lineStart;
+    std::size_t blockBytes = blockBytes_;
+    while (count > 0 && end > contentStart) {
+        if (IsCancelled(cancel)) {
+            return Status::Cancelled;
+        }
+        const std::int64_t blockStart = std::max(contentStart, end - static_cast<std::int64_t>(blockBytes));
+        const std::size_t length = static_cast<std::size_t>(end - blockStart);
+        if (!window_.SetWindow(blockStart, length) || window_.Size() < length) {
+            return Status::Failed;
+        }
+        // Der Block endet an einem Zeilenanfang - ein CR am Ende ist also
+        // sicher ein vollstaendiger Terminator.
+        const std::vector<TextLine> lines =
+            DecodeWindowedLines(blockStart, window_.Data(), length, config_, /*endIsLineBoundary=*/true);
+        if (lines.empty()) {
+            if (blockStart == contentStart) {
+                // Alles vor `end` ist eine einzige Zeile ab dem Inhaltsanfang.
+                result = contentStart;
+                return Status::Ok;
+            }
+            // Keine Zeilengrenze im Block (sehr lange Zeile): groesser lesen.
+            blockBytes *= 2;
+            continue;
+        }
+        const std::int64_t found = static_cast<std::int64_t>(lines.size());
+        if (count <= found) {
+            result = lines[static_cast<std::size_t>(found - count)].fileOffset;
+            return Status::Ok;
+        }
+        count -= found;
+        end = lines.front().fileOffset;
+        result = end;
+        blockBytes = blockBytes_;
+    }
+    if (count > 0) {
+        result = contentStart;  // Dateianfang erreicht - die erste Zeile.
+    }
+    return Status::Ok;
+}
+
+}  // namespace avtail

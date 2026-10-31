@@ -1625,6 +1625,27 @@ bool RunTextDecoderSmokeTest(std::vector<std::wstring>& log) {
         allPassed &= ok;
     }
 
+    // --- StreamingTextDecoder: a CRLF split across two Feed() calls is one
+    // terminator, not CR + an extra empty line (docs/Decisions.md #31). ---
+    {
+        const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::CrAndLf, 0};
+        StreamingTextDecoder decoder(config);
+        decoder.Reset(0, config);
+        const std::string first = "aaa\r";
+        const auto firstLines = decoder.Feed(0, reinterpret_cast<const std::byte*>(first.data()), first.size());
+        const auto pending = decoder.PendingLeftover();
+        const std::string second = "\nbbb\r\n";
+        const auto secondLines = decoder.Feed(4, reinterpret_cast<const std::byte*>(second.data()), second.size());
+        const bool ok = firstLines.empty() && pending &&
+                        BytesEqual(pending->bytes.data(), pending->bytes.size(), "aaa") && secondLines.size() == 2 &&
+                        BytesEqual(secondLines[0].bytes.data(), secondLines[0].bytes.size(), "aaa") &&
+                        secondLines[0].fileOffset == 0 &&
+                        BytesEqual(secondLines[1].bytes.data(), secondLines[1].bytes.size(), "bbb") &&
+                        secondLines[1].fileOffset == 5;
+        Report(log, ok, L"TextDecoder: a CRLF split across two Feed() calls ends exactly one line");
+        allPassed &= ok;
+    }
+
     // --- StreamingTextDecoder: overlap and gap recovery ---
     {
         const DecoderConfig config{Encoding::Utf8, 0, LineEndingMode::Lf, 0};

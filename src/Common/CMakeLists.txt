@@ -42,6 +42,8 @@ add_library(AVTailCommon STATIC
     TextWrap.cpp
     LineSelection.h
     LineSelection.cpp
+    FileLineScanner.h
+    FileLineScanner.cpp
     GuiSmokeTests.cpp
 )
 
