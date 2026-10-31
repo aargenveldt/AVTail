@@ -74,6 +74,7 @@ TextViewBase::DisplayLine FilterResultView::MakeMarkerLine(std::int64_t offset, 
     segment.style.foreground = kMarkerColor;
     line.segments.push_back(segment);
     line.segmentsComputed = true;  // nicht durch die Highlighting-Regeln schicken.
+    line.selectable = false;       // Marker sind nicht markierbar ([12] Phase 7).
     return line;
 }
 
@@ -227,6 +228,9 @@ void FilterResultView::OnResultsChanged(bool listReset) {
     }
     if (listReset) {
         following_ = true;
+        // Neue Liste - die markierten Treffer gehoeren zur alten ([12]
+        // Phase 7, Rueckfrage 11).
+        ClearSelection();
     }
     if (following_) {
         LoadEndWindow();

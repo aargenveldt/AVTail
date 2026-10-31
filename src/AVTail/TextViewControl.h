@@ -204,7 +204,13 @@ public:
 
 protected:
     // TextViewBase hooks - see there.
-    const std::vector<DisplayLine>& ActiveLines() const override { return autoScroll_ ? followLines_ : manualLines_; }
+    // Bis das erste Manual-Fenster einer Manual-Sitzung eintrifft, bleibt
+    // der Folge-Puffer sichtbar (statt eines leeren Bildes) - topLineIndex_
+    // zeigt bis dahin ohnehin in ihn (siehe ProvideManualWindow()). Wichtig
+    // seit Phase 7: ein Klick zum Markieren haelt das Folgen an.
+    const std::vector<DisplayLine>& ActiveLines() const override {
+        return autoScroll_ || manualLines_.empty() ? followLines_ : manualLines_;
+    }
 
     // Ordinary, incremental vertical scrolling: `target.line` is an index
     // into the CURRENTLY active buffer (followLines_ while auto-scrolling,
@@ -222,6 +228,9 @@ protected:
     void OnVerticalThumb(int trackPos) override;
     void ForEachLineBuffer(const std::function<void(std::vector<DisplayLine>&)>& visit) override;
     void OnLayoutChanged() override;
+    // Markieren haelt das Folgen an ([12] Phase 7, Rueckfrage 4) - wie
+    // "Follow Tail" aus; Ctrl+End nimmt es wieder auf.
+    void OnSelectionStarted() override;
 
 private:
     // A JUMP to an arbitrary file offset, as opposed to an incremental

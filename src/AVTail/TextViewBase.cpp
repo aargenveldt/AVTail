@@ -26,6 +26,13 @@ constexpr COLORREF kGutterLineColor = RGB(0, 0, 0);
 constexpr COLORREF kMarkerBorderColor = RGB(0, 0, 0);
 constexpr COLORREF kMarkerFillColor = RGB(211, 211, 211);
 
+// Ziehen ueber den Fensterrand hinaus (Phase 7): Takt des automatischen
+// Rollens; je angefangene Zeilenhoehe Abstand zum Rand eine Zeile mehr pro
+// Takt (bis kDragMaxRowsPerTick).
+constexpr UINT_PTR kDragTimerId = 1;
+constexpr UINT kDragTimerMs = 60;
+constexpr int kDragMaxRowsPerTick = 20;
+
 // Font fallback chain from the feature spec: Cascadia Mono if installed,
 // else Consolas, else Courier New. Checked in this order because later
 // entries are progressively older/more universally present on Windows.
@@ -166,7 +173,48 @@ LRESULT TextViewBase::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             OnMouseWheel(static_cast<short>(HIWORD(wParam)));
             return 0;
         case WM_LBUTTONDOWN:
-            SetFocus(hwnd_);
+            OnMouseDown(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)), wParam, false);
+            return 0;
+        case WM_RBUTTONDOWN:
+            OnMouseDown(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)), wParam, true);
+            return 0;
+        case WM_MOUSEMOVE:
+            if (dragging_) {
+                OnMouseMove(static_cast<short>(HIWORD(lParam)));
+            }
+            return 0;
+        case WM_LBUTTONUP:
+            if (dragging_) {
+                ReleaseCapture();  // -> WM_CAPTURECHANGED -> EndDrag().
+            }
+            return 0;
+        case WM_CAPTURECHANGED:
+            EndDrag();
+            return 0;
+        case WM_TIMER:
+            if (wParam == kDragTimerId) {
+                OnDragTimer();
+            }
+            return 0;
+        case WM_SETFOCUS:
+        case WM_KILLFOCUS:
+            // Markierung blau mit, grau ohne Fokus.
+            if (HasSelection()) {
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
+            return 0;
+        case WM_CONTEXTMENU:
+            if (contextMenuCallback_) {
+                POINT screen{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+                if (screen.x == -1 && screen.y == -1) {
+                    // Per Tastatur (Shift+F10/Kontextmenue-Taste): Fenstermitte.
+                    RECT client{};
+                    GetClientRect(hwnd_, &client);
+                    screen = POINT{client.right / 2, client.bottom / 2};
+                    ClientToScreen(hwnd_, &screen);
+                }
+                contextMenuCallback_(screen);
+            }
             return 0;
         case WM_GETDLGCODE:
             // Claim arrow/page/home/end keys so a future dialog-based host
@@ -174,7 +222,7 @@ LRESULT TextViewBase::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             // harmless today, since main.cpp uses a plain message loop.
             return DLGC_WANTARROWS | DLGC_WANTCHARS;
         case WM_SETCURSOR:
-            SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+            SetCursor(LoadCursorW(nullptr, busy_ ? IDC_WAIT : IDC_ARROW));
             return TRUE;
         case WM_NCDESTROY: {
             // Last message this window ever receives - detach, so the
@@ -600,7 +648,7 @@ int TextViewBase::CountLinesForward(ScrollPos start, int budgetPx) const {
     return std::max(1, count);
 }
 
-TextViewBase::ScrollPos TextViewBase::FindTopPosForBottom(int budgetPx) const {
+TextViewBase::ScrollPos TextViewBase::FindTopPosForBottom(int budgetPx, int lastIndex) const {
     const std::vector<DisplayLine>& active = ActiveLines();
     if (active.empty()) {
         return {};
@@ -608,7 +656,8 @@ TextViewBase::ScrollPos TextViewBase::FindTopPosForBottom(int budgetPx) const {
     HDC dc = GetDC(hwnd_);
     ScrollPos result{};
     int accumulated = 0;
-    int index = static_cast<int>(active.size()) - 1;
+    int index = lastIndex >= 0 ? std::min(lastIndex, static_cast<int>(active.size()) - 1)
+                               : static_cast<int>(active.size()) - 1;
     for (; index >= 0; --index) {
         const int rowHeight = LineHeightPx(active[index], dc);
         const int rows = RowCount(active[index], dc);
@@ -873,6 +922,19 @@ void TextViewBase::OnHScroll(WPARAM wParam) {
 
 void TextViewBase::OnKeyDown(WPARAM key) {
     const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    if (shift && selection_.Current()) {
+        // Shift+Cursor/Seite bewegen die aktuelle Zeile und damit das Ende
+        // der Markierung ([12] Phase 7); mit Ctrl bleibt der Rest stehen.
+        const int page = std::max(1, VisibleLineCount() - 1);
+        switch (key) {
+            case VK_UP: ExtendSelectionBy(-1, ctrl); return;
+            case VK_DOWN: ExtendSelectionBy(1, ctrl); return;
+            case VK_PRIOR: ExtendSelectionBy(-page, ctrl); return;
+            case VK_NEXT: ExtendSelectionBy(page, ctrl); return;
+            default: break;
+        }
+    }
     const int horizontalStep = std::max(1, charWidthPx_);
     switch (key) {
         case VK_UP:
@@ -1031,12 +1093,13 @@ void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
         }
         // Variable Zeilenhoehe (#18) und Umbruch (#29): je Zeile so viele
         // Teilzeilen ihrer Hoehe, wie sie hat - gezeichnet nur die sichtbaren.
+        const bool selected = !selection_.Empty() && selection_.Contains(line.fileOffset) && IsSelectableLine(line);
         for (int row = y < 0 ? (-y) / rowHeight : 0; row < rows; ++row) {
             const int rowY = y + row * rowHeight;
             if (rowY >= height) {
                 break;
             }
-            DrawRow(dc, rowY, line, row, width);
+            DrawRow(dc, rowY, line, row, width, selected);
         }
         y += rows * rowHeight;
         ++lineIndex;
@@ -1076,6 +1139,248 @@ void TextViewBase::PaintGutter(HDC dc, int height, const std::vector<int>& marke
     SelectObject(dc, oldPen);
     DeleteObject(brush);
     DeleteObject(pen);
+}
+
+// ---------------------------------------------------------------------------
+// Markieren von Zeilen ([12] GUI, Phase 7; docs/Decisions.md #31)
+// ---------------------------------------------------------------------------
+
+void TextViewBase::ClearSelection() {
+    if (selection_.Empty()) {
+        return;
+    }
+    selection_.Clear();
+    if (hwnd_) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+void TextViewBase::SelectLineByKey(std::int64_t key, bool keepOthers) {
+    const LineSelection::Range line{key, key + 1};
+    if (keepOthers) {
+        selection_.Add(line);
+    } else {
+        selection_.Select(line);
+    }
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void TextViewBase::SelectSpanByKeys(std::int64_t fromKey, std::int64_t toKey, bool keepOthers) {
+    selection_.SelectSpan(LineSelection::Range{fromKey, fromKey + 1}, LineSelection::Range{toKey, toKey + 1},
+                          keepOthers);
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void TextViewBase::SetBusy(bool busy) {
+    busy_ = busy;
+    if (hwnd_) {
+        // Sofort sichtbar, nicht erst bei der naechsten Mausbewegung.
+        POINT cursor{};
+        GetCursorPos(&cursor);
+        if (WindowFromPoint(cursor) == hwnd_) {
+            SetCursor(LoadCursorW(nullptr, busy ? IDC_WAIT : IDC_ARROW));
+        }
+    }
+}
+
+void TextViewBase::NotifySelectionChanged() {
+    InvalidateRect(hwnd_, nullptr, FALSE);
+    if (selectionChangedCallback_) {
+        selectionChangedCallback_();
+    }
+}
+
+int TextViewBase::LineIndexAtY(int y) const {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (active.empty()) {
+        return -1;
+    }
+    int index = std::clamp(topLineIndex_, 0, static_cast<int>(active.size()) - 1);
+    if (y < 0) {
+        return index;
+    }
+    HDC dc = GetDC(hwnd_);
+    int lineTop = -topRow_ * LineHeightPx(active[index], dc);
+    for (; index < static_cast<int>(active.size()); ++index) {
+        const int lineBottom = lineTop + LineTotalHeightPx(active[index], dc);
+        if (y < lineBottom) {
+            break;
+        }
+        lineTop = lineBottom;
+    }
+    ReleaseDC(hwnd_, dc);
+    return std::min(index, static_cast<int>(active.size()) - 1);
+}
+
+int TextViewBase::LineTopY(int index) const {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (active.empty() || index < 0 || index >= static_cast<int>(active.size())) {
+        return 0;
+    }
+    HDC dc = GetDC(hwnd_);
+    int y = 0;
+    if (index >= topLineIndex_) {
+        y = topLineIndex_ < static_cast<int>(active.size()) ? -topRow_ * LineHeightPx(active[topLineIndex_], dc) : 0;
+        // Nur bis knapp unter das Fenster zaehlen - weiter unten ist die
+        // genaue Lage egal.
+        for (int i = topLineIndex_; i < index && y <= clientHeightPx_; ++i) {
+            y += LineTotalHeightPx(active[i], dc);
+        }
+    } else {
+        y = -topRow_ * LineHeightPx(active[topLineIndex_], dc);
+        for (int i = topLineIndex_ - 1; i >= index && y >= -clientHeightPx_; --i) {
+            y -= LineTotalHeightPx(active[i], dc);
+        }
+    }
+    ReleaseDC(hwnd_, dc);
+    return y;
+}
+
+LineSelection::Range TextViewBase::LineRangeAt(int index) const {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    const std::int64_t start = active[index].fileOffset;
+    // Ende = Anfang der Folgezeile, sofern geladen - so verschmelzen
+    // aneinandergrenzende Markierungen (LineSelection).
+    const std::int64_t end = index + 1 < static_cast<int>(active.size()) ? active[index + 1].fileOffset : start + 1;
+    return LineSelection::Range{start, std::max(end, start + 1)};
+}
+
+int TextViewBase::SelectableIndexFrom(int index, int step) const {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    for (; index >= 0 && index < static_cast<int>(active.size()); index += step) {
+        if (IsSelectableLine(active[index])) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+void TextViewBase::OnMouseDown(int /*x*/, int y, WPARAM keys, bool rightButton) {
+    SetFocus(hwnd_);
+    const int index = LineIndexAtY(y);
+    if (index < 0 || !IsSelectableLine(ActiveLines()[index])) {
+        return;
+    }
+    const LineSelection::Range line = LineRangeAt(index);
+    const bool shift = (keys & MK_SHIFT) != 0;
+    const bool ctrl = (keys & MK_CONTROL) != 0;
+    if (rightButton) {
+        // Wie im Explorer: Rechtsklick auf eine nicht markierte Zeile
+        // markiert nur sie, auf eine markierte laesst die Markierung stehen.
+        if (selection_.Contains(line.start)) {
+            return;
+        }
+        selection_.Select(line);
+    } else if (shift) {
+        selection_.ExtendTo(line, ctrl);
+    } else if (ctrl) {
+        if (selection_.Contains(line.start)) {
+            selection_.Remove(line);
+        } else {
+            selection_.Add(line);
+        }
+    } else {
+        selection_.Select(line);
+    }
+    if (!rightButton) {
+        dragging_ = true;
+        dragY_ = y;
+        SetCapture(hwnd_);
+    }
+    OnSelectionStarted();
+    NotifySelectionChanged();
+}
+
+void TextViewBase::OnMouseMove(int y) {
+    dragY_ = y;
+    if (y < 0 || y >= clientHeightPx_) {
+        // Ausserhalb des Fensters: automatisch rollen (OnDragTimer()). Erst
+        // dort - so laesst sich die oberste/unterste Zeile markieren, ohne
+        // dass es unabsichtlich rollt ([12] Phase 7).
+        SetTimer(hwnd_, kDragTimerId, kDragTimerMs, nullptr);
+        return;
+    }
+    KillTimer(hwnd_, kDragTimerId);
+    const int index = LineIndexAtY(y);
+    if (index >= 0) {
+        ExtendSelectionToIndex(index, true);
+    }
+}
+
+void TextViewBase::OnDragTimer() {
+    if (!dragging_) {
+        KillTimer(hwnd_, kDragTimerId);
+        return;
+    }
+    const bool up = dragY_ < 0;
+    const int distance = up ? -dragY_ : dragY_ - clientHeightPx_ + 1;
+    if (distance <= 0) {
+        KillTimer(hwnd_, kDragTimerId);
+        return;
+    }
+    // Schneller, je weiter die Maus ueber den Rand hinaus gezogen wird.
+    const int rowsPerTick = std::clamp(1 + distance / std::max(1, lineHeightPx_), 1, kDragMaxRowsPerTick);
+    ScrollVerticalTo(StepRows(TopPos(), up ? -rowsPerTick : rowsPerTick));
+    const int index = up ? LineIndexAtY(0) : LineIndexAtY(clientHeightPx_ - 1);
+    if (index >= 0) {
+        ExtendSelectionToIndex(index, true);
+    }
+}
+
+void TextViewBase::EndDrag() {
+    dragging_ = false;
+    KillTimer(hwnd_, kDragTimerId);
+}
+
+void TextViewBase::ExtendSelectionToIndex(int index, bool keepOthers) {
+    const int selectable = SelectableIndexFrom(index, 1) >= 0 ? SelectableIndexFrom(index, 1) : SelectableIndexFrom(index, -1);
+    if (selectable < 0) {
+        return;
+    }
+    const LineSelection::Range line = LineRangeAt(selectable);
+    const auto current = selection_.Current();
+    if (current && current->start == line.start) {
+        return;
+    }
+    selection_.ExtendTo(line, keepOthers);
+    NotifySelectionChanged();
+}
+
+void TextViewBase::ExtendSelectionBy(int delta, bool keepOthers) {
+    const auto current = selection_.Current();
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (!current || active.empty()) {
+        return;
+    }
+    int index = FindLineIndexForOffset(active, current->start);
+    const int step = delta > 0 ? 1 : -1;
+    for (int moved = 0; moved != delta;) {
+        const int next = SelectableIndexFrom(index + step, step);
+        if (next < 0) {
+            break;
+        }
+        index = next;
+        moved += step;
+    }
+    OnSelectionStarted();
+    selection_.ExtendTo(LineRangeAt(index), keepOthers);
+    EnsureLineVisible(index);
+    NotifySelectionChanged();
+}
+
+void TextViewBase::EnsureLineVisible(int index) {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (index < 0 || index >= static_cast<int>(active.size())) {
+        return;
+    }
+    const int top = LineTopY(index);
+    const int height = LineTotalHeightPx(active[index]);
+    if (top < 0 || height >= clientHeightPx_) {
+        ScrollVerticalTo(ScrollPos{index, 0});
+    } else if (top + height > clientHeightPx_) {
+        // Unten abschliessend: so weit rollen, dass die Zeile ganz unten steht.
+        ScrollVerticalTo(FindTopPosForBottom(clientHeightPx_, index));
+    }
 }
 
 bool TextViewBase::FontKey::operator<(const FontKey& other) const {
@@ -1166,7 +1471,7 @@ HFONT TextViewBase::ResolveFont(const HighlightStyle& style) const {
 // Standardschrift; fuer eine unstilisierte oder nur farblich hervorgehobene
 // Zeile ist das Ergebnis in jedem Modus trotzdem identisch zu
 // lineHeightPx_ (siehe EnsureLineMetricsCached()'s Fast-Path).
-void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int width) {
+void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int width, bool selected) {
     const int rowHeight = LineHeightPx(line, dc);
     const int textLeft = TextLeftPx();
     std::size_t start = 0;
@@ -1181,6 +1486,22 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
             end = line.wrapBreaks[static_cast<std::size_t>(row)];
         }
         x = textLeft + (row > 0 ? wrapIndentPx_ : 0);
+    }
+    if (selected) {
+        // Markierte Zeile ([12] Phase 7, Rueckfrage 5): Systemfarben ueber die
+        // volle Zeile, das Highlighting tritt zurueck - ohne Fokus grau.
+        // In der Grundschrift, auf deren Grundlinie innerhalb der (ggf. durch
+        // Hervorhebungs-Schriften hoeheren) Zeile.
+        const bool focused = GetFocus() == hwnd_;
+        const RECT rowRect{textLeft, y, width, y + rowHeight};
+        SetBkColor(dc, GetSysColor(focused ? COLOR_HIGHLIGHT : COLOR_BTNFACE));
+        SetTextColor(dc, GetSysColor(focused ? COLOR_HIGHLIGHTTEXT : COLOR_BTNTEXT));
+        const int baselineY = verticalAlignment_ == VerticalAlignment::SharedBaseline
+                                  ? y + LineBaselineOffsetPx(line, dc) - fontAscentPx_
+                                  : y + (rowHeight - extraLineSpacingPx_ - fontLineHeightPx_) / 2;
+        ExtTextOutW(dc, x, baselineY, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str() + start,
+                    static_cast<UINT>(end - start), nullptr);
+        return;
     }
     if (SegmentsOf(line).empty()) {
         // Fast path (docs/Decisions.md - Text-Highlighting-Abschnitt): the

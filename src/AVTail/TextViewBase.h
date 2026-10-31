@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Highlighting.h"
+#include "LineSelection.h"
 
 namespace avtail {
 
@@ -83,6 +84,10 @@ public:
         // Puffer zu durchlaufen.
         mutable std::vector<std::size_t> wrapBreaks;
         mutable int wrapGeneration = -1;
+
+        // Markierbar ([12] GUI, Phase 7) - false nur fuer die Marker-Zeilen
+        // der Trefferansicht (Luecke/fehlend).
+        bool selectable = true;
     };
 
     // [10] AVTail - Text Highlighting.md, Abschnitt "Optionen fuer das
@@ -173,6 +178,32 @@ public:
     void SetWordWrap(bool enabled);
     bool IsWordWrap() const { return wordWrap_; }
 
+    // --- Markieren von Zeilen ([12] GUI, Phase 7; docs/Decisions.md #31) ---
+    // Schluessel einer Zeile ist DisplayLine::fileOffset (siehe
+    // LineSelection). Markiert wird per Maus (Klick, Shift-/Ctrl-Klick,
+    // Ziehen mit automatischem Rollen) und Shift+Cursor/Seite.
+    const LineSelection& Selection() const { return selection_; }
+    bool HasSelection() const { return !selection_.Empty(); }
+    void ClearSelection();
+    // "Goto Line": nur die Zeile `key` bzw. den Bereich von `fromKey` bis
+    // `toKey` (je inkl.) markieren - `keepOthers`: zur bisherigen Markierung
+    // hinzu (Ctrl). Die aktuelle Zeile ist danach `toKey`.
+    void SelectLineByKey(std::int64_t key, bool keepOthers);
+    void SelectSpanByKeys(std::int64_t fromKey, std::int64_t toKey, bool keepOthers);
+
+    // Nach jeder Aenderung der Markierung durch den Benutzer (nicht nach
+    // ClearSelection()/Select...ByKey()).
+    using SelectionChangedCallback = std::function<void()>;
+    void SetSelectionChangedCallback(SelectionChangedCallback callback) {
+        selectionChangedCallback_ = std::move(callback);
+    }
+    // Rechtsklick/Kontextmenue-Taste; `screen` in Bildschirmkoordinaten.
+    using ContextMenuCallback = std::function<void(POINT screen)>;
+    void SetContextMenuCallback(ContextMenuCallback callback) { contextMenuCallback_ = std::move(callback); }
+
+    // Wartecursor ueber der Ansicht (lange "Goto Line"-Spruenge, Kopieren).
+    void SetBusy(bool busy);
+
 protected:
     TextViewBase();
 
@@ -217,6 +248,11 @@ protected:
     // After the client size or the row metrics changed: re-clamp/re-pin the
     // vertical position. Default: keep topLineIndex_ (re-clamped).
     virtual void OnLayoutChanged();
+
+    // Markieren (Phase 7): der Moment, in dem der Benutzer zu markieren
+    // beginnt (die Hauptansicht haelt dann das Folgen an - [12] Rueckfrage 4).
+    virtual void OnSelectionStarted() {}
+    static bool IsSelectableLine(const DisplayLine& line) { return line.selectable; }
 
     // --- Hilfen fuer die abgeleitete Klasse ---
 
@@ -322,7 +358,7 @@ private:
     // Zeile - siehe DisplayLine::segments.
     const std::vector<StyledSegment>& SegmentsOf(const DisplayLine& line) const;
     // Zeichnet Teilzeile `row` von `line` (ohne Umbruch: die ganze Zeile).
-    void DrawRow(HDC dc, int y, const DisplayLine& line, int row, int width);
+    void DrawRow(HDC dc, int y, const DisplayLine& line, int row, int width, bool selected);
     // Zeichen [start, end) einer Zeile mit Format-Segmenten ab x.
     void DrawStyledRow(HDC dc, int y, const DisplayLine& line, std::size_t start, std::size_t end, int x, int width);
 
@@ -354,11 +390,33 @@ private:
     // mindestens eine Zeile, auch wenn schon die erste allein budgetPx
     // sprengt.
     int CountLinesForward(ScrollPos start, int budgetPx) const;
-    ScrollPos FindTopPosForBottom(int budgetPx) const;
+    // `lastIndex`: die Zeile, die unten abschliessen soll (-1: die letzte).
+    ScrollPos FindTopPosForBottom(int budgetPx, int lastIndex = -1) const;
     // max(1, clientHeightPx_/lineHeightPx_) - nur Fallback fuer
     // ActiveLines().empty() (z.B. direkt nach Create()), wo es nichts zu
     // durchlaufen gibt.
     int FlatLineCountEstimate() const;
+
+    // --- Markieren (Phase 7) ---
+    // Index der Zeile unter y (Client-Koordinate) in ActiveLines(); unterhalb
+    // der letzten Zeile die letzte, -1 ohne Zeilen.
+    int LineIndexAtY(int y) const;
+    // y-Position (oberste Teilzeile) der Zeile `index`, relativ zum Fenster.
+    int LineTopY(int index) const;
+    // [fileOffset, fileOffset der Folgezeile) - siehe LineSelection.
+    LineSelection::Range LineRangeAt(int index) const;
+    // Naechste markierbare Zeile ab `index` in Richtung `step` (+1/-1), -1
+    // wenn keine.
+    int SelectableIndexFrom(int index, int step) const;
+    void OnMouseDown(int x, int y, WPARAM keys, bool rightButton);
+    void OnMouseMove(int y);
+    void EndDrag();
+    void OnDragTimer();
+    void ExtendSelectionToIndex(int index, bool keepOthers);
+    // Shift+Cursor/Seite: die aktuelle Zeile um `delta` Zeilen bewegen.
+    void ExtendSelectionBy(int delta, bool keepOthers);
+    void EnsureLineVisible(int index);
+    void NotifySelectionChanged();
 
     void ResizeBackBuffer(int width, int height);
     void ReleaseBackBuffer();
@@ -383,6 +441,13 @@ private:
     bool wordWrap_ = false;
     // Siehe DisplayLine::wrapGeneration.
     int wrapGeneration_ = 0;
+
+    LineSelection selection_;
+    SelectionChangedCallback selectionChangedCallback_;
+    ContextMenuCallback contextMenuCallback_;
+    bool dragging_ = false;
+    int dragY_ = 0;           // letzte Mausposition beim Ziehen (Client-y).
+    bool busy_ = false;
 
     VerticalAlignment verticalAlignment_ = VerticalAlignment::SharedBaseline;
     SegmentProvider segmentProvider_;

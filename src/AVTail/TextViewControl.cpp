@@ -445,6 +445,12 @@ void TextViewControl::ForEachLineBuffer(const std::function<void(std::vector<Dis
     visit(manualLines_);
 }
 
+void TextViewControl::OnSelectionStarted() {
+    if (autoScroll_ || !followLocked_) {
+        SetAutoScroll(false);
+    }
+}
+
 void TextViewControl::OnLayoutChanged() {
     if (!autoScroll_ && !manualWindowLoaded_) {
         // Manual mode was just entered and its window is still being read:
