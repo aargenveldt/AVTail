@@ -546,6 +546,76 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 7):
 
 * "Copy", "Copy with Highlighting" und "Goto Line" stehen außer im "Edit" Menü auch im Kontextmenü (rechte Maustaste) der Haupt- und der Suchansicht zur Verfügung.
 
+## Phase 8 - Edit Modus für eine Zeile
+
+Durch einen Doppelklick (sowohl schnell als auch langsam) kann eine Zeile in der aktuellen Ansicht (Hauptansicht oder Suchansicht) in den Edit Modus versetzt werden. Alternativ wird der Edit Modus für die aktive Zeile auch per F2 aktiviert. Bei Markierung ist die aktive Zeile wie gehabt die zuletzt angewählte Zeile. Der Editmodus bezieht sich immer auf genau eine Zeile. Bei Aktivierung des Editmodus wird eine bestehende Markierung über die aktuelle Zeile hinaus verworfen.
+
+Der Editmodus erlaubt keine Änderung am Inhalt der Zeile. Aber er zeigt ein Caret an, mit dem in der Zeile per Tastatur navigiert werden kann. Der initiale Doppelklick positioniert das Caret direkt an der geklickten Stelle.
+
+* Es kann nicht über die Zeilengrenzen hinaus navigiert werden - also nicht in die vorhergehende oder nachfolgende Zeile hinein.
+
+* Cursor rechts/links bewegt das Caret um ein Zeichen in die jeweilige Richtung.
+
+  Bei einzeiliger Darstellung wird am Fensterrand automatisch in die entsprechende Richtung gerollt.
+
+  Bei mehrzeiliger Darstellung wird am Ende einer dargestellten Zeile an den Anfang der Folgezeile gewechselt. Am Anfang einer dargestellten Zeile entsprechend ans Ende der vorhergehende Zeile in der Darstellung. Wird dabei der obere oder untere Fensterrand erreicht, dann wird automatisch gerollt.
+
+* Cursor hoch/runter nur bei mehrzeiliger Darstellung der Textzeile in die darunter darunter bzw. darüber gestellte Zeile an gleicher horizontaler Position.
+
+* Pos1 an den Anfang der Zeile
+
+* End an das Ende der Zeile
+
+* CTRL+Cursor rechts/links springt wortweise in die Richtung (Trennzeichen wie in [10] bzgl. Suche nach ganzem Wort - dieselbe konfigurierbare Quelle verwenden)
+
+* Shift+Bewegungstaste (Cursor rechts/links - mit zusätzlich CTRL wortweise -, Pos1, End) markiert den Text
+
+  * Copy und Copy with Highlighting wie in Phase 7; ebenso als Kontextmenü
+
+* Alternativ: Mit Maus
+
+  * Bewegung des Carets per linkem Mausklick
+  * Markieren durch Linksklick+Ziehen
+    * oder LinksKlick bei gehaltenem SHIFT für Bereich
+
+  Mit der Maus können per gehaltener CTRL Taste auch unabhängige Bereiche markiert werden. - Dies ist per Tastatur nicht möglich.
+
+Bei unabhängig markierten Bereichen innerhalb der Zeile werden die bei einer Copy Operation durch CRLF getrennt als jeweils eigene Zeile in die Zwischenablage gestellt.
+
+Ergänzungen und Festlegungen (Rückfragen zu Phase 8):
+
+* Edit Modus verlassen:
+
+  * ESC (einmal) beendet den Edit Modus; die Zeile bleibt danach als Zeile markiert. Ein anschließendes zweifaches ESC verwirft wie in Phase 7 die Markierung.
+  * Ein Klick auf eine andere Zeile beendet den Edit Modus und wirkt wie in Phase 7 (auch mit Shift/Ctrl).
+  * "Goto Line" beendet den Edit Modus.
+  * Rollen (Rollbalken, Mausrad, Seite hoch/runter, Ctrl+Pos1/End) lässt den Edit Modus bestehen - das Caret ist dann ggf. nicht sichtbar.
+
+* Doppelklick "schnell" ist der normale Doppelklick. "Langsam" ist ein zweiter, einzelner Klick auf die bereits als einzige markierte Zeile nach Ablauf der Doppelklick-Zeit (wie das Umbenennen im Windows Explorer) - nur ohne Ziehen und ohne Shift/Ctrl.
+
+* Darstellung: Die Zeile im Edit Modus erscheint mit ihrem Highlighting (nicht in Markierungsfarbe), umgeben von einem dünnen Rahmen in Markierungsfarbe über alle ihre dargestellten Zeilen. Markierte Zeichen erscheinen in den Markierungsfarben, ohne Fokus grau. Das Caret ist das normale blinkende Caret von Windows.
+
+* Der Edit Modus in der Hauptansicht hält das Folgen an (wie das Markieren in Phase 7). Auch die noch nicht abgeschlossene letzte Zeile kann im Edit Modus angezeigt werden; kommt Text hinzu, bleibt das Caret an seiner Position.
+
+* Kopieren im Edit Modus:
+
+  * Ohne markierte Zeichen wird nichts kopiert.
+  * Mehrere markierte Bereiche werden in der Reihenfolge ihrer Position in der Zeile kopiert (nicht in der Reihenfolge der Markierung), jeweils als eigene Zeile, durch CRLF getrennt - nach dem letzten Bereich kein CRLF. Überlappende oder aneinandergrenzende Bereiche werden verschmolzen.
+
+* Maus im Edit Modus:
+
+  * Klick ohne Shift/Ctrl verwirft alle markierten Bereiche und setzt das Caret.
+  * Shift+Klick markiert vom Anker bis zur Klickposition.
+  * Ctrl+Ziehen fügt einen weiteren unabhängigen Bereich hinzu; ein Ctrl+Klick ohne Ziehen setzt nur das Caret.
+  * Ein Klick hinter das Textende einer dargestellten Zeile setzt das Caret an deren Ende (bzw. das Ende der Zeile).
+
+* Tastatur im Edit Modus:
+
+  * CTRL+Cursor rechts springt an den Anfang des nächsten Worts, CTRL+Cursor links an den Anfang des aktuellen bzw. vorherigen Worts (wie in Windows-Eingabefeldern). Trennzeichen gemäß [10] (Suche nach ganzem Wort).
+  * Cursor hoch/runter ohne Zeilenumbruch bzw. in der ersten/letzten dargestellten Zeile bewirken nichts - die Zeile wird nie verlassen.
+  * Shift+Cursor hoch/runter markiert bei Zeilenumbruch zeilenweise (in der Darstellung) mit.
+  * CTRL+A markiert die gesamte Zeile.
+
 
 
 ## Phase Z - Umbauten...
