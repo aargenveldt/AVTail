@@ -10,8 +10,12 @@ namespace avtail {
 // docs/Decisions.md #25). Alle liefern false, wenn die Aktion nicht
 // ausgefuehrt werden konnte - die Fehlermeldung zeigt der Aufrufer.
 
-// Legt `text` als CF_UNICODETEXT in die Zwischenablage.
-bool CopyTextToClipboard(HWND owner, const std::wstring& text);
+// Legt `text` als CF_UNICODETEXT in die Zwischenablage - und, falls
+// angegeben, `html` zusaetzlich im Format "HTML Format" (CF_HTML, UTF-8 mit
+// Kopf - siehe BuildClipboardHtml(); [12] Phase 7 "Copy with
+// Highlighting"). Das Zielprogramm waehlt beim Einfuegen das reichste
+// Format, das es versteht.
+bool CopyTextToClipboard(HWND owner, const std::wstring& text, const std::string* html = nullptr);
 
 // Explorer-Fenster im Verzeichnis von `filePath`, die Datei markiert
 // (SHOpenFolderAndSelectItems). Gibt es die Datei nicht mehr, wird nur das
