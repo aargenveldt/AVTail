@@ -184,6 +184,11 @@ public:
     // im Standard-Stil darstellen".
     std::vector<StyledSegment> ComputeStyledSegments(const std::wstring& line) const;
 
+    // Die Wort-Trennzeichen ([10], Suche nach ganzem Wort) - auch fuer das
+    // wortweise Springen im Edit-Modus ([12] Phase 8: "dieselbe
+    // konfigurierbare Quelle verwenden").
+    const WordBoundaryClassifier& WordBoundaries() const { return boundaries_; }
+
 private:
     std::vector<CompiledRule> rules_;
     WordBoundaryClassifier boundaries_;

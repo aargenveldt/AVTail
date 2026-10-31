@@ -7,10 +7,12 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "Highlighting.h"
+#include "LineCaret.h"
 #include "LineSelection.h"
 
 namespace avtail {
@@ -203,6 +205,24 @@ public:
 
     // Wartecursor ueber der Ansicht (lange "Goto Line"-Spruenge, Kopieren).
     void SetBusy(bool busy);
+
+    // --- Edit-Modus einer Zeile ([12] GUI, Phase 8; docs/Decisions.md #32) ---
+    // Doppelklick (auch "langsam": zweiter Klick auf die bereits als einzige
+    // markierte Zeile) oder F2; ESC, ein Klick auf eine andere Zeile oder
+    // ExitEditMode() beenden ihn. Kein Aendern - ein Caret zum Navigieren
+    // und Markieren von Zeichen innerhalb der einen Zeile.
+    bool IsEditing() const { return editKey_.has_value(); }
+    void ExitEditMode();
+    // Schluessel (fileOffset) und angezeigter Text der Zeile im Edit-Modus,
+    // die markierten Zeichenbereiche (sortiert, verschmolzen).
+    std::optional<std::int64_t> EditLineKey() const { return editKey_; }
+    std::optional<std::wstring> EditLineText() const;
+    std::vector<CharSelection::Range> EditSelectionRanges() const { return charSelection_.Ranges(); }
+    // Gibt es etwas zu kopieren - im Edit-Modus markierte Zeichen ([12]
+    // Phase 8: ohne Markierung wird nichts kopiert), sonst markierte Zeilen.
+    bool HasCopyableSelection() const { return IsEditing() ? !charSelection_.Empty() : HasSelection(); }
+    // Trennzeichen fuer Ctrl+Cursor ([10], Suche nach ganzem Wort).
+    void SetWordSeparatorTest(linecaret::SeparatorTest test) { wordSeparator_ = std::move(test); }
 
 protected:
     TextViewBase();
@@ -418,7 +438,9 @@ private:
     // wenn keine.
     int SelectableIndexFrom(int index, int step) const;
     void OnMouseDown(int x, int y, WPARAM keys, bool rightButton);
-    void OnMouseMove(int y);
+    void OnMouseMove(int x, int y);
+    void OnMouseUp();
+    void OnDoubleClick(int x, int y);
     void EndDrag();
     void OnDragTimer();
     void ExtendSelectionToIndex(int index, bool keepOthers);
@@ -426,6 +448,27 @@ private:
     void ExtendSelectionBy(int delta, bool keepOthers);
     void EnsureLineVisible(int index);
     void NotifySelectionChanged();
+
+    // --- Edit-Modus (Phase 8) ---
+    void EnterEditMode(int index, std::size_t caret);
+    // Index der Edit-Zeile in ActiveLines(), -1 wenn nicht geladen.
+    int EditLineIndex() const;
+    // x-Position jeder Caret-Position 0..text.size() ab Zeilenanfang (ohne
+    // Einzug), in den Schriften der Laeufe gemessen - fuer die Edit-Zeile
+    // zwischengespeichert.
+    const std::vector<int>& EditCharX(const DisplayLine& line) const;
+    std::vector<std::size_t> EditBreaks(const DisplayLine& line) const;
+    // x einer Caret-Position relativ zum Anfang ihrer dargestellten Zeile
+    // (inkl. Einzug), und umgekehrt die naechste Position zu einem x.
+    int EditRowX(const DisplayLine& line, std::size_t pos) const;
+    std::size_t EditPosNearX(const DisplayLine& line, std::size_t row, int rowX) const;
+    // Caret-Position unter einem Client-Punkt (auf die Edit-Zeile geklemmt).
+    std::size_t EditPosAt(int index, int x, int y) const;
+    bool OnEditKey(WPARAM key, bool shift, bool ctrl);
+    void MoveEditCaret(std::size_t pos, bool extend, bool keepDesiredX);
+    void EnsureCaretVisible();
+    void UpdateCaret();
+    void PaintEditOverlay(HDC dc, int lineY, const DisplayLine& line, int width, int height);
 
     void ResizeBackBuffer(int width, int height);
     void ReleaseBackBuffer();
@@ -460,6 +503,26 @@ private:
     // Zeitpunkt (GetTickCount64) der letzten ESC-Taste, 0 nach jeder anderen
     // Taste - fuer "2x ESC verwirft die Markierung".
     ULONGLONG lastEscapeMs_ = 0;
+
+    // Edit-Modus (Phase 8).
+    std::optional<std::int64_t> editKey_;
+    CharSelection charSelection_;
+    int editDesiredX_ = -1;      // fuer Cursor hoch/runter; -1 = aus dem Caret.
+    bool editDragging_ = false;
+    int dragX_ = 0;
+    int caretHeight_ = 0;        // 0 = kein Caret erzeugt.
+    linecaret::SeparatorTest wordSeparator_;
+    mutable std::vector<int> editCharX_;
+    mutable std::int64_t editCharXKey_ = -1;
+    mutable std::size_t editCharXSize_ = 0;
+    mutable int editCharXGeneration_ = -1;
+    // "Langsamer Doppelklick" (zweiter Klick auf die als einzige markierte
+    // Zeile nach Ablauf der Doppelklickzeit, ohne Ziehen).
+    ULONGLONG lastClickMs_ = 0;
+    std::int64_t lastClickKey_ = -1;
+    bool slowEditPending_ = false;
+    int clickX_ = 0;
+    int clickY_ = 0;
 
     VerticalAlignment verticalAlignment_ = VerticalAlignment::SharedBaseline;
     SegmentProvider segmentProvider_;
