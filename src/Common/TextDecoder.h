@@ -150,8 +150,14 @@ std::wstring DecodeLineText(const TextLine& line, const DecoderConfig& config);
 // that could ever complete them (docs/Decisions.md #12). Also aligns the
 // window's start to a valid code-unit boundary first, discarding any
 // leading partial code unit - relevant only for multi-byte encodings.
+// `endIsLineBoundary`: the caller knows a line starts right after `data`
+// (e.g. FileLineScanner counting backwards from a line start) - then a
+// trailing CR terminates the last line even in LineEndingMode::CrAndLf;
+// otherwise it might be the first half of a CRLF and the line counts as an
+// unterminated remainder (docs/Decisions.md #31).
 std::vector<TextLine> DecodeWindowedLines(std::int64_t windowStartOffset, const std::byte* data,
-                                           std::size_t length, const DecoderConfig& config);
+                                           std::size_t length, const DecoderConfig& config,
+                                           bool endIsLineBoundary = false);
 
 // Incremental, seam-aware line splitter for a strictly sequential byte
 // stream (FileWatchHandler's follow buffer) - see docs/Decisions.md #12.
