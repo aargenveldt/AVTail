@@ -1,6 +1,8 @@
 #include "Highlighting.h"
 
 #include <algorithm>
+#include <set>
+#include <utility>
 
 namespace avtail {
 
@@ -126,10 +128,50 @@ std::vector<StyledSegment> CompiledHighlightRules::ComputeStyledSegments(const s
     std::sort(boundaries.begin(), boundaries.end());
     boundaries.erase(std::unique(boundaries.begin(), boundaries.end()), boundaries.end());
 
+    // Linearer Sweep (docs/Decisions.md #30): statt fuer jedes Teilintervall
+    // alle Spannen zu pruefen (quadratisch - bei einer 1-MB-Zeile mit
+    // ~16.000 Treffern rund 8 s), je Spanne ein Start- und ein Ende-Ereignis.
+    // Da jede Spannengrenze selbst ein Grenzpunkt ist, deckt eine Spanne das
+    // Teilintervall [p, q) genau dann ab, wenn sie bei p aktiv ist. Leere
+    // Spannen decken nie etwas ab und entfallen.
+    struct Event {
+        std::size_t position;
+        bool isStart;
+        std::size_t layer;
+    };
+    std::vector<Event> events;
+    events.reserve(layers.size() * 2);
+    for (std::size_t li = 0; li < layers.size(); ++li) {
+        const MatchSpan& span = layers[li].span;
+        if (span.length > 0) {
+            events.push_back(Event{span.start, true, li});
+            events.push_back(Event{span.start + span.length, false, li});
+        }
+    }
+    std::sort(events.begin(), events.end(),
+              [](const Event& a, const Event& b) { return a.position < b.position; });
+    // Aktive Spannen, sortiert nach (Listenindex der Regel, Spanne) - der
+    // Listenindex ist die Prioritaet (kleiner = hoeher).
+    std::set<std::pair<std::size_t, std::size_t>> active;
+    std::size_t nextEvent = 0;
+
     std::vector<StyledSegment> result;
     for (std::size_t bi = 0; bi + 1 < boundaries.size(); ++bi) {
         const std::size_t p = boundaries[bi];
         const std::size_t q = boundaries[bi + 1];
+
+        // Alle Ereignisse bis p - sie liegen alle genau auf p (jede Position
+        // ist ein Grenzpunkt), Start und Ende derselben Spanne also nie im
+        // selben Schritt.
+        for (; nextEvent < events.size() && events[nextEvent].position <= p; ++nextEvent) {
+            const Event& event = events[nextEvent];
+            const auto key = std::make_pair(layers[event.layer].priorityIndex, event.layer);
+            if (event.isStart) {
+                active.insert(key);
+            } else {
+                active.erase(key);
+            }
+        }
 
         HighlightStyle style;
         bool anyContribution = false;
@@ -138,19 +180,11 @@ std::vector<StyledSegment> CompiledHighlightRules::ComputeStyledSegments(const s
             anyContribution = true;
         }
 
-        std::vector<const Layer*> covering;
-        for (const Layer& l : layers) {
-            if (l.span.start <= p && q <= l.span.start + l.span.length) {
-                covering.push_back(&l);
-            }
-        }
         // Aufsteigende Prioritaet zuerst (= absteigender Listenindex), damit
         // die hoechste Prioritaet (kleinster Index) zuletzt - und damit
         // gewinnend - angewendet wird (siehe [10], Stil-Layering).
-        std::sort(covering.begin(), covering.end(),
-                  [](const Layer* a, const Layer* b) { return a->priorityIndex > b->priorityIndex; });
-        for (const Layer* l : covering) {
-            ApplyOverlay(style, *l->style);
+        for (auto it = active.rbegin(); it != active.rend(); ++it) {
+            ApplyOverlay(style, *layers[it->second].style);
             anyContribution = true;
         }
 

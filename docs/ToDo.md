@@ -281,15 +281,12 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 
 ### Leistung
 
-- **Highlighting sehr langer Zeilen:** Bei einer Zeile von ~1 MB dauert die
-  Auswertung der Highlighting-Regeln (`SegmentsOf()` →
-  `CompiledHighlightRules::ComputeStyledSegments()`) rund 8 s (x86 Release)
-  und blockiert die Oberfläche. Da das Ergebnis an der `DisplayLine` hängt,
-  fällt die Zeit nach jedem Neuladen des Manual-Fensters erneut an. Gemessen
-  in GUI-Phase 6 (Abschnitt 29), aber älter (Phase 5 verhält sich gleich).
-  Denkbar: Highlighting nur für den sichtbaren Teil einer Zeile, eine
-  Längengrenze dafür, oder die Ergebnisse über den Pufferwechsel hinweg
-  behalten.
+- **Highlighting sehr langer Zeilen – umgesetzt, siehe Abschnitt 30:** zwei
+  quadratische Stellen beseitigt (UTF-Prüfung je Suchschritt, Sweep über
+  alle Treffer); eine 1-MB-Zeile braucht jetzt ~30 ms statt ~8 s (x86
+  Release). Offen, bei Bedarf: Highlighting nur für den sichtbaren Teil
+  einer Zeile, oder die Segmente über das Neuladen des Manual-Fensters
+  hinweg behalten.
 
 ### Diagnose
 
@@ -306,6 +303,11 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   technische Implementierungskonstante ohne sichtbares Nutzerverhalten dahinter.
 
 ## Offene Prüfungen
+
+- **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
+  mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender
+  Datei mit eingeschaltetem Umbruch (Folgen, Rollen nach Teilzeilen,
+  Trefferansicht). Vom Projektverantwortlichen auf später verschoben.
 
 - **Darstellung bei hoher DPI** (Skalierung > 100 %, auch Wechsel zwischen
   Monitoren mit unterschiedlicher DPI): Symbolleiste (Icon-Größe 20/24/32 px,
