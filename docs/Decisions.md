@@ -2845,3 +2845,128 @@ x86-win7 und x64, jeweils Debug und Release.
 berechnet (nicht nur den sichtbaren Teil), und die Segmente gehen beim
 Neuladen des Manual-Fensters verloren – bei linearem Aufwand (~30 ms für
 1 MB) ist beides vorerst unkritisch.
+
+## 31. GUI Phase 7: Zeilen markieren, kopieren, Goto Line
+
+**Anforderung:** [12] GUI (in Phasen).md, Phase 7, samt der dort
+eingearbeiteten "Details zum Kopieren mit Highlighting" und "Ergänzungen und
+Festlegungen (Rückfragen zu Phase 7)" – alle Rückfragen wie empfohlen
+beantwortet; Ergänzung des Projektverantwortlichen: der Goto-Dialog behält
+die letzte Eingabe, markiert.
+
+**Auswahlmodell** (`src/Common/LineSelection.h/.cpp`, Smoke-Test
+`RunLineSelectionSmokeTest`): eine Zeile ist ein halboffener Bereich von
+Schlüsseln – in der Hauptansicht Datei-Offsets (Zeilenanfang bis Anfang der
+Folgezeile), in der Trefferansicht die Offsets der Treffer (bis zum nächsten
+Treffer). Über Offsets statt Pufferindizes bleibt die Markierung beim
+Rollen, beim Nachladen des Anzeigepuffers und beim Umschalten des Umbruchs
+stabil, und aneinandergrenzende Bereiche verschmelzen von selbst – in der
+Trefferansicht nach Listen-Nachbarschaft. Ist das Ende einer Zeile nicht
+bekannt (letzte Zeile im Puffer), genügt `start + 1`; sie verschmilzt dann
+nur nicht mit dem Nachbarn. Aufbau: feste Bereiche plus ein laufender
+Bereich vom Anker zur aktuellen Zeile (Shift-Klick, Shift+Cursor, Ziehen);
+Ctrl+Klick übernimmt ihn und beginnt einen neuen bzw. wählt eine markierte
+Zeile ab (ein Bereich zerfällt dann in zwei). Die "aktuelle Zeile" ist das
+zuletzt bewegte Ende, ohne Auswahl die letzte Zeile der Ansicht.
+
+**Bedienung** (`TextViewBase`, beide Ansichten): Klick/Shift-/Ctrl-Klick;
+Ziehen mit `SetCapture`, automatisches Rollen erst, wenn die Maus das
+Fenster verlässt (so lassen sich oberste/unterste Zeile ohne Rollen
+markieren), alle 60 ms um 1 + Abstand/Zeilenhöhe Zeilen (höchstens 20);
+Shift+Cursor/Seite bewegen die aktuelle Zeile und halten sie sichtbar,
+Cursor ohne Shift rollen wie bisher; Rechtsklick markiert eine nicht
+markierte Zeile und öffnet das Kontextmenü (Copy, Copy with Highlighting,
+Goto Line). Eine umbrochene Zeile wird auf jeder ihrer Teilzeilen
+getroffen. Markierte Zeilen: Systemfarben über die volle Zeile samt
+Teilzeilen, in der Grundschrift auf deren Grundlinie; ohne Fokus grau. Die
+Marker-Zeilen der Trefferansicht sind nicht markierbar
+(`DisplayLine::selectable`). Markieren in der Hauptansicht hält das Folgen
+an (`SetAutoScroll(false)`, wie "Follow Tail" aus). Damit dabei bis zum
+Eintreffen des ersten Manual-Fensters kein leeres Bild erscheint, zeigt
+`TextViewControl::ActiveLines()` so lange weiter den Folge-Puffer
+(`topLineIndex_` zeigt bis dahin ohnehin in ihn). Die Markierung der
+Hauptansicht verfällt bei Rotation/Kürzung der Datei, die der
+Trefferansicht bei einem Neustart der Filterung.
+
+**Ziel-Ansicht:** Copy und Goto beziehen sich auf die Ansicht mit dem Fokus,
+sonst auf die zuletzt markierte (`FileTab::TargetView()`). Nach dem
+Goto-Dialog geht der Fokus ausdrücklich an diese Ansicht zurück – beim
+Schließen eines Dialogs gibt Windows ihn sonst über das Hauptfenster an die
+Hauptansicht, und ein folgendes Copy ginge an die falsche Ansicht (beim
+Test gefunden).
+
+**Copy** (Ctrl+C, Ctrl+Einfg; `FileTab::CopySelection()`): die Zeilen in
+Dateireihenfolge, mit CRLF verbunden, ohne CRLF am Ende; die nicht
+abgeschlossene letzte Zeile ohne das "..." der Anzeige. Die Hauptansicht
+liest direkt aus der Datei (`FileLineScanner`, s.u.) – die Markierung kann
+weit über den geladenen Ausschnitt hinausreichen; die Trefferansicht holt
+die Treffer der markierten Bereiche aus der Engine und liest sie über die
+vorhandene Datenquelle. Über 100 MB Text fragt AVTail vorher nach. Liegt
+der Fokus in einem Eingabefeld der Symbolleiste, bleibt Ctrl+C dort
+(`MainWindow::PreTranslateMessage()`).
+
+**Copy with Highlighting** (Ctrl+Shift+C): derselbe Text plus "HTML Format"
+(CF_HTML) – `BuildClipboardHtml()` (`src/Common/ClipboardHtml.h/.cpp`,
+Smoke-Test `RunClipboardHtmlSmokeTest`): Kopf mit den UTF-8-Byte-Offsets,
+je Zeile ein `<div>` in der Grundschrift der Ansicht, die Segmente aus
+denselben Highlighting-Regeln als `<span>` mit Inline-Styles (Farben,
+Schrift, Größe, fett/kursiv/unterstrichen/durchgestrichen, doppelt
+durchgestrichen, gesperrt). Ein Hintergrund, der die Zeile lückenlos
+abdeckt (Regel für die ganze Zeile), sitzt am `<div>` – volle Breite.
+Leerzeichenfolgen bleiben über `&nbsp;` erhalten (jedes Leerzeichen nach
+einem Leerzeichen und am Zeilenanfang), nicht über `white-space:pre` – das
+beachten nicht alle Zielprogramme. Über ~10 MB Text nur reiner Text, mit
+Hinweis. RTF vorerst nicht ([12]).
+
+**Goto Line** (Ctrl+G; `GotoLineDialog`, `FileTab::GotoLine()`): relativ zur
+aktuellen Zeile, an erster/letzter Zeile begrenzt; das Ziel wird markiert
+(mit "Select range" der Bereich ab der aktuellen Zeile), damit ist es die
+neue aktuelle Zeile und Enter im nächsten Aufruf springt von dort weiter;
+Ctrl+Enter bzw. OK mit Ctrl erweitert die bestehende Auswahl. Ein Ziel
+außerhalb des sichtbaren Bereichs steht danach möglichst senkrecht mittig
+(bei Umbruch seine erste Teilzeile – `TextViewBase::CenteredTopPos()`).
+Hauptansicht ([12] Rückfrage 6): statt den Anzeigepuffer schrittweise
+nachzuladen, zählt ein Hintergrund-Thread die Zeilen in der Datei
+(`FileLineScanner::SeekLines()`), danach wird einmal gesprungen
+(`TextViewControl::ShowLineCentered()` – im Puffer direkt, sonst über das
+Manual-Fenster, mittig erst, wenn es da ist). Wartecursor; ESC bricht ab.
+Trefferansicht: synchron in der Trefferliste, Marker werden übersprungen.
+
+**`FileLineScanner`** (`src/Common`, Smoke-Test `RunFileLineScannerSmokeTest`,
+UTF-8 und UTF-16LE, mit 8-Byte- und 1-MiB-Blöcken): liest mit dem Dekodierer
+der Anzeige (gleiche Zeilengrenzen, aktuelle Kodierung) über ein eigenes
+`FileWindow`. Vorwärts lesen (Copy) über den `StreamingTextDecoder` ab einer
+Code-Einheit vor dem Zeilenanfang – er verwirft das erste Stück als
+möglichen Zeilenrest, das ist dann genau der Rest des Terminators der
+Vorzeile. Zählen (Goto) über die neue Funktion `FindLineStarts()`: nur die
+Offsets der Zeilenanfänge, keine Kopie je Zeile – 2 Mio. Zeilen in
+Sekundenbruchteilen statt mehrerer Sekunden (gemessen, Debug). Rückwärts
+blockweise vor dem Zeilenanfang, Blöcke wachsen, solange keine Zeilengrenze
+darin liegt. Nicht berücksichtigt: die 8-MiB-Kürzung überlanger Zeilen
+der Anzeige (Abschnitt 17) – eine solche Zeile zählt hier als eine.
+
+**Fehler im Dekodierer behoben:** Im Modus CR+LF beendete ein CR als letztes
+Byte eines Datenstücks die Zeile sofort; kam das LF erst im nächsten Stück,
+entstand eine zusätzliche leere Zeile. Gefunden beim blockweisen Lesen,
+möglich aber auch im Folge-Modus, wenn ein Schreiber "\r" und "\n" getrennt
+schreibt. Jetzt bleibt ein CR am Ende offen, bis klar ist, ob ein LF folgt
+(nicht in der angezeigten unvollständigen Zeile); wer weiß, dass am Ende
+eine Zeilengrenze liegt (rückwärts zählen), sagt das per
+`endIsLineBoundary`. Neuer Smoke-Test dafür.
+
+**Verifiziert** (automatisiert, x86-win7 Debug): Klick, Shift-/Ctrl-Klick,
+Abwählen per Ctrl-Klick, Ziehen samt beschleunigtem Rollen über den Rand,
+Shift+Cursor/Bild auf mit echten Tasten; Folgen hält beim Markieren an;
+Copy (Bereich + Einzelzeile, umgekehrte Richtung, unvollständige letzte
+Zeile ohne "...", Trefferansicht); Goto in einer Datei mit 2 Mio. Zeilen
+(−1.500.000 ab der letzten Zeile → Zeile 500.000 mittig; erneut mit Enter
+→ an Zeile 1 begrenzt; +5 mit Select range → Zeilen 1–6; +1.999.990 → Zeile
+1.999.996), Ctrl+Enter erweitert, Enter ersetzt, ESC schließt ohne Sprung,
+Goto in der Trefferansicht; Copy with Highlighting mit dem HTML aus der
+Zwischenablage geprüft. Smoke-Suite grün auf x86-win7 und x64, jeweils
+Debug und Release.
+
+**Noch offen (Prüfung von Hand):** Einfügen von "Copy with Highlighting" in
+Word/Outlook/Teams/Browser; Bedienung mit echter Maus (Ziehen, Rollen am
+Rand), Abbruch eines langen Sprungs mit ESC in einer sehr großen Datei;
+Gesamteindruck der Markierungsfarben.
