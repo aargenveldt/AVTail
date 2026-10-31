@@ -1351,7 +1351,8 @@ void TextViewBase::OnMouseDown(int x, int y, WPARAM keys, bool rightButton) {
             // [12] Rueckfrage 6: Klick setzt das Caret und verwirft alles,
             // Shift+Klick markiert ab dem Anker, Ctrl beginnt einen weiteren
             // Bereich (erst durch Ziehen nicht leer).
-            const std::size_t pos = EditPosAt(editIndex, x, y);
+            bool atRowEnd = false;
+            const std::size_t pos = EditPosAt(editIndex, x, y, &atRowEnd);
             if (shift) {
                 charSelection_.MoveCaret(pos, true);
             } else if (ctrl) {
@@ -1359,6 +1360,7 @@ void TextViewBase::OnMouseDown(int x, int y, WPARAM keys, bool rightButton) {
             } else {
                 charSelection_.Reset(pos);
             }
+            editCaretAtRowEnd_ = atRowEnd;
             editDesiredX_ = -1;
             editDragging_ = true;
             dragX_ = x;
@@ -1439,7 +1441,9 @@ void TextViewBase::OnMouseMove(int x, int y) {
         }
         const int editIndex = EditLineIndex();
         if (editIndex >= 0) {
-            MoveEditCaret(EditPosAt(editIndex, x, y), true, false);
+            bool atRowEnd = false;
+            const std::size_t pos = EditPosAt(editIndex, x, y, &atRowEnd);
+            MoveEditCaret(pos, true, false, atRowEnd);
         }
         return;
     }
@@ -1476,7 +1480,9 @@ void TextViewBase::OnDragTimer() {
         }
         const int x = std::clamp(dragX_, TextLeftPx(), std::max(TextLeftPx(), clientWidthPx_ - 1));
         const int y = std::clamp(dragY_, 0, std::max(0, clientHeightPx_ - 1));
-        MoveEditCaret(EditPosAt(editIndex, x, y), true, false);
+        bool atRowEnd = false;
+        const std::size_t pos = EditPosAt(editIndex, x, y, &atRowEnd);
+        MoveEditCaret(pos, true, false, atRowEnd);
         return;
     }
     if (!dragging_) {
@@ -1516,7 +1522,7 @@ void TextViewBase::OnMouseUp() {
         const int index = LineIndexAtY(clickY_);
         if (index >= 0 && IsSelectableLine(ActiveLines()[index])) {
             EnterEditMode(index, 0);
-            charSelection_.Reset(EditPosAt(index, clickX_, clickY_));
+            charSelection_.Reset(EditPosAt(index, clickX_, clickY_, &editCaretAtRowEnd_));
             UpdateCaret();
             InvalidateRect(hwnd_, nullptr, FALSE);
         }
@@ -1532,7 +1538,7 @@ void TextViewBase::OnDoubleClick(int x, int y) {
     }
     // Das Caret direkt an der geklickten Stelle ([12] Phase 8).
     EnterEditMode(index, 0);
-    charSelection_.Reset(EditPosAt(index, x, y));
+    charSelection_.Reset(EditPosAt(index, x, y, &editCaretAtRowEnd_));
     UpdateCaret();
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -1586,6 +1592,7 @@ void TextViewBase::EnterEditMode(int index, std::size_t caret) {
     selection_.Select(LineRangeAt(index));
     editKey_ = active[index].fileOffset;
     charSelection_.Reset(std::min(caret, active[index].text.size()));
+    editCaretAtRowEnd_ = false;
     editDesiredX_ = -1;
     slowEditPending_ = false;
     // Haelt in der Hauptansicht das Folgen an (Rueckfrage 4) - die Zeile
@@ -1657,19 +1664,32 @@ std::vector<std::size_t> TextViewBase::EditBreaks(const DisplayLine& line) const
     return line.wrapBreaks;
 }
 
-int TextViewBase::EditRowX(const DisplayLine& line, std::size_t pos) const {
+std::size_t TextViewBase::EditCaretRow(const DisplayLine& line, std::size_t pos, bool atRowEnd) const {
+    const std::vector<std::size_t> breaks = EditBreaks(line);
+    std::size_t row = linecaret::RowOf(breaks, std::min(pos, line.text.size()));
+    // Genau an einer Umbruchstelle: Ende der vorigen dargestellten Zeile statt
+    // Anfang der folgenden (End bei Umbruch, Klick hinter das Teilzeilenende).
+    if (atRowEnd && row > 0 && breaks[row - 1] == pos) {
+        --row;
+    }
+    return row;
+}
+
+int TextViewBase::EditRowX(const DisplayLine& line, std::size_t pos, bool atRowEnd) const {
     const std::vector<int>& charX = EditCharX(line);
     const std::vector<std::size_t> breaks = EditBreaks(line);
     pos = std::min(pos, line.text.size());
-    const std::size_t row = linecaret::RowOf(breaks, pos);
+    const std::size_t row = EditCaretRow(line, pos, atRowEnd);
     return (row > 0 ? wrapIndentPx_ : 0) + charX[pos] - charX[linecaret::RowStart(breaks, row)];
 }
 
-std::size_t TextViewBase::EditPosNearX(const DisplayLine& line, std::size_t row, int rowX) const {
+std::size_t TextViewBase::EditPosNearX(const DisplayLine& line, std::size_t row, int rowX, bool* atRowEnd) const {
     const std::vector<int>& charX = EditCharX(line);
     const std::vector<std::size_t> breaks = EditBreaks(line);
     const std::size_t start = linecaret::RowStart(breaks, row);
-    const std::size_t last = linecaret::RowLastPos(breaks, row, line.text.size());
+    // Bis hinter das letzte Zeichen dieser dargestellten Zeile - bei einer
+    // Folgezeile ist das die Umbruchstelle, angezeigt am Ende dieser Zeile.
+    const std::size_t last = row < breaks.size() ? breaks[row] : line.text.size();
     const int target = rowX - (row > 0 ? wrapIndentPx_ : 0) + charX[start];
     // Die Grenze zwischen zwei Positionen liegt in der Mitte des Zeichens.
     std::size_t pos = start;
@@ -1680,16 +1700,19 @@ std::size_t TextViewBase::EditPosNearX(const DisplayLine& line, std::size_t row,
         }
         pos = next;
     }
+    if (atRowEnd) {
+        *atRowEnd = row < breaks.size() && pos == breaks[row];
+    }
     return pos;
 }
 
-std::size_t TextViewBase::EditPosAt(int index, int x, int y) const {
+std::size_t TextViewBase::EditPosAt(int index, int x, int y, bool* atRowEnd) const {
     const DisplayLine& line = ActiveLines()[index];
     const int rowHeight = std::max(1, LineHeightPx(line));
     const int rows = RowCount(line);
     const int row = std::clamp((y - LineTopY(index)) / rowHeight - (y < LineTopY(index) ? 1 : 0), 0, rows - 1);
     const int rowX = x - TextLeftPx() + (wordWrap_ ? 0 : horizontalScrollPx_);
-    return EditPosNearX(line, static_cast<std::size_t>(row), rowX);
+    return EditPosNearX(line, static_cast<std::size_t>(row), rowX, atRowEnd);
 }
 
 bool TextViewBase::OnEditKey(WPARAM key, bool shift, bool ctrl) {
@@ -1712,31 +1735,43 @@ bool TextViewBase::OnEditKey(WPARAM key, bool shift, bool ctrl) {
                           shift, false);
             return true;
         case VK_HOME:
-            if (ctrl) {
-                return false;  // Ctrl+Pos1/Ende rollen wie bisher.
+        case VK_END: {
+            // [12] Phase 8 (Nachtrag): Ctrl+Pos1/Ende gehen im Edit-Modus an
+            // Anfang/Ende der Textzeile, nicht der Datei. Ohne Ctrl bei Umbruch
+            // an Anfang/Ende der dargestellten Zeile des Carets, sonst ebenfalls
+            // der Textzeile. Shift markiert jeweils mit.
+            const bool home = key == VK_HOME;
+            if (ctrl || !wordWrap_) {
+                MoveEditCaret(home ? 0 : text.size(), shift, false);
+                return true;
             }
-            MoveEditCaret(0, shift, false);
-            return true;
-        case VK_END:
-            if (ctrl) {
-                return false;
+            const std::vector<std::size_t> breaks = EditBreaks(line);
+            const std::size_t row = EditCaretRow(line, caret, editCaretAtRowEnd_);
+            if (home) {
+                MoveEditCaret(linecaret::RowStart(breaks, row), shift, false);
+            } else if (row < breaks.size()) {
+                MoveEditCaret(breaks[row], shift, false, /*atRowEnd=*/true);
+            } else {
+                MoveEditCaret(text.size(), shift, false);
             }
-            MoveEditCaret(text.size(), shift, false);
             return true;
+        }
         case VK_UP:
         case VK_DOWN: {
             // Nur bei Umbruch in die dargestellte Zeile darueber/darunter, an
             // gleicher waagerechter Position; die Zeile wird nie verlassen.
             const std::vector<std::size_t> breaks = EditBreaks(line);
-            const std::size_t row = linecaret::RowOf(breaks, caret);
+            const std::size_t row = EditCaretRow(line, caret, editCaretAtRowEnd_);
             const bool up = key == VK_UP;
             if ((up && row == 0) || (!up && row >= breaks.size())) {
                 return true;
             }
             if (editDesiredX_ < 0) {
-                editDesiredX_ = EditRowX(line, caret);
+                editDesiredX_ = EditRowX(line, caret, editCaretAtRowEnd_);
             }
-            MoveEditCaret(EditPosNearX(line, up ? row - 1 : row + 1, editDesiredX_), shift, true);
+            bool atRowEnd = false;
+            const std::size_t pos = EditPosNearX(line, up ? row - 1 : row + 1, editDesiredX_, &atRowEnd);
+            MoveEditCaret(pos, shift, true, atRowEnd);
             return true;
         }
         case 'A':
@@ -1744,6 +1779,7 @@ bool TextViewBase::OnEditKey(WPARAM key, bool shift, bool ctrl) {
                 return false;
             }
             charSelection_.SelectAll(text.size());  // Ctrl+A: die ganze Zeile.
+            editCaretAtRowEnd_ = false;
             EnsureCaretVisible();
             UpdateCaret();
             NotifySelectionChanged();
@@ -1753,8 +1789,9 @@ bool TextViewBase::OnEditKey(WPARAM key, bool shift, bool ctrl) {
     }
 }
 
-void TextViewBase::MoveEditCaret(std::size_t pos, bool extend, bool keepDesiredX) {
+void TextViewBase::MoveEditCaret(std::size_t pos, bool extend, bool keepDesiredX, bool atRowEnd) {
     charSelection_.MoveCaret(pos, extend);
+    editCaretAtRowEnd_ = atRowEnd;
     if (!keepDesiredX) {
         editDesiredX_ = -1;
     }
@@ -1771,7 +1808,7 @@ void TextViewBase::EnsureCaretVisible() {
     const DisplayLine& line = ActiveLines()[index];
     const std::size_t caret = std::min(charSelection_.Caret(), line.text.size());
     const int rowHeight = std::max(1, LineHeightPx(line));
-    const int row = static_cast<int>(linecaret::RowOf(EditBreaks(line), caret));
+    const int row = static_cast<int>(EditCaretRow(line, caret, editCaretAtRowEnd_));
     // Senkrecht: die dargestellte Zeile des Carets ins Fenster rollen.
     const int rowTop = LineTopY(index) + row * rowHeight;
     if (rowTop < 0) {
@@ -1816,8 +1853,8 @@ void TextViewBase::UpdateCaret() {
         ShowCaret(hwnd_);
     }
     const std::size_t caret = std::min(charSelection_.Caret(), line.text.size());
-    const int row = static_cast<int>(linecaret::RowOf(EditBreaks(line), caret));
-    const int x = TextLeftPx() + EditRowX(line, caret) - (wordWrap_ ? 0 : horizontalScrollPx_);
+    const int row = static_cast<int>(EditCaretRow(line, caret, editCaretAtRowEnd_));
+    const int x = TextLeftPx() + EditRowX(line, caret, editCaretAtRowEnd_) - (wordWrap_ ? 0 : horizontalScrollPx_);
     const int y = LineTopY(index) + row * std::max(1, LineHeightPx(line));
     const bool visible = x >= TextLeftPx() && x < clientWidthPx_ && y + rowHeight > 0 && y < clientHeightPx_;
     SetCaretPos(visible ? x : -100, visible ? y : -100);

@@ -589,7 +589,7 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 8):
   * ESC (einmal) beendet den Edit Modus; die Zeile bleibt danach als Zeile markiert. Ein anschließendes zweifaches ESC verwirft wie in Phase 7 die Markierung.
   * Ein Klick auf eine andere Zeile beendet den Edit Modus und wirkt wie in Phase 7 (auch mit Shift/Ctrl).
   * "Goto Line" beendet den Edit Modus.
-  * Rollen (Rollbalken, Mausrad, Seite hoch/runter, Ctrl+Pos1/End) lässt den Edit Modus bestehen - das Caret ist dann ggf. nicht sichtbar.
+  * Rollen (Rollbalken, Mausrad, Seite hoch/runter) lässt den Edit Modus bestehen - das Caret ist dann ggf. nicht sichtbar.
 
 * Doppelklick "schnell" ist der normale Doppelklick. "Langsam" ist ein zweiter, einzelner Klick auf die bereits als einzige markierte Zeile nach Ablauf der Doppelklick-Zeit (wie das Umbenennen im Windows Explorer) - nur ohne Ziehen und ohne Shift/Ctrl.
 
@@ -615,6 +615,11 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 8):
   * Cursor hoch/runter ohne Zeilenumbruch bzw. in der ersten/letzten dargestellten Zeile bewirken nichts - die Zeile wird nie verlassen.
   * Shift+Cursor hoch/runter markiert bei Zeilenumbruch zeilenweise (in der Darstellung) mit.
   * CTRL+A markiert die gesamte Zeile.
+  * Pos1/End und CTRL+Pos1/CTRL+End (Nachtrag nach der Prüfung - ein Wechsel an Anfang/Ende der Datei war im Edit Modus für den Benutzer zu unerwartet):
+
+    * Bei einzeiliger Darstellung haben CTRL+Pos1 und CTRL+End dieselbe Funktion wie Pos1 und End: das Caret an den Anfang bzw. das Ende der Zeile.
+    * Bei mehrzeiliger Darstellung (Zeilenumbruch) bringen Pos1 und End das Caret an den Anfang bzw. das Ende der dargestellten Zeile, in der es sich befindet; CTRL+Pos1 und CTRL+End an den Anfang bzw. das Ende der Textzeile insgesamt.
+    * Zusammen mit Shift wird jeweils entsprechend markiert.
 
 
 

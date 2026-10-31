@@ -214,7 +214,7 @@ Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffn
 | Rechtsklick auf einen Reiter | Kontextmenü für diesen Tab: Close-Varianten, Dateiname/Ordner/Pfad in die Zwischenablage, Explorer, Konsole, Windows Terminal (`docs/Decisions.md` §25) |
 | Klick, Umschalt+Klick, Strg+Klick, Ziehen; Umschalt+Pfeil/Bild | Zeilen markieren – in Haupt- und Trefferansicht; Strg+Klick fügt hinzu bzw. wählt ab, Ziehen über den Rand rollt (`docs/Decisions.md` §31) |
 | 2× Esc | Markierung der Ansicht verwerfen |
-| Doppelklick (auch langsam: zweiter Klick auf die markierte Zeile), F2 | Edit-Modus für eine Zeile: Caret, Pfeile/Pos1/Ende (Strg wortweise), Umschalt markiert Zeichen, Strg+A die Zeile, Strg+Ziehen weitere Bereiche; Copy kopiert die markierten Zeichen; Esc beendet ihn (`docs/Decisions.md` §32) |
+| Doppelklick (auch langsam: zweiter Klick auf die markierte Zeile), F2 | Edit-Modus für eine Zeile: Caret, Pfeile (Strg wortweise), Pos1/Ende (bei Umbruch der dargestellten Zeile; Strg+Pos1/Ende der ganzen Zeile), Umschalt markiert Zeichen, Strg+A die Zeile, Strg+Ziehen weitere Bereiche; Copy kopiert die markierten Zeichen; Esc beendet ihn (`docs/Decisions.md` §32) |
 | Strg+C / Strg+Einfg, Edit → Copy | Markierte Zeilen als Text in die Zwischenablage (Dateireihenfolge, aktuelle Kodierung) |
 | Strg+Umschalt+C, Edit → Copy with Highlighting | Zusätzlich als HTML mit dem Highlighting – für Word, Outlook, Teams, Browser |
 | Strg+G, Edit → Goto Line | Relativ zur aktuellen Zeile springen (±N Zeilen); "Select range" markiert den Bereich, Strg+Enter erweitert die Auswahl |

@@ -3068,6 +3068,25 @@ bleibt in der Zeile, Rahmen über alle Teilzeilen; Copy with Highlighting
 aus der Trefferansicht mit zugeschnittenem Highlighting. Smoke-Suite grün
 auf x86-win7 und x64, jeweils Debug und Release.
 
-**Noch offen (Prüfung von Hand):** Gefühl der Bedienung mit echter Maus
-(Treffsicherheit des Carets, langsamer Doppelklick, Ziehen über den Rand),
-Gesamteindruck von Rahmen, Caret und markierten Zeichen.
+**Von Hand geprüft** durch den Projektverantwortlichen, in Ordnung:
+Bedienung mit echter Maus (Treffsicherheit des Carets, langsamer
+Doppelklick, Ziehen über den Rand), Gesamteindruck von Rahmen, Caret und
+markierten Zeichen.
+
+**Nachtrag – Pos1/Ende nach der Prüfung:** Ctrl+Pos1/Ende rollten im
+Edit-Modus wie sonst an Anfang/Ende der Datei – für den Benutzer zu
+unerwartet (falscher Kontext). Jetzt (in [12] nachgeführt): ohne Umbruch
+wirken Ctrl+Pos1/Ende wie Pos1/Ende, also Anfang/Ende der Zeile; mit
+Umbruch gehen Pos1/Ende an Anfang/Ende der dargestellten Zeile des Carets,
+Ctrl+Pos1/Ende an Anfang/Ende der Textzeile; Shift markiert jeweils mit.
+Dafür merkt sich der Edit-Modus, an welchem Ende das Caret an einer
+Umbruchstelle steht (`editCaretAtRowEnd_`, `EditCaretRow()`): die Position
+hinter dem letzten Zeichen einer dargestellten Zeile ist dieselbe wie der
+Anfang der nächsten – nach Ende, nach einem Klick hinter das Ende einer
+dargestellten Zeile und nach Hoch/Runter dorthin steht das Caret jetzt am
+Ende der Zeile (wie in Editoren mit weichem Umbruch) statt am Anfang der
+folgenden; beim Klick ersetzt das das bisherige "vor dem letzten Zeichen".
+Verifiziert mit echten Tasten: ohne Umbruch Ctrl+Ende, dann
+Ctrl+Shift+Pos1 → die ganze Zeile; mit Umbruch Pos1 + Shift+Ende → genau
+eine dargestellte Zeile, das Caret danach am rechten Rand dieser Zeile;
+Ctrl+Pos1 + Ctrl+Shift+Ende → die ganze Textzeile.
