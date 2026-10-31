@@ -279,6 +279,21 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   per Drag & Drop eingestellten Reihenfolge (heute nicht gespeichert,
   Abschnitt 28).
 
+### Markieren und Kopieren (GUI Phase 7, Abschnitt 31)
+
+- **Grenze für die Rückfrage beim Kopieren:** `kCopyConfirmBytes` (100 MB,
+  `src/AVTail/FileTab.cpp`) – in [12] ausdrücklich als künftige
+  Konfigurationsoption genannt.
+- **Grenze für die HTML-Fassung bei "Copy with Highlighting":**
+  `kCopyHtmlMaxChars` (~10 MB Text, `src/AVTail/FileTab.cpp`) – laut [12]
+  später konfigurierbar.
+- **Automatisches Rollen beim Ziehen einer Markierung:** Takt `kDragTimerMs`
+  (60 ms) und Höchstgeschwindigkeit `kDragMaxRowsPerTick` (20 Zeilen),
+  `src/AVTail/TextViewBase.cpp` – niedrige Priorität.
+- **Farben der Markierung:** heute die Systemfarben (`COLOR_HIGHLIGHT`/
+  `COLOR_HIGHLIGHTTEXT`, ohne Fokus `COLOR_BTNFACE`/`COLOR_BTNTEXT`) – ein
+  Kandidat zusammen mit den übrigen Farben der Ansicht.
+
 ### Leistung
 
 - **Highlighting sehr langer Zeilen – umgesetzt, siehe Abschnitt 30:** zwei
@@ -303,6 +318,11 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   technische Implementierungskonstante ohne sichtbares Nutzerverhalten dahinter.
 
 ## Offene Prüfungen
+
+- **Markieren, Kopieren, Goto Line** (GUI-Phase 7, Abschnitt 31): Einfügen
+  von "Copy with Highlighting" in Word, Outlook, Teams und Browser; Ziehen
+  mit echter Maus samt Rollen am Rand; Abbruch eines langen Sprungs mit ESC
+  in einer sehr großen Datei; Gesamteindruck der Markierungsfarben.
 
 - **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender

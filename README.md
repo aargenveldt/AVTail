@@ -212,6 +212,10 @@ Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffn
 | Alt+Z, View → Word Wrap / Word Wrap in Filter Results | Zeilenumbruch am rechten Rand für Haupt- bzw. Trefferansicht des aktiven Tabs ein/aus; Folgezeilen eingerückt. Die Leiste links markiert jeden Zeilenanfang (`docs/Decisions.md` §29) |
 | View → Tab Position | Reiterleiste oben, unten, links oder rechts; gespeichert unter `HKCU\Software\Aargenveldt\AVTail\Settings` (`docs/Decisions.md` §28) |
 | Rechtsklick auf einen Reiter | Kontextmenü für diesen Tab: Close-Varianten, Dateiname/Ordner/Pfad in die Zwischenablage, Explorer, Konsole, Windows Terminal (`docs/Decisions.md` §25) |
+| Klick, Umschalt+Klick, Strg+Klick, Ziehen; Umschalt+Pfeil/Bild | Zeilen markieren – in Haupt- und Trefferansicht; Strg+Klick fügt hinzu bzw. wählt ab, Ziehen über den Rand rollt (`docs/Decisions.md` §31) |
+| Strg+C / Strg+Einfg, Edit → Copy | Markierte Zeilen als Text in die Zwischenablage (Dateireihenfolge, aktuelle Kodierung) |
+| Strg+Umschalt+C, Edit → Copy with Highlighting | Zusätzlich als HTML mit dem Highlighting – für Word, Outlook, Teams, Browser |
+| Strg+G, Edit → Goto Line | Relativ zur aktuellen Zeile springen (±N Zeilen); "Select range" markiert den Bereich, Strg+Enter erweitert die Auswahl |
 | Strg+Tab / Strg+Umschalt+Tab | Nächster / vorheriger Tab |
 | Pfeiltasten, Bild↑/↓, Mausrad, Rollbalken | Scrollen; nach oben verlässt den Automatik-Modus (Folgen), Erreichen des Endes nimmt ihn wieder auf |
 | Strg+Pos1 / Strg+Ende | Dateianfang / Dateiende (Folgen) |
