@@ -92,8 +92,8 @@ void TextViewControl::SetFollowLines(std::vector<DisplayLine> lines, std::option
     // here (unchanged from section 13). ScrollVerticalTo() itself confirms
     // auto-scroll once it detects the new position is the bottom, so no
     // separate assignment is needed.
-    topLineIndex_ = 0;
-    ScrollVerticalTo(MaxTopIndex());
+    SetTopPos({});
+    ScrollVerticalTo(MaxTopPos());
 }
 
 void TextViewControl::AppendFollowLines(std::vector<DisplayLine> newLines, std::optional<DisplayLine> pendingLine,
@@ -166,7 +166,7 @@ void TextViewControl::AppendFollowLines(std::vector<DisplayLine> newLines, std::
     // Auto-scroll follows the new tail; ScrollVerticalTo()'s own bottom-
     // reached check is what keeps autoScroll_ true here (it already was) -
     // see its comment.
-    ScrollVerticalTo(MaxTopIndex());
+    ScrollVerticalTo(MaxTopPos());
 }
 
 void TextViewControl::SetKnownFileSize(std::int64_t fileSize) {
@@ -184,7 +184,7 @@ void TextViewControl::TrimFollowLinesToBudget() {
     // ever called from SetFollowLines()/AppendFollowLines(), and whenever
     // followLines_ IS the active, rendered buffer (autoScroll_ == true),
     // rendering is always pinned to its LAST VisibleLineCount() lines
-    // (ScrollVerticalTo(MaxTopIndex()), called right after every trim) -
+    // (ScrollVerticalTo(MaxTopPos()), called right after every trim) -
     // trimming from the front never reaches that far. While autoScroll_ is
     // false, followLines_ is not rendered at all (see ActiveLines()), so
     // trimming it cannot move anything visible either way.
@@ -313,7 +313,7 @@ void TextViewControl::ProvideManualWindow(std::vector<DisplayLine> lines, std::i
     // of duplicating that logic here - relevant for a jump straight to (or
     // past) Ctrl+End's target, which should resume following immediately
     // rather than sitting in manual mode one pixel from the bottom.
-    ScrollVerticalTo(topLineIndex_);
+    ScrollVerticalTo(TopPos());
 }
 
 // ---------------------------------------------------------------------------
@@ -362,8 +362,8 @@ void TextViewControl::ResumeFollowing() {
 
     RecomputeMaxLineWidth();
     UpdateHorizontalScrollBar();
-    topLineIndex_ = 0;
-    ScrollVerticalTo(MaxTopIndex());
+    SetTopPos({});
+    ScrollVerticalTo(MaxTopPos());
 }
 
 void TextViewControl::JumpToOffset(std::int64_t targetOffset) {
@@ -377,7 +377,7 @@ void TextViewControl::JumpToOffset(std::int64_t targetOffset) {
     // position already on hand (e.g. a small scrollbar-thumb nudge, or
     // Ctrl+Home on a file that already fits in one manual window).
     if (!active.empty() && targetOffset >= active.front().fileOffset && targetOffset <= active.back().fileOffset) {
-        ScrollVerticalTo(FindLineIndexForOffset(active, targetOffset));
+        ScrollVerticalTo({FindLineIndexForOffset(active, targetOffset), 0});
         return;
     }
 
@@ -459,7 +459,7 @@ void TextViewControl::OnLayoutChanged() {
     }
     // If following, re-pin to the (possibly new) bottom so a resize never
     // breaks auto-scroll.
-    ScrollVerticalTo(autoScroll_ ? MaxTopIndex() : topLineIndex_);
+    ScrollVerticalTo(autoScroll_ ? MaxTopPos() : TopPos());
 }
 
 
@@ -530,9 +530,9 @@ void TextViewControl::UpdateVerticalScrollBar() {
 // Scrolling
 // ---------------------------------------------------------------------------
 
-void TextViewControl::ScrollVerticalTo(int newTopIndex) {
+void TextViewControl::ScrollVerticalTo(ScrollPos target) {
     const bool wasAutoScroll = autoScroll_;
-    newTopIndex = std::clamp(newTopIndex, 0, MaxTopIndex());
+    target = ClampTopPos(target);
 
     // Default policy transitions from the feature spec (unchanged from
     // section 13): scrolling away from the bottom while following leaves
@@ -540,7 +540,7 @@ void TextViewControl::ScrollVerticalTo(int newTopIndex) {
     // means re-enables it ("am Dateiende in Automodus wechseln"). Making
     // either transition independently configurable (the spec's respective
     // non-default policy option) is deferred - see docs/Decisions.md #13.
-    if (newTopIndex < topLineIndex_ && wasAutoScroll) {
+    if (target < TopPos() && wasAutoScroll) {
         // Leaving auto-scroll (docs/Decisions.md #15): apply the move
         // against the still-current followLines_ FIRST - that data is
         // already in memory, so this step is immediate, no disk I/O waited
@@ -558,7 +558,7 @@ void TextViewControl::ScrollVerticalTo(int newTopIndex) {
         // ready (see that method's comment), so this step never visibly
         // waits on disk I/O - only later steps might, if the user keeps
         // scrolling faster than a reload can complete.
-        topLineIndex_ = newTopIndex;
+        SetTopPos(target);
         autoScroll_ = false;
         ReportAutoScrollIfChanged();
         manualWindowLoaded_ = false;
@@ -572,7 +572,7 @@ void TextViewControl::ScrollVerticalTo(int newTopIndex) {
         return;
     }
 
-    topLineIndex_ = newTopIndex;
+    SetTopPos(target);
 
     if (!autoScroll_) {
         // Still (or again) navigating manually - ask the planner whether
@@ -594,7 +594,7 @@ void TextViewControl::ScrollVerticalTo(int newTopIndex) {
         // KB - comparing only the top line's offset against the loaded
         // window's end could report "plenty of room left" while the bottom
         // of the screen had already run past it, so downward scrolling got
-        // permanently stuck once MaxTopIndex()'s array-index clamp was
+        // permanently stuck once MaxTopPos()'s array-index clamp was
         // reached (no more lines loaded to advance topLineIndex_ into) -
         // *before* a margin-based reload had ever been triggered to load
         // more. Scrolling toward the file start never had this problem:
@@ -619,7 +619,7 @@ void TextViewControl::ScrollVerticalTo(int newTopIndex) {
     // under way (or just triggered above by the margin check) - not the
     // end of the file, so manual mode continues; the reload, once it
     // lands, unlocks further movement (see ProvideManualWindow()).
-    if (topLineIndex_ >= MaxTopIndex() && LoadedReachesFileEnd()) {
+    if (TopPos() >= MaxTopPos() && LoadedReachesFileEnd()) {
         if (!autoScroll_ && !followLocked_) {
             ResumeFollowing();  // already updates the scrollbar/repaints.
             return;

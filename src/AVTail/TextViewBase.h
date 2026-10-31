@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <compare>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -72,6 +74,15 @@ public:
         // Invalidieren noetig, sie verschwindet automatisch mit ihrer Zeile.
         mutable int cachedHeightPx = -1;
         mutable int cachedBaselineOffsetPx = 0;
+
+        // Zeilenumbruch ([12] GUI, Phase 6; docs/Decisions.md #29): Index
+        // des ersten Zeichens jeder Folge-Teilzeile (leer = eine Teilzeile),
+        // lazy berechnet wie die Hoehe. Gueltig, solange wrapGeneration dem
+        // TextViewBase::wrapGeneration_ entspricht - jede Aenderung von
+        // Breite, Schrift oder Highlighting zaehlt jenes hoch, statt alle
+        // Puffer zu durchlaufen.
+        mutable std::vector<std::size_t> wrapBreaks;
+        mutable int wrapGeneration = -1;
     };
 
     // [10] AVTail - Text Highlighting.md, Abschnitt "Optionen fuer das
@@ -156,19 +167,36 @@ public:
     // Obergrenze fuer den zusaetzlichen Zeilenabstand ([12]).
     int FontLineHeightPx();
 
+    // Zeilenumbruch am rechten Rand ([12] GUI, Phase 6; docs/Decisions.md
+    // #29): Folgezeilen eingerueckt, kein waagerechter Rollbalken. Standard:
+    // aus.
+    void SetWordWrap(bool enabled);
+    bool IsWordWrap() const { return wordWrap_; }
+
 protected:
     TextViewBase();
+
+    // Senkrechte Position: oberste sichtbare Zeile (Index in ActiveLines())
+    // und deren oberste sichtbare Teilzeile. Ohne Umbruch ist `row` immer 0;
+    // mit Umbruch wird teilzeilenweise gerollt (Rueckfrage 1 zu Phase 6) -
+    // auch innerhalb einer Zeile, die hoeher als das Fenster ist.
+    struct ScrollPos {
+        int line = 0;
+        int row = 0;
+        auto operator<=>(const ScrollPos&) const = default;
+    };
 
     // --- Von der abgeleiteten Klasse zu liefern ---
 
     // The buffer currently driving rendering/scrolling.
     virtual const std::vector<DisplayLine>& ActiveLines() const = 0;
 
-    // Ordinary, incremental vertical scrolling: `newTopIndex` is an index
-    // into ActiveLines() (not yet clamped). Responsible for clamping,
-    // updating topLineIndex_, any mode/reload logic, the vertical scrollbar
-    // and the repaint.
-    virtual void ScrollVerticalTo(int newTopIndex) = 0;
+    // Ordinary, incremental vertical scrolling: `target.line` is an index
+    // into ActiveLines() (not yet clamped - may even lie outside it).
+    // Responsible for clamping (ClampTopPos()), updating the position
+    // (SetTopPos()), any mode/reload logic, the vertical scrollbar and the
+    // repaint.
+    virtual void ScrollVerticalTo(ScrollPos target) = 0;
 
     virtual void UpdateVerticalScrollBar() = 0;
 
@@ -212,11 +240,27 @@ protected:
     static int TextLeftPx();
     int TextAreaWidthPx() const;
 
-    // Rows that fit on screen starting at topLineIndex_ (variable row
-    // heights, at least 1), resp. the highest topLineIndex_ that still fills
-    // the screen down to the last line of ActiveLines().
+    // Lines that fit on screen starting at TopPos() (variable row heights,
+    // wrapped lines; at least 1), resp. the highest position that still
+    // fills the screen down to the last line of ActiveLines().
     int VisibleLineCount() const;
-    int MaxTopIndex() const;
+    ScrollPos MaxTopPos() const;
+
+    ScrollPos TopPos() const { return {topLineIndex_, topRow_}; }
+    void SetTopPos(ScrollPos pos) {
+        topLineIndex_ = pos.line;
+        topRow_ = pos.row;
+    }
+    // `pos` auf den gueltigen Bereich [0, MaxTopPos()] geklemmt, die
+    // Teilzeile auf die Teilzeilen ihrer Zeile.
+    ScrollPos ClampTopPos(ScrollPos pos) const;
+    // `pos` um `deltaRows` Bildschirmzeilen verschoben (ohne Umbruch: Zeilen).
+    // Zeilen ausserhalb von ActiveLines() zaehlen als eine Teilzeile; nicht
+    // geklemmt.
+    ScrollPos StepRows(ScrollPos pos, int deltaRows) const;
+    // Bildschirmzeilen (Teilzeilen) ab TopPos(), die ganz sichtbar sind -
+    // fuer Bild auf/ab.
+    int VisibleRowCount() const;
 
     int ClientHeightPx() const { return clientHeightPx_; }
 
@@ -235,6 +279,7 @@ protected:
 
     HWND hwnd_ = nullptr;
     int topLineIndex_ = 0;       // index into ActiveLines().
+    int topRow_ = 0;             // Teilzeile von topLineIndex_ (nur mit Umbruch > 0).
     int maxLineWidthPx_ = 0;     // measured over ActiveLines() only - see RecomputeMaxLineWidth().
     int horizontalScrollPx_ = 0;
 
@@ -276,7 +321,18 @@ private:
     // Die (ggf. erst jetzt per segmentProvider_ berechneten) Segmente einer
     // Zeile - siehe DisplayLine::segments.
     const std::vector<StyledSegment>& SegmentsOf(const DisplayLine& line) const;
-    void DrawStyledLine(HDC dc, int y, const DisplayLine& line, int width);
+    // Zeichnet Teilzeile `row` von `line` (ohne Umbruch: die ganze Zeile).
+    void DrawRow(HDC dc, int y, const DisplayLine& line, int row, int width);
+    // Zeichen [start, end) einer Zeile mit Format-Segmenten ab x.
+    void DrawStyledRow(HDC dc, int y, const DisplayLine& line, std::size_t start, std::size_t end, int x, int width);
+
+    // Umbruch (siehe DisplayLine::wrapBreaks): Anzahl Teilzeilen einer Zeile
+    // (ohne Umbruch 1) und deren Gesamthoehe. MeasureCharWidths() misst
+    // jedes Zeichen in der Schrift seines Format-Segments.
+    void EnsureWrapCached(const DisplayLine& line, HDC dc) const;
+    std::vector<int> MeasureCharWidths(const DisplayLine& line, HDC dc) const;
+    int RowCount(const DisplayLine& line, HDC dc = nullptr) const;
+    int LineTotalHeightPx(const DisplayLine& line, HDC dc = nullptr) const;
 
     // Variable Zeilenhoehe (docs/Decisions.md #18, Nachtrag "variable
     // Zeilenhoehe"): fuellt DisplayLine::cachedHeightPx/
@@ -297,8 +353,8 @@ private:
     // Grundlage von VisibleLineCount()/MaxTopIndex(). Beide zaehlen
     // mindestens eine Zeile, auch wenn schon die erste allein budgetPx
     // sprengt.
-    int CountLinesForward(int startIndex, int budgetPx) const;
-    int FindTopIndexForBottom(int budgetPx) const;
+    int CountLinesForward(ScrollPos start, int budgetPx) const;
+    ScrollPos FindTopPosForBottom(int budgetPx) const;
     // max(1, clientHeightPx_/lineHeightPx_) - nur Fallback fuer
     // ActiveLines().empty() (z.B. direkt nach Create()), wo es nichts zu
     // durchlaufen gibt.
@@ -320,6 +376,13 @@ private:
     // within a row that every highlighted run aligns to ("gemeinsame
     // Grundlinie" per [10]), see DrawStyledLine().
     int fontAscentPx_ = 0;
+    // Einzug der Folgezeilen beim Umbruch: 2x die Breite von "W" in font_
+    // ([12] GUI, Phase 6; spaeter konfigurierbar).
+    int wrapIndentPx_ = 0;
+
+    bool wordWrap_ = false;
+    // Siehe DisplayLine::wrapGeneration.
+    int wrapGeneration_ = 0;
 
     VerticalAlignment verticalAlignment_ = VerticalAlignment::SharedBaseline;
     SegmentProvider segmentProvider_;

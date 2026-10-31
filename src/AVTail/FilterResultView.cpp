@@ -37,7 +37,7 @@ void FilterResultView::SetSource(Source* source) {
     totalCount_ = 0;
     evictedAtStart_ = false;
     missingAtEnd_ = false;
-    topLineIndex_ = 0;
+    SetTopPos({});
     following_ = true;
     if (hwnd_) {
         OnResultsChanged(/*listReset=*/true);
@@ -205,18 +205,20 @@ void FilterResultView::ReloadTexts() {
     if (!source_) {
         return;
     }
-    const std::size_t previousRow = CurrentTopRow();
+    const ListPos previous = CurrentListPos();
+    const std::size_t previousRow = previous.first;
     // Ohne die bisher geladenen Treffer findet LoadHits() nichts zum
     // Wiederverwenden und liest alles neu (mit der dann gueltigen Kodierung).
     windowHits_.clear();
     if (following_) {
         LoadEndWindow();
-        ApplyTop(MaxTopIndex(), previousRow);
+        ApplyTop(MaxTopPos(), previous);
         return;
     }
     LoadAroundRow(previousRow);
     const std::size_t windowFirstRow = WindowFirstRow();
-    ApplyTop(static_cast<int>(previousRow > windowFirstRow ? previousRow - windowFirstRow : 0), previousRow);
+    ApplyTop({static_cast<int>(previousRow > windowFirstRow ? previousRow - windowFirstRow : 0), previous.second},
+             previous);
 }
 
 void FilterResultView::OnResultsChanged(bool listReset) {
@@ -228,15 +230,15 @@ void FilterResultView::OnResultsChanged(bool listReset) {
     }
     if (following_) {
         LoadEndWindow();
-        const std::size_t previousRow = CurrentTopRow();
-        ApplyTop(MaxTopIndex(), previousRow);
+        const ListPos previous = CurrentListPos();
+        ApplyTop(MaxTopPos(), previous);
         return;
     }
 
     // Manuelle Navigation: sichtbare Position ueber den Datei-Offset halten.
     if (windowHits_.empty()) {
         LoadEndWindow();
-        ApplyTop(topLineIndex_, CurrentTopRow());
+        ApplyTop(TopPos(), CurrentListPos());
         return;
     }
     // Hat sich am geladenen Ausschnitt nur seine Position in der Liste
@@ -263,7 +265,7 @@ void FilterResultView::OnResultsChanged(bool listReset) {
     // Sonst um die bisher oberste sichtbare Zeile herum neu laden.
     const std::int64_t anchorOffset =
         lines_.empty() ? kTopMarkerOffset : OffsetAtClampedIndex(lines_, topLineIndex_);
-    const std::size_t previousRow = CurrentTopRow();
+    const ListPos previous = CurrentListPos();
     std::size_t anchorRow = 0;
     if (anchorOffset != kTopMarkerOffset) {
         // Liste-Position des Ankers (bzw. des naechsten noch vorhandenen
@@ -277,32 +279,32 @@ void FilterResultView::OnResultsChanged(bool listReset) {
     missingAtEnd_ = window.missingAtEnd;
     LoadAroundRow(anchorRow);
     const std::size_t windowFirstRow = WindowFirstRow();
-    ApplyTop(static_cast<int>(anchorRow > windowFirstRow ? anchorRow - windowFirstRow : 0), previousRow);
+    ApplyTop({static_cast<int>(anchorRow > windowFirstRow ? anchorRow - windowFirstRow : 0), topRow_}, previous);
 }
 
 // ---------------------------------------------------------------------------
 // Navigation
 // ---------------------------------------------------------------------------
 
-void FilterResultView::ApplyTop(int newTop, std::size_t previousRow) {
-    topLineIndex_ = std::clamp(newTop, 0, MaxTopIndex());
-    const std::size_t row = CurrentTopRow();
+void FilterResultView::ApplyTop(ScrollPos newTop, ListPos previous) {
+    SetTopPos(ClampTopPos(newTop));
     // Standard-Policy wie in der Hauptansicht (#13): weg vom Ende nach oben
     // verlaesst das Folgen, das Erreichen des Endes nimmt es wieder auf.
-    if (row < previousRow) {
+    if (CurrentListPos() < previous) {
         following_ = false;
     }
-    if (topLineIndex_ >= MaxTopIndex() && WindowReachesEnd()) {
+    if (TopPos() >= MaxTopPos() && WindowReachesEnd()) {
         following_ = true;
     }
     UpdateVerticalScrollBar();
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
-void FilterResultView::ScrollVerticalTo(int newTopIndex) {
-    const std::size_t previousRow = CurrentTopRow();
+void FilterResultView::ScrollVerticalTo(ScrollPos target) {
+    const ListPos previous = CurrentListPos();
+    int newTopIndex = target.line;
     if (!source_ || lines_.empty()) {
-        topLineIndex_ = 0;
+        SetTopPos({});
         UpdateVerticalScrollBar();
         InvalidateRect(hwnd_, nullptr, FALSE);
         return;
@@ -322,24 +324,24 @@ void FilterResultView::ScrollVerticalTo(int newTopIndex) {
         LoadAroundRow(static_cast<std::size_t>(targetRow));
         newTopIndex = static_cast<int>(targetRow - static_cast<std::int64_t>(WindowFirstRow()));
     }
-    ApplyTop(newTopIndex, previousRow);
+    ApplyTop({newTopIndex, target.row}, previous);
 }
 
 void FilterResultView::JumpToStart() {
-    const std::size_t previousRow = CurrentTopRow();
+    const ListPos previous = CurrentListPos();
     LoadHits(0, kWindowHits, 0);
-    ApplyTop(0, previousRow);
+    ApplyTop({}, previous);
 }
 
 void FilterResultView::JumpToEnd() {
     following_ = true;
     LoadEndWindow();
-    ApplyTop(MaxTopIndex(), CurrentTopRow());
+    ApplyTop(MaxTopPos(), CurrentListPos());
 }
 
 void FilterResultView::OnVerticalThumb(int trackPos) {
     const std::size_t row = static_cast<std::size_t>(std::max(trackPos, 0)) * scrollScale_;
-    ScrollVerticalTo(static_cast<int>(static_cast<std::int64_t>(row) - static_cast<std::int64_t>(WindowFirstRow())));
+    ScrollVerticalTo({static_cast<int>(static_cast<std::int64_t>(row) - static_cast<std::int64_t>(WindowFirstRow())), 0});
 }
 
 void FilterResultView::ForEachLineBuffer(const std::function<void(std::vector<DisplayLine>&)>& visit) {
@@ -348,9 +350,9 @@ void FilterResultView::ForEachLineBuffer(const std::function<void(std::vector<Di
 
 void FilterResultView::OnLayoutChanged() {
     if (following_) {
-        ApplyTop(MaxTopIndex(), CurrentTopRow());
+        ApplyTop(MaxTopPos(), CurrentListPos());
     } else {
-        ScrollVerticalTo(topLineIndex_);
+        ScrollVerticalTo(TopPos());
     }
 }
 
