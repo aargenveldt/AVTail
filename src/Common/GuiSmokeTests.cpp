@@ -10,6 +10,7 @@
 #include "EncodingChoice.h"
 #include "RecentFileList.h"
 #include "TabStripModel.h"
+#include "TextWrap.h"
 #include "SmokeTests.h"
 
 namespace avtail {
@@ -183,6 +184,34 @@ bool RunTabStripModelSmokeTest(std::vector<std::wstring>& log) {
     check(L"no move", MoveTarget(2, 3), 2);
 
     log.push_back(ok ? L"  TabStripModel OK" : L"  TabStripModel FAILED");
+    return ok;
+}
+
+bool RunTextWrapSmokeTest(std::vector<std::wstring>& log) {
+    log.push_back(L"[TextWrap]");
+    bool ok = true;
+    auto join = [](const std::vector<std::size_t>& values) {
+        std::wstring text;
+        for (std::size_t value : values) {
+            text += (text.empty() ? L"" : L",") + std::to_wstring(value);
+        }
+        return text;
+    };
+    auto check = [&](const wchar_t* what, const std::wstring& text, const std::vector<int>& widths, int first,
+                     int continuation, const std::wstring& expected) {
+        ok &= Expect(log, what, join(textwrap::ComputeBreaks(text, widths, first, continuation)), expected);
+    };
+    const std::vector<int> tens(12, 10);
+    check(L"empty line", L"", {}, 100, 80, L"");
+    check(L"fits exactly", L"abcde", std::vector<int>(5, 10), 50, 30, L"");
+    check(L"first row, then narrower continuation rows", L"abcdefghijkl", tens, 50, 30, L"5,8,11");
+    check(L"no indent", L"abcdefghijkl", tens, 40, 40, L"4,8");
+    check(L"too narrow: one char per row", L"abc", std::vector<int>(3, 10), 5, 0, L"1,2");
+    check(L"varying widths", L"aWbW", {5, 20, 5, 20}, 25, 25, L"2");
+    // Ersatzpaar (U+1F600) an Index 2/3 bleibt zusammen.
+    check(L"surrogate pair not split", L"ab\xD83D\xDE00" L"cd", {10, 10, 10, 0, 10, 10}, 25, 25, L"2,5");
+    check(L"surrogate pair wider than row", L"\xD83D\xDE00" L"a", {20, 10, 10}, 15, 15, L"2");
+    log.push_back(ok ? L"  TextWrap OK" : L"  TextWrap FAILED");
     return ok;
 }
 
