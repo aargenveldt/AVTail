@@ -2983,3 +2983,91 @@ Abbruch eines langen Sprungs mit ESC, Gesamteindruck der Markierungsfarben.
   (`MainWindow::PreTranslateMessage()` kommt vorher). In [12] ergänzt.
   Verifiziert mit echten Tasten: ESC → bleibt, ESC–Pfeil–ESC → bleibt,
   ESC–ESC → verworfen.
+
+## 32. GUI Phase 8: Edit-Modus für eine Zeile
+
+**Anforderung:** [12] GUI (in Phasen).md, Phase 8, samt "Ergänzungen und
+Festlegungen (Rückfragen zu Phase 8)" – alle Rückfragen wie empfohlen
+beantwortet, mit zwei Abweichungen des Projektverantwortlichen: ohne
+markierte Zeichen kopiert Copy im Edit-Modus nichts (statt der ganzen
+Zeile), und Ctrl+A markiert die ganze Zeile.
+
+**Caret-Logik** (`src/Common/LineCaret.h/.cpp`, Smoke-Test
+`RunLineCaretSmokeTest`): Positionen sind UTF-16-Indizes zwischen den
+Zeichen, nie mitten in einem Ersatzpaar. Wortweise wie in
+Windows-Eingabefeldern – Ctrl+Rechts über den Rest des Worts und die
+folgenden Trennzeichen an den nächsten Wortanfang, Ctrl+Links an den
+Anfang des aktuellen bzw. vorigen Worts. Die Trennzeichen kommen aus
+derselben Quelle wie die Suche nach ganzem Wort in [10]
+(`CompiledHighlightRules::WordBoundaries()` →
+`WordBoundaryClassifier::IsSeparatorChar()`, heute die Standardwerte von
+`WordBoundaryConfig`). Bei Umbruch gehört eine Position genau an einer
+Umbruchstelle zur folgenden dargestellten Zeile – so führt "rechts" am Ende
+einer dargestellten Zeile an den Anfang der nächsten, wie in [12]
+beschrieben. `CharSelection`: feste Bereiche (Ctrl+Ziehen) plus der
+laufende Bereich vom Anker zum Caret, sortiert und verschmolzen – dasselbe
+Prinzip wie `LineSelection` (Abschnitt 31), nur innerhalb der Zeile.
+
+**Edit-Modus** (`TextViewBase`, beide Ansichten): Die Zeile wird über ihren
+`fileOffset` gehalten (`editKey_`) – wie die Zeilenmarkierung bleibt sie
+damit über das Nachladen des Puffers hinweg erhalten; ist sie nicht
+geladen, gibt es kein Caret. Start per Doppelklick (Fensterklasse jetzt mit
+`CS_DBLCLKS`), per "langsamem Doppelklick" (zweiter einfacher Klick auf die
+bereits als einzige markierte Zeile nach Ablauf der Doppelklickzeit, ohne
+Ziehen und ohne Shift/Ctrl – beim Loslassen) oder F2 für die aktuelle
+Zeile. Eine Markierung über die Zeile hinaus wird verworfen; in der
+Hauptansicht hält der Start das Folgen an. Ende per ESC (die Zeile bleibt
+markiert; erst ein anschließendes 2x ESC verwirft sie), Klick auf eine
+andere Zeile (wirkt dann wie in Phase 7), Goto Line, sowie jede
+programmatische Änderung der Zeilenmarkierung (Rotation, Neustart der
+Filterung).
+
+Tastatur: Links/Rechts (mit Ctrl wortweise), Pos1/Ende auf Zeilenanfang/
+-ende, Hoch/Runter nur bei Umbruch zwischen den dargestellten Zeilen an
+gleicher waagerechter Position (gemerkt über mehrere Schritte), nie aus der
+Zeile hinaus; Shift markiert mit, Ctrl+A die ganze Zeile. Bild auf/ab,
+Ctrl+Pos1/Ende, Mausrad und Rollbalken rollen wie bisher. Das Caret wird
+nach jeder Bewegung sichtbar gehalten – senkrecht, und ohne Umbruch auch
+waagerecht mit etwas Abstand zum Rand. Maus: Klick setzt das Caret und
+verwirft die Markierung, Shift+Klick markiert ab dem Anker, Ziehen
+markiert, Ctrl+Ziehen fügt einen unabhängigen Bereich hinzu (Ctrl+Klick
+ohne Ziehen setzt nur das Caret); ein Klick hinter das Ende einer
+dargestellten Zeile setzt das Caret an deren Ende. Ziehen über den Rand
+rollt, ohne Umbruch auch waagerecht.
+
+Treffer und Darstellung: Die x-Positionen aller Caret-Positionen der
+Edit-Zeile werden mit den Schriften ihrer Highlighting-Läufe gemessen
+(`MeasureCharWidths()`, Abschnitt 29) und für diese Zeile
+zwischengespeichert – neu bei anderer Zeile, anderer Länge (die noch
+wachsende letzte Zeile) oder geänderter Darstellung (`wrapGeneration_`).
+Die Edit-Zeile erscheint mit ihrem Highlighting, umgeben von einem
+1-px-Rahmen in Markierungsfarbe über alle dargestellten Zeilen; markierte
+Zeichen werden je Highlighting-Lauf in dessen Schrift mit den
+Markierungsfarben übermalt (ohne Fokus grau). Caret: das System-Caret
+(2 px, Höhe der Textzeile), nur mit Fokus; beim Zeichnen ausgeblendet und
+danach neu positioniert.
+
+**Kopieren** (`FileTab::CollectEditSelection()`): die markierten Bereiche in
+der Reihenfolge ihrer Position, jeder als eigene Zeile, mit CRLF getrennt,
+nach dem letzten keines; ohne markierte Zeichen nichts. Die Hauptansicht
+liest die Zeile dafür aus der Datei (ohne das "..." der noch nicht
+abgeschlossenen letzten Zeile, aktuelle Kodierung). Copy with Highlighting
+schneidet die Segmente der ganzen Zeile auf jeden Bereich zu. Edit-Menü
+und Kontextmenü fragen `HasCopyableSelection()` – im Edit-Modus die
+Zeichen-, sonst die Zeilenmarkierung.
+
+**Verifiziert** (automatisiert, x86-win7 Debug, echte Tasten): Doppelklick
+und langsamer Doppelklick starten den Modus, F2 in der Trefferansicht;
+ohne Markierung bleibt die Zwischenablage unverändert; Ctrl+Rechts
+wortweise, Ctrl+Shift+Rechts markiert ein Wort samt folgendem Trennzeichen,
+Shift+Ende, Ctrl+A; zwei Mausbereiche (zweiter mit Ctrl) kommen als zwei
+Zeilen; ESC beendet den Modus, danach wird wieder die ganze Zeile kopiert;
+waagerechtes Mitrollen zum Caret; mit Umbruch: Shift+Runter ab Pos1
+markiert genau die erste dargestellte Zeile, Runter über die letzte hinaus
+bleibt in der Zeile, Rahmen über alle Teilzeilen; Copy with Highlighting
+aus der Trefferansicht mit zugeschnittenem Highlighting. Smoke-Suite grün
+auf x86-win7 und x64, jeweils Debug und Release.
+
+**Noch offen (Prüfung von Hand):** Gefühl der Bedienung mit echter Maus
+(Treffsicherheit des Carets, langsamer Doppelklick, Ziehen über den Rand),
+Gesamteindruck von Rahmen, Caret und markierten Zeichen.
