@@ -13,6 +13,7 @@
 #include "DisplayText.h"
 #include "EncodingChoice.h"
 #include "FileLineScanner.h"
+#include "LineCaret.h"
 #include "LineSelection.h"
 #include "RecentFileList.h"
 #include "TabStripModel.h"
@@ -391,6 +392,64 @@ bool RunClipboardHtmlSmokeTest(std::vector<std::wstring>& log) {
                  html.find("<span style=\"background-color") == std::string::npos ? L"none" : L"found", L"none");
 
     log.push_back(ok ? L"  ClipboardHtml OK" : L"  ClipboardHtml FAILED");
+    return ok;
+}
+
+bool RunLineCaretSmokeTest(std::vector<std::wstring>& log) {
+    log.push_back(L"[LineCaret]");
+    bool ok = true;
+    auto check = [&](const wchar_t* what, std::size_t actual, std::size_t expected) {
+        ok &= Expect(log, what, std::to_wstring(actual), std::to_wstring(expected));
+    };
+    using namespace linecaret;
+    // Ersatzpaar an 1..2 (U+1F600).
+    const std::wstring pair = L"a\xD83D\xDE00" L"b";
+    check(L"next over a surrogate pair", NextChar(pair, 1), 3);
+    check(L"prev over a surrogate pair", PrevChar(pair, 3), 1);
+    check(L"next at the end stays", NextChar(pair, 4), 4);
+    check(L"prev at the start stays", PrevChar(pair, 0), 0);
+
+    // Woerter mit Leerzeichen und Satzzeichen als Trennzeichen.
+    const std::wstring words = L"foo bar,  baz";
+    const SeparatorTest separator = [](wchar_t c) { return c == L' ' || c == L','; };
+    check(L"ctrl+right from a word start", NextWordStart(words, 0, separator), 4);
+    check(L"ctrl+right inside a word", NextWordStart(words, 5, separator), 10);
+    check(L"ctrl+right on the last word", NextWordStart(words, 11, separator), 13);
+    check(L"ctrl+left inside a word", PrevWordStart(words, 6, separator), 4);
+    check(L"ctrl+left at a word start", PrevWordStart(words, 10, separator), 4);
+    check(L"ctrl+left at the start", PrevWordStart(words, 2, separator), 0);
+
+    // Umbruch: dargestellte Zeilen ab 0, 5, 8 (Text mit 11 Zeichen).
+    const std::vector<std::size_t> breaks = {5, 8};
+    check(L"row of a position inside row 0", RowOf(breaks, 4), 0);
+    check(L"a break position belongs to the next row", RowOf(breaks, 5), 1);
+    check(L"row of the text end", RowOf(breaks, 11), 2);
+    check(L"row start", RowStart(breaks, 2), 8);
+    check(L"last caret position of a continuation row", RowLastPos(breaks, 0, 11), 4);
+    check(L"last caret position of the last row", RowLastPos(breaks, 2, 11), 11);
+
+    // Markierte Bereiche.
+    CharSelection s;
+    s.Reset(3);
+    ok &= Expect(log, L"no selection after reset", s.Empty() ? L"empty" : L"not empty", L"empty");
+    s.MoveCaret(7, true);
+    s.BeginAdditional(10);
+    s.MoveCaret(12, true);
+    s.BeginAdditional(6);  // ueberlappt den ersten Bereich.
+    s.MoveCaret(9, true);
+    std::wstring ranges;
+    for (const CharSelection::Range& range : s.Ranges()) {
+        ranges += L"[" + std::to_wstring(range.start) + L"," + std::to_wstring(range.end) + L")";
+    }
+    ok &= Expect(log, L"ranges sorted and merged", ranges, L"[3,9)[10,12)");
+    s.BeginAdditional(20);  // Ctrl+Klick ohne Ziehen: nur das Caret.
+    ok &= Expect(log, L"ctrl-click adds nothing", std::to_wstring(s.Ranges().size()), L"2");
+    s.MoveCaret(1, false);
+    ok &= Expect(log, L"plain move drops all", std::to_wstring(s.Ranges().size()), L"0");
+    s.SelectAll(11);
+    ok &= Expect(log, L"select all", std::to_wstring(s.Ranges().front().end - s.Ranges().front().start), L"11");
+
+    log.push_back(ok ? L"  LineCaret OK" : L"  LineCaret FAILED");
     return ok;
 }
 
