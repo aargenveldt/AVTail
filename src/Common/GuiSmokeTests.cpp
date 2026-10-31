@@ -8,6 +8,7 @@
 #include "ActivityMeter.h"
 #include "DisplayText.h"
 #include "EncodingChoice.h"
+#include "LineSelection.h"
 #include "RecentFileList.h"
 #include "TabStripModel.h"
 #include "TextWrap.h"
@@ -184,6 +185,64 @@ bool RunTabStripModelSmokeTest(std::vector<std::wstring>& log) {
     check(L"no move", MoveTarget(2, 3), 2);
 
     log.push_back(ok ? L"  TabStripModel OK" : L"  TabStripModel FAILED");
+    return ok;
+}
+
+bool RunLineSelectionSmokeTest(std::vector<std::wstring>& log) {
+    log.push_back(L"[LineSelection]");
+    bool ok = true;
+    // Zeile k = [10k, 10k + 10).
+    auto line = [](int k) { return LineSelection::Range{10 * k, 10 * k + 10}; };
+    auto text = [](const LineSelection& selection) {
+        std::wstring result;
+        for (const LineSelection::Range& range : selection.Ranges()) {
+            result += (result.empty() ? L"" : L",") + std::to_wstring(range.start / 10) + L"-" +
+                      std::to_wstring(range.end / 10 - 1);
+        }
+        const auto current = selection.Current();
+        return result + L" @" + (current ? std::to_wstring(current->start / 10) : std::wstring(L"-"));
+    };
+    auto check = [&](const wchar_t* what, const LineSelection& selection, const std::wstring& expected) {
+        ok &= Expect(log, what, text(selection), expected);
+    };
+
+    LineSelection s;
+    check(L"empty", s, L" @-");
+    s.Select(line(5));
+    check(L"click", s, L"5-5 @5");
+    s.ExtendTo(line(2), false);
+    check(L"shift-click upwards", s, L"2-5 @2");
+    s.ExtendTo(line(8), false);
+    check(L"shift-click past the anchor", s, L"5-8 @8");
+    s.Add(line(12));
+    check(L"ctrl-click adds", s, L"5-8,12-12 @12");
+    s.ExtendTo(line(10), true);
+    check(L"ctrl+shift extends the new range only", s, L"5-8,10-12 @10");
+    s.Add(line(9));
+    check(L"adjacent ranges merge", s, L"5-12 @9");
+    s.Remove(line(7));
+    check(L"ctrl-click on a selected line splits", s, L"5-6,8-12 @7");
+    ok &= Expect(log, L"removed line not contained", s.Contains(70) ? L"yes" : L"no", L"no");
+    ok &= Expect(log, L"line inside a range contained", s.Contains(110) ? L"yes" : L"no", L"yes");
+    s.ExtendTo(line(3), true);
+    check(L"shift after deselect starts at that line", s, L"3-12 @3");
+    s.SelectSpan(line(20), line(15), true);
+    check(L"goto with select range, keeping others", s, L"3-12,15-20 @15");
+    s.SelectSpan(line(1), line(2), false);
+    check(L"goto with select range, replacing", s, L"1-2 @2");
+    s.Select(line(4));
+    check(L"plain click drops everything else", s, L"4-4 @4");
+    // Letzte Zeile im Puffer: Ende unbekannt (start + 1) - kein Verschmelzen,
+    // aber Contains() stimmt.
+    LineSelection t;
+    t.Select(LineSelection::Range{40, 41});
+    t.Add(line(5));
+    ok &= Expect(log, L"unknown line end", std::to_wstring(t.Ranges().size()), L"2");
+    ok &= Expect(log, L"unknown line end contained", t.Contains(40) ? L"yes" : L"no", L"yes");
+    t.Clear();
+    ok &= Expect(log, L"cleared", t.Empty() ? L"yes" : L"no", L"yes");
+
+    log.push_back(ok ? L"  LineSelection OK" : L"  LineSelection FAILED");
     return ok;
 }
 
