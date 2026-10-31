@@ -273,6 +273,7 @@ void TextViewControl::ProvideManualWindow(std::vector<DisplayLine> lines, std::i
     //
     // Three cases for "which offset":
     std::int64_t targetOffset;
+    const bool center = pendingJumpOffset_.has_value() && centerOnJump_;
     if (pendingJumpOffset_) {
         // A JUMP (JumpToOffset() - e.g. Ctrl+Home or a scrollbar-thumb
         // drag) was in flight, not incremental scrolling - whatever is
@@ -280,6 +281,7 @@ void TextViewControl::ProvideManualWindow(std::vector<DisplayLine> lines, std::i
         // go somewhere else.
         targetOffset = *pendingJumpOffset_;
         pendingJumpOffset_.reset();
+        centerOnJump_ = false;
     } else if (manualWindowLoaded_ && !manualLines_.empty()) {
         // An ordinary reload of an already-active manual session (the
         // viewport approached the loaded window's edge - see
@@ -313,7 +315,7 @@ void TextViewControl::ProvideManualWindow(std::vector<DisplayLine> lines, std::i
     // of duplicating that logic here - relevant for a jump straight to (or
     // past) Ctrl+End's target, which should resume following immediately
     // rather than sitting in manual mode one pixel from the bottom.
-    ScrollVerticalTo(TopPos());
+    ScrollVerticalTo(center ? CenteredTopPos(topLineIndex_) : TopPos());
 }
 
 // ---------------------------------------------------------------------------
@@ -354,6 +356,7 @@ void TextViewControl::ResumeFollowing() {
     ReportAutoScrollIfChanged();
     manualWindowLoaded_ = false;
     pendingJumpOffset_.reset();
+    centerOnJump_ = false;
     manualLines_.clear();  // no longer needed until manual mode is entered again - see ActiveLines().
     if (wasManual && manualWindowReleaseCallback_) {
         manualWindowReleaseCallback_();
@@ -402,6 +405,19 @@ void TextViewControl::JumpToOffset(std::int64_t targetOffset) {
     if (manualWindowRequestCallback_) {
         manualWindowRequestCallback_(requested.start, static_cast<std::size_t>(requested.Length()));
     }
+}
+
+void TextViewControl::ShowLineCentered(std::int64_t lineStart) {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (!active.empty() && lineStart >= active.front().fileOffset && lineStart <= active.back().fileOffset) {
+        const int index = FindLineIndexForOffset(active, lineStart);
+        if (active[index].fileOffset == lineStart) {
+            ShowIndexCentered(index);
+            return;
+        }
+    }
+    centerOnJump_ = true;
+    JumpToOffset(lineStart);
 }
 
 void TextViewControl::JumpToEnd() {

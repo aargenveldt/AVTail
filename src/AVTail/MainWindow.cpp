@@ -211,6 +211,15 @@ bool MainWindow::PreTranslateMessage(MSG& msg) {
             return false;
         }
     }
+    // ESC bricht einen laufenden "Goto Line" der Hauptansicht ab ([12]
+    // Rueckfrage 6).
+    if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
+        FileTab* tab = ActiveTab();
+        if (tab && tab->IsGotoRunning()) {
+            tab->CancelGoto();
+            return true;
+        }
+    }
     if (accelerators_ && TranslateAcceleratorW(hwnd_, accelerators_, &msg)) {
         return true;
     }
@@ -454,6 +463,7 @@ void MainWindow::OnCommand(int id) {
             SendMessageW(hwnd_, WM_CLOSE, 0, 0);
             break;
         case ID_EDIT_COPY:
+        case ID_EDIT_GOTO_LINE:
             if (FileTab* tab = ActiveTab()) {
                 ExecuteEditCommand(id, *tab, tab->TargetView());
             }
@@ -552,6 +562,22 @@ void MainWindow::ExecuteEditCommand(int id, FileTab& tab, FileTab::View view) {
         case ID_EDIT_COPY:
             tab.CopySelection(view, /*withHighlighting=*/false, hwnd_);
             break;
+        case ID_EDIT_GOTO_LINE: {
+            // Zentriert ueber der Ansicht, auf die sich der Sprung bezieht.
+            RECT viewRect{};
+            GetWindowRect(tab.ViewHandle(view), &viewRect);
+            const std::optional<GotoLineRequest> request =
+                ShowGotoLineDialog(instance_, hwnd_, viewRect, gotoMemory_);
+            // Beim Schliessen des Dialogs bekommt das Hauptfenster den Fokus
+            // zurueck und gibt ihn an die Hauptansicht weiter - zurueck an die
+            // Ansicht, auf die sich der Sprung bezieht (sonst waere Copy
+            // danach auf die falsche Ansicht gerichtet, TargetView()).
+            SetFocus(tab.ViewHandle(view));
+            if (request) {
+                tab.GotoLine(view, *request);
+            }
+            break;
+        }
         default:
             break;
     }
@@ -638,6 +664,7 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
         const FileTab* tab = ActiveTab();
         const bool hasSelection = tab && tab->HasSelection(tab->TargetView());
         EnableMenuItem(menu, ID_EDIT_COPY, MF_BYCOMMAND | (hasSelection ? MF_ENABLED : MF_GRAYED));
+        EnableMenuItem(menu, ID_EDIT_GOTO_LINE, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
         return;
     }
     const HMENU viewMenu = GetSubMenu(GetMenu(hwnd_), 2);

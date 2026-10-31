@@ -202,6 +202,17 @@ public:
     std::int64_t TopFileOffset() const { return OffsetAtClampedIndex(ActiveLines(), topLineIndex_); }
     void ShowFileOffset(std::int64_t offset) { JumpToOffset(offset); }
 
+    // "Goto Line" ([12] Phase 7): die Zeile, die bei `lineStart` beginnt,
+    // anzeigen - liegt sie nicht schon ganz im sichtbaren Bereich, moeglichst
+    // senkrecht mittig. Ausserhalb des geladenen Puffers ueber einen Sprung
+    // (Manual-Fenster), gezeichnet wird erst, wenn es da ist.
+    void ShowLineCentered(std::int64_t lineStart);
+    // Anfang der letzten Zeile der Datei (der Folge-Puffer reicht immer bis
+    // zum Dateiende) - die "aktuelle Zeile", solange nichts markiert ist.
+    std::optional<std::int64_t> LastLineOffset() const {
+        return followLines_.empty() ? std::nullopt : std::optional<std::int64_t>(followLines_.back().fileOffset);
+    }
+
 protected:
     // TextViewBase hooks - see there.
     // Bis das erste Manual-Fenster einer Manual-Sitzung eintrifft, bleibt
@@ -322,6 +333,9 @@ private:
     // at content the swap is specifically trying to get AWAY from (see
     // JumpToOffset()'s .cpp comment).
     std::optional<std::int64_t> pendingJumpOffset_;
+    // Der laufende Sprung kommt von ShowLineCentered(): die Zielzeile mittig
+    // statt oben anzeigen.
+    bool centerOnJump_ = false;
 
     bool autoScroll_ = true;
 };

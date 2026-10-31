@@ -116,6 +116,11 @@ public:
 
     bool IsFollowing() const { return following_; }
 
+    // "Goto Line" ([12] Phase 7): den Treffer mit dem Listenindex `hitIndex`
+    // anzeigen - liegt er nicht schon ganz im sichtbaren Bereich, moeglichst
+    // senkrecht mittig.
+    void ShowHitCentered(std::size_t hitIndex);
+
 protected:
     const std::vector<DisplayLine>& ActiveLines() const override { return lines_; }
     void ScrollVerticalTo(ScrollPos target) override;
