@@ -460,12 +460,16 @@ private:
     std::vector<std::size_t> EditBreaks(const DisplayLine& line) const;
     // x einer Caret-Position relativ zum Anfang ihrer dargestellten Zeile
     // (inkl. Einzug), und umgekehrt die naechste Position zu einem x.
-    int EditRowX(const DisplayLine& line, std::size_t pos) const;
-    std::size_t EditPosNearX(const DisplayLine& line, std::size_t row, int rowX) const;
+    // Bei Umbruch ist die Position hinter dem letzten Zeichen einer
+    // dargestellten Zeile dieselbe wie der Anfang der naechsten - `atRowEnd`
+    // (editCaretAtRowEnd_) sagt, an welchem der beiden Enden das Caret steht.
+    std::size_t EditCaretRow(const DisplayLine& line, std::size_t pos, bool atRowEnd) const;
+    int EditRowX(const DisplayLine& line, std::size_t pos, bool atRowEnd) const;
+    std::size_t EditPosNearX(const DisplayLine& line, std::size_t row, int rowX, bool* atRowEnd = nullptr) const;
     // Caret-Position unter einem Client-Punkt (auf die Edit-Zeile geklemmt).
-    std::size_t EditPosAt(int index, int x, int y) const;
+    std::size_t EditPosAt(int index, int x, int y, bool* atRowEnd = nullptr) const;
     bool OnEditKey(WPARAM key, bool shift, bool ctrl);
-    void MoveEditCaret(std::size_t pos, bool extend, bool keepDesiredX);
+    void MoveEditCaret(std::size_t pos, bool extend, bool keepDesiredX, bool atRowEnd = false);
     void EnsureCaretVisible();
     void UpdateCaret();
     void PaintEditOverlay(HDC dc, int lineY, const DisplayLine& line, int width, int height);
@@ -508,6 +512,7 @@ private:
     std::optional<std::int64_t> editKey_;
     CharSelection charSelection_;
     int editDesiredX_ = -1;      // fuer Cursor hoch/runter; -1 = aus dem Caret.
+    bool editCaretAtRowEnd_ = false;  // siehe EditCaretRow().
     bool editDragging_ = false;
     int dragX_ = 0;
     int caretHeight_ = 0;        // 0 = kein Caret erzeugt.

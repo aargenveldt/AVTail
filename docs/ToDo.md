@@ -327,9 +327,6 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 
 ## Offene Prüfungen
 
-- **Edit-Modus einer Zeile** (GUI-Phase 8, Abschnitt 32): Bedienung mit
-  echter Maus (Treffsicherheit des Carets, langsamer Doppelklick, Ziehen
-  über den Rand), Gesamteindruck von Rahmen, Caret und markierten Zeichen.
 
 - **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender
