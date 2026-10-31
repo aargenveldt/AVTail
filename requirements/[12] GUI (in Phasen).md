@@ -517,6 +517,10 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 7):
   * Shift+Cursor bzw. Shift+Seite bewegen die aktuelle Zeile (und damit das Ende des Bereichs) und halten sie sichtbar.
   * Mit zusätzlich gehaltener Ctrl-Taste wird der zuletzt hinzugefügte Bereich erweitert.
 
+* Zweimal ESC hintereinander (ohne andere Taste dazwischen, innerhalb einer Sekunde) in einer Ansicht verwirft deren Markierung - insbesondere beim Bewegen/Rollen mit der Tastatur gibt es sonst keine Möglichkeit dazu.
+
+* Beim Ziehen über den Fensterrand hinaus wächst die Rollgeschwindigkeit überproportional mit dem Abstand der Maus zum Rand.
+
 * Ctrl+Linksklick auf eine bereits markierte Zeile hebt deren Markierung auf (wie im Windows Explorer). Ein Bereich zerfällt dabei ggf. in zwei Bereiche.
 
 * Markieren in der Hauptansicht hält das Folgen ("Follow Tail") an - wie das Abwählen von "Follow Tail" in der Symbolleiste. Ctrl+Ende oder "Follow Tail" nehmen das Folgen wieder auf.
