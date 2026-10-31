@@ -162,6 +162,9 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     // CompiledHighlightRules auch sonst ausschliesslich nutzt.
     CompiledHighlightRules* rules = highlightRules_.get();
     textView_->SetSegmentProvider([rules](const std::wstring& text) { return rules->ComputeStyledSegments(text); });
+    // Wortweise springen im Edit-Modus mit den Trennzeichen aus [10] (Phase 8).
+    const linecaret::SeparatorTest separator = [rules](wchar_t c) { return rules->WordBoundaries().IsSeparatorChar(c); };
+    textView_->SetWordSeparatorTest(separator);
 
     // Trefferansicht (docs/Decisions.md #23): gleiche Highlighting-Regeln,
     // bis zum ersten Filterstart ausgeblendet.
@@ -170,6 +173,7 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     ShowWindow(filterView_->Handle(), SW_HIDE);
     filterView_->SetSegmentProvider(
         [rules](const std::wstring& text) { return rules->ComputeStyledSegments(text); });
+    filterView_->SetWordSeparatorTest(separator);
 
     // Encoding auto-detection, CrAndLf as the robust default line-ending mode
     // (docs/Decisions.md #12) - no GUI for either yet.
@@ -521,7 +525,35 @@ HWND FileTab::ViewHandle(View view) const {
 }
 
 bool FileTab::HasSelection(View view) const {
-    return textView_ && filterView_ && ViewOf(view).HasSelection();
+    return textView_ && filterView_ && ViewOf(view).HasCopyableSelection();
+}
+
+std::vector<std::wstring> FileTab::CollectEditSelection(View view, std::wstring& lineText) {
+    TextViewBase& source = ViewOf(view);
+    const std::optional<std::int64_t> key = source.EditLineKey();
+    lineText = source.EditLineText().value_or(std::wstring());
+    if (view == View::Main && key) {
+        // Aus der Datei: ohne das "..." der noch nicht abgeschlossenen
+        // letzten Zeile, in der aktuellen Kodierung (wie Phase 7).
+        const DecoderConfig config = fileViewManager_->CurrentDecoderConfig();
+        FileLineScanner scanner(path_, config);
+        scanner.ForEachLine(*key, [&](TextLine& line) {
+            line.isLeftover = false;
+            lineText = DecodeLineText(line, config);
+            return false;
+        });
+    }
+    // [12] Phase 8: jeder Bereich eine eigene Zeile, in der Reihenfolge der
+    // Position; auf den Text geklemmt.
+    std::vector<std::wstring> pieces;
+    for (const CharSelection::Range& range : source.EditSelectionRanges()) {
+        const std::size_t start = std::min(range.start, lineText.size());
+        const std::size_t end = std::min(range.end, lineText.size());
+        if (start < end) {
+            pieces.push_back(lineText.substr(start, end - start));
+        }
+    }
+    return pieces;
 }
 
 std::optional<std::vector<std::wstring>> FileTab::CollectSelectedLines(View view, HWND owner) {
@@ -608,7 +640,16 @@ void FileTab::CopySelection(View view, bool withHighlighting, HWND owner) {
     TextViewBase& source = ViewOf(view);
     source.SetBusy(true);
     HCURSOR previousCursor = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
-    const std::optional<std::vector<std::wstring>> lines = CollectSelectedLines(view, owner);
+    // Edit-Modus: die markierten Zeichenbereiche der Zeile; sonst die
+    // markierten Zeilen. Fuer das Highlighting der Bereiche werden die
+    // Segmente der ganzen Zeile auf den Bereich zugeschnitten.
+    std::wstring editLineText;
+    const bool editing = source.IsEditing();
+    const std::optional<std::vector<std::wstring>> lines =
+        editing ? std::optional<std::vector<std::wstring>>(CollectEditSelection(view, editLineText))
+                : CollectSelectedLines(view, owner);
+    const std::vector<CharSelection::Range> editRanges = editing ? source.EditSelectionRanges()
+                                                                 : std::vector<CharSelection::Range>{};
     bool ok = true;
     bool tooLargeForHtml = false;
     if (lines) {
@@ -628,9 +669,31 @@ void FileTab::CopySelection(View view, bool withHighlighting, HWND owner) {
         if (withHighlighting && text.size() <= kCopyHtmlMaxChars) {
             std::vector<HtmlLine> htmlLines;
             htmlLines.reserve(lines->size());
-            for (const std::wstring& lineText : *lines) {
-                htmlLines.push_back(HtmlLine{lineText, highlightRules_ ? highlightRules_->ComputeStyledSegments(lineText)
-                                                                       : std::vector<StyledSegment>{}});
+            if (editing) {
+                const std::vector<StyledSegment> segments =
+                    highlightRules_ ? highlightRules_->ComputeStyledSegments(editLineText) : std::vector<StyledSegment>{};
+                for (const CharSelection::Range& range : editRanges) {
+                    const std::size_t start = std::min(range.start, editLineText.size());
+                    const std::size_t end = std::min(range.end, editLineText.size());
+                    if (start >= end) {
+                        continue;
+                    }
+                    HtmlLine piece{editLineText.substr(start, end - start), {}};
+                    for (const StyledSegment& segment : segments) {
+                        const std::size_t from = std::max(segment.start, start);
+                        const std::size_t to = std::min(segment.start + segment.length, end);
+                        if (from < to) {
+                            piece.segments.push_back(StyledSegment{from - start, to - from, segment.style});
+                        }
+                    }
+                    htmlLines.push_back(std::move(piece));
+                }
+            } else {
+                for (const std::wstring& lineText : *lines) {
+                    htmlLines.push_back(HtmlLine{lineText, highlightRules_
+                                                               ? highlightRules_->ComputeStyledSegments(lineText)
+                                                               : std::vector<StyledSegment>{}});
+                }
             }
             const std::wstring& face = source.FontFace().empty() ? TextViewBase::DefaultFontFace() : source.FontFace();
             html = BuildClipboardHtml(htmlLines, face, source.FontPointSize());
@@ -652,6 +715,9 @@ void FileTab::GotoLine(View view, const GotoLineRequest& request) {
     if (!textView_ || !filterView_) {
         return;
     }
+    // "Goto Line" beendet den Edit-Modus ([12] Phase 8, Rueckfrage 1).
+    textView_->ExitEditMode();
+    filterView_->ExitEditMode();
     if (view == View::Filter) {
         GotoLineInFilterView(request);
         return;

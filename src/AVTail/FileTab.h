@@ -143,6 +143,8 @@ public:
     // Fokus, sonst die, in der zuletzt markiert wurde ([12]: "in der als
     // letztes eine Markierung stattgefunden hat"), anfangs die Hauptansicht.
     View TargetView() const;
+    // Etwas zu kopieren: markierte Zeilen bzw. im Edit-Modus markierte
+    // Zeichen (Phase 8).
     bool HasSelection(View view) const;
     HWND ViewHandle(View view) const;
     // Kopiert die markierten Zeilen der Ansicht in die Zwischenablage, als
@@ -203,6 +205,10 @@ private:
     // Text der markierten Zeilen in Dateireihenfolge - leer (nullopt), wenn
     // der Benutzer eine Rueckfrage zur Groesse verneint hat.
     std::optional<std::vector<std::wstring>> CollectSelectedLines(View view, HWND owner);
+    // Edit-Modus (Phase 8): der Text der Edit-Zeile (aus der Datei, ohne das
+    // "..." der Anzeige) und daraus die markierten Bereiche - jeder ein
+    // Eintrag, mit dem Zeilenanfang im Ganzen fuer das Highlighting.
+    std::vector<std::wstring> CollectEditSelection(View view, std::wstring& lineText);
     TextViewBase& ViewOf(View view) const;
     void GotoLineInFilterView(const GotoLineRequest& request);
     void OnGotoDone(bool ok);
