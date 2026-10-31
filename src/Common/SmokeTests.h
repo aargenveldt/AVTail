@@ -27,5 +27,6 @@ bool RunRecentFileListSmokeTest(std::vector<std::wstring>& log);
 bool RunActivityMeterSmokeTest(std::vector<std::wstring>& log);
 bool RunEncodingChoiceSmokeTest(std::vector<std::wstring>& log);
 bool RunTabStripModelSmokeTest(std::vector<std::wstring>& log);
+bool RunTextWrapSmokeTest(std::vector<std::wstring>& log);
 
 }  // namespace avtail

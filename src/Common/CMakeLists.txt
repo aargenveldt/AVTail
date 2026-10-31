@@ -38,6 +38,8 @@ add_library(AVTailCommon STATIC
     EncodingChoice.cpp
     TabStripModel.h
     TabStripModel.cpp
+    TextWrap.h
+    TextWrap.cpp
     GuiSmokeTests.cpp
 )
 
