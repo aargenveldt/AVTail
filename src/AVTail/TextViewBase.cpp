@@ -1,6 +1,7 @@
 #include "TextViewBase.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cwchar>
 
 #include "TextWrap.h"
@@ -112,7 +113,8 @@ void TextViewBase::RegisterWindowClass(HINSTANCE instance) {
     }
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
-    wc.style = CS_HREDRAW | CS_VREDRAW;
+    // CS_DBLCLKS: Doppelklick startet den Edit-Modus (Phase 8).
+    wc.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
     wc.lpfnWndProc = StaticWndProc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
@@ -186,15 +188,16 @@ LRESULT TextViewBase::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_RBUTTONDOWN:
             OnMouseDown(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)), wParam, true);
             return 0;
+        case WM_LBUTTONDBLCLK:
+            OnDoubleClick(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)));
+            return 0;
         case WM_MOUSEMOVE:
-            if (dragging_) {
-                OnMouseMove(static_cast<short>(HIWORD(lParam)));
+            if (dragging_ || editDragging_) {
+                OnMouseMove(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)));
             }
             return 0;
         case WM_LBUTTONUP:
-            if (dragging_) {
-                ReleaseCapture();  // -> WM_CAPTURECHANGED -> EndDrag().
-            }
+            OnMouseUp();
             return 0;
         case WM_CAPTURECHANGED:
             EndDrag();
@@ -206,9 +209,17 @@ LRESULT TextViewBase::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         case WM_SETFOCUS:
         case WM_KILLFOCUS:
-            // Markierung blau mit, grau ohne Fokus.
-            if (HasSelection()) {
+            // Markierung blau mit, grau ohne Fokus; das Caret des Edit-Modus
+            // gibt es nur mit Fokus.
+            if (msg == WM_KILLFOCUS && caretHeight_ > 0) {
+                DestroyCaret();
+                caretHeight_ = 0;
+            }
+            if (HasSelection() || IsEditing()) {
                 InvalidateRect(hwnd_, nullptr, FALSE);
+            }
+            if (msg == WM_SETFOCUS) {
+                UpdateCaret();
             }
             return 0;
         case WM_CONTEXTMENU:
@@ -931,6 +942,33 @@ void TextViewBase::OnHScroll(WPARAM wParam) {
 void TextViewBase::OnKeyDown(WPARAM key) {
     const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
     const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    if (IsEditing()) {
+        if (key == VK_ESCAPE) {
+            // ESC beendet den Edit-Modus; die Zeile bleibt markiert, erst
+            // ein anschliessendes 2x ESC verwirft sie ([12] Rueckfrage 1).
+            ExitEditMode();
+            lastEscapeMs_ = 0;
+            return;
+        }
+        if (OnEditKey(key, shift, ctrl)) {
+            lastEscapeMs_ = 0;
+            return;
+        }
+    } else if (key == VK_F2) {
+        // F2: Edit-Modus fuer die aktuelle Zeile - die zuletzt bewegte
+        // markierte, sonst die letzte ([12] Phase 8 / Phase 7 Rueckfrage 1).
+        const std::vector<DisplayLine>& active = ActiveLines();
+        if (!active.empty()) {
+            const auto current = selection_.Current();
+            int index = current ? FindLineIndexForOffset(active, current->start) : static_cast<int>(active.size()) - 1;
+            index = SelectableIndexFrom(index, -1) >= 0 ? SelectableIndexFrom(index, -1) : SelectableIndexFrom(index, 1);
+            if (index >= 0) {
+                EnterEditMode(index, 0);
+            }
+        }
+        lastEscapeMs_ = 0;
+        return;
+    }
     if (key == VK_ESCAPE) {
         // Zweimal ESC hintereinander verwirft die Markierung ([12] Phase 7,
         // Ergaenzung) - beim Rollen per Tastatur gab es sonst keinen Weg.
@@ -947,7 +985,7 @@ void TextViewBase::OnKeyDown(WPARAM key) {
         return;
     }
     lastEscapeMs_ = 0;  // eine andere Taste dazwischen.
-    if (shift && selection_.Current()) {
+    if (shift && selection_.Current() && !IsEditing()) {
         // Shift+Cursor/Seite bewegen die aktuelle Zeile und damit das Ende
         // der Markierung ([12] Phase 7); mit Ctrl bleibt der Rest stehen.
         const int page = std::max(1, VisibleLineCount() - 1);
@@ -1051,6 +1089,9 @@ void TextViewBase::ReleaseBackBuffer() {
 void TextViewBase::OnPaint() {
     PAINTSTRUCT ps{};
     HDC hdc = BeginPaint(hwnd_, &ps);
+    if (caretHeight_ > 0) {
+        HideCaret(hwnd_);
+    }
     if (backBufferDc_ && backBufferBitmap_) {
         PaintToBackBuffer(backBufferDc_, backBufferWidthPx_, backBufferHeightPx_);
         BitBlt(hdc, 0, 0, backBufferWidthPx_, backBufferHeightPx_, backBufferDc_, 0, 0, SRCCOPY);
@@ -1061,6 +1102,11 @@ void TextViewBase::OnPaint() {
         PaintToBackBuffer(hdc, clientWidthPx_, clientHeightPx_);
     }
     EndPaint(hwnd_, &ps);
+    if (caretHeight_ > 0) {
+        ShowCaret(hwnd_);
+    }
+    // Gerollt/neu umbrochen? Das Caret folgt der Zeile.
+    UpdateCaret();
 }
 
 void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
@@ -1117,13 +1163,20 @@ void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
         }
         // Variable Zeilenhoehe (#18) und Umbruch (#29): je Zeile so viele
         // Teilzeilen ihrer Hoehe, wie sie hat - gezeichnet nur die sichtbaren.
-        const bool selected = !selection_.Empty() && selection_.Contains(line.fileOffset) && IsSelectableLine(line);
+        // Die Zeile im Edit-Modus erscheint mit ihrem Highlighting (nicht in
+        // Markierungsfarbe), dazu Rahmen und markierte Zeichen ([12] Phase 8).
+        const bool editing = editKey_ && *editKey_ == line.fileOffset;
+        const bool selected =
+            !editing && !selection_.Empty() && selection_.Contains(line.fileOffset) && IsSelectableLine(line);
         for (int row = y < 0 ? (-y) / rowHeight : 0; row < rows; ++row) {
             const int rowY = y + row * rowHeight;
             if (rowY >= height) {
                 break;
             }
             DrawRow(dc, rowY, line, row, width, selected);
+        }
+        if (editing) {
+            PaintEditOverlay(dc, y, line, width, height);
         }
         y += rows * rowHeight;
         ++lineIndex;
@@ -1170,6 +1223,7 @@ void TextViewBase::PaintGutter(HDC dc, int height, const std::vector<int>& marke
 // ---------------------------------------------------------------------------
 
 void TextViewBase::ClearSelection() {
+    ExitEditMode();
     if (selection_.Empty()) {
         return;
     }
@@ -1180,6 +1234,7 @@ void TextViewBase::ClearSelection() {
 }
 
 void TextViewBase::SelectLineByKey(std::int64_t key, bool keepOthers) {
+    ExitEditMode();
     const LineSelection::Range line{key, key + 1};
     if (keepOthers) {
         selection_.Add(line);
@@ -1190,6 +1245,7 @@ void TextViewBase::SelectLineByKey(std::int64_t key, bool keepOthers) {
 }
 
 void TextViewBase::SelectSpanByKeys(std::int64_t fromKey, std::int64_t toKey, bool keepOthers) {
+    ExitEditMode();
     selection_.SelectSpan(LineSelection::Range{fromKey, fromKey + 1}, LineSelection::Range{toKey, toKey + 1},
                           keepOthers);
     InvalidateRect(hwnd_, nullptr, FALSE);
@@ -1279,15 +1335,64 @@ int TextViewBase::SelectableIndexFrom(int index, int step) const {
     return -1;
 }
 
-void TextViewBase::OnMouseDown(int /*x*/, int y, WPARAM keys, bool rightButton) {
+void TextViewBase::OnMouseDown(int x, int y, WPARAM keys, bool rightButton) {
     SetFocus(hwnd_);
     const int index = LineIndexAtY(y);
+    const bool shift = (keys & MK_SHIFT) != 0;
+    const bool ctrl = (keys & MK_CONTROL) != 0;
+    if (IsEditing()) {
+        const int editIndex = EditLineIndex();
+        const bool onEditLine = editIndex >= 0 && index == editIndex &&
+                                y < LineTopY(editIndex) + LineTotalHeightPx(ActiveLines()[editIndex]);
+        if (onEditLine) {
+            if (rightButton) {
+                return;  // Kontextmenue (WM_CONTEXTMENU) mit der Zeichenmarkierung.
+            }
+            // [12] Rueckfrage 6: Klick setzt das Caret und verwirft alles,
+            // Shift+Klick markiert ab dem Anker, Ctrl beginnt einen weiteren
+            // Bereich (erst durch Ziehen nicht leer).
+            const std::size_t pos = EditPosAt(editIndex, x, y);
+            if (shift) {
+                charSelection_.MoveCaret(pos, true);
+            } else if (ctrl) {
+                charSelection_.BeginAdditional(pos);
+            } else {
+                charSelection_.Reset(pos);
+            }
+            editDesiredX_ = -1;
+            editDragging_ = true;
+            dragX_ = x;
+            dragY_ = y;
+            SetCapture(hwnd_);
+            UpdateCaret();
+            NotifySelectionChanged();
+            return;
+        }
+        // Klick auf eine andere Zeile beendet den Edit-Modus und wirkt wie
+        // in Phase 7 ([12] Rueckfrage 1).
+        ExitEditMode();
+    }
     if (index < 0 || !IsSelectableLine(ActiveLines()[index])) {
         return;
     }
     const LineSelection::Range line = LineRangeAt(index);
-    const bool shift = (keys & MK_SHIFT) != 0;
-    const bool ctrl = (keys & MK_CONTROL) != 0;
+    // "Langsamer Doppelklick" ([12] Rueckfrage 2): zweiter einfacher Klick
+    // auf die bereits als einzige markierte Zeile, nach Ablauf der
+    // Doppelklickzeit - der Edit-Modus beginnt beim Loslassen, sofern nicht
+    // gezogen wurde.
+    slowEditPending_ = false;
+    if (!rightButton && !shift && !ctrl) {
+        const ULONGLONG now = GetTickCount64();
+        const std::vector<LineSelection::Range> ranges = selection_.Ranges();
+        const bool onlyThisLine = ranges.size() == 1 && ranges.front().start == line.start &&
+                                  ranges.front().end <= line.end && selection_.Current() &&
+                                  selection_.Current()->start == line.start;
+        slowEditPending_ = onlyThisLine && lastClickKey_ == line.start && now - lastClickMs_ > GetDoubleClickTime();
+        lastClickKey_ = line.start;
+        lastClickMs_ = now;
+        clickX_ = x;
+        clickY_ = y;
+    }
     if (rightButton) {
         // Wie im Explorer: Rechtsklick auf eine nicht markierte Zeile
         // markiert nur sie, auf eine markierte laesst die Markierung stehen.
@@ -1315,8 +1420,29 @@ void TextViewBase::OnMouseDown(int /*x*/, int y, WPARAM keys, bool rightButton) 
     NotifySelectionChanged();
 }
 
-void TextViewBase::OnMouseMove(int y) {
+void TextViewBase::OnMouseMove(int x, int y) {
+    if (slowEditPending_ && (std::abs(x - clickX_) > GetSystemMetrics(SM_CXDRAG) ||
+                             std::abs(y - clickY_) > GetSystemMetrics(SM_CYDRAG))) {
+        slowEditPending_ = false;  // gezogen - kein langsamer Doppelklick.
+    }
+    dragX_ = x;
     dragY_ = y;
+    if (editDragging_) {
+        // Zeichen markieren; ausserhalb des Fensters rollt der Takt (auch
+        // waagerecht ohne Umbruch).
+        const bool outside = y < 0 || y >= clientHeightPx_ ||
+                             (!wordWrap_ && (x < TextLeftPx() || x >= clientWidthPx_));
+        if (outside) {
+            SetTimer(hwnd_, kDragTimerId, kDragTimerMs, nullptr);
+        } else {
+            KillTimer(hwnd_, kDragTimerId);
+        }
+        const int editIndex = EditLineIndex();
+        if (editIndex >= 0) {
+            MoveEditCaret(EditPosAt(editIndex, x, y), true, false);
+        }
+        return;
+    }
     if (y < 0 || y >= clientHeightPx_) {
         // Ausserhalb des Fensters: automatisch rollen (OnDragTimer()). Erst
         // dort - so laesst sich die oberste/unterste Zeile markieren, ohne
@@ -1332,6 +1458,27 @@ void TextViewBase::OnMouseMove(int y) {
 }
 
 void TextViewBase::OnDragTimer() {
+    if (editDragging_) {
+        // Edit-Modus: waagerecht (ohne Umbruch) bzw. senkrecht rollen, das
+        // Caret folgt der Maus, auf die Zeile geklemmt.
+        const int editIndex = EditLineIndex();
+        if (editIndex < 0) {
+            KillTimer(hwnd_, kDragTimerId);
+            return;
+        }
+        if (!wordWrap_ && (dragX_ < TextLeftPx() || dragX_ >= clientWidthPx_)) {
+            const int distance = dragX_ < TextLeftPx() ? TextLeftPx() - dragX_ : dragX_ - clientWidthPx_ + 1;
+            const int step = std::max(1, charWidthPx_) * (1 + distance / std::max(1, charWidthPx_));
+            ScrollHorizontalTo(horizontalScrollPx_ + (dragX_ < TextLeftPx() ? -step : step));
+        }
+        if (dragY_ < 0 || dragY_ >= clientHeightPx_) {
+            ScrollVerticalTo(StepRows(TopPos(), dragY_ < 0 ? -1 : 1));
+        }
+        const int x = std::clamp(dragX_, TextLeftPx(), std::max(TextLeftPx(), clientWidthPx_ - 1));
+        const int y = std::clamp(dragY_, 0, std::max(0, clientHeightPx_ - 1));
+        MoveEditCaret(EditPosAt(editIndex, x, y), true, false);
+        return;
+    }
     if (!dragging_) {
         KillTimer(hwnd_, kDragTimerId);
         return;
@@ -1355,7 +1502,39 @@ void TextViewBase::OnDragTimer() {
 
 void TextViewBase::EndDrag() {
     dragging_ = false;
+    editDragging_ = false;
     KillTimer(hwnd_, kDragTimerId);
+}
+
+void TextViewBase::OnMouseUp() {
+    const bool slowEdit = slowEditPending_ && dragging_;
+    slowEditPending_ = false;
+    if (dragging_ || editDragging_) {
+        ReleaseCapture();  // -> WM_CAPTURECHANGED -> EndDrag().
+    }
+    if (slowEdit) {
+        const int index = LineIndexAtY(clickY_);
+        if (index >= 0 && IsSelectableLine(ActiveLines()[index])) {
+            EnterEditMode(index, 0);
+            charSelection_.Reset(EditPosAt(index, clickX_, clickY_));
+            UpdateCaret();
+            InvalidateRect(hwnd_, nullptr, FALSE);
+        }
+    }
+}
+
+void TextViewBase::OnDoubleClick(int x, int y) {
+    SetFocus(hwnd_);
+    const int index = LineIndexAtY(y);
+    if (index < 0 || !IsSelectableLine(ActiveLines()[index]) ||
+        y >= LineTopY(index) + LineTotalHeightPx(ActiveLines()[index])) {
+        return;
+    }
+    // Das Caret direkt an der geklickten Stelle ([12] Phase 8).
+    EnterEditMode(index, 0);
+    charSelection_.Reset(EditPosAt(index, x, y));
+    UpdateCaret();
+    InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void TextViewBase::ExtendSelectionToIndex(int index, bool keepOthers) {
@@ -1392,6 +1571,324 @@ void TextViewBase::ExtendSelectionBy(int delta, bool keepOthers) {
     selection_.ExtendTo(LineRangeAt(index), keepOthers);
     EnsureLineVisible(index);
     NotifySelectionChanged();
+}
+
+// ---------------------------------------------------------------------------
+// Edit-Modus einer Zeile ([12] GUI, Phase 8; docs/Decisions.md #32)
+// ---------------------------------------------------------------------------
+
+void TextViewBase::EnterEditMode(int index, std::size_t caret) {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (index < 0 || index >= static_cast<int>(active.size())) {
+        return;
+    }
+    // Eine Markierung ueber diese Zeile hinaus wird verworfen ([12]).
+    selection_.Select(LineRangeAt(index));
+    editKey_ = active[index].fileOffset;
+    charSelection_.Reset(std::min(caret, active[index].text.size()));
+    editDesiredX_ = -1;
+    slowEditPending_ = false;
+    // Haelt in der Hauptansicht das Folgen an (Rueckfrage 4) - die Zeile
+    // wird ueber ihren fileOffset wiedergefunden, auch nach dem Wechsel in
+    // den Manual-Puffer.
+    OnSelectionStarted();
+    EnsureCaretVisible();
+    UpdateCaret();
+    NotifySelectionChanged();
+}
+
+void TextViewBase::ExitEditMode() {
+    if (!editKey_) {
+        return;
+    }
+    editKey_.reset();
+    editDragging_ = false;
+    if (caretHeight_ > 0) {
+        DestroyCaret();
+        caretHeight_ = 0;
+    }
+    if (hwnd_) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+int TextViewBase::EditLineIndex() const {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (!editKey_ || active.empty()) {
+        return -1;
+    }
+    const int index = FindLineIndexForOffset(active, *editKey_);
+    return active[index].fileOffset == *editKey_ ? index : -1;
+}
+
+std::optional<std::wstring> TextViewBase::EditLineText() const {
+    const int index = EditLineIndex();
+    if (index < 0) {
+        return std::nullopt;
+    }
+    return ActiveLines()[index].text;
+}
+
+const std::vector<int>& TextViewBase::EditCharX(const DisplayLine& line) const {
+    // Neu messen, wenn sich Zeile, Laenge (die noch wachsende letzte Zeile)
+    // oder die Darstellung (Schrift, Highlighting - wrapGeneration_) geaendert
+    // haben.
+    if (editCharXKey_ != line.fileOffset || editCharXSize_ != line.text.size() ||
+        editCharXGeneration_ != wrapGeneration_ || editCharX_.size() != line.text.size() + 1) {
+        HDC dc = GetDC(hwnd_);
+        const std::vector<int> widths = MeasureCharWidths(line, dc);
+        ReleaseDC(hwnd_, dc);
+        editCharX_.assign(line.text.size() + 1, 0);
+        for (std::size_t i = 0; i < widths.size(); ++i) {
+            editCharX_[i + 1] = editCharX_[i] + widths[i];
+        }
+        editCharXKey_ = line.fileOffset;
+        editCharXSize_ = line.text.size();
+        editCharXGeneration_ = wrapGeneration_;
+    }
+    return editCharX_;
+}
+
+std::vector<std::size_t> TextViewBase::EditBreaks(const DisplayLine& line) const {
+    if (!wordWrap_) {
+        return {};
+    }
+    EnsureWrapCached(line, nullptr);
+    return line.wrapBreaks;
+}
+
+int TextViewBase::EditRowX(const DisplayLine& line, std::size_t pos) const {
+    const std::vector<int>& charX = EditCharX(line);
+    const std::vector<std::size_t> breaks = EditBreaks(line);
+    pos = std::min(pos, line.text.size());
+    const std::size_t row = linecaret::RowOf(breaks, pos);
+    return (row > 0 ? wrapIndentPx_ : 0) + charX[pos] - charX[linecaret::RowStart(breaks, row)];
+}
+
+std::size_t TextViewBase::EditPosNearX(const DisplayLine& line, std::size_t row, int rowX) const {
+    const std::vector<int>& charX = EditCharX(line);
+    const std::vector<std::size_t> breaks = EditBreaks(line);
+    const std::size_t start = linecaret::RowStart(breaks, row);
+    const std::size_t last = linecaret::RowLastPos(breaks, row, line.text.size());
+    const int target = rowX - (row > 0 ? wrapIndentPx_ : 0) + charX[start];
+    // Die Grenze zwischen zwei Positionen liegt in der Mitte des Zeichens.
+    std::size_t pos = start;
+    while (pos < last) {
+        const std::size_t next = linecaret::NextChar(line.text, pos);
+        if (next > last || target < (charX[pos] + charX[next]) / 2) {
+            break;
+        }
+        pos = next;
+    }
+    return pos;
+}
+
+std::size_t TextViewBase::EditPosAt(int index, int x, int y) const {
+    const DisplayLine& line = ActiveLines()[index];
+    const int rowHeight = std::max(1, LineHeightPx(line));
+    const int rows = RowCount(line);
+    const int row = std::clamp((y - LineTopY(index)) / rowHeight - (y < LineTopY(index) ? 1 : 0), 0, rows - 1);
+    const int rowX = x - TextLeftPx() + (wordWrap_ ? 0 : horizontalScrollPx_);
+    return EditPosNearX(line, static_cast<std::size_t>(row), rowX);
+}
+
+bool TextViewBase::OnEditKey(WPARAM key, bool shift, bool ctrl) {
+    const int index = EditLineIndex();
+    if (index < 0) {
+        return false;
+    }
+    const DisplayLine& line = ActiveLines()[index];
+    const std::wstring& text = line.text;
+    const std::size_t caret = std::min(charSelection_.Caret(), text.size());
+    const linecaret::SeparatorTest separator =
+        wordSeparator_ ? wordSeparator_ : [](wchar_t c) { return c == L' ' || c == L'\t'; };
+    switch (key) {
+        case VK_LEFT:
+            MoveEditCaret(ctrl ? linecaret::PrevWordStart(text, caret, separator) : linecaret::PrevChar(text, caret),
+                          shift, false);
+            return true;
+        case VK_RIGHT:
+            MoveEditCaret(ctrl ? linecaret::NextWordStart(text, caret, separator) : linecaret::NextChar(text, caret),
+                          shift, false);
+            return true;
+        case VK_HOME:
+            if (ctrl) {
+                return false;  // Ctrl+Pos1/Ende rollen wie bisher.
+            }
+            MoveEditCaret(0, shift, false);
+            return true;
+        case VK_END:
+            if (ctrl) {
+                return false;
+            }
+            MoveEditCaret(text.size(), shift, false);
+            return true;
+        case VK_UP:
+        case VK_DOWN: {
+            // Nur bei Umbruch in die dargestellte Zeile darueber/darunter, an
+            // gleicher waagerechter Position; die Zeile wird nie verlassen.
+            const std::vector<std::size_t> breaks = EditBreaks(line);
+            const std::size_t row = linecaret::RowOf(breaks, caret);
+            const bool up = key == VK_UP;
+            if ((up && row == 0) || (!up && row >= breaks.size())) {
+                return true;
+            }
+            if (editDesiredX_ < 0) {
+                editDesiredX_ = EditRowX(line, caret);
+            }
+            MoveEditCaret(EditPosNearX(line, up ? row - 1 : row + 1, editDesiredX_), shift, true);
+            return true;
+        }
+        case 'A':
+            if (!ctrl) {
+                return false;
+            }
+            charSelection_.SelectAll(text.size());  // Ctrl+A: die ganze Zeile.
+            EnsureCaretVisible();
+            UpdateCaret();
+            NotifySelectionChanged();
+            return true;
+        default:
+            return false;
+    }
+}
+
+void TextViewBase::MoveEditCaret(std::size_t pos, bool extend, bool keepDesiredX) {
+    charSelection_.MoveCaret(pos, extend);
+    if (!keepDesiredX) {
+        editDesiredX_ = -1;
+    }
+    EnsureCaretVisible();
+    UpdateCaret();
+    NotifySelectionChanged();
+}
+
+void TextViewBase::EnsureCaretVisible() {
+    const int index = EditLineIndex();
+    if (index < 0) {
+        return;
+    }
+    const DisplayLine& line = ActiveLines()[index];
+    const std::size_t caret = std::min(charSelection_.Caret(), line.text.size());
+    const int rowHeight = std::max(1, LineHeightPx(line));
+    const int row = static_cast<int>(linecaret::RowOf(EditBreaks(line), caret));
+    // Senkrecht: die dargestellte Zeile des Carets ins Fenster rollen.
+    const int rowTop = LineTopY(index) + row * rowHeight;
+    if (rowTop < 0) {
+        ScrollVerticalTo(ScrollPos{index, wordWrap_ ? row : 0});
+    } else if (rowTop + rowHeight > clientHeightPx_) {
+        const int rowsFitting = std::max(1, clientHeightPx_ / rowHeight);
+        ScrollVerticalTo(StepRows(ScrollPos{index, wordWrap_ ? row : 0}, -(rowsFitting - 1)));
+    }
+    // Waagerecht (ohne Umbruch): mit etwas Abstand zum Rand.
+    if (!wordWrap_) {
+        const int x = EditCharX(line)[caret];
+        const int margin = 4 * std::max(1, charWidthPx_);
+        const int area = TextAreaWidthPx();
+        if (x < horizontalScrollPx_) {
+            ScrollHorizontalTo(std::max(0, x - margin));
+        } else if (x > horizontalScrollPx_ + area - 2) {
+            ScrollHorizontalTo(x - area + margin);
+        }
+    }
+}
+
+void TextViewBase::UpdateCaret() {
+    if (!hwnd_ || GetFocus() != hwnd_) {
+        return;
+    }
+    const int index = EditLineIndex();
+    if (!IsEditing() || index < 0) {
+        if (caretHeight_ > 0) {
+            DestroyCaret();
+            caretHeight_ = 0;
+        }
+        return;
+    }
+    const DisplayLine& line = ActiveLines()[index];
+    const int rowHeight = std::max(1, LineHeightPx(line) - extraLineSpacingPx_);
+    if (caretHeight_ != rowHeight) {
+        if (caretHeight_ > 0) {
+            DestroyCaret();
+        }
+        CreateCaret(hwnd_, nullptr, 2, rowHeight);
+        caretHeight_ = rowHeight;
+        ShowCaret(hwnd_);
+    }
+    const std::size_t caret = std::min(charSelection_.Caret(), line.text.size());
+    const int row = static_cast<int>(linecaret::RowOf(EditBreaks(line), caret));
+    const int x = TextLeftPx() + EditRowX(line, caret) - (wordWrap_ ? 0 : horizontalScrollPx_);
+    const int y = LineTopY(index) + row * std::max(1, LineHeightPx(line));
+    const bool visible = x >= TextLeftPx() && x < clientWidthPx_ && y + rowHeight > 0 && y < clientHeightPx_;
+    SetCaretPos(visible ? x : -100, visible ? y : -100);
+}
+
+void TextViewBase::PaintEditOverlay(HDC dc, int lineY, const DisplayLine& line, int width, int height) {
+    const bool focused = GetFocus() == hwnd_;
+    const int rowHeight = std::max(1, LineHeightPx(line, dc));
+    const int rows = RowCount(line, dc);
+    const int textLeft = TextLeftPx();
+    const std::vector<int>& charX = EditCharX(line);
+    const std::vector<std::size_t> breaks = EditBreaks(line);
+    const std::vector<CharSelection::Range> ranges = charSelection_.Ranges();
+    const std::vector<StyledSegment>& segments = SegmentsOf(line);
+
+    // Markierte Zeichen: je dargestellte Zeile und Bereich die betroffenen
+    // Laeufe in ihrer Schrift, in den Markierungsfarben (ohne Fokus grau).
+    const COLORREF background = GetSysColor(focused ? COLOR_HIGHLIGHT : COLOR_BTNFACE);
+    const COLORREF foreground = GetSysColor(focused ? COLOR_HIGHLIGHTTEXT : COLOR_BTNTEXT);
+    const int baselineOffset = LineBaselineOffsetPx(line, dc);
+    for (int row = 0; row < rows; ++row) {
+        const int rowY = lineY + row * rowHeight;
+        if (rowY + rowHeight <= 0 || rowY >= height) {
+            continue;
+        }
+        const std::size_t rowStart = linecaret::RowStart(breaks, static_cast<std::size_t>(row));
+        const std::size_t rowEnd = static_cast<std::size_t>(row) < breaks.size() ? breaks[static_cast<std::size_t>(row)]
+                                                                                : line.text.size();
+        const int rowOriginX = textLeft + (row > 0 ? wrapIndentPx_ : 0) - charX[rowStart] -
+                               (wordWrap_ ? 0 : horizontalScrollPx_);
+        for (const CharSelection::Range& range : ranges) {
+            const std::size_t from = std::max(range.start, rowStart);
+            const std::size_t to = std::min(range.end, rowEnd);
+            if (from >= to) {
+                continue;
+            }
+            ForEachRun(line.text, segments, [&](std::size_t runStart, std::size_t runLength, const HighlightStyle& style) {
+                const std::size_t a = std::max(from, runStart);
+                const std::size_t b = std::min(to, runStart + runLength);
+                if (a >= b) {
+                    return;
+                }
+                HGDIOBJ oldFont = SelectObject(dc, ResolveFont(style));
+                TEXTMETRICW metrics{};
+                GetTextMetricsW(dc, &metrics);
+                const int runY = verticalAlignment_ == VerticalAlignment::SharedBaseline
+                                     ? rowY + baselineOffset - static_cast<int>(metrics.tmAscent)
+                                     : rowY + (rowHeight - static_cast<int>(metrics.tmHeight)) / 2;
+                const bool letterSpaced =
+                    HasDecoration(style.decoration.value_or(Decoration::None), Decoration::LetterSpaced);
+                if (letterSpaced) {
+                    SetTextCharacterExtra(dc, MulDiv(charWidthPx_, 1, 2));
+                }
+                const RECT box{rowOriginX + charX[a], rowY, rowOriginX + charX[b], rowY + rowHeight};
+                SetBkColor(dc, background);
+                SetTextColor(dc, foreground);
+                ExtTextOutW(dc, box.left, runY, ETO_OPAQUE | ETO_CLIPPED, &box, line.text.c_str() + a,
+                            static_cast<UINT>(b - a), nullptr);
+                if (letterSpaced) {
+                    SetTextCharacterExtra(dc, 0);
+                }
+                SelectObject(dc, oldFont);
+            });
+        }
+    }
+
+    // Rahmen um alle dargestellten Zeilen der Edit-Zeile.
+    HBRUSH frame = CreateSolidBrush(GetSysColor(focused ? COLOR_HIGHLIGHT : COLOR_BTNSHADOW));
+    const RECT outline{textLeft, lineY, width, lineY + rows * rowHeight - extraLineSpacingPx_};
+    FrameRect(dc, &outline, frame);
+    DeleteObject(frame);
 }
 
 TextViewBase::ScrollPos TextViewBase::CenteredTopPos(int index) const {
