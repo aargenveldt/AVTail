@@ -9,6 +9,7 @@
 #include "DisplayText.h"
 #include "EncodingChoice.h"
 #include "RecentFileList.h"
+#include "TabStripModel.h"
 #include "SmokeTests.h"
 
 namespace avtail {
@@ -146,6 +147,42 @@ bool RunEncodingChoiceSmokeTest(std::vector<std::wstring>& log) {
     ok &= Expect(log, L"ansi system", EncodingShortName(encoding, codePage), L"ANSI");
 
     log.push_back(ok ? L"  EncodingChoice OK" : L"  EncodingChoice FAILED");
+    return ok;
+}
+
+bool RunTabStripModelSmokeTest(std::vector<std::wstring>& log) {
+    log.push_back(L"[TabStripModel]");
+    bool ok = true;
+    auto check = [&](const wchar_t* what, int actual, int expected) {
+        ok &= Expect(log, what, std::to_wstring(actual), std::to_wstring(expected));
+    };
+    using namespace tabstrip;
+    // Fuenf Reiter: 100, 50, 80, 120, 60 (gesamt 410), sichtbar 200.
+    const std::vector<int> e = {100, 50, 80, 120, 60};
+    check(L"total", TotalExtent(e), 410);
+    check(L"offset forward", Offset(e, 1, 3), 130);
+    check(L"offset backward", Offset(e, 2, 0), -150);
+    check(L"max first", MaxFirst(e, 200), 3);              // 120+60 = 180 passt, +80 nicht.
+    check(L"max first, all fit", MaxFirst(e, 500), 0);
+    check(L"max first, last too long", MaxFirst({300}, 200), 0);
+    check(L"visible", IsFullyVisible(e, 0, 1, 200) ? 1 : 0, 1);
+    check(L"partly cut", IsFullyVisible(e, 0, 2, 200) ? 1 : 0, 0);    // 150..230
+    check(L"before first", IsFullyVisible(e, 2, 1, 200) ? 1 : 0, 0);
+    check(L"ensure visible forward", EnsureVisible(e, 0, 3, 200), 2);  // 80+120 = 200
+    check(L"ensure visible backward", EnsureVisible(e, 3, 1, 200), 1);
+    check(L"ensure visible, already", EnsureVisible(e, 1, 2, 200), 1);
+    check(L"center middle", CenterFirst(e, 2, 200), 1);   // vor 80: Platz 60 -> 50 passt.
+    check(L"center first", CenterFirst(e, 0, 200), 0);
+    check(L"center last clamps", CenterFirst(e, 4, 200), 3);
+    check(L"slot before first half", InsertionSlot(e, 0, 40), 0);
+    check(L"slot after first half", InsertionSlot(e, 0, 60), 1);
+    check(L"slot scrolled", InsertionSlot(e, 2, 10), 2);
+    check(L"slot at end", InsertionSlot(e, 0, 1000), 5);
+    check(L"move right", MoveTarget(1, 4), 3);
+    check(L"move left", MoveTarget(3, 0), 0);
+    check(L"no move", MoveTarget(2, 3), 2);
+
+    log.push_back(ok ? L"  TabStripModel OK" : L"  TabStripModel FAILED");
     return ok;
 }
 

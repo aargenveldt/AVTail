@@ -16,6 +16,10 @@ add_executable(AVTail WIN32
     ShellActions.cpp
     MainToolbar.h
     MainToolbar.cpp
+    TabStrip.h
+    TabStrip.cpp
+    Settings.h
+    Settings.cpp
     TextViewBase.h
     TextViewBase.cpp
     TextViewControl.h

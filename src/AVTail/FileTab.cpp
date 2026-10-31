@@ -254,8 +254,10 @@ void FileTab::Close() {
 
 void FileTab::SetBounds(const RECT& bounds) {
     if (container_) {
+        // SWP_NOCOPYBITS: beim Verschieben (Tab-Leiste wechselt die Lage)
+        // keine alten Bildinhalte mitnehmen - die Ansichten zeichnen neu.
         SetWindowPos(container_, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
-                     bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                     bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
     }
 }
 

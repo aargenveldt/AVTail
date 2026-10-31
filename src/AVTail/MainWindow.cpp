@@ -10,6 +10,7 @@
 #include "LongPath.h"
 #include "OpenFileDialog.h"
 #include "RecentFilesRegistry.h"
+#include "Settings.h"
 #include "ShellActions.h"
 #include "Strings.h"
 #include "TextViewBase.h"
@@ -20,9 +21,6 @@ namespace avtail {
 namespace {
 
 constexpr wchar_t kWindowClassName[] = L"AVTailMainWindow";
-constexpr int kTabControlId = 100;
-// Roll-Buttons der Reiterzeile (Phase 3): links, aktiven Tab zeigen, rechts.
-constexpr int kScrollButtonFirstId = 110;
 
 // [12] "Open...": ob "Follow Tail" im Oeffnen-Dialog vorausgewaehlt ist.
 // Konfigurationskandidat (docs/ToDo.md).
@@ -46,109 +44,6 @@ constexpr int kTabNameMaxChars = 30;
 // werden. Neu gezeichnet werden nur Reiter, deren Anzeige sich geaendert hat.
 constexpr UINT_PTR kIndicatorTimerId = 1;
 constexpr UINT kIndicatorRefreshMs = 500;
-
-// Farben der Aktivitaetsanzeige ([12]): je Balken hell (erreicht) und dunkel
-// (nicht erreicht), von unten (blau, <= 10 Zeilen/s) nach oben (rot,
-// > 100 Zeilen/s); grau, wenn laenger keine Aenderung.
-struct MeterColors {
-    COLORREF lit;
-    COLORREF dark;
-};
-constexpr MeterColors kMeterColors[ActivityMeter::kBars] = {
-    {RGB(40, 120, 255), RGB(20, 45, 90)},   // blau
-    {RGB(40, 200, 40), RGB(20, 70, 20)},    // gruen
-    {RGB(245, 220, 0), RGB(90, 80, 10)},    // gelb
-    {RGB(255, 140, 0), RGB(95, 55, 10)},    // orange
-    {RGB(235, 30, 30), RGB(90, 20, 20)},    // rot
-};
-constexpr COLORREF kIdleColor = RGB(170, 170, 170);
-constexpr COLORREF kTailSymbolColor = RGB(0, 210, 0);        // "leuchtend gruen"
-constexpr COLORREF kCurrentFileTailColor = RGB(0, 170, 0);   // CF + T: gruen
-constexpr COLORREF kCurrentFileOnlyColor = RGB(200, 0, 200); // CF ohne T: magenta
-
-void FillSolid(HDC dc, const RECT& rect, COLORREF color) {
-    HBRUSH brush = CreateSolidBrush(color);
-    FillRect(dc, &rect, brush);
-    DeleteObject(brush);
-}
-
-// Fuenf waagerechte Balken uebereinander in `area`, unten blau, oben rot.
-void DrawActivityMeter(HDC dc, const RECT& area, int litBars) {
-    const int height = area.bottom - area.top;
-    const int gap = 1;
-    const int barHeight = std::max(1, (height - (ActivityMeter::kBars - 1) * gap) / ActivityMeter::kBars);
-    const int used = ActivityMeter::kBars * barHeight + (ActivityMeter::kBars - 1) * gap;
-    int bottom = area.bottom - (height - used) / 2;
-    for (int bar = 0; bar < ActivityMeter::kBars; ++bar) {
-        const RECT rect{area.left, bottom - barHeight, area.right, bottom};
-        const COLORREF color = litBars == ActivityMeter::kIdle ? kIdleColor
-                               : bar < litBars                 ? kMeterColors[bar].lit
-                                                               : kMeterColors[bar].dark;
-        FillSolid(dc, rect, color);
-        bottom -= barHeight + gap;
-    }
-}
-
-// Nach unten weisendes Dreieck ([12]); fuer eine laufende CF-Suche darueber
-// zwei Querstriche, der untere doppelt so stark wie der obere (Nachtrag des
-// Projektverantwortlichen).
-//
-// Das Dreieck hat in allen Varianten dieselbe Groesse und Lage - die
-// Querstriche liegen darueber im selben, fest eingeteilten Bereich. So ist
-// das (graue oder gruene) T-Dreieck deckungsgleich mit dem des CF-Symbols.
-// Gezeichnet Zeile fuer Zeile statt per Polygon(): bei so kleinen Formen
-// ist das pixelgenau und symmetrisch (die Breite ist ungerade, die Spitze
-// genau ein Pixel).
-void DrawFilterSymbol(HDC dc, const RECT& area, TabIndicators::Filter filter, bool idle) {
-    if (filter == TabIndicators::Filter::None) {
-        return;
-    }
-    COLORREF color = kTailSymbolColor;
-    if (filter == TabIndicators::Filter::Tail && idle) {
-        color = kIdleColor;
-    } else if (filter == TabIndicators::Filter::CurrentFileWithTail) {
-        color = kCurrentFileTailColor;
-    } else if (filter == TabIndicators::Filter::CurrentFileOnly) {
-        color = kCurrentFileOnlyColor;
-    }
-    const int width = area.right - area.left;
-    const int thinBar = std::max(1, (width + 4) / 10);
-    const int thickBar = 2 * thinBar;
-    const int gap = thinBar;
-    const int triangleHeight = (width + 1) / 2;
-    const int stackHeight = thinBar + gap + thickBar + gap + triangleHeight;
-    const int stackTop = area.top + std::max(0, (static_cast<int>(area.bottom - area.top) - stackHeight) / 2);
-    const int triangleTop = stackTop + thinBar + gap + thickBar + gap;
-
-    if (filter != TabIndicators::Filter::Tail) {
-        FillSolid(dc, RECT{area.left, stackTop, area.right, stackTop + thinBar}, color);
-        const int thickTop = stackTop + thinBar + gap;
-        FillSolid(dc, RECT{area.left, thickTop, area.right, thickTop + thickBar}, color);
-    }
-    for (int row = 0; row < triangleHeight; ++row) {
-        FillSolid(dc, RECT{area.left + row, triangleTop + row, area.right - row, triangleTop + row + 1}, color);
-    }
-}
-
-// Stellt den Reiterhintergrund unter `area` wieder her, bevor dort neu
-// gezeichnet wird. Noetig, weil der Timer (RefreshTabIndicators()) nur den
-// Reiter invalidiert und das Tab-Control dabei den Hintergrund nicht
-// zuverlaessig erneuert - sonst blieben Reste eines vorherigen Symbols
-// stehen (z.B. ein gruener Rand unter dem grauen Dreieck nach Ende einer
-// CF-Suche).
-//
-// Die Farbe wird an `samplePoint` aus dem Reiter selbst gelesen - einer
-// Stelle, an die nie gezeichnet wird (der "W"-Abstand zwischen Name und
-// Symbol). Verworfen: DrawThemeBackground(TABP_TABITEM) - unter Windows 11
-// weicht das Theme-Bauteil sichtbar (heller) von dem ab, was das Tab-Control
-// tatsaechlich malt.
-void RestoreTabBackground(HDC dc, POINT samplePoint, const RECT& area) {
-    COLORREF color = GetPixel(dc, samplePoint.x, samplePoint.y);
-    if (color == CLR_INVALID) {
-        color = GetSysColor(COLOR_BTNFACE);
-    }
-    FillSolid(dc, area, color);
-}
 
 // Die Schrift, die Windows selbst fuer Dialoge/Meldungen verwendet
 // (Segoe UI unter Windows 7+) - DEFAULT_GUI_FONT waere das veraltete MS
@@ -232,7 +127,7 @@ bool MainWindow::Create(HINSTANCE instance, int showCommand) {
 
     INITCOMMONCONTROLSEX icc{};
     icc.dwSize = sizeof(icc);
-    icc.dwICC = ICC_TAB_CLASSES;
+    icc.dwICC = ICC_BAR_CLASSES | ICC_TAB_CLASSES | ICC_STANDARD_CLASSES;
     InitCommonControlsEx(&icc);
 
     WNDCLASSEXW wc{};
@@ -284,20 +179,14 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail) {
                     MB_OK | MB_ICONERROR);
         return false;
     }
-    // Ueber dem Tab-Control, damit dessen Anzeigeflaeche den Inhalt nicht
-    // verdeckt (siehe Klassenkommentar).
-    SetWindowPos(tab->Handle(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     tab->SetBounds(TabContentRect());
 
     const int index = static_cast<int>(tabs_.size());
+    const std::wstring tooltip = tab->Path();
     tabs_.push_back(std::move(tab));
-    TCITEMW item{};
-    item.mask = TCIF_TEXT | TCIF_IMAGE;
-    item.pszText = const_cast<wchar_t*>(L"");
-    item.iImage = 0;  // reserviert die Breite der Reiter-Anzeigen, siehe indicatorSpacer_.
-    SendMessageW(tabControl_, TCM_INSERTITEMW, index, reinterpret_cast<LPARAM>(&item));
+    tabStrip_.InsertItem(index, std::wstring(), tooltip);  // Beschriftung setzt RenumberViews().
     RenumberViews();
-    // Der erste Reiter aendert die Hoehe der Reiterzeile von 0 auf normal.
+    // Der erste Reiter blendet die Leiste ein.
     LayoutChildren();
     ActivateTab(index);
     AddToRecentFiles(path);
@@ -344,9 +233,9 @@ LRESULT CALLBACK MainWindow::StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
 LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE:
-            CreateTabControl();
-            // Symbolleiste (Phase 4) - nach dem Tab-Control, das die
-            // UI-Schrift anlegt.
+            CreateUiFonts();
+            CreateTabStrip();
+            // Symbolleiste (Phase 4).
             if (toolbar_.Create(hwnd_, instance_, uiFont_)) {
                 toolbar_.SetEventCallback([this](const MainToolbar::Event& event) { OnToolbarEvent(event); });
             }
@@ -364,77 +253,25 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                 tab->Focus();
             }
             return 0;
-        case WM_COMMAND: {
-            const int id = LOWORD(wParam);
-            if (lParam != 0 && id >= kScrollButtonFirstId && id < kScrollButtonFirstId + 3) {
-                if (HIWORD(wParam) == BN_CLICKED) {
-                    const int which = id - kScrollButtonFirstId;
-                    if (which == 0) {
-                        ScrollTabs(-1);
-                    } else if (which == 1) {
-                        ScrollActiveTabToCenter();
-                    } else {
-                        ScrollTabs(+1);
-                    }
-                    // Der Button hat beim Klick den Fokus bekommen - zurueck
-                    // an die Ansicht, damit die Tastatur weiter scrollt.
-                    if (FileTab* tab = ActiveTab()) {
-                        tab->Focus();
-                    }
-                }
-                return 0;
-            }
-            OnCommand(id);
+        case WM_COMMAND:
+            OnCommand(LOWORD(wParam));
             return 0;
-        }
         case WM_INITMENUPOPUP:
             OnInitMenuPopup(reinterpret_cast<HMENU>(wParam));
             return 0;
-        case WM_DRAWITEM: {
-            const auto* item = reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
-            if (item->hwndItem == tabControl_) {
-                DrawTab(*item);
-                return TRUE;
-            }
-            for (HWND button : scrollButtons_) {
-                if (button && item->hwndItem == button) {
-                    DrawScrollButton(*item);
-                    return TRUE;
-                }
-            }
-            return FALSE;
-        }
         case WM_TIMER:
             if (wParam == kIndicatorTimerId) {
-                RefreshTabIndicators();
+                // Reiter-Anzeigen (Aktivitaet, Filtersymbol) - z.B. das
+                // Grauwerden nach 10 s ohne Aenderung, das ohne eigenes
+                // Ereignis eintritt.
+                tabStrip_.RefreshIndicators();
             }
             return 0;
-        case WM_NOTIFY: {
-            auto* header = reinterpret_cast<NMHDR*>(lParam);
-            if (header->hwndFrom == tabControl_ && header->code == TCN_SELCHANGE) {
-                ActivateTab(static_cast<int>(SendMessageW(tabControl_, TCM_GETCURSEL, 0, 0)));
-            } else if (header->code == TTN_GETDISPINFOW &&
-                       header->hwndFrom == reinterpret_cast<HWND>(SendMessageW(tabControl_, TCM_GETTOOLTIPS, 0, 0))) {
-                // [12] Phase 2: Hover ueber einem Reiter zeigt den
-                // vollstaendigen Pfad. idFrom ist der Index des Reiters. Der
-                // Text muss den Aufruf ueberleben (szText fasst nur 80
-                // Zeichen) - daher tooltipText_.
-                auto* info = reinterpret_cast<NMTTDISPINFOW*>(lParam);
-                const std::size_t index = static_cast<std::size_t>(header->idFrom);
-                tooltipText_ = index < tabs_.size() ? tabs_[index]->Path() : std::wstring();
-                info->lpszText = tooltipText_.data();
-            }
-            return 0;
-        }
         case WM_DESTROY:
             KillTimer(hwnd_, kIndicatorTimerId);
             // Joins every tab's background threads (FileTab::Close()).
             tabs_.clear();
             activeIndex_ = -1;
-            if (indicatorSpacer_) {
-                ImageList_Destroy(indicatorSpacer_);
-                indicatorSpacer_ = nullptr;
-            }
             PostQuitMessage(0);
             return 0;
         case WM_DPICHANGED: {
@@ -458,436 +295,131 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
     }
 }
 
-// Mausklicks auf die Reiter, per Subclassing (comctl32 v6, ab XP) - das
-// Tab-Control meldet den Mittelklick gar nicht und den Rechtsklick nur als
-// NM_RCLICK ohne Position an sein Elternfenster:
-// - Mittelklick schliesst den Reiter ([12]-Rueckfrage 5),
-// - Rechtsklick oeffnet sein Kontextmenue ([12] Phase 2).
-LRESULT CALLBACK MainWindow::TabControlSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR,
-                                                    DWORD_PTR refData) {
-    if (msg == WM_MBUTTONUP || msg == WM_RBUTTONUP) {
-        auto* self = reinterpret_cast<MainWindow*>(refData);
-        const POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
-        if (msg == WM_RBUTTONUP) {
-            self->ShowTabContextMenu(point);
-            return 0;
-        }
-        TCHITTESTINFO hit{};
-        hit.pt = point;
-        const int index = static_cast<int>(SendMessageW(hwnd, TCM_HITTEST, 0, reinterpret_cast<LPARAM>(&hit)));
-        if (index >= 0) {
-            self->CloseTab(index);
-        }
-        return 0;
-    }
-    return DefSubclassProc(hwnd, msg, wParam, lParam);
-}
-
-void MainWindow::CreateTabControl() {
-    tabControl_ = CreateWindowExW(
-        0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | TCS_OWNERDRAWFIXED | TCS_TOOLTIPS, 0, 0, 0,
-        0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTabControlId)), instance_, nullptr);
+void MainWindow::CreateUiFonts() {
     uiFont_ = CreateUiFont();
-    // Der aktive Reiter steht in Fettschrift (siehe DrawTab()). Das
-    // Tab-Control bemisst die Reiterbreiten nach SEINER Schrift - deshalb
-    // bekommt es die fette, sonst wuerde der Name auf dem aktiven Reiter
-    // abgeschnitten; inaktive Reiter haben dadurch etwas Luft.
+    // Der aktive Reiter steht in Fettschrift (TabStrip).
     if (uiFont_) {
         LOGFONTW bold{};
         GetObjectW(uiFont_, sizeof(bold), &bold);
         bold.lfWeight = FW_BOLD;
         uiBoldFont_ = CreateFontIndirectW(&bold);
     }
-    if (uiBoldFont_) {
-        SendMessageW(tabControl_, WM_SETFONT, reinterpret_cast<WPARAM>(uiBoldFont_), FALSE);
-    }
-    // Pfad-Tooltips (Phase 2): ohne eine maximale Breite schneidet das
-    // Tooltip-Control nicht ab, bricht aber auch nicht um - lange Pfade
-    // sollen dagegen notfalls an Leerzeichen umbrechen statt aus dem
-    // Bildschirm zu ragen.
-    HWND tooltips = reinterpret_cast<HWND>(SendMessageW(tabControl_, TCM_GETTOOLTIPS, 0, 0));
-    if (tooltips) {
-        SendMessageW(tooltips, TTM_SETMAXTIPWIDTH, 0, GetSystemMetrics(SM_CXSCREEN) / 2);
-    }
-    SetWindowSubclass(tabControl_, &MainWindow::TabControlSubclassProc, 1, reinterpret_cast<DWORD_PTR>(this));
+}
 
-    // Groessen der Reiter-Anzeigen relativ zur Schrift - skaliert so
-    // automatisch mit der System-DPI.
-    HDC dc = GetDC(tabControl_);
-    HGDIOBJ oldFont = SelectObject(dc, uiFont_ ? uiFont_ : GetStockObject(DEFAULT_GUI_FONT));
-    TEXTMETRICW metrics{};
-    GetTextMetricsW(dc, &metrics);
-    SIZE letterW{};
-    GetTextExtentPoint32W(dc, L"W", 1, &letterW);
-    SelectObject(dc, oldFont);
-    ReleaseDC(tabControl_, dc);
-    const int fontHeight = static_cast<int>(metrics.tmHeight);
-    indicatorGapPx_ = static_cast<int>(letterW.cx);
-    filterSymbolWidthPx_ = std::max(7, fontHeight * 2 / 3) | 1;  // ungerade: symmetrische Spitze.
-    meterWidthPx_ = std::max(6, fontHeight / 2);
-    const int spacerWidth = indicatorGapPx_ + filterSymbolWidthPx_ + indicatorGapPx_ / 3 + meterWidthPx_;
-
-    indicatorSpacer_ = ImageList_Create(spacerWidth, 1, ILC_COLOR32, 1, 0);
-    BITMAPINFO info{};
-    info.bmiHeader.biSize = sizeof(info.bmiHeader);
-    info.bmiHeader.biWidth = spacerWidth;
-    info.bmiHeader.biHeight = 1;
-    info.bmiHeader.biPlanes = 1;
-    info.bmiHeader.biBitCount = 32;
-    void* bits = nullptr;
-    HBITMAP blank = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);  // nullinitialisiert.
-    ImageList_Add(indicatorSpacer_, blank, nullptr);
-    DeleteObject(blank);
-    SendMessageW(tabControl_, TCM_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(indicatorSpacer_));
-    // Etwas hoehere Reiter als Standard (Innenabstand 6/3), damit die fuenf
-    // Balken der Aktivitaetsanzeige noch unterscheidbar sind.
-    SendMessageW(tabControl_, TCM_SETPADDING, 0, MAKELPARAM(6, std::max(5, fontHeight / 3)));
-
-    // Roll-Buttons (Phase 3), anfangs verborgen - LayoutChildren() zeigt sie
-    // bei Ueberlauf. Breite relativ zur Schrift (skaliert mit der DPI).
-    scrollButtonSizePx_ = fontHeight + 8;
-    for (int i = 0; i < 3; ++i) {
-        scrollButtons_[i] = CreateWindowExW(0, WC_BUTTONW, L"", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hwnd_,
-                                            reinterpret_cast<HMENU>(static_cast<INT_PTR>(kScrollButtonFirstId + i)),
-                                            instance_, nullptr);
-    }
-
+// Die Reiterleiste (Phase 5, docs/Decisions.md #28) - Bedienungen kommen als
+// Callbacks; die Lage stammt aus den gespeicherten Einstellungen.
+void MainWindow::CreateTabStrip() {
+    tabStrip_.Create(hwnd_, instance_, uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT)),
+                     uiBoldFont_);
+    TabStrip::Callbacks callbacks;
+    callbacks.select = [this](int index) { ActivateTab(index); };
+    callbacks.close = [this](int index) { CloseTab(index); };
+    callbacks.contextMenu = [this](int index, POINT screen) { ShowTabContextMenu(index, screen); };
+    callbacks.moved = [this](int from, int to) { MoveTab(from, to); };
+    callbacks.layoutChanged = [this]() { LayoutChildren(); };
+    callbacks.indicators = [this](int index, std::int64_t now) {
+        return index >= 0 && index < static_cast<int>(tabs_.size()) ? tabs_[index]->Indicators(now)
+                                                                      : TabIndicators{};
+    };
+    tabStrip_.SetCallbacks(std::move(callbacks));
+    tabStrip_.SetPosition(LoadTabPosition());
     SetTimer(hwnd_, kIndicatorTimerId, kIndicatorRefreshMs, nullptr);
 }
 
-// Owner-Draw eines Reiters ([12] "Anzeige in Tabs"): linksbuendig der
-// (gekuerzte) Dateiname, dann ein Abstand von der Breite eines "W", dann
-// rechtsbuendig Filtersymbol und Aktivitaetsanzeige. Rahmen und Hintergrund
-// des Reiters zeichnet das Tab-Control selbst.
-void MainWindow::DrawTab(const DRAWITEMSTRUCT& item) {
-    const int index = static_cast<int>(item.itemID);
-    if (index < 0 || index >= static_cast<int>(tabs_.size())) {
-        return;
-    }
-    FileTab& tab = *tabs_[index];
-    const TabIndicators indicators = tab.Indicators(static_cast<std::int64_t>(GetTickCount64()));
-    tab.SetDrawnIndicators(indicators);
-
-    HDC dc = item.hDC;
-    const bool active = (item.itemState & ODS_SELECTED) != 0;
-    // Waagerecht etwas Abstand zum Reiterrand; senkrecht nur fuer die
-    // Symbole - der Text braucht die volle Hoehe, sonst werden bei den
-    // (niedrigeren) nicht ausgewaehlten Reitern die Unterlaengen abgeschnitten.
-    RECT rect = item.rcItem;
-    InflateRect(&rect, -GetSystemMetrics(SM_CXEDGE) * 2, 0);
-    const int symbolPadding = GetSystemMetrics(SM_CYEDGE) + 1;
-
-    RECT meter{rect.right - meterWidthPx_, rect.top + symbolPadding, rect.right, rect.bottom - symbolPadding};
-    DrawActivityMeter(dc, meter, indicators.litBars);
-    const int symbolRight = meter.left - indicatorGapPx_ / 3;
-    RECT symbol{symbolRight - filterSymbolWidthPx_, meter.top, symbolRight, meter.bottom};
-    RestoreTabBackground(dc, POINT{symbol.left - indicatorGapPx_ / 2, (symbol.top + symbol.bottom) / 2}, symbol);
-    DrawFilterSymbol(dc, symbol, indicators.filter, indicators.litBars == ActivityMeter::kIdle);
-
-    wchar_t text[512] = {};
-    TCITEMW tcItem{};
-    tcItem.mask = TCIF_TEXT;
-    tcItem.pszText = text;
-    tcItem.cchTextMax = ARRAYSIZE(text);
-    SendMessageW(tabControl_, TCM_GETITEMW, index, reinterpret_cast<LPARAM>(&tcItem));
-    RECT textRect{rect.left, rect.top, symbol.left - indicatorGapPx_, rect.bottom};
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
-    HFONT font = active && uiBoldFont_ ? uiBoldFont_ : uiFont_;
-    HGDIOBJ oldFont = SelectObject(dc, font ? font : GetStockObject(DEFAULT_GUI_FONT));
-    DrawTextW(dc, text, -1, &textRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-    SelectObject(dc, oldFont);
-
-    if (active) {
-        // Der aktive Reiter soll deutlich hervortreten: Akzentleiste oben in
-        // der Systemhervorhebungsfarbe (zusaetzlich zur Fettschrift). Als
-        // Letztes gezeichnet, weil RestoreTabBackground() den Symbolbereich
-        // bis in ihre Hoehe hinein ueberdeckt. Direkt unter dem
-        // Reiterrahmen: dessen obere Kante (SM_CYEDGE) zeichnet das Theme
-        // erst nach dem Owner-Draw und wuerde die Leiste dort teilweise
-        // ueberdecken.
-        const int edge = GetSystemMetrics(SM_CYEDGE);
-        const int top = item.rcItem.top + edge;
-        const int accentHeight = edge + 1;
-        const RECT accent{item.rcItem.left + edge, top, item.rcItem.right - edge, top + accentHeight};
-        FillSolid(dc, accent, GetSysColor(COLOR_HIGHLIGHT));
-    }
-}
-
-// Zeichnet die Reiter neu, deren Anzeige sich seit dem letzten Zeichnen
-// geaendert hat (Timer, siehe kIndicatorRefreshMs) - z.B. das Grauwerden
-// nach 10 s ohne Aenderung, das ohne eigenes Ereignis eintritt.
-void MainWindow::RefreshTabIndicators() {
-    const std::int64_t now = static_cast<std::int64_t>(GetTickCount64());
-    for (std::size_t i = 0; i < tabs_.size(); ++i) {
-        if (tabs_[i]->Indicators(now) != tabs_[i]->DrawnIndicators()) {
-            RECT rect{};
-            if (SendMessageW(tabControl_, TCM_GETITEMRECT, i, reinterpret_cast<LPARAM>(&rect))) {
-                InvalidateRect(tabControl_, &rect, FALSE);
-            }
-        }
-    }
-}
-
-// Layout ab GUI-Phase 3 (docs/Decisions.md #26): das Tab-Control umfasst nur
-// noch die Reiterzeile; die Inhalte der Tabs liegen in voller Breite darunter.
-// Passen nicht alle Reiter in die Zeile, wird das Tab-Control um die drei
-// Roll-Buttons schmaler, und die Buttons erscheinen rechts daneben - so
-// verdecken sie nie einen Reiter, und das Tab-Control beschneidet die Reiter
-// selbst an seinem rechten Rand. Seine eigenen Pfeiltasten (Up-Down-Control)
-// sind dauerhaft unterdrueckt (SuppressNativeUpDown()); gerollt wird ueber
-// dieselbe Nachricht, die sie senden wuerden (ScrollTabsTo()).
+// Layout (Phasen 4/5): ganz oben die Symbolleiste in voller Breite, darunter
+// die Flaeche fuer Tab-Leiste und Inhalte. Die Leiste liegt je nach
+// Einstellung oben, unten, links oder rechts an dieser Flaeche (Dicke laut
+// TabStrip::PreferredThickness()); die Inhalte der Tabs fuellen den Rest.
+// Ohne Tabs ist die Leiste ausgeblendet.
 void MainWindow::LayoutChildren() {
-    if (!tabControl_) {
+    if (!tabStrip_.Handle()) {
         return;
     }
     RECT client{};
     GetClientRect(hwnd_, &client);
-    // Symbolleiste (Phase 4) ganz oben, darunter die Reiterzeile.
     const int toolbarHeight = toolbar_.Handle() ? toolbar_.Height() : 0;
     if (toolbar_.Handle()) {
         toolbar_.SetBounds(0, 0, client.right);
     }
-    // Hoehe der Reiterzeile: wo die Anzeigeflaeche des Tab-Controls beginnen
-    // wuerde.
-    RECT probe = client;
-    SendMessageW(tabControl_, TCM_ADJUSTRECT, FALSE, reinterpret_cast<LPARAM>(&probe));
-    const int headerHeight = std::max(0, static_cast<int>(probe.top));
+    RECT area = client;
+    area.top = std::min(client.bottom, static_cast<LONG>(toolbarHeight));
 
-    // Erst in voller Breite, um festzustellen, ob alle Reiter Platz haben.
-    SetWindowPos(tabControl_, nullptr, 0, toolbarHeight, client.right, headerHeight,
-                 SWP_NOZORDER | SWP_NOACTIVATE);
-    const int count = static_cast<int>(tabs_.size());
-    bool overflow = false;
-    if (count > 0) {
-        const RECT first = TabItemRect(0);
-        const RECT last = TabItemRect(count - 1);
-        overflow = last.right - first.left > client.right;
+    if (tabs_.empty()) {
+        ShowWindow(tabStrip_.Handle(), SW_HIDE);
+        return;
     }
-    const int buttonsWidth = overflow ? 3 * scrollButtonSizePx_ : 0;
-    if (overflow) {
-        SetWindowPos(tabControl_, nullptr, 0, toolbarHeight,
-                     std::max(0, static_cast<int>(client.right) - buttonsWidth), headerHeight,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
+    const int thickness = std::min(tabStrip_.PreferredThickness(),
+                                   static_cast<int>(tabStrip_.IsHorizontal() ? area.bottom - area.top
+                                                                            : area.right - area.left));
+    RECT strip = area;
+    switch (tabStrip_.GetPosition()) {
+        case TabStrip::Position::Top: strip.bottom = strip.top + thickness; break;
+        case TabStrip::Position::Bottom: strip.top = strip.bottom - thickness; break;
+        case TabStrip::Position::Left: strip.right = strip.left + thickness; break;
+        case TabStrip::Position::Right: strip.left = strip.right - thickness; break;
     }
-    SuppressNativeUpDown();
-
-    // Buttons so hoch wie ein (nicht ausgewaehlter) Reiter, buendig mit der
-    // Reiterzeile.
-    const int buttonHeight = count > 0 ? static_cast<int>(TabItemRect(count == 1 || activeIndex_ != 0 ? 0 : 1).bottom)
-                                       : scrollButtonSizePx_;
-    for (int i = 0; i < 3; ++i) {
-        if (!scrollButtons_[i]) {
-            continue;
-        }
-        SetWindowPos(scrollButtons_[i], nullptr, client.right - buttonsWidth + i * scrollButtonSizePx_,
-                     toolbarHeight,
-                     scrollButtonSizePx_, std::max(buttonHeight, 1),
-                     SWP_NOZORDER | SWP_NOACTIVATE | (overflow ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
-    }
+    tabStrip_.SetBounds(strip);
+    ShowWindow(tabStrip_.Handle(), SW_SHOWNA);
 
     const RECT content = TabContentRect();
     for (const auto& tab : tabs_) {
         tab->SetBounds(content);
     }
-    UpdateTabScrollButtons();
 }
 
 // Die Flaeche fuer die Inhalte der Tabs in Client-Koordinaten des
-// Hauptfensters: alles unterhalb der Reiterzeile (= des Tab-Controls, das
-// unter der Symbolleiste liegt).
+// Hauptfensters: unter der Symbolleiste, ohne die Tab-Leiste.
 RECT MainWindow::TabContentRect() const {
     RECT client{};
     GetClientRect(hwnd_, &client);
-    RECT header{};
-    GetWindowRect(tabControl_, &header);
-    MapWindowPoints(nullptr, hwnd_, reinterpret_cast<POINT*>(&header), 2);
-    client.top = std::min(client.bottom, header.bottom);
-    return client;
-}
-
-// --- Rollen der Reiterzeile ([12] GUI, Phase 3) -----------------------------
-
-namespace {
-
-// Ein ausgewaehlter Reiter ist ein paar Pixel groesser gezeichnet als die
-// anderen (er ragt links/rechts ueber seinen Platz hinaus) - bei der Frage
-// "liegt er im sichtbaren Bereich" wird das toleriert.
-int SelectedTabOverhangPx() {
-    return 2 * GetSystemMetrics(SM_CXEDGE);
-}
-
-}  // namespace
-
-// Haelt das Up-Down-Control des Tab-Controls (seine eigenen Rollpfeile)
-// dauerhaft verborgen - die Rolle uebernehmen die eigenen Buttons. Das
-// Tab-Control legt es bei Bedarf neu an und zeigt es bei jeder Groessen-
-// aenderung wieder; deshalb per Subclassing jedes Anzeigen verhindert.
-LRESULT CALLBACK MainWindow::UpDownSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR,
-                                                DWORD_PTR) {
-    if (msg == WM_WINDOWPOSCHANGING) {
-        auto* position = reinterpret_cast<WINDOWPOS*>(lParam);
-        position->flags &= ~SWP_SHOWWINDOW;
-        position->flags |= SWP_HIDEWINDOW;
+    RECT area = client;
+    area.top = std::min(client.bottom, static_cast<LONG>(toolbar_.Handle() ? toolbar_.Height() : 0));
+    if (tabs_.empty() || !tabStrip_.Handle()) {
+        return area;
     }
-    return DefSubclassProc(hwnd, msg, wParam, lParam);
-}
-
-void MainWindow::SuppressNativeUpDown() {
-    HWND upDown = FindWindowExW(tabControl_, nullptr, UPDOWN_CLASSW, nullptr);
-    if (upDown) {
-        SetWindowSubclass(upDown, &MainWindow::UpDownSubclassProc, 1, 0);  // mehrfach aufrufbar.
-        ShowWindow(upDown, SW_HIDE);
+    RECT strip{};
+    GetWindowRect(tabStrip_.Handle(), &strip);
+    MapWindowPoints(nullptr, hwnd_, reinterpret_cast<POINT*>(&strip), 2);
+    switch (tabStrip_.GetPosition()) {
+        case TabStrip::Position::Top: area.top = std::min(area.bottom, strip.bottom); break;
+        case TabStrip::Position::Bottom: area.bottom = std::max(area.top, strip.top); break;
+        case TabStrip::Position::Left: area.left = std::min(area.right, strip.right); break;
+        case TabStrip::Position::Right: area.right = std::max(area.left, strip.left); break;
     }
+    return area;
 }
 
-// Rechteck eines Reiters in Client-Koordinaten des Tab-Controls - beim
-// Rollen nach links herausgeschobene Reiter liegen bei negativem x.
-RECT MainWindow::TabItemRect(int index) const {
-    RECT rect{};
-    SendMessageW(tabControl_, TCM_GETITEMRECT, index, reinterpret_cast<LPARAM>(&rect));
-    return rect;
+// View -> Tab Position (Phase 5): wirkt sofort und wird gespeichert.
+void MainWindow::SetTabPosition(TabStrip::Position position) {
+    tabStrip_.SetPosition(position);
+    SaveTabPosition(position);
+    LayoutChildren();
+    // Nach dem Lagewechsel steht die Leiste wieder am Anfang - den aktiven
+    // Reiter (mit der neuen Laenge der Leiste) wieder in Sicht rollen.
+    tabStrip_.SetActive(activeIndex_);
+    // Leiste und Inhalte haben ihre Plaetze getauscht: alles neu zeichnen,
+    // sonst blieben an frei gewordenen Stellen Bildreste der alten Lage stehen.
+    RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
-int MainWindow::FirstVisibleTab() const {
+// Drag & Drop (Phase 5): die Leiste hat ihre Reiter schon umgeordnet - hier
+// die Tabs in dieselbe Reihenfolge bringen und den aktiven Index nachfuehren.
+void MainWindow::MoveTab(int from, int to) {
     const int count = static_cast<int>(tabs_.size());
-    for (int i = 0; i < count; ++i) {
-        if (TabItemRect(i).left >= -SelectedTabOverhangPx()) {
-            return i;
-        }
-    }
-    return 0;
-}
-
-// Rollt so, dass `firstIndex` der erste sichtbare Reiter ist - ueber genau
-// die Nachricht, die das (verborgene) Up-Down-Control selbst senden wuerde.
-// Der aktive Tab aendert sich dabei nicht ([12]).
-//
-// Begrenzt auf den kleinsten ersten Reiter, ab dem der letzte vollstaendig
-// sichtbar ist: das Tab-Control selbst liesse bis zum letzten Reiter rollen
-// und haette rechts dann eine leere Flaeche (gesehen beim Zentrieren des
-// letzten Tabs).
-void MainWindow::ScrollTabsTo(int firstIndex) {
-    HWND upDown = FindWindowExW(tabControl_, nullptr, UPDOWN_CLASSW, nullptr);
-    if (!upDown) {
-        return;  // kein Ueberlauf - nichts zu rollen.
-    }
-    const int count = static_cast<int>(tabs_.size());
-    RECT visible{};
-    GetClientRect(tabControl_, &visible);
-    const int lastRight = TabItemRect(count - 1).right;
-    int maxFirst = count - 1;
-    for (int i = 0; i < count; ++i) {
-        if (lastRight - TabItemRect(i).left <= visible.right) {
-            maxFirst = i;
-            break;
-        }
-    }
-    firstIndex = std::clamp(firstIndex, 0, maxFirst);
-    SendMessageW(tabControl_, WM_HSCROLL, MAKEWPARAM(SB_THUMBPOSITION, firstIndex),
-                 reinterpret_cast<LPARAM>(upDown));
-    InvalidateRect(tabControl_, nullptr, TRUE);
-    UpdateTabScrollButtons();
-}
-
-void MainWindow::ScrollTabs(int delta) {
-    ScrollTabsTo(FirstVisibleTab() + delta);
-}
-
-// Mittlerer Button ([12]): den aktiven Tab mittig in den sichtbaren Bereich
-// rollen - soweit moeglich (am Ende der Zeile laesst das Tab-Control nicht
-// weiter rollen, als der letzte Reiter es erlaubt).
-void MainWindow::ScrollActiveTabToCenter() {
-    if (activeIndex_ < 0) {
+    if (from < 0 || from >= count || to < 0 || to >= count || from == to) {
         return;
     }
-    RECT visible{};
-    GetClientRect(tabControl_, &visible);
-    const RECT active = TabItemRect(activeIndex_);
-    const int targetOffset = std::max(0, static_cast<int>((visible.right - (active.right - active.left)) / 2));
-    int first = activeIndex_;
-    while (first > 0 && active.left - TabItemRect(first - 1).left <= targetOffset) {
-        --first;
+    std::unique_ptr<FileTab> moved = std::move(tabs_[from]);
+    tabs_.erase(tabs_.begin() + from);
+    tabs_.insert(tabs_.begin() + to, std::move(moved));
+    if (activeIndex_ == from) {
+        activeIndex_ = to;
+    } else if (from < activeIndex_ && to >= activeIndex_) {
+        --activeIndex_;
+    } else if (from > activeIndex_ && to <= activeIndex_) {
+        ++activeIndex_;
     }
-    ScrollTabsTo(first);
-}
-
-// Ausgrauen nach [12]: links/rechts, wenn dort keine herausgerollten Reiter
-// liegen; Mitte, wenn der aktive Tab schon sichtbar ist.
-void MainWindow::UpdateTabScrollButtons() {
-    if (!scrollButtons_[0] || !IsWindowVisible(scrollButtons_[0])) {
-        return;
-    }
-    const int count = static_cast<int>(tabs_.size());
-    RECT visible{};
-    GetClientRect(tabControl_, &visible);
-    const int tolerance = SelectedTabOverhangPx();
-    bool leftHidden = false;
-    bool rightHidden = false;
-    bool activeHidden = false;
-    if (count > 0) {
-        leftHidden = TabItemRect(0).left < -tolerance;
-        rightHidden = TabItemRect(count - 1).right > visible.right + tolerance;
-        if (activeIndex_ >= 0) {
-            const RECT active = TabItemRect(activeIndex_);
-            activeHidden = active.left < -tolerance || active.right > visible.right + tolerance;
-        }
-    }
-    const bool enabled[3] = {leftHidden, activeHidden, rightHidden};
-    for (int i = 0; i < 3; ++i) {
-        // Nur bei einer Aenderung - EnableWindow() zeichnet den Button neu.
-        if ((IsWindowEnabled(scrollButtons_[i]) != FALSE) != enabled[i]) {
-            EnableWindow(scrollButtons_[i], enabled[i] ? TRUE : FALSE);
-        }
-    }
-}
-
-// Flache Buttons passend zur Reiterzeile; Symbole wie die Reiter-Symbole
-// zeilen-/spaltenweise gezeichnet (pixelgenau). Ausgegraut: Symbol in
-// COLOR_GRAYTEXT.
-void MainWindow::DrawScrollButton(const DRAWITEMSTRUCT& item) {
-    HDC dc = item.hDC;
-    const RECT& rect = item.rcItem;
-    const bool disabled = (item.itemState & ODS_DISABLED) != 0;
-    const bool pressed = (item.itemState & ODS_SELECTED) != 0;
-
-    FillSolid(dc, rect, GetSysColor(pressed ? COLOR_3DSHADOW : COLOR_BTNFACE));
-    HBRUSH border = CreateSolidBrush(GetSysColor(COLOR_3DSHADOW));
-    FrameRect(dc, &rect, border);
-    DeleteObject(border);
-
-    const COLORREF color = GetSysColor(disabled ? COLOR_GRAYTEXT : COLOR_BTNTEXT);
-    const int size = filterSymbolWidthPx_;  // ungerade.
-    const int centerX = (rect.left + rect.right) / 2;
-    const int centerY = (rect.top + rect.bottom) / 2;
-    int which = 0;
-    for (int i = 0; i < 3; ++i) {
-        if (scrollButtons_[i] == item.hwndItem) {
-            which = i;
-        }
-    }
-    if (which == 1) {
-        // Bullet Point.
-        const int radius = std::max(2, size / 4);
-        HBRUSH brush = CreateSolidBrush(color);
-        HPEN pen = CreatePen(PS_SOLID, 1, color);
-        HGDIOBJ oldBrush = SelectObject(dc, brush);
-        HGDIOBJ oldPen = SelectObject(dc, pen);
-        Ellipse(dc, centerX - radius, centerY - radius, centerX + radius + 1, centerY + radius + 1);
-        SelectObject(dc, oldBrush);
-        SelectObject(dc, oldPen);
-        DeleteObject(brush);
-        DeleteObject(pen);
-        return;
-    }
-    // Dreieck: `size` hoch, (size+1)/2 breit, Spitze nach links bzw. rechts.
-    const int width = (size + 1) / 2;
-    const int left = centerX - width / 2;
-    for (int column = 0; column < width; ++column) {
-        // Spalte vom Spitzenende her: 1, 3, 5, ... Pixel hoch.
-        const int x = which == 0 ? left + column : left + width - 1 - column;
-        FillSolid(dc, RECT{x, centerY - column, x + 1, centerY + column + 1}, color);
-    }
+    tabStrip_.SetActive(activeIndex_);
 }
 
 void MainWindow::OnCommand(int id) {
@@ -910,6 +442,12 @@ void MainWindow::OnCommand(int id) {
             break;
         case ID_HELP_ABOUT:
             ShowAboutDialog(instance_, hwnd_);
+            break;
+        case ID_VIEW_TABS_TOP:
+        case ID_VIEW_TABS_BOTTOM:
+        case ID_VIEW_TABS_LEFT:
+        case ID_VIEW_TABS_RIGHT:
+            SetTabPosition(static_cast<TabStrip::Position>(id - ID_VIEW_TABS_TOP));
             break;
         case ID_TAB_NEXT:
         case ID_TAB_PREVIOUS:
@@ -961,12 +499,7 @@ void MainWindow::ExecuteCloseCommand(int id, int index) {
 
 // Kontextmenue eines Reiters ([12] GUI, Phase 2) - wirkt auf den
 // angeklickten Tab, ohne ihn vorher zu aktivieren.
-void MainWindow::ShowTabContextMenu(POINT clientPoint) {
-    POINT screen = clientPoint;
-    ClientToScreen(tabControl_, &screen);
-    TCHITTESTINFO hit{};
-    hit.pt = clientPoint;
-    const int index = static_cast<int>(SendMessageW(tabControl_, TCM_HITTEST, 0, reinterpret_cast<LPARAM>(&hit)));
+void MainWindow::ShowTabContextMenu(int index, POINT screen) {
     if (index < 0 || index >= static_cast<int>(tabs_.size())) {
         return;
     }
@@ -1040,6 +573,13 @@ void MainWindow::ShowTabContextMenu(POINT clientPoint) {
 // Besitzer) WM_INITMENUPOPUP aus - dort beziehen sie sich aber auf den
 // angeklickten, nicht den aktiven Tab (ShowTabContextMenu()).
 void MainWindow::OnInitMenuPopup(HMENU menu) {
+    // View -> Tab Position: die aktuelle Lage als Optionspunkt markieren.
+    const HMENU tabPositionMenu = GetSubMenu(GetSubMenu(GetMenu(hwnd_), 1), 0);
+    if (menu == tabPositionMenu) {
+        CheckMenuRadioItem(menu, ID_VIEW_TABS_TOP, ID_VIEW_TABS_RIGHT,
+                           ID_VIEW_TABS_TOP + static_cast<UINT>(tabStrip_.GetPosition()), MF_BYCOMMAND);
+        return;
+    }
     const HMENU fileMenu = GetSubMenu(GetMenu(hwnd_), 0);
     if (menu != fileMenu) {
         return;
@@ -1122,14 +662,13 @@ void MainWindow::ActivateTab(int index) {
     }
     activeIndex_ = index;
     if (index >= 0) {
-        SendMessageW(tabControl_, TCM_SETCURSEL, index, 0);
         tabs_[index]->Show(true);
         if (GetForegroundWindow() == hwnd_) {
             tabs_[index]->Focus();
         }
     }
-    // TCM_SETCURSEL rollt einen nicht sichtbaren Reiter selbst in die Zeile.
-    UpdateTabScrollButtons();
+    // Rollt einen nicht sichtbaren Reiter in die Leiste.
+    tabStrip_.SetActive(activeIndex_);
     UpdateWindowTitle();
     UpdateToolbar();
 }
@@ -1158,7 +697,7 @@ void MainWindow::CloseTabs(int first, int last, int keep) {
             continue;
         }
         tabs_.erase(tabs_.begin() + i);  // FileTab's destructor stops and destroys everything.
-        SendMessageW(tabControl_, TCM_DELETEITEM, i, 0);
+        tabStrip_.RemoveItem(i);
         if (i < next) {
             --next;
         }
@@ -1220,11 +759,7 @@ void MainWindow::UpdateTabLabel(int index) {
     if (tab.ViewNumber() > 0) {
         label += L" (" + std::to_wstring(tab.ViewNumber()) + L")";
     }
-    TCITEMW item{};
-    item.mask = TCIF_TEXT | TCIF_IMAGE;
-    item.pszText = label.data();
-    item.iImage = 0;
-    SendMessageW(tabControl_, TCM_SETITEMW, index, reinterpret_cast<LPARAM>(&item));
+    tabStrip_.SetItemText(index, label, tab.Path());
 }
 
 // [12] "Inhalt der Titelzeile": "AVTail - <Dateiname> (<Groesse>)" fuer den

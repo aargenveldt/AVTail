@@ -137,10 +137,6 @@ public:
 
     // Aktueller Stand der Reiter-Anzeigen; `nowMs` aus GetTickCount64().
     TabIndicators Indicators(std::int64_t nowMs);
-    // Zuletzt auf dem Reiter gezeichneter Stand - nur, damit das
-    // Hauptfenster bloss geaenderte Reiter neu zeichnet.
-    const TabIndicators& DrawnIndicators() const { return drawnIndicators_; }
-    void SetDrawnIndicators(const TabIndicators& indicators) { drawnIndicators_ = indicators; }
     FilterStatus CurrentFilterStatus() const;
 
     // F5..F9 - Entwickler-Provisorium fuer die Filtersteuerung (siehe
@@ -190,7 +186,6 @@ private:
     bool encodingChangePending_ = false;
     std::optional<std::int64_t> positionToRestore_;
     bool relockFollowingAfterReload_ = false;
-    TabIndicators drawnIndicators_;
 
     // Trefferansicht unterhalb der Hauptansicht (docs/Decisions.md #23),
     // bis zum ersten Filterstart ausgeblendet.

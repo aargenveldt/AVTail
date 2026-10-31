@@ -36,6 +36,8 @@ add_library(AVTailCommon STATIC
     ActivityMeter.cpp
     EncodingChoice.h
     EncodingChoice.cpp
+    TabStripModel.h
+    TabStripModel.cpp
     GuiSmokeTests.cpp
 )
 

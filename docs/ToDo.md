@@ -236,7 +236,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - **Aktualisierungstakt der Reiter-Anzeigen:** `kIndicatorRefreshMs`
   (500 ms, `MainWindow.cpp`) – niedrige Priorität.
 - **Tab schließen per Mittelklick auf den Reiter – abwählbar:** heute immer
-  aktiv (`TabControlSubclassProc()`, `WM_MBUTTONUP`, `MainWindow.cpp`).
+  aktiv (`TabStrip::WndProc()`, `WM_MBUTTONUP`, `src/AVTail/TabStrip.cpp`).
   Soll per Konfiguration abgeschaltet werden können (Vorgabe des
   Projektverantwortlichen); Standard: eingeschaltet.
 - **Standard-Kodierung ("Default" in der Kodierungsliste):** [12] Phase 4
@@ -250,8 +250,20 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   `STRINGTABLE`/den Menü- und Dialogvorlagen von `resources/AVTail.rc`
   (LANG_NEUTRAL = Fallback für unbekannte Sprachen). Siehe Abschnitt 24
   zu den Texten, die Windows selbst in der Systemsprache liefert.
+- **Position der Reiterleiste (GUI Phase 5, Abschnitt 28):** in [12] als
+  Benutzereinstellung verlangt; heute über das Menü "View → Tab Position"
+  umschaltbar und in `HKCU\Software\Aargenveldt\AVTail\Settings`, Wert
+  `TabPosition` gespeichert (`src/AVTail/Settings.cpp`), Standard `Top`.
+  Zieht in die Konfigurationsschicht um, sobald es sie gibt.
+- **Mindestbreite der senkrechten Reiterleiste:** 12 Zeichenbreiten
+  (`minVerticalWidth_`, `TabStrip::ComputeMetrics()`); die Breite folgt
+  sonst dem längsten Reiter. Niedrige Priorität.
+- **Autoscroll-Takt beim Ziehen eines Reiters:** `kAutoScrollMs` (150 ms,
+  `src/AVTail/TabStrip.cpp`) – niedrige Priorität.
 - Perspektivisch (nicht in [12]): Fenstergröße/-position und zuletzt
-  geöffnete Tabs beim nächsten Start wiederherstellen.
+  geöffnete Tabs beim nächsten Start wiederherstellen – dann auch in der
+  per Drag & Drop eingestellten Reihenfolge (heute nicht gespeichert,
+  Abschnitt 28).
 
 ### Diagnose
 
@@ -272,7 +284,8 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - **Darstellung bei hoher DPI** (Skalierung > 100 %, auch Wechsel zwischen
   Monitoren mit unterschiedlicher DPI): Symbolleiste (Icon-Größe 20/24/32 px,
   Comboboxen, Pfadfeld), Reiter mit Aktivitätsanzeige/Filtersymbol,
-  Roll-Buttons, About-Dialog, Textansichten. Vom Projektverantwortlichen auf
+  Roll-Buttons, About-Dialog, Textansichten, senkrechte Reiterleiste
+  (Breite, Abschnitt 28). Vom Projektverantwortlichen auf
   später verschoben (GUI-Phase 4, Abschnitt 27). Bekannt vorab: Schrift und
   Reiter-Metriken werden einmal beim Start bestimmt und bei einem DPI-Wechsel
   zur Laufzeit nicht nachgeführt (Abschnitte 7, 24).

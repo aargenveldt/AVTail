@@ -119,6 +119,17 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "E&xit\tAlt+F4", ID_FILE_EXIT
     END
+    // [12] GUI, Phase 5: position of the tab bar (user setting, saved).
+    POPUP "&View"
+    BEGIN
+        POPUP "&Tab Position"
+        BEGIN
+            MENUITEM "&Top", ID_VIEW_TABS_TOP
+            MENUITEM "&Bottom", ID_VIEW_TABS_BOTTOM
+            MENUITEM "&Left", ID_VIEW_TABS_LEFT
+            MENUITEM "&Right", ID_VIEW_TABS_RIGHT
+        END
+    END
     POPUP "&Help"
     BEGIN
         MENUITEM "&About", ID_HELP_ABOUT
