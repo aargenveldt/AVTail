@@ -17,6 +17,7 @@ enum : int {
     kCmdOpen = 1001,
     kCmdClose,
     kCmdFilter,
+    kCmdWordWrap,
     kCmdHighlighting,
     kCmdFontBigger,
     kCmdFontSmaller,
@@ -38,10 +39,10 @@ enum : int {
 // Indizes der Platzhalter werden fuer die Positionierung gebraucht.
 enum : int {
     kIndexFollowPlaceholder = 3,
-    kIndexEncodingPlaceholder = 7,
-    kIndexFontPlaceholder = 8,
-    kIndexSizePlaceholder = 9,
-    kIndexPathPlaceholder = 16,
+    kIndexEncodingPlaceholder = 8,
+    kIndexFontPlaceholder = 9,
+    kIndexSizePlaceholder = 10,
+    kIndexPathPlaceholder = 17,
 };
 
 // [12]: Liste der Schriftgroessen.
@@ -207,10 +208,11 @@ void MainToolbar::CreateToolbar() {
     const int dpi = GetDeviceCaps(dc, LOGPIXELSY);
     ReleaseDC(host_, dc);
     const int iconSize = dpi <= 108 ? 16 : dpi <= 132 ? 20 : dpi <= 168 ? 24 : 32;
-    images_ = ImageList_Create(iconSize, iconSize, ILC_COLOR32, 9, 0);
+    images_ = ImageList_Create(iconSize, iconSize, ILC_COLOR32, 10, 0);
     const int iconIds[] = {IDI_TB_OPEN,           IDI_TB_CLOSE,           IDI_TB_FILTER,
                            IDI_TB_HIGHLIGHTING,   IDI_TB_FONT_BIGGER,     IDI_TB_FONT_SMALLER,
-                           IDI_TB_SPACING_BIGGER, IDI_TB_SPACING_SMALLER, IDI_TB_RESET};
+                           IDI_TB_SPACING_BIGGER, IDI_TB_SPACING_SMALLER, IDI_TB_RESET,
+                           IDI_TB_WORD_WRAP};
     for (int id : iconIds) {
         HICON icon = static_cast<HICON>(
             LoadImageW(instance_, MAKEINTRESOURCEW(id), IMAGE_ICON, iconSize, iconSize, LR_DEFAULTCOLOR));
@@ -235,7 +237,8 @@ void MainToolbar::CreateToolbar() {
 
     buttonTexts_ = {LoadStr(IDS_TB_OPEN),           LoadStr(IDS_TB_CLOSE),         LoadStr(IDS_TB_FILTER),
              LoadStr(IDS_TB_HIGHLIGHTING),   LoadStr(IDS_TB_FONT_BIGGER),   LoadStr(IDS_TB_FONT_SMALLER),
-             LoadStr(IDS_TB_SPACING_BIGGER), LoadStr(IDS_TB_SPACING_SMALLER), LoadStr(IDS_TB_RESET)};
+             LoadStr(IDS_TB_SPACING_BIGGER), LoadStr(IDS_TB_SPACING_SMALLER), LoadStr(IDS_TB_RESET),
+             LoadStr(IDS_TB_WORD_WRAP)};
     const std::vector<std::wstring>& texts = buttonTexts_;
     auto button = [](int image, int command, BYTE style, const std::wstring& text) {
         TBBUTTON b{};
@@ -258,6 +261,7 @@ void MainToolbar::CreateToolbar() {
         placeholder(0),
         placeholder(checkWidth),
         button(2, kCmdFilter, BTNS_SHOWTEXT | BTNS_CHECK, texts[2]),
+        button(9, kCmdWordWrap, BTNS_SHOWTEXT | BTNS_CHECK, texts[9]),
         button(3, kCmdHighlighting, BTNS_SHOWTEXT, texts[3]),
         placeholder(0),
         placeholder(encodingWidth + 4),
@@ -455,6 +459,12 @@ void MainToolbar::OnCommand(int id, int code, HWND control) {
         case kCmdFilter: {
             Event event{Event::Kind::Filter};
             event.flag = SendMessageW(toolbar_, TB_ISBUTTONCHECKED, kCmdFilter, 0) != 0;
+            Fire(event);
+            return;
+        }
+        case kCmdWordWrap: {
+            Event event{Event::Kind::WordWrap};
+            event.flag = SendMessageW(toolbar_, TB_ISBUTTONCHECKED, kCmdWordWrap, 0) != 0;
             Fire(event);
             return;
         }
@@ -693,6 +703,7 @@ void MainToolbar::Update(const State& state) {
     const bool tab = state.hasTab;
     SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdClose, MAKELPARAM(tab, 0));
     SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdFilter, MAKELPARAM(tab, 0));
+    SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdWordWrap, MAKELPARAM(tab, 0));
     SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdHighlighting, MAKELPARAM(tab, 0));
     SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdFontBigger, MAKELPARAM(tab && state.canFontBigger, 0));
     SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdFontSmaller, MAKELPARAM(tab && state.canFontSmaller, 0));
@@ -700,6 +711,7 @@ void MainToolbar::Update(const State& state) {
     SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdSpacingSmaller, MAKELPARAM(tab && state.canSpacingSmaller, 0));
     SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdReset, MAKELPARAM(tab, 0));
     SendMessageW(toolbar_, TB_CHECKBUTTON, kCmdFilter, MAKELPARAM(tab && state.filterVisible, 0));
+    SendMessageW(toolbar_, TB_CHECKBUTTON, kCmdWordWrap, MAKELPARAM(tab && state.wordWrap, 0));
     for (HWND control : {followCheck_, encodingCombo_, fontCombo_, sizeCombo_}) {
         if ((IsWindowEnabled(control) != FALSE) != tab) {
             EnableWindow(control, tab ? TRUE : FALSE);

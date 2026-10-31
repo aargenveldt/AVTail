@@ -2708,3 +2708,83 @@ x86-win7 und x64, jeweils Debug und Release.
 Ziehen mit der Maus (die automatisierten Tests schicken Nachrichten
 direkt) und der Gesamteindruck in allen vier Positionen. Die Einstellung
 zieht später in die Konfigurationsschicht um (`docs/ToDo.md`).
+
+## 29. GUI Phase 6: Zeilenumbruch und Zeilenanfangs-Leiste
+
+**Anforderung:** [12] GUI (in Phasen).md, Phase 6: wahlweise Umbruch am
+rechten Fensterrand (Standard: aus, später konfigurierbar), Folgezeilen
+eingerückt (2× Breite von "W"), ohne waagerechten Rollbalken; links eine
+ständig sichtbare Leiste (12 px, dunkelgrau, schwarze Trennlinie) mit einem
+Kreis (6 px, schwarzer Rand, hellgraue Füllung) je Zeilenanfang; 3 px
+Abstand zwischen Leiste und Text. Rückfragen, wie empfohlen beantwortet,
+mit einer Ausnahme bei (3): (1) gerollt wird nach Teilzeilen, auch
+innerhalb einer Zeile, die höher als das Fenster ist; (2) zeichengenauer
+Umbruch, kein Wortumbruch; (3) **je Tab, aber für Haupt- und Trefferansicht
+getrennt** – die Trefferansicht bekommt in einer späteren Phase eine eigene
+Kopfleiste mit dem Schalter, im Hauptmenü steht er schon jetzt; (4)
+Symbolleisten-Button "Word Wrap", Menü "View → Word Wrap" (Alt+Z) und
+"View → Word Wrap in Filter Results"; (5) alle Teilzeilen einer Zeile so
+hoch wie ihre höchste Schrift; (6) "Dunkelgrau" = RGB 96/96/96, damit der
+schwarze Kreisrand sichtbar bleibt; (7) die noch nicht abgeschlossene
+letzte Zeile bekommt vorerst den normalen Kreis.
+
+**Leiste:** `TextViewBase::PaintGutter()` zeichnet sie nach dem Text über
+den linken Rand; der Text wird per Clip-Bereich rechts davon gehalten
+(`TextLeftPx()`), so bleibt die Leiste auch beim waagerechten Rollen stehen
+und kein Hervorhebungs-Lauf ragt hinein. Der Kreis sitzt mittig auf der
+(ersten) Textzeile, ohne den zusätzlichen Zeilenabstand darunter; eine
+oben angeschnittene, umbrochene Zeile zeigt keinen Kreis – ihr Anfang
+liegt außerhalb des Fensters.
+
+**Umbruch:** Die Logik ist UI-frei (`src/Common/TextWrap.h/.cpp`,
+`textwrap::ComputeBreaks()`, Smoke-Test `RunTextWrapSmokeTest`): aus den
+Zeichenbreiten und den Breiten von erster und Folge-Teilzeile die
+Umbruchstellen; mindestens ein Zeichen je Teilzeile, Ersatzpaare bleiben
+zusammen. Die Breiten misst `MeasureCharWidths()` je Lauf in dessen
+Schrift (Highlighting kann Schriftart/-größe ändern), in Stücken von 4096
+Zeichen mit `GetTextExtentExPointW()`; eine kurze, unformatierte Zeile
+braucht nur eine einzige Messung. Das Ergebnis hängt an der `DisplayLine`
+(`wrapBreaks`), gültig solange `wrapGeneration` dem Zähler der Ansicht
+entspricht – Breitenänderung, Schrift, Highlighting-Regeln und Umschalten
+zählen ihn hoch, statt alle Puffer zu durchlaufen. Eine umbrochene Zeile
+ist für das Layout einfach eine höhere Zeile (Zeilenhöhe × Teilzeilen);
+das passt zur variablen Zeilenhöhe aus Abschnitt 18.
+
+**Rollen nach Teilzeilen:** Die senkrechte Position ist jetzt
+`ScrollPos{line, row}` statt nur des Zeilenindex; der virtuelle
+`ScrollVerticalTo()` nimmt eine solche Position, `ClampTopPos()`,
+`MaxTopPos()`, `StepRows()` und `VisibleRowCount()` rechnen in Teilzeilen
+(ohne Umbruch ist `row` immer 0 – Verhalten wie bisher). Die Folge-Policy
+beider Ansichten vergleicht Positionen statt Zeilenindizes: schon eine
+Teilzeile nach oben verlässt das Folgen, das Erreichen von `MaxTopPos()`
+nimmt es wieder auf. Beim Austausch des Manual-Puffers bleibt die
+Teilzeile erhalten (dieselbe Zeile wird über den Datei-Offset
+wiedergefunden).
+
+**Bedienung:** `FileTab::SetWordWrap()`/`SetFilterViewWordWrap()`; der
+Symbolleisten-Button und Alt+Z wirken auf die Hauptansicht des aktiven
+Tabs, der zweite Menüpunkt auf seine Trefferansicht. Beide Menüpunkte
+zeigen den Stand per Haken und sind ohne Tab ausgegraut. Icon: aus den
+Fugue-Icons `edit-alignment` (Textzeilen) und `arrow-return-180`
+(Rücklauf-Pfeil, auf 20 px verkleinert, unten rechts) zusammengesetzt, so
+wie die Zeilenabstand-Icons in Abschnitt 27 (`tools/make_toolbar_icons.py`).
+
+**Verifiziert** (automatisiert, x86-win7 Debug, mit Screenshots): Leiste
+und Kreise (6 px, mittig in der Leiste), Umbruch an/aus über Menü,
+Symbolleiste und Alt+Z (echter Tastendruck), Menü-Haken; Folgen bleibt beim
+Einschalten am Ende, eine Teilzeile nach oben beendet es, ganz nach unten
+nimmt es wieder auf; Bild auf/ab nach Teilzeilen; Trefferansicht
+unabhängig von der Hauptansicht; schmales Fenster und 14 pt werden neu
+umbrochen; eine 1-MB-Zeile lässt sich teilzeilenweise durchrollen (Umbruch
+der ganzen Zeile ~110 ms, Release). Smoke-Suite grün auf x86-win7 und x64,
+jeweils Debug und Release.
+
+**Beobachtet, nicht Teil von Phase 6:** Bei einer 1-MB-Zeile dauert das
+erste Zeichnen nach jedem Neuladen des Manual-Fensters mehrere Sekunden.
+Gemessen: die Zeit steckt vollständig im Highlighting dieser Zeile
+(`SegmentsOf()` → Regel-Auswertung, ~8 s), ohne Umbruch genauso wie mit;
+die Phase-5-Version verhält sich gleich. Siehe `docs/ToDo.md`.
+
+**Noch offen (Prüfung von Hand):** Gesamteindruck von Leiste, Kreisen,
+Einzug und Icon; Bedienung mit echter Maus/Tastatur über längere Zeit,
+auch bei laufend wachsender Datei mit Umbruch.

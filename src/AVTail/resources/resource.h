@@ -15,6 +15,7 @@
 #define IDI_TB_SPACING_BIGGER 126
 #define IDI_TB_SPACING_SMALLER 127
 #define IDI_TB_RESET 128
+#define IDI_TB_WORD_WRAP 129
 #define IDR_MAINMENU 200
 #define IDR_ACCELERATORS 201
 #define IDR_TAB_CONTEXT_MENU 202
@@ -49,6 +50,10 @@
 #define ID_VIEW_TABS_BOTTOM 40041
 #define ID_VIEW_TABS_LEFT 40042
 #define ID_VIEW_TABS_RIGHT 40043
+// View -> Word Wrap (GUI phase 6): main view resp. filter result view of
+// the active tab.
+#define ID_VIEW_WORD_WRAP 40044
+#define ID_VIEW_FILTER_WORD_WRAP 40045
 // Tab context menu ([12] GUI, Phase 2) - the close entries reuse the
 // ID_FILE_CLOSE* commands above, applied to the right-clicked tab.
 #define ID_TAB_COPY_NAME 40030
@@ -88,3 +93,4 @@
 #define IDS_TB_SPACING_SMALLER 1037
 #define IDS_TB_RESET 1038
 #define IDS_HIGHLIGHTING_LATER 1039
+#define IDS_TB_WORD_WRAP 1040

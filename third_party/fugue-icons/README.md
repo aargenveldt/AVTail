@@ -10,5 +10,6 @@ to the author; AVTail credits him in its About dialog.
 
 Only the icons used by AVTail's toolbar are kept here (`icons-2x/`), plus the
 `plus`/`minus` overlays (`overlays/`) used to compose the two line-spacing
-icons. `tools/make_toolbar_icons.py` turns them into
+icons. `edit-alignment` and `arrow-return-180` (added 2026-10-31, same
+source) are composed into the "Word Wrap" icon. `tools/make_toolbar_icons.py` turns them into
 `src/AVTail/resources/toolbar/*.ico` (16/20/24/32 px).
