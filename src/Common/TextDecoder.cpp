@@ -505,6 +505,27 @@ std::vector<TextLine> DecodeWindowedLines(std::int64_t windowStartOffset, const 
     return result;
 }
 
+LineStartScan FindLineStarts(std::int64_t windowStartOffset, const std::byte* data, std::size_t length,
+                             const DecoderConfig& config, bool startIsLineBoundary, bool endIsLineBoundary) {
+    LineStartScan result;
+    const std::size_t unit = CodeUnitSize(config.encoding);
+    const std::size_t skip = AlignmentSkip(windowStartOffset, config.contentStartOffset, unit);
+    const std::int64_t alignedStart = windowStartOffset + static_cast<std::int64_t>(skip);
+    result.remainderStart = windowStartOffset + static_cast<std::int64_t>(length);
+    if (skip >= length) {
+        return result;
+    }
+    const ScanResult scan =
+        FindLineBoundaries(data + skip, length - skip, config.encoding, config.lineEndingMode, endIsLineBoundary);
+    const bool dropFirst = !startIsLineBoundary && alignedStart != static_cast<std::int64_t>(config.contentStartOffset);
+    result.lineStarts.reserve(scan.lines.size());
+    for (std::size_t i = dropFirst ? 1 : 0; i < scan.lines.size(); ++i) {
+        result.lineStarts.push_back(alignedStart + static_cast<std::int64_t>(scan.lines[i].contentStart));
+    }
+    result.remainderStart = alignedStart + static_cast<std::int64_t>(scan.remainderStart);
+    return result;
+}
+
 StreamingTextDecoder::StreamingTextDecoder(DecoderConfig config, std::size_t maxLineBytes)
     // Clamped to at least 1: Feed()'s truncation loop advances by exactly
     // maxLineBytes_ bytes each iteration, so a caller-supplied 0 would spin

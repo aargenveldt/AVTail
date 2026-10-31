@@ -8,12 +8,14 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 
 #include "ActivityMeter.h"
 #include "EncodingChoice.h"
 #include "FileViewManager.h"
 #include "FilterResultView.h"
+#include "GotoLineDialog.h"
 #include "Highlighting.h"
 #include "LineFilterEngine.h"
 #include "TextViewControl.h"
@@ -148,6 +150,15 @@ public:
     // fuer Rueckfragen und Meldungen.
     void CopySelection(View view, bool withHighlighting, HWND owner);
 
+    // "Goto Line" ([12] Phase 7) in der Ansicht `view`, relativ zu ihrer
+    // aktuellen Zeile (der zuletzt bewegten markierten, sonst der letzten).
+    // In der Hauptansicht zaehlt ein Hintergrund-Thread die Zeilen in der
+    // Datei; bis er fertig ist, bleibt die Anzeige unveraendert
+    // (Wartecursor, CancelGoto() bricht ab - [12] Rueckfrage 6).
+    void GotoLine(View view, const GotoLineRequest& request);
+    bool IsGotoRunning() const { return gotoThread_.joinable(); }
+    void CancelGoto();
+
     // Rechtsklick/Kontextmenue-Taste in einer der Ansichten.
     using ViewContextMenuCallback = std::function<void(FileTab& tab, View view, POINT screen)>;
     void SetViewContextMenuCallback(ViewContextMenuCallback callback) {
@@ -193,6 +204,9 @@ private:
     // der Benutzer eine Rueckfrage zur Groesse verneint hat.
     std::optional<std::vector<std::wstring>> CollectSelectedLines(View view, HWND owner);
     TextViewBase& ViewOf(View view) const;
+    void GotoLineInFilterView(const GotoLineRequest& request);
+    void OnGotoDone(bool ok);
+    void StopGotoThread();
 
     std::wstring path_;
     bool followTail_ = true;
@@ -202,6 +216,13 @@ private:
     ChangeCallback changeCallback_;
     ViewContextMenuCallback viewContextMenuCallback_;
     View selectionView_ = View::Main;  // siehe TargetView().
+
+    // Laufender "Goto Line" der Hauptansicht (siehe GotoLine()).
+    std::thread gotoThread_;
+    std::atomic<bool> gotoCancel_{false};
+    std::atomic<std::int64_t> gotoResult_{0};
+    GotoLineRequest gotoRequest_;
+    std::int64_t gotoFrom_ = 0;
 
     HWND container_ = nullptr;
     std::unique_ptr<TextViewControl> textView_;

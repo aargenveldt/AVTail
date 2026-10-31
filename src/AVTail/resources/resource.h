@@ -31,6 +31,12 @@
 #define IDC_ABOUT_MODULES_LABEL 306
 #define IDC_ABOUT_MODULES 307
 
+// --- Goto Line dialog (GUI phase 7) ---
+#define IDD_GOTO_LINE 310
+#define IDC_GOTO_DELTA 311
+#define IDC_GOTO_SELECT_RANGE 312
+#define IDC_GOTO_LABEL 313
+
 // --- Menu / accelerator commands (WM_COMMAND) ---
 #define ID_FILE_OPEN 40001
 #define ID_FILE_CLOSE 40002

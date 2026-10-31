@@ -81,18 +81,51 @@ FileLineScanner::Status FileLineScanner::SeekLines(std::int64_t lineStart, std::
     if (delta < 0) {
         return SeekBackward(lineStart, -delta, result, cancel);
     }
-    // Vorwaerts: Zeile 0 ist die bei lineStart; das Ziel ist Zeile `delta`,
-    // hoechstens die letzte vorhandene.
-    std::int64_t index = -1;
-    const Status status = ForEachLine(
-        lineStart,
-        [&](TextLine& line) {
-            ++index;
-            result = line.fileOffset;
-            return index < delta;
-        },
-        cancel);
-    return status;
+    if (!EnsureOpen()) {
+        return Status::Failed;
+    }
+    // Vorwaerts blockweise, nur Zeilenanfaenge (FindLineStarts() - keine
+    // Kopie je Zeile; Millionen Zeilen in Sekundenbruchteilen). Jeder Block
+    // beginnt an einem Zeilenanfang; Zeile 0 ist die bei lineStart, das Ziel
+    // Zeile `delta`, hoechstens die letzte vorhandene.
+    std::int64_t remaining = delta;
+    std::int64_t position = lineStart;
+    std::size_t blockBytes = blockBytes_;
+    while (true) {
+        if (IsCancelled(cancel)) {
+            return Status::Cancelled;
+        }
+        if (!window_.SetWindow(position, blockBytes) || window_.Size() == 0) {
+            return Status::Ok;  // Dateiende: `result` ist die letzte Zeile.
+        }
+        const std::size_t length = window_.Size();
+        const bool atEnd = window_.WindowStart() + static_cast<std::int64_t>(length) >= window_.FileSize();
+        const LineStartScan scan =
+            FindLineStarts(position, window_.Data(), length, config_, /*startIsLineBoundary=*/true, atEnd);
+        const std::int64_t found = static_cast<std::int64_t>(scan.lineStarts.size());
+        if (remaining < found) {
+            result = scan.lineStarts[static_cast<std::size_t>(remaining)];
+            return Status::Ok;
+        }
+        if (found > 0) {
+            result = scan.lineStarts.back();
+            remaining -= found;
+            position = scan.remainderStart;
+            blockBytes = blockBytes_;
+        } else if (!atEnd) {
+            // Keine Zeilengrenze im Block (sehr lange Zeile): groesser lesen.
+            blockBytes *= 2;
+            continue;
+        }
+        if (atEnd) {
+            // Die noch nicht abgeschlossene letzte Zeile (falls vorhanden)
+            // zaehlt mit - sie ist dann das Ziel, weiter geht es nicht.
+            if (scan.remainderStart < window_.WindowStart() + static_cast<std::int64_t>(length)) {
+                result = scan.remainderStart;
+            }
+            return Status::Ok;
+        }
+    }
 }
 
 FileLineScanner::Status FileLineScanner::SeekBackward(std::int64_t lineStart, std::int64_t count,
@@ -100,8 +133,8 @@ FileLineScanner::Status FileLineScanner::SeekBackward(std::int64_t lineStart, st
     if (!EnsureOpen()) {
         return Status::Failed;
     }
-    // Rueckwaerts blockweise: DecodeWindowedLines() liefert die vollstaendigen
-    // Zeilen eines Blocks [blockStart, end) - ohne das erste Stueck, sofern
+    // Rueckwaerts blockweise: FindLineStarts() liefert die Anfaenge der
+    // vollstaendigen Zeilen eines Blocks [blockStart, end) - ohne das erste Stueck, sofern
     // der Block nicht am Inhaltsanfang beginnt (es koennte ein Zeilenrest
     // sein; seine Zeile findet der naechste, fruehere Block). `end` ist
     // immer ein Zeilenanfang, der Block endet also mit einem Terminator.
@@ -119,8 +152,10 @@ FileLineScanner::Status FileLineScanner::SeekBackward(std::int64_t lineStart, st
         }
         // Der Block endet an einem Zeilenanfang - ein CR am Ende ist also
         // sicher ein vollstaendiger Terminator.
-        const std::vector<TextLine> lines =
-            DecodeWindowedLines(blockStart, window_.Data(), length, config_, /*endIsLineBoundary=*/true);
+        const std::vector<std::int64_t> lines =
+            FindLineStarts(blockStart, window_.Data(), length, config_, /*startIsLineBoundary=*/false,
+                           /*endIsLineBoundary=*/true)
+                .lineStarts;
         if (lines.empty()) {
             if (blockStart == contentStart) {
                 // Alles vor `end` ist eine einzige Zeile ab dem Inhaltsanfang.
@@ -133,11 +168,11 @@ FileLineScanner::Status FileLineScanner::SeekBackward(std::int64_t lineStart, st
         }
         const std::int64_t found = static_cast<std::int64_t>(lines.size());
         if (count <= found) {
-            result = lines[static_cast<std::size_t>(found - count)].fileOffset;
+            result = lines[static_cast<std::size_t>(found - count)];
             return Status::Ok;
         }
         count -= found;
-        end = lines.front().fileOffset;
+        end = lines.front();
         result = end;
         blockBytes = blockBytes_;
     }

@@ -26,6 +26,10 @@ constexpr UINT kLineChangeMessage = WM_APP + 1;
 // filterMessagePosted_.
 constexpr UINT kFilterChangeMessage = WM_APP + 2;
 
+// "Goto Line" (Phase 7): der Zaehl-Thread ist fertig. wParam: 1 = Ziel
+// gefunden (gotoResult_), 0 = abgebrochen/Fehler.
+constexpr UINT kGotoDoneMessage = WM_APP + 3;
+
 constexpr int kSplitterPx = 6;
 constexpr int kMinPanePx = 60;
 
@@ -259,6 +263,7 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
 }
 
 void FileTab::Close() {
+    StopGotoThread();
     if (fileViewManager_) {
         // Stop() joins FileWatchHandler's background thread, so no further
         // kLineChangeMessage can be posted after this returns - and
@@ -458,6 +463,9 @@ LRESULT FileTab::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
         case kFilterChangeMessage:
             OnFilterChange();
             return 0;
+        case kGotoDoneMessage:
+            OnGotoDone(wParam != 0);
+            return 0;
         default:
             return DefWindowProcW(hwnd, msg, wParam, lParam);
     }
@@ -615,6 +623,119 @@ void FileTab::CopySelection(View view, bool withHighlighting, HWND owner) {
     if (!ok) {
         MessageBoxW(owner, LoadStr(IDS_COPY_FAILED).c_str(), LoadStr(IDS_APP_NAME).c_str(), MB_OK | MB_ICONERROR);
     }
+}
+
+void FileTab::GotoLine(View view, const GotoLineRequest& request) {
+    if (!textView_ || !filterView_) {
+        return;
+    }
+    if (view == View::Filter) {
+        GotoLineInFilterView(request);
+        return;
+    }
+    // Aktuelle Zeile: das zuletzt bewegte Ende der Markierung, sonst die
+    // letzte Zeile der Datei ([12] Rueckfrage 1).
+    const auto current = textView_->Selection().Current();
+    const std::optional<std::int64_t> from = current ? std::optional<std::int64_t>(current->start)
+                                                      : textView_->LastLineOffset();
+    if (!from) {
+        return;
+    }
+    StopGotoThread();
+    gotoRequest_ = request;
+    gotoFrom_ = *from;
+    gotoCancel_ = false;
+    textView_->SetBusy(true);
+    // Zaehlen direkt in der Datei statt den Anzeigepuffer schrittweise
+    // nachzuladen ([12] Rueckfrage 6) - die Anzeige bleibt bis zum Ziel
+    // unveraendert.
+    const std::wstring path = path_;
+    const DecoderConfig config = fileViewManager_->CurrentDecoderConfig();
+    const HWND container = container_;
+    const std::int64_t start = *from;
+    const std::int64_t delta = request.delta;
+    gotoThread_ = std::thread([this, path, config, container, start, delta]() {
+        FileLineScanner scanner(path, config);
+        std::int64_t result = start;
+        const FileLineScanner::Status status = scanner.SeekLines(start, delta, result, &gotoCancel_);
+        gotoResult_ = result;
+        PostMessageW(container, kGotoDoneMessage, status == FileLineScanner::Status::Ok ? 1 : 0, 0);
+    });
+}
+
+void FileTab::OnGotoDone(bool ok) {
+    StopGotoThread();
+    textView_->SetBusy(false);
+    if (!ok) {
+        return;  // abgebrochen (ESC) oder Datei nicht lesbar - Anzeige bleibt.
+    }
+    const std::int64_t target = gotoResult_;
+    // Markieren haelt das Folgen an ([12] Rueckfrage 4); der Sprung selbst
+    // markiert die Zielzeile bzw. den Bereich - so ist sie die neue aktuelle
+    // Zeile und Enter im naechsten Goto springt von dort weiter.
+    textView_->SetAutoScroll(false);
+    if (gotoRequest_.selectRange) {
+        textView_->SelectSpanByKeys(gotoFrom_, target, gotoRequest_.extendSelection);
+    } else {
+        textView_->SelectLineByKey(target, gotoRequest_.extendSelection);
+    }
+    selectionView_ = View::Main;
+    textView_->ShowLineCentered(target);
+    NotifyChanged();
+}
+
+void FileTab::CancelGoto() {
+    gotoCancel_ = true;
+}
+
+void FileTab::StopGotoThread() {
+    if (gotoThread_.joinable()) {
+        gotoCancel_ = true;
+        gotoThread_.join();
+    }
+}
+
+void FileTab::GotoLineInFilterView(const GotoLineRequest& request) {
+    // Die Trefferliste liegt im Speicher - relativ in Listenpositionen,
+    // synchron. Marker-Eintraege werden uebersprungen.
+    const std::size_t total = filterSource_->CopyWindow(0, 0).totalCount;
+    if (total == 0) {
+        return;
+    }
+    auto hitAt = [this](std::size_t index) -> std::optional<FilterHit> {
+        const FilterResultView::Source::Window window = filterSource_->CopyWindow(index, 1);
+        if (window.hits.empty()) {
+            return std::nullopt;
+        }
+        return window.hits.front();
+    };
+    const auto current = filterView_->Selection().Current();
+    std::size_t from = current ? std::min(filterSource_->LowerBound(current->start), total - 1) : total - 1;
+    const std::int64_t wanted = static_cast<std::int64_t>(from) + request.delta;
+    std::size_t target = static_cast<std::size_t>(std::clamp<std::int64_t>(wanted, 0, static_cast<std::int64_t>(total) - 1));
+    // Auf einem Marker gelandet: zum naechsten echten Treffer, zuerst in
+    // Sprungrichtung zurueck (Richtung Ausgangszeile).
+    std::optional<FilterHit> targetHit = hitAt(target);
+    for (std::size_t step = 1; targetHit && targetHit->IsMarker() && step < total; ++step) {
+        const std::int64_t back = static_cast<std::int64_t>(target) + (request.delta > 0 ? -1 : 1);
+        if (back < 0 || back >= static_cast<std::int64_t>(total)) {
+            break;
+        }
+        target = static_cast<std::size_t>(back);
+        targetHit = hitAt(target);
+    }
+    std::optional<FilterHit> fromHit = hitAt(from);
+    if (!targetHit || targetHit->IsMarker() || !fromHit) {
+        return;
+    }
+    if (request.selectRange) {
+        filterView_->SelectSpanByKeys(fromHit->fileOffset, targetHit->fileOffset, request.extendSelection);
+    } else {
+        filterView_->SelectLineByKey(targetHit->fileOffset, request.extendSelection);
+    }
+    selectionView_ = View::Filter;
+    filterView_->ShowHitCentered(target);
+    NotifyChanged();
 }
 
 void FileTab::ShowFilterView() {
@@ -926,6 +1047,8 @@ void FileTab::DiscardPendingMessages() {
         delete reinterpret_cast<LineChangeEvent*>(msg.lParam);
     }
     while (PeekMessageW(&msg, container_, kFilterChangeMessage, kFilterChangeMessage, PM_REMOVE)) {
+    }
+    while (PeekMessageW(&msg, container_, kGotoDoneMessage, kGotoDoneMessage, PM_REMOVE)) {
     }
 }
 

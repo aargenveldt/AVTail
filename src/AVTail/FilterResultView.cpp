@@ -331,6 +331,27 @@ void FilterResultView::ScrollVerticalTo(ScrollPos target) {
     ApplyTop({newTopIndex, target.row}, previous);
 }
 
+void FilterResultView::ShowHitCentered(std::size_t hitIndex) {
+    if (!source_) {
+        return;
+    }
+    const std::size_t row = TopRows() + hitIndex;
+    bool reloaded = false;
+    if (row < WindowFirstRow() || row >= WindowFirstRow() + lines_.size()) {
+        LoadAroundRow(row);
+        reloaded = true;
+    }
+    if (row < WindowFirstRow() || row >= WindowFirstRow() + lines_.size()) {
+        return;  // Liste inzwischen kuerzer.
+    }
+    const int index = static_cast<int>(row - WindowFirstRow());
+    if (!reloaded && IsLineVisible(index)) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return;
+    }
+    ApplyTop(CenteredTopPos(index), CurrentListPos());
+}
+
 void FilterResultView::JumpToStart() {
     const ListPos previous = CurrentListPos();
     LoadHits(0, kWindowHits, 0);

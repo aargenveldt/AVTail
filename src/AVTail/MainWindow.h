@@ -97,6 +97,8 @@ private:
     HFONT uiFont_ = nullptr;
     HFONT uiBoldFont_ = nullptr;  // aktiver Reiter.
     HACCEL accelerators_ = nullptr;
+    // Letzte Eingabe im "Goto Line"-Dialog ([12] Phase 7).
+    GotoLineMemory gotoMemory_;
     MainToolbar toolbar_;
     TabStrip tabStrip_;
 

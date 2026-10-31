@@ -159,6 +159,19 @@ std::vector<TextLine> DecodeWindowedLines(std::int64_t windowStartOffset, const 
                                            std::size_t length, const DecoderConfig& config,
                                            bool endIsLineBoundary = false);
 
+// Like DecodeWindowedLines(), but only the start offsets of the complete
+// lines - no per-line byte copies (FileLineScanner counting millions of
+// lines for "Goto Line", docs/Decisions.md #31). `startIsLineBoundary`: the
+// window begins at a known line start, so its first line is complete rather
+// than a fragment to drop. `remainderStart` is where the unterminated rest
+// (the next line) begins - windowStartOffset + length if there is none.
+struct LineStartScan {
+    std::vector<std::int64_t> lineStarts;
+    std::int64_t remainderStart = 0;
+};
+LineStartScan FindLineStarts(std::int64_t windowStartOffset, const std::byte* data, std::size_t length,
+                             const DecoderConfig& config, bool startIsLineBoundary, bool endIsLineBoundary);
+
 // Incremental, seam-aware line splitter for a strictly sequential byte
 // stream (FileWatchHandler's follow buffer) - see docs/Decisions.md #12.
 // Not thread-safe - same contract as FileWindow: driven by one thread at a

@@ -2,6 +2,8 @@ add_executable(AVTail WIN32
     main.cpp
     FileTab.h
     FileTab.cpp
+    GotoLineDialog.h
+    GotoLineDialog.cpp
     MainWindow.h
     MainWindow.cpp
     Strings.h

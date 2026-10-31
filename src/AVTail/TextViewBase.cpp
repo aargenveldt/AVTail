@@ -1368,6 +1368,48 @@ void TextViewBase::ExtendSelectionBy(int delta, bool keepOthers) {
     NotifySelectionChanged();
 }
 
+TextViewBase::ScrollPos TextViewBase::CenteredTopPos(int index) const {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (index < 0 || index >= static_cast<int>(active.size())) {
+        return ScrollPos{std::max(index, 0), 0};
+    }
+    // Platz oberhalb der (ersten Teil-)Zeile: die Haelfte dessen, was neben
+    // ihr bleibt - so viele Teilzeilen davor, wie hineinpassen.
+    const int budget = (clientHeightPx_ - LineHeightPx(active[index])) / 2;
+    ScrollPos pos{index, 0};
+    int above = 0;
+    while (true) {
+        const ScrollPos previous = StepRows(pos, -1);
+        if (previous.line < 0) {
+            break;
+        }
+        const int height = LineHeightPx(active[previous.line]);
+        if (above + height > budget) {
+            break;
+        }
+        above += height;
+        pos = previous;
+    }
+    return pos;
+}
+
+bool TextViewBase::IsLineVisible(int index) const {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (index < 0 || index >= static_cast<int>(active.size())) {
+        return false;
+    }
+    const int top = LineTopY(index);
+    return top >= 0 && top + LineTotalHeightPx(active[index]) <= clientHeightPx_;
+}
+
+void TextViewBase::ShowIndexCentered(int index) {
+    if (IsLineVisible(index)) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return;
+    }
+    ScrollVerticalTo(CenteredTopPos(index));
+}
+
 void TextViewBase::EnsureLineVisible(int index) {
     const std::vector<DisplayLine>& active = ActiveLines();
     if (index < 0 || index >= static_cast<int>(active.size())) {

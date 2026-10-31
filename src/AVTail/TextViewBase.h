@@ -298,6 +298,15 @@ protected:
     // fuer Bild auf/ab.
     int VisibleRowCount() const;
 
+    // "Goto Line" ([12] Phase 7): Position, bei der die Zeile `index` (bzw.
+    // ihre erste Teilzeile) moeglichst senkrecht mittig steht; ob sie schon
+    // ganz sichtbar ist; und beides zusammen - mittig nur, wenn sie nicht
+    // ohnehin sichtbar ist ([12]: "Liegt das Ziel ausserhalb des aktuell
+    // sichtbaren Bereichs").
+    ScrollPos CenteredTopPos(int index) const;
+    bool IsLineVisible(int index) const;
+    void ShowIndexCentered(int index);
+
     int ClientHeightPx() const { return clientHeightPx_; }
 
     // Locates, by binary search (every buffer is kept sorted ascending by
