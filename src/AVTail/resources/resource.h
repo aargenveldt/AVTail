@@ -19,6 +19,7 @@
 #define IDR_MAINMENU 200
 #define IDR_ACCELERATORS 201
 #define IDR_TAB_CONTEXT_MENU 202
+#define IDR_VIEW_CONTEXT_MENU 203
 
 // --- About dialog ---
 #define IDD_ABOUT 300
@@ -54,6 +55,11 @@
 // the active tab.
 #define ID_VIEW_WORD_WRAP 40044
 #define ID_VIEW_FILTER_WORD_WRAP 40045
+// Edit menu and the context menu of the text views (GUI phase 7) - act on
+// FileTab::TargetView() of the active tab.
+#define ID_EDIT_COPY 40050
+#define ID_EDIT_COPY_HIGHLIGHTING 40051
+#define ID_EDIT_GOTO_LINE 40052
 // Tab context menu ([12] GUI, Phase 2) - the close entries reuse the
 // ID_FILE_CLOSE* commands above, applied to the right-clicked tab.
 #define ID_TAB_COPY_NAME 40030
@@ -94,3 +100,6 @@
 #define IDS_TB_RESET 1038
 #define IDS_HIGHLIGHTING_LATER 1039
 #define IDS_TB_WORD_WRAP 1040
+// Copy / Goto Line (GUI phase 7)
+#define IDS_COPY_CONFIRM_LARGE 1050
+#define IDS_COPY_FAILED 1051

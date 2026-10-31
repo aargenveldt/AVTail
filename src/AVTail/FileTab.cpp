@@ -4,7 +4,12 @@
 #include <cwchar>
 #include <vector>
 
+#include "DisplayText.h"
+#include "FileLineScanner.h"
 #include "FilterLineReader.h"
+#include "ShellActions.h"
+#include "Strings.h"
+#include "resource.h"
 
 namespace avtail {
 
@@ -23,6 +28,10 @@ constexpr UINT kFilterChangeMessage = WM_APP + 2;
 
 constexpr int kSplitterPx = 6;
 constexpr int kMinPanePx = 60;
+
+// Kopieren ([12] Phase 7, Rueckfrage 10): bis hierher direkt, darueber erst
+// nach einer Rueckfrage. Spaeter konfigurierbar (docs/ToDo.md).
+constexpr std::int64_t kCopyConfirmBytes = std::int64_t{100} << 20;  // 100 MB.
 
 // Fest verdrahteter Filtersatz (Entwickler-Provisorium, siehe
 // docs/GUI-Baseline.md Abschnitt 6) - jeder Tab bekommt seine eigene Kopie
@@ -177,6 +186,27 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     // Symbolleiste "Follow Tail" (Phase 4) haelt sich ueber den
     // ChangeCallback aktuell.
     textView_->SetAutoScrollChangedCallback([this](bool) { NotifyChanged(); });
+    // Phase 7: die zuletzt markierte Ansicht ist Ziel von Copy/Goto Line.
+    textView_->SetSelectionChangedCallback([this]() {
+        selectionView_ = View::Main;
+        NotifyChanged();
+    });
+    filterView_->SetSelectionChangedCallback([this]() {
+        selectionView_ = View::Filter;
+        NotifyChanged();
+    });
+    textView_->SetContextMenuCallback([this](POINT screen) {
+        selectionView_ = View::Main;
+        if (viewContextMenuCallback_) {
+            viewContextMenuCallback_(*this, View::Main, screen);
+        }
+    });
+    filterView_->SetContextMenuCallback([this](POINT screen) {
+        selectionView_ = View::Filter;
+        if (viewContextMenuCallback_) {
+            viewContextMenuCallback_(*this, View::Filter, screen);
+        }
+    });
     textView_->SetManualStallStatusChangedCallback([](bool stalled) {
         OutputDebugStringW(stalled ? L"AVTail: [Status] manual-navigation-stalled=true (keine "
                                      L"Zeilengrenze in der Naehe gefunden)\n"
@@ -455,6 +485,138 @@ void FileTab::LayoutChildren() {
                  std::max(0, height - splitterY_ - kSplitterPx), SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+FileTab::View FileTab::TargetView() const {
+    const HWND focus = GetFocus();
+    if (filterView_ && focus == filterView_->Handle()) {
+        return View::Filter;
+    }
+    if (textView_ && focus == textView_->Handle()) {
+        return View::Main;
+    }
+    return selectionView_ == View::Filter && filterViewVisible_ ? View::Filter : View::Main;
+}
+
+TextViewBase& FileTab::ViewOf(View view) const {
+    if (view == View::Filter) {
+        return *filterView_;
+    }
+    return *textView_;
+}
+
+HWND FileTab::ViewHandle(View view) const {
+    return ViewOf(view).Handle();
+}
+
+bool FileTab::HasSelection(View view) const {
+    return textView_ && filterView_ && ViewOf(view).HasSelection();
+}
+
+std::optional<std::vector<std::wstring>> FileTab::CollectSelectedLines(View view, HWND owner) {
+    std::vector<std::wstring> texts;
+    const DecoderConfig config = fileViewManager_->CurrentDecoderConfig();
+    std::int64_t bytes = 0;
+    bool confirmed = false;
+    bool aborted = false;
+    // [12] Rueckfrage 10: bis kCopyConfirmBytes direkt, darueber erst nach
+    // einer Rueckfrage (einmal je Kopiervorgang).
+    auto withinLimit = [&](std::size_t lineBytes) {
+        bytes += static_cast<std::int64_t>(lineBytes);
+        if (bytes > kCopyConfirmBytes && !confirmed) {
+            const std::wstring question = FormatStr(IDS_COPY_CONFIRM_LARGE, FormatFileSize(kCopyConfirmBytes));
+            if (MessageBoxW(owner, question.c_str(), LoadStr(IDS_APP_NAME).c_str(),
+                            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) {
+                aborted = true;
+                return false;
+            }
+            confirmed = true;
+        }
+        return true;
+    };
+
+    const std::vector<LineSelection::Range> ranges = ViewOf(view).Selection().Ranges();
+    if (view == View::Main) {
+        // Direkt aus der Datei - die Markierung kann weit ueber den
+        // geladenen Anzeigepuffer hinausreichen ([12] Rueckfrage 10).
+        FileLineScanner scanner(path_, config);
+        for (const LineSelection::Range& range : ranges) {
+            scanner.ForEachLine(range.start, [&](TextLine& line) {
+                if (line.fileOffset >= range.end || !withinLimit(line.bytes.size())) {
+                    return false;
+                }
+                // Die noch nicht abgeschlossene letzte Zeile ohne das "..."
+                // der Anzeige ([12] Rueckfrage 9).
+                line.isLeftover = false;
+                texts.push_back(DecodeLineText(line, config));
+                return true;
+            });
+            if (aborted) {
+                return std::nullopt;
+            }
+        }
+        return texts;
+    }
+
+    // Trefferansicht: die Treffer in den markierten Bereichen, ohne Marker.
+    constexpr std::size_t kBatch = 1000;
+    for (const LineSelection::Range& range : ranges) {
+        std::size_t index = filterSource_->LowerBound(range.start);
+        bool done = false;
+        while (!done) {
+            const FilterResultView::Source::Window window = filterSource_->CopyWindow(index, kBatch);
+            if (window.hits.empty()) {
+                break;
+            }
+            std::vector<FilterHit> hits;
+            for (const FilterHit& hit : window.hits) {
+                if (hit.fileOffset >= range.end) {
+                    done = true;
+                    break;
+                }
+                if (!hit.IsMarker()) {
+                    if (!withinLimit(hit.lineLength)) {
+                        return std::nullopt;
+                    }
+                    hits.push_back(hit);
+                }
+            }
+            for (std::wstring& text : filterSource_->LoadTexts(hits)) {
+                texts.push_back(std::move(text));
+            }
+            index = window.first + window.hits.size();
+        }
+    }
+    return texts;
+}
+
+void FileTab::CopySelection(View view, bool withHighlighting, HWND owner) {
+    if (!HasSelection(view)) {
+        return;
+    }
+    TextViewBase& source = ViewOf(view);
+    source.SetBusy(true);
+    HCURSOR previousCursor = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+    const std::optional<std::vector<std::wstring>> lines = CollectSelectedLines(view, owner);
+    bool ok = true;
+    if (lines) {
+        // [12] Rueckfrage 8: Zeilen mit CRLF verbunden, nach der letzten
+        // keines.
+        std::wstring text;
+        for (std::size_t i = 0; i < lines->size(); ++i) {
+            if (i > 0) {
+                text += L"\r\n";
+            }
+            text += (*lines)[i];
+        }
+        static_cast<void>(withHighlighting);  // HTML folgt in Schritt 5.
+        ok = CopyTextToClipboard(owner, text);
+    }
+    SetCursor(previousCursor);
+    source.SetBusy(false);
+    if (!ok) {
+        MessageBoxW(owner, LoadStr(IDS_COPY_FAILED).c_str(), LoadStr(IDS_APP_NAME).c_str(), MB_OK | MB_ICONERROR);
+    }
+}
+
 void FileTab::ShowFilterView() {
     SetFilterViewVisible(true);
 }
@@ -588,6 +750,12 @@ void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
         case FileChangeKind::Loaded:
         case FileChangeKind::Rotated:
         case FileChangeKind::TruncatedInPlace:
+            // Rotiert/gekuerzt: die markierten Offsets gehoeren zu anderem
+            // Inhalt ([12] Phase 7, Rueckfrage 11). Ein Loaded (auch nach
+            // einem Kodierungswechsel) hat dieselben Offsets - bleibt.
+            if (event->kind != FileChangeKind::Loaded) {
+                textView_->ClearSelection();
+            }
             // All three hand back the decoder's full re-decode of the
             // current follow window from scratch - treated as a fresh file
             // (docs/Decisions.md #15), including forcing an end to manual

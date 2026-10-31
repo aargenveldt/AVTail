@@ -54,25 +54,38 @@ std::wstring ClassicConsoleHost() {
 
 }  // namespace
 
-bool CopyTextToClipboard(HWND owner, const std::wstring& text) {
-    if (!OpenClipboard(owner)) {
+namespace {
+
+// Ein Format in die (bereits geoeffnete, geleerte) Zwischenablage.
+bool SetClipboardBytes(UINT format, const void* data, std::size_t bytes) {
+    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (!memory) {
         return false;
     }
     bool ok = false;
-    const std::size_t bytes = (text.size() + 1) * sizeof(wchar_t);
-    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
-    if (memory) {
-        void* target = GlobalLock(memory);
-        if (target) {
-            std::memcpy(target, text.c_str(), bytes);
-            GlobalUnlock(memory);
-            EmptyClipboard();
-            // Bei Erfolg gehoert der Speicher der Zwischenablage.
-            ok = SetClipboardData(CF_UNICODETEXT, memory) != nullptr;
-        }
-        if (!ok) {
-            GlobalFree(memory);
-        }
+    if (void* target = GlobalLock(memory)) {
+        std::memcpy(target, data, bytes);
+        GlobalUnlock(memory);
+        // Bei Erfolg gehoert der Speicher der Zwischenablage.
+        ok = SetClipboardData(format, memory) != nullptr;
+    }
+    if (!ok) {
+        GlobalFree(memory);
+    }
+    return ok;
+}
+
+}  // namespace
+
+bool CopyTextToClipboard(HWND owner, const std::wstring& text, const std::string* html) {
+    if (!OpenClipboard(owner)) {
+        return false;
+    }
+    EmptyClipboard();
+    bool ok = SetClipboardBytes(CF_UNICODETEXT, text.c_str(), (text.size() + 1) * sizeof(wchar_t));
+    if (ok && html) {
+        static const UINT htmlFormat = RegisterClipboardFormatW(L"HTML Format");
+        ok = htmlFormat != 0 && SetClipboardBytes(htmlFormat, html->c_str(), html->size() + 1);
     }
     CloseClipboard();
     return ok;

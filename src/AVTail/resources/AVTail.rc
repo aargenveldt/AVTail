@@ -98,6 +98,8 @@ BEGIN
     IDS_TB_RESET "Reset encoding, font, font size and line spacing to the defaults"
     IDS_HIGHLIGHTING_LATER "The dialog for defining the highlighting rules will be available in a later version."
     IDS_TB_WORD_WRAP "Word Wrap"
+    IDS_COPY_CONFIRM_LARGE "The marked lines contain more than %ls of text.\n\nCopy them to the clipboard anyway?"
+    IDS_COPY_FAILED "The marked lines could not be copied to the clipboard."
 END
 
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled
@@ -120,6 +122,12 @@ BEGIN
         MENUITEM "Close &all", ID_FILE_CLOSE_ALL
         MENUITEM SEPARATOR
         MENUITEM "E&xit\tAlt+F4", ID_FILE_EXIT
+    END
+    // [12] GUI, Phase 7: acts on the marked lines of the active tab's main or
+    // filter view (FileTab::TargetView()).
+    POPUP "&Edit"
+    BEGIN
+        MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
     END
     // [12] GUI, Phase 5: position of the tab bar (user setting, saved).
     // Phase 6: word wrap of the active tab, main view and filter result view
@@ -146,6 +154,15 @@ END
 // [12] GUI, Phase 2: context menu of a tab label (right click). Applies to
 // the clicked tab; "Open Terminal" is removed at runtime when Windows
 // Terminal is not installed.
+// [12] GUI, Phase 7: context menu of the main and the filter view.
+IDR_VIEW_CONTEXT_MENU MENU
+BEGIN
+    POPUP "View"
+    BEGIN
+        MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
+    END
+END
+
 IDR_TAB_CONTEXT_MENU MENU
 BEGIN
     POPUP "Tab"
@@ -194,4 +211,6 @@ BEGIN
     VK_TAB, ID_TAB_NEXT, VIRTKEY, CONTROL
     VK_TAB, ID_TAB_PREVIOUS, VIRTKEY, CONTROL, SHIFT
     "Z", ID_VIEW_WORD_WRAP, VIRTKEY, ALT
+    "C", ID_EDIT_COPY, VIRTKEY, CONTROL
+    VK_INSERT, ID_EDIT_COPY, VIRTKEY, CONTROL
 END

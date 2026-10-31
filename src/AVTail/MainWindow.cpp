@@ -174,6 +174,9 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail) {
 
     auto tab = std::make_unique<FileTab>(path, followTail, highlightRules_);
     tab->SetChangeCallback([this](FileTab& changed) { OnTabChanged(changed); });
+    tab->SetViewContextMenuCallback([this](FileTab& owner, FileTab::View view, POINT screen) {
+        ShowViewContextMenu(owner, view, screen);
+    });
     if (!tab->Open(hwnd_, instance_)) {
         MessageBoxW(hwnd_, FormatStr(IDS_ERROR_OPEN_FILE, path).c_str(), LoadStr(IDS_APP_NAME).c_str(),
                     MB_OK | MB_ICONERROR);
@@ -198,6 +201,16 @@ FileTab* MainWindow::ActiveTab() const {
 }
 
 bool MainWindow::PreTranslateMessage(MSG& msg) {
+    // Strg+C/Strg+Einfg in einem Eingabefeld (Comboboxen und Pfadfeld der
+    // Symbolleiste) kopieren dessen Text - nicht die markierten Zeilen.
+    if (msg.message == WM_KEYDOWN && (msg.wParam == 'C' || msg.wParam == VK_INSERT) &&
+        (GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+        wchar_t className[16] = {};
+        GetClassNameW(GetFocus(), className, static_cast<int>(std::size(className)));
+        if (_wcsicmp(className, L"Edit") == 0) {
+            return false;
+        }
+    }
     if (accelerators_ && TranslateAcceleratorW(hwnd_, accelerators_, &msg)) {
         return true;
     }
@@ -440,6 +453,11 @@ void MainWindow::OnCommand(int id) {
         case ID_FILE_EXIT:
             SendMessageW(hwnd_, WM_CLOSE, 0, 0);
             break;
+        case ID_EDIT_COPY:
+            if (FileTab* tab = ActiveTab()) {
+                ExecuteEditCommand(id, *tab, tab->TargetView());
+            }
+            break;
         case ID_HELP_ABOUT:
             ShowAboutDialog(instance_, hwnd_);
             break;
@@ -512,6 +530,33 @@ void MainWindow::ExecuteCloseCommand(int id, int index) {
 
 // Kontextmenue eines Reiters ([12] GUI, Phase 2) - wirkt auf den
 // angeklickten Tab, ohne ihn vorher zu aktivieren.
+void MainWindow::ShowViewContextMenu(FileTab& tab, FileTab::View view, POINT screen) {
+    HMENU menuBar = LoadMenuW(instance_, MAKEINTRESOURCEW(IDR_VIEW_CONTEXT_MENU));
+    HMENU menu = GetSubMenu(menuBar, 0);
+    EnableMenuItem(menu, ID_EDIT_COPY, MF_BYCOMMAND | (tab.HasSelection(view) ? MF_ENABLED : MF_GRAYED));
+    const int command = static_cast<int>(
+        TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, hwnd_, nullptr));
+    DestroyMenu(menuBar);
+    // Der Tab kann waehrend des Menues geschlossen worden sein (z.B. per
+    // Tastenkuerzel) - nur ausfuehren, wenn er noch existiert.
+    for (const std::unique_ptr<FileTab>& existing : tabs_) {
+        if (existing.get() == &tab && command != 0) {
+            ExecuteEditCommand(command, tab, view);
+            break;
+        }
+    }
+}
+
+void MainWindow::ExecuteEditCommand(int id, FileTab& tab, FileTab::View view) {
+    switch (id) {
+        case ID_EDIT_COPY:
+            tab.CopySelection(view, /*withHighlighting=*/false, hwnd_);
+            break;
+        default:
+            break;
+    }
+}
+
 void MainWindow::ShowTabContextMenu(int index, POINT screen) {
     if (index < 0 || index >= static_cast<int>(tabs_.size())) {
         return;
@@ -587,7 +632,15 @@ void MainWindow::ShowTabContextMenu(int index, POINT screen) {
 // angeklickten, nicht den aktiven Tab (ShowTabContextMenu()).
 void MainWindow::OnInitMenuPopup(HMENU menu) {
     // View -> Tab Position: die aktuelle Lage als Optionspunkt markieren.
-    const HMENU viewMenu = GetSubMenu(GetMenu(hwnd_), 1);
+    const HMENU editMenu = GetSubMenu(GetMenu(hwnd_), 1);
+    if (menu == editMenu) {
+        // Edit: bezogen auf die Zielansicht des aktiven Tabs.
+        const FileTab* tab = ActiveTab();
+        const bool hasSelection = tab && tab->HasSelection(tab->TargetView());
+        EnableMenuItem(menu, ID_EDIT_COPY, MF_BYCOMMAND | (hasSelection ? MF_ENABLED : MF_GRAYED));
+        return;
+    }
+    const HMENU viewMenu = GetSubMenu(GetMenu(hwnd_), 2);
     const HMENU tabPositionMenu = GetSubMenu(viewMenu, 0);
     if (menu == tabPositionMenu) {
         CheckMenuRadioItem(menu, ID_VIEW_TABS_TOP, ID_VIEW_TABS_RIGHT,

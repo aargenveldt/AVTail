@@ -135,6 +135,25 @@ public:
     bool IsFilterViewVisible() const { return filterViewVisible_; }
     void SetFilterViewVisible(bool visible);
 
+    // --- Markieren und Kopieren ([12] GUI, Phase 7; docs/Decisions.md #31) ---
+    enum class View { Main, Filter };
+    // Die Ansicht, auf die sich Copy und Goto Line beziehen: die mit dem
+    // Fokus, sonst die, in der zuletzt markiert wurde ([12]: "in der als
+    // letztes eine Markierung stattgefunden hat"), anfangs die Hauptansicht.
+    View TargetView() const;
+    bool HasSelection(View view) const;
+    HWND ViewHandle(View view) const;
+    // Kopiert die markierten Zeilen der Ansicht in die Zwischenablage, als
+    // reinen Text und mit `withHighlighting` zusaetzlich als HTML. `owner`
+    // fuer Rueckfragen und Meldungen.
+    void CopySelection(View view, bool withHighlighting, HWND owner);
+
+    // Rechtsklick/Kontextmenue-Taste in einer der Ansichten.
+    using ViewContextMenuCallback = std::function<void(FileTab& tab, View view, POINT screen)>;
+    void SetViewContextMenuCallback(ViewContextMenuCallback callback) {
+        viewContextMenuCallback_ = std::move(callback);
+    }
+
     // Zeilenumbruch ([12] GUI, Phase 6), fuer Haupt- und Trefferansicht
     // getrennt (Rueckfrage 3). Ein neuer Tab startet ohne Umbruch.
     bool IsWordWrap() const;
@@ -170,12 +189,19 @@ private:
     void DiscardPendingMessages();
     void NotifyChanged();
 
+    // Text der markierten Zeilen in Dateireihenfolge - leer (nullopt), wenn
+    // der Benutzer eine Rueckfrage zur Groesse verneint hat.
+    std::optional<std::vector<std::wstring>> CollectSelectedLines(View view, HWND owner);
+    TextViewBase& ViewOf(View view) const;
+
     std::wstring path_;
     bool followTail_ = true;
     bool firstLoadSeen_ = false;
     int viewNumber_ = 0;
     std::shared_ptr<CompiledHighlightRules> highlightRules_;
     ChangeCallback changeCallback_;
+    ViewContextMenuCallback viewContextMenuCallback_;
+    View selectionView_ = View::Main;  // siehe TargetView().
 
     HWND container_ = nullptr;
     std::unique_ptr<TextViewControl> textView_;

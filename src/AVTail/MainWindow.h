@@ -69,6 +69,10 @@ private:
     void ExecuteCloseCommand(int id, int index);
     // `screen`: Klickposition in Bildschirmkoordinaten.
     void ShowTabContextMenu(int index, POINT screen);
+    // [12] GUI, Phase 7: Kontextmenue der Haupt-/Trefferansicht und die
+    // Befehle des Edit-Menues fuer eine Ansicht.
+    void ShowViewContextMenu(FileTab& tab, FileTab::View view, POINT screen);
+    void ExecuteEditCommand(int id, FileTab& tab, FileTab::View view);
     void OnInitMenuPopup(HMENU menu);
     void ShowOpenDialog();
     void RebuildRecentFilesMenu(HMENU fileMenu);
