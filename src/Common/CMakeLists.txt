@@ -46,6 +46,8 @@ add_library(AVTailCommon STATIC
     FileLineScanner.cpp
     ClipboardHtml.h
     ClipboardHtml.cpp
+    LineCaret.h
+    LineCaret.cpp
     GuiSmokeTests.cpp
 )
 
