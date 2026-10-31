@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "FilterResultStore.h"
@@ -117,7 +118,7 @@ public:
 
 protected:
     const std::vector<DisplayLine>& ActiveLines() const override { return lines_; }
-    void ScrollVerticalTo(int newTopIndex) override;
+    void ScrollVerticalTo(ScrollPos target) override;
     void UpdateVerticalScrollBar() override;
     void JumpToStart() override;
     void JumpToEnd() override;
@@ -133,6 +134,10 @@ private:
     std::size_t WindowFirstRow() const;
     bool WindowReachesEnd() const;
     std::size_t CurrentTopRow() const { return WindowFirstRow() + static_cast<std::size_t>(topLineIndex_); }
+    // Position in der ganzen Liste: Zeile und (mit Umbruch) deren Teilzeile -
+    // fuer die Frage "nach oben gerollt?" der Folge-Policy.
+    using ListPos = std::pair<std::size_t, int>;
+    ListPos CurrentListPos() const { return {CurrentTopRow(), topRow_}; }
 
     // Laedt Treffer [hitFirst, hitFirst + count) (auf die Liste geklemmt,
     // ggf. per Byte-Budget um `focusHit` herum verkleinert) samt Markern.
@@ -140,10 +145,10 @@ private:
     void LoadAroundRow(std::size_t row);
     void LoadEndWindow();
 
-    // Setzt topLineIndex_ (geklemmt), aktualisiert das Folgen gemaess der
+    // Setzt die Position (geklemmt), aktualisiert das Folgen gemaess der
     // Standard-Policy (nach oben -> Folgen aus; Ende erreicht -> Folgen an),
     // Rollbalken und Neuzeichnen.
-    void ApplyTop(int newTop, std::size_t previousRow);
+    void ApplyTop(ScrollPos newTop, ListPos previous);
 
     static DisplayLine MakeMarkerLine(std::int64_t offset, wchar_t symbol);
     static wchar_t MarkerSymbol(const FilterHit& hit);

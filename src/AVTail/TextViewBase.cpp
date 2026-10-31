@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cwchar>
 
+#include "TextWrap.h"
+
 namespace avtail {
 
 namespace {
@@ -47,6 +49,23 @@ int MeasureTextWidth(HDC dc, const std::wstring& text) {
     SIZE size{};
     GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &size);
     return static_cast<int>(size.cx);
+}
+
+// Ruft fn(start, length, style) fuer jeden Lauf einer Zeile auf - die
+// Format-Segmente und die unformatierten Stuecke dazwischen (leerer Stil).
+template <typename Fn>
+void ForEachRun(const std::wstring& text, const std::vector<StyledSegment>& segments, Fn&& fn) {
+    std::size_t pos = 0;
+    for (const StyledSegment& segment : segments) {
+        if (segment.start > pos) {
+            fn(pos, segment.start - pos, HighlightStyle{});
+        }
+        fn(segment.start, segment.length, segment.style);
+        pos = segment.start + segment.length;
+    }
+    if (pos < text.size()) {
+        fn(pos, text.size() - pos, HighlightStyle{});
+    }
 }
 
 }  // namespace
@@ -235,6 +254,7 @@ void TextViewBase::EnsureFont() {
     lineHeightPx_ = fontLineHeightPx_ + extraLineSpacingPx_;
     charWidthPx_ = metrics.tmAveCharWidth;
     fontAscentPx_ = metrics.tmAscent;
+    wrapIndentPx_ = MeasureTextWidth(screenDc, L"WW");
     SelectObject(screenDc, oldFont);
 
     ReleaseDC(nullptr, screenDc);
@@ -269,6 +289,7 @@ void TextViewBase::SetFont(const std::wstring& face, int pointSize, int extraLin
             line.cachedHeightPx = -1;
         }
     });
+    ++wrapGeneration_;
     EnsureFont();
     RecomputeMaxLineWidth();
     UpdateHorizontalScrollBar();
@@ -299,7 +320,25 @@ void TextViewBase::SetVerticalAlignment(VerticalAlignment mode) {
 }
 
 void TextViewBase::OnLayoutChanged() {
-    ScrollVerticalTo(topLineIndex_);
+    ScrollVerticalTo(TopPos());
+}
+
+void TextViewBase::SetWordWrap(bool enabled) {
+    if (enabled == wordWrap_) {
+        return;
+    }
+    wordWrap_ = enabled;
+    ++wrapGeneration_;
+    horizontalScrollPx_ = 0;
+    if (!hwnd_) {
+        return;
+    }
+    // Blendet den waagerechten Rollbalken aus bzw. ein (WM_SIZE ->
+    // OnLayoutChanged()); die oberste Zeile bleibt, ihre Teilzeile wird
+    // geklemmt.
+    UpdateHorizontalScrollBar();
+    OnLayoutChanged();
+    InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void TextViewBase::SetSegmentProvider(SegmentProvider provider) {
@@ -314,6 +353,7 @@ void TextViewBase::SetSegmentProvider(SegmentProvider provider) {
             line.cachedHeightPx = -1;
         }
     });
+    ++wrapGeneration_;  // andere Schriften je Lauf -> andere Breiten.
     if (hwnd_) {
         OnLayoutChanged();
     }
@@ -459,17 +499,97 @@ int TextViewBase::LineBaselineOffsetPx(const DisplayLine& line, HDC dc) const {
     return line.cachedBaselineOffsetPx;
 }
 
-int TextViewBase::CountLinesForward(int startIndex, int budgetPx) const {
-    const std::vector<DisplayLine>& active = ActiveLines();
-    if (active.empty() || startIndex >= static_cast<int>(active.size())) {
+int TextViewBase::RowCount(const DisplayLine& line, HDC dc) const {
+    if (!wordWrap_) {
         return 1;
     }
-    startIndex = std::max(startIndex, 0);
+    EnsureWrapCached(line, dc);
+    return static_cast<int>(line.wrapBreaks.size()) + 1;
+}
+
+int TextViewBase::LineTotalHeightPx(const DisplayLine& line, HDC dc) const {
+    return LineHeightPx(line, dc) * RowCount(line, dc);
+}
+
+void TextViewBase::EnsureWrapCached(const DisplayLine& line, HDC dc) const {
+    if (line.wrapGeneration == wrapGeneration_) {
+        return;
+    }
+    line.wrapGeneration = wrapGeneration_;
+    line.wrapBreaks.clear();
+    if (line.text.empty()) {
+        return;
+    }
+    const int firstRowWidth = TextAreaWidthPx();
+    const int continuationRowWidth = std::max(0, firstRowWidth - wrapIndentPx_);
+
+    HDC ownDc = dc ? nullptr : GetDC(hwnd_);
+    HDC measureDc = dc ? dc : ownDc;
+    bool fits = false;
+    if (SegmentsOf(line).empty()) {
+        // Der haeufige Fall - eine kurze, unformatierte Zeile: eine einzige
+        // Messung genuegt, keine Breite je Zeichen.
+        HGDIOBJ oldFont = SelectObject(measureDc, font_);
+        fits = MeasureTextWidth(measureDc, line.text) <= firstRowWidth;
+        SelectObject(measureDc, oldFont);
+    }
+    if (!fits) {
+        line.wrapBreaks =
+            textwrap::ComputeBreaks(line.text, MeasureCharWidths(line, measureDc), firstRowWidth, continuationRowWidth);
+    }
+    if (ownDc) {
+        ReleaseDC(hwnd_, ownDc);
+    }
+}
+
+std::vector<int> TextViewBase::MeasureCharWidths(const DisplayLine& line, HDC dc) const {
+    // In Stuecken gemessen: GetTextExtentExPointW() liefert die kumulierten
+    // Breiten; eine Zeile kann Megabytes lang sein (docs/Decisions.md #17).
+    constexpr std::size_t kChunkChars = 4096;
+    std::vector<int> widths(line.text.size(), 0);
+    std::vector<int> cumulative(kChunkChars);
+    HGDIOBJ oldFont = SelectObject(dc, font_);
+    ForEachRun(line.text, SegmentsOf(line), [&](std::size_t start, std::size_t length, const HighlightStyle& style) {
+        SelectObject(dc, ResolveFont(style));
+        // Wie DrawStyledRow(): "gesperrt" ueber den Zeichenabstand.
+        const bool letterSpaced = HasDecoration(style.decoration.value_or(Decoration::None), Decoration::LetterSpaced);
+        if (letterSpaced) {
+            SetTextCharacterExtra(dc, MulDiv(charWidthPx_, 1, 2));
+        }
+        for (std::size_t offset = 0; offset < length; offset += kChunkChars) {
+            const int count = static_cast<int>(std::min(kChunkChars, length - offset));
+            SIZE size{};
+            GetTextExtentExPointW(dc, line.text.c_str() + start + offset, count, 0, nullptr, cumulative.data(), &size);
+            int previous = 0;
+            for (int i = 0; i < count; ++i) {
+                widths[start + offset + static_cast<std::size_t>(i)] = cumulative[static_cast<std::size_t>(i)] - previous;
+                previous = cumulative[static_cast<std::size_t>(i)];
+            }
+        }
+        if (letterSpaced) {
+            SetTextCharacterExtra(dc, 0);
+        }
+    });
+    SelectObject(dc, oldFont);
+    return widths;
+}
+
+int TextViewBase::CountLinesForward(ScrollPos start, int budgetPx) const {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (active.empty() || start.line >= static_cast<int>(active.size())) {
+        return 1;
+    }
+    if (start.line < 0) {
+        start = ScrollPos{};
+    }
     HDC dc = GetDC(hwnd_);
     int accumulated = 0;
     int count = 0;
-    for (int i = startIndex; i < static_cast<int>(active.size()); ++i) {
-        const int h = LineHeightPx(active[i], dc);
+    for (int i = start.line; i < static_cast<int>(active.size()); ++i) {
+        int h = LineTotalHeightPx(active[i], dc);
+        if (i == start.line) {
+            h -= start.row * LineHeightPx(active[i], dc);  // Teilzeilen oberhalb des Fensters.
+        }
         if (count > 0 && accumulated + h > budgetPx) {
             break;
         }
@@ -480,37 +600,119 @@ int TextViewBase::CountLinesForward(int startIndex, int budgetPx) const {
     return std::max(1, count);
 }
 
-int TextViewBase::FindTopIndexForBottom(int budgetPx) const {
+TextViewBase::ScrollPos TextViewBase::FindTopPosForBottom(int budgetPx) const {
     const std::vector<DisplayLine>& active = ActiveLines();
     if (active.empty()) {
-        return 0;
+        return {};
     }
     HDC dc = GetDC(hwnd_);
+    ScrollPos result{};
     int accumulated = 0;
     int index = static_cast<int>(active.size()) - 1;
     for (; index >= 0; --index) {
-        const int h = LineHeightPx(active[index], dc);
-        if (accumulated > 0 && accumulated + h > budgetPx) {
-            break;
+        const int rowHeight = LineHeightPx(active[index], dc);
+        const int rows = RowCount(active[index], dc);
+        if (accumulated + rowHeight * rows <= budgetPx) {
+            accumulated += rowHeight * rows;
+            continue;
         }
-        accumulated += h;
+        // Diese Zeile passt nicht mehr ganz. Ohne Umbruch: ab der naechsten
+        // (mindestens aber die letzte Zeile selbst). Mit Umbruch: so viele
+        // ihrer unteren Teilzeilen, wie noch passen (mindestens eine).
+        if (wordWrap_) {
+            int fittingRows = rowHeight > 0 ? (budgetPx - accumulated) / rowHeight : rows;
+            if (accumulated == 0) {
+                fittingRows = std::max(fittingRows, 1);
+            }
+            result = fittingRows > 0 ? ScrollPos{index, rows - fittingRows} : ScrollPos{index + 1, 0};
+        } else {
+            result = ScrollPos{accumulated == 0 ? index : index + 1, 0};
+        }
+        break;
     }
     ReleaseDC(hwnd_, dc);
-    return index + 1;  // index over-ran (or -1, i.e. the whole buffer fits) - the last INCLUDED line is index+1.
+    return result;  // index < 0: alles passt - {0, 0}.
 }
 
 int TextViewBase::VisibleLineCount() const {
     if (ActiveLines().empty()) {
         return FlatLineCountEstimate();
     }
-    return CountLinesForward(topLineIndex_, clientHeightPx_);
+    return CountLinesForward(TopPos(), clientHeightPx_);
 }
 
-int TextViewBase::MaxTopIndex() const {
-    if (ActiveLines().empty()) {
-        return 0;
+int TextViewBase::VisibleRowCount() const {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (!wordWrap_ || active.empty()) {
+        return VisibleLineCount();
     }
-    return FindTopIndexForBottom(clientHeightPx_);
+    HDC dc = GetDC(hwnd_);
+    int accumulated = 0;
+    int count = 0;
+    for (int i = std::max(topLineIndex_, 0); i < static_cast<int>(active.size()); ++i) {
+        const int rowHeight = std::max(1, LineHeightPx(active[i], dc));
+        const int rows = RowCount(active[i], dc) - (i == topLineIndex_ ? topRow_ : 0);
+        if (accumulated + rowHeight * rows <= clientHeightPx_) {
+            accumulated += rowHeight * rows;
+            count += rows;
+            continue;
+        }
+        count += (clientHeightPx_ - accumulated) / rowHeight;
+        break;
+    }
+    ReleaseDC(hwnd_, dc);
+    return std::max(1, count);
+}
+
+TextViewBase::ScrollPos TextViewBase::MaxTopPos() const {
+    if (ActiveLines().empty()) {
+        return {};
+    }
+    return FindTopPosForBottom(clientHeightPx_);
+}
+
+TextViewBase::ScrollPos TextViewBase::ClampTopPos(ScrollPos pos) const {
+    if (pos.line < 0) {
+        return {};
+    }
+    const ScrollPos maxPos = MaxTopPos();
+    if (maxPos < pos) {
+        return maxPos;
+    }
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (!wordWrap_ || pos.line >= static_cast<int>(active.size())) {
+        pos.row = 0;
+    } else {
+        pos.row = std::clamp(pos.row, 0, RowCount(active[pos.line]) - 1);
+    }
+    return pos;
+}
+
+TextViewBase::ScrollPos TextViewBase::StepRows(ScrollPos pos, int deltaRows) const {
+    if (!wordWrap_) {
+        return {pos.line + deltaRows, 0};
+    }
+    const std::vector<DisplayLine>& active = ActiveLines();
+    auto rowsOf = [&](int line) {
+        return line >= 0 && line < static_cast<int>(active.size()) ? RowCount(active[line]) : 1;
+    };
+    for (; deltaRows > 0; --deltaRows) {
+        if (pos.row + 1 < rowsOf(pos.line)) {
+            ++pos.row;
+        } else {
+            ++pos.line;
+            pos.row = 0;
+        }
+    }
+    for (; deltaRows < 0; ++deltaRows) {
+        if (pos.row > 0) {
+            --pos.row;
+        } else {
+            --pos.line;
+            pos.row = rowsOf(pos.line) - 1;
+        }
+    }
+    return pos;
 }
 
 int TextViewBase::TextLeftPx() {
@@ -522,6 +724,9 @@ int TextViewBase::TextAreaWidthPx() const {
 }
 
 int TextViewBase::MaxHorizontalScroll() const {
+    if (wordWrap_) {
+        return 0;
+    }
     return std::max(0, maxLineWidthPx_ - TextAreaWidthPx());
 }
 
@@ -560,7 +765,9 @@ void TextViewBase::UpdateHorizontalScrollBar() {
     si.cbSize = sizeof(si);
     si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
     si.nMin = 0;
-    si.nMax = maxLineWidthPx_ > 0 ? maxLineWidthPx_ - 1 : 0;
+    // Mit Umbruch gibt es nichts waagerecht zu rollen - ein leerer Bereich
+    // blendet den Rollbalken aus (kein SIF_DISABLENOSCROLL).
+    si.nMax = (!wordWrap_ && maxLineWidthPx_ > 0) ? maxLineWidthPx_ - 1 : 0;
     si.nPage = static_cast<UINT>(TextAreaWidthPx());
     si.nPos = horizontalScrollPx_;
     SetScrollInfo(hwnd_, SB_HORZ, &si, TRUE);
@@ -578,6 +785,9 @@ void TextViewBase::ScrollHorizontalTo(int newLeftPx) {
 }
 
 void TextViewBase::OnSize(int width, int height) {
+    if (wordWrap_ && width != clientWidthPx_) {
+        ++wrapGeneration_;  // neue Breite -> neu umbrechen.
+    }
     clientWidthPx_ = width;
     clientHeightPx_ = height;
     ResizeBackBuffer(width, height);
@@ -596,16 +806,16 @@ void TextViewBase::OnVScroll(WPARAM wParam) {
 
     switch (LOWORD(wParam)) {
         case SB_LINEUP:
-            ScrollVerticalTo(topLineIndex_ - 1);
+            ScrollVerticalTo(StepRows(TopPos(), -1));
             break;
         case SB_LINEDOWN:
-            ScrollVerticalTo(topLineIndex_ + 1);
+            ScrollVerticalTo(StepRows(TopPos(), 1));
             break;
         case SB_PAGEUP:
-            ScrollVerticalTo(topLineIndex_ - std::max(1, VisibleLineCount() - 1));
+            ScrollVerticalTo(StepRows(TopPos(), -std::max(1, VisibleRowCount() - 1)));
             break;
         case SB_PAGEDOWN:
-            ScrollVerticalTo(topLineIndex_ + std::max(1, VisibleLineCount() - 1));
+            ScrollVerticalTo(StepRows(TopPos(), std::max(1, VisibleRowCount() - 1)));
             break;
         case SB_THUMBTRACK:
         case SB_THUMBPOSITION:
@@ -666,16 +876,16 @@ void TextViewBase::OnKeyDown(WPARAM key) {
     const int horizontalStep = std::max(1, charWidthPx_);
     switch (key) {
         case VK_UP:
-            ScrollVerticalTo(topLineIndex_ - 1);
+            ScrollVerticalTo(StepRows(TopPos(), -1));
             break;
         case VK_DOWN:
-            ScrollVerticalTo(topLineIndex_ + 1);
+            ScrollVerticalTo(StepRows(TopPos(), 1));
             break;
         case VK_PRIOR:  // Page Up
-            ScrollVerticalTo(topLineIndex_ - std::max(1, VisibleLineCount() - 1));
+            ScrollVerticalTo(StepRows(TopPos(), -std::max(1, VisibleRowCount() - 1)));
             break;
         case VK_NEXT:  // Page Down
-            ScrollVerticalTo(topLineIndex_ + std::max(1, VisibleLineCount() - 1));
+            ScrollVerticalTo(StepRows(TopPos(), std::max(1, VisibleRowCount() - 1)));
             break;
         case VK_HOME:
             if (ctrl) {
@@ -709,7 +919,7 @@ void TextViewBase::OnMouseWheel(short wheelDelta) {
     UINT linesPerNotch = 3;
     SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &linesPerNotch, 0);
     const int notches = wheelDelta / WHEEL_DELTA;
-    ScrollVerticalTo(topLineIndex_ - notches * static_cast<int>(linesPerNotch));
+    ScrollVerticalTo(StepRows(TopPos(), -notches * static_cast<int>(linesPerNotch)));
 }
 
 void TextViewBase::ResizeBackBuffer(int width, int height) {
@@ -790,49 +1000,45 @@ void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
     IntersectClipRect(dc, textLeft, 0, width, height);
     std::vector<int> markerCentersY;
     const std::vector<DisplayLine>& active = ActiveLines();
-    int y = 0;
     int lineIndex = topLineIndex_;
+    int y = 0;
+    if (topRow_ > 0 && lineIndex >= 0 && lineIndex < static_cast<int>(active.size())) {
+        // Mit Umbruch: die obersten Teilzeilen der ersten Zeile liegen
+        // oberhalb des Fensters.
+        y = -topRow_ * LineHeightPx(active[lineIndex], dc);
+    }
     while (y < height) {
         const bool hasLine = lineIndex >= 0 && lineIndex < static_cast<int>(active.size());
-        const int rowHeight = hasLine ? LineHeightPx(active[lineIndex], dc) : lineHeightPx_;
-        const RECT rowRect{textLeft, y, width, y + rowHeight};
-        if (hasLine) {
-            // Markierung mittig auf der Textzeile (ohne den zusaetzlichen
-            // Zeilenabstand darunter).
-            markerCentersY.push_back(y + (rowHeight - extraLineSpacingPx_) / 2);
-        }
-        if (hasLine) {
-            const DisplayLine& line = active[lineIndex];
-            if (SegmentsOf(line).empty()) {
-                // Fast path (docs/Decisions.md - Text-Highlighting-Abschnitt):
-                // unveraendert gegenueber vor dem Highlighting-Feature - die
-                // ueberwiegende Mehrheit der Zeilen hat keine Regel-Treffer.
-                // Farben werden trotzdem explizit zurueckgesetzt (nicht nur
-                // am Funktionsanfang) - eine stilisierte Vorzeile
-                // (DrawStyledLine()) kann sie veraendert zurueckgelassen
-                // haben. ETO_OPAQUE fills rowRect with the background color
-                // before drawing; ETO_CLIPPED keeps text from spilling
-                // outside it when horizontalScrollPx_ shifts the draw origin
-                // left of the row - together this paints the whole row
-                // (background + text) in a single call, whether or not the
-                // line is scrolled into view.
-                SetBkColor(dc, kBackgroundColor);
-                SetTextColor(dc, kTextColor);
-                ExtTextOutW(dc, textLeft - horizontalScrollPx_, y, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str(),
-                            static_cast<UINT>(line.text.size()), nullptr);
-            } else {
-                DrawStyledLine(dc, y, line, width);
-            }
-        } else {
-            // DrawStyledLine() (see there) leaves the DC's current colors at
-            // whatever its last-drawn run needed - reset explicitly before
-            // relying on the ambient DC state here, rather than assuming a
-            // preceding row left the plain defaults behind.
+        if (!hasLine) {
+            // Unterhalb der letzten Zeile. DrawStyledRow() (see there) leaves
+            // the DC's current colors at whatever its last-drawn run needed -
+            // reset explicitly before relying on the ambient DC state here.
+            const RECT rowRect{textLeft, y, width, y + lineHeightPx_};
             SetBkColor(dc, kBackgroundColor);
             SetTextColor(dc, kTextColor);
             ExtTextOutW(dc, 0, y, ETO_OPAQUE, &rowRect, nullptr, 0, nullptr);
+            y += std::max(1, lineHeightPx_);
+            ++lineIndex;
+            continue;
         }
-        y += rowHeight;
+        const DisplayLine& line = active[lineIndex];
+        const int rowHeight = std::max(1, LineHeightPx(line, dc));
+        const int rows = RowCount(line, dc);
+        if (y >= 0) {
+            // Markierung mittig auf der (ersten) Textzeile, ohne den
+            // zusaetzlichen Zeilenabstand darunter.
+            markerCentersY.push_back(y + (rowHeight - extraLineSpacingPx_) / 2);
+        }
+        // Variable Zeilenhoehe (#18) und Umbruch (#29): je Zeile so viele
+        // Teilzeilen ihrer Hoehe, wie sie hat - gezeichnet nur die sichtbaren.
+        for (int row = y < 0 ? (-y) / rowHeight : 0; row < rows; ++row) {
+            const int rowY = y + row * rowHeight;
+            if (rowY >= height) {
+                break;
+            }
+            DrawRow(dc, rowY, line, row, width);
+        }
+        y += rows * rowHeight;
         ++lineIndex;
     }
 
@@ -960,16 +1166,85 @@ HFONT TextViewBase::ResolveFont(const HighlightStyle& style) const {
 // Standardschrift; fuer eine unstilisierte oder nur farblich hervorgehobene
 // Zeile ist das Ergebnis in jedem Modus trotzdem identisch zu
 // lineHeightPx_ (siehe EnsureLineMetricsCached()'s Fast-Path).
-void TextViewBase::DrawStyledLine(HDC dc, int y, const DisplayLine& line, int width) {
+void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int width) {
+    const int rowHeight = LineHeightPx(line, dc);
+    const int textLeft = TextLeftPx();
+    std::size_t start = 0;
+    std::size_t end = line.text.size();
+    int x = textLeft - horizontalScrollPx_;
+    if (wordWrap_) {
+        EnsureWrapCached(line, dc);
+        if (row > 0) {
+            start = line.wrapBreaks[static_cast<std::size_t>(row) - 1];
+        }
+        if (static_cast<std::size_t>(row) < line.wrapBreaks.size()) {
+            end = line.wrapBreaks[static_cast<std::size_t>(row)];
+        }
+        x = textLeft + (row > 0 ? wrapIndentPx_ : 0);
+    }
+    if (SegmentsOf(line).empty()) {
+        // Fast path (docs/Decisions.md - Text-Highlighting-Abschnitt): the
+        // overwhelming majority of lines has no rule hits. Colors are reset
+        // explicitly - a styled previous row (DrawStyledRow()) may have left
+        // them changed. ETO_OPAQUE fills rowRect (including the indent of a
+        // continuation row) with the background before drawing; ETO_CLIPPED
+        // keeps the text inside it when horizontalScrollPx_ shifts the draw
+        // origin left of the row.
+        const RECT rowRect{textLeft, y, width, y + rowHeight};
+        SetBkColor(dc, kBackgroundColor);
+        SetTextColor(dc, kTextColor);
+        ExtTextOutW(dc, x, y, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str() + start,
+                    static_cast<UINT>(end - start), nullptr);
+        return;
+    }
+    DrawStyledRow(dc, y, line, start, end, x, width);
+}
+
+// Zeichnet die Zeichen [start, end) einer Zeile mit mindestens einem
+// Format-Segment ([10] - Text Highlighting) ab x - ohne Umbruch die ganze
+// Zeile, mit Umbruch eine Teilzeile. Zwischen/vor/nach den Segmenten
+// liegender Text wird mit einer leeren HighlightStyle (= font_/kTextColor/
+// kBackgroundColor) gezeichnet - das ist exakt das Verhalten des Fast-Path
+// fuer eine ganz unstilisierte Zeile, nur run-weise statt in einem Aufruf.
+//
+// Vertikale Ausrichtung (VerticalAlignment, siehe Header) haengt vom
+// aktuellen Modus ab:
+// - SharedBaseline (Standard laut [10]): jeder Lauf wird so verschoben,
+//   dass sein eigener Ascent (TEXTMETRICW::tmAscent seiner jeweiligen
+//   Schriftart) auf denselben y-Wert faellt wie LineBaselineOffsetPx()
+//   dieser Zeile - dadurch teilen sich unterschiedlich grosse/schriftige
+//   Laeufe in derselben Zeile eine gemeinsame Grundlinie.
+// - Centered: kein Grundlinien-Ausgleich - jeder Lauf wird bezogen auf
+//   sein EIGENES tmHeight in der (durch das groesste tmHeight der Zeile
+//   bestimmten) Box zentriert; siehe EnsureLineMetricsCached()'s
+//   Centered-Zweig.
+// Die Hoehe ist LineHeightPx() der Zeile (variable Zeilenhoehe, Nachtrag in
+// docs/Decisions.md #18) - mit Umbruch gilt sie fuer jede ihrer Teilzeilen
+// (Rueckfrage 5 zu Phase 6: alle Teilzeilen so hoch wie die hoechste Schrift
+// der Zeile).
+void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, std::size_t start, std::size_t end, int x,
+                                 int width) {
     const int rowHeight = LineHeightPx(line, dc);
     const int baselineOffsetPx = LineBaselineOffsetPx(line, dc);
-    const RECT rowRect{TextLeftPx(), y, width, y + rowHeight};
-    int xPx = TextLeftPx() - horizontalScrollPx_;
+    const int textLeft = TextLeftPx();
+    const RECT rowRect{textLeft, y, width, y + rowHeight};
+    SetBkColor(dc, kBackgroundColor);
+    SetTextColor(dc, kTextColor);
+    if (x > textLeft) {
+        // Einzug einer Folge-Teilzeile.
+        const RECT indent{textLeft, rowRect.top, x, rowRect.bottom};
+        ExtTextOutW(dc, textLeft, rowRect.top, ETO_OPAQUE, &indent, nullptr, 0, nullptr);
+    }
+    int xPx = x;
 
-    auto drawRun = [&](std::size_t start, std::size_t length, const HighlightStyle& style) {
-        if (length == 0) {
+    auto drawRun = [&](std::size_t runStart, std::size_t runLength, const HighlightStyle& style) {
+        // Nur der Teil des Laufs innerhalb dieser Teilzeile.
+        const std::size_t from = std::max(runStart, start);
+        const std::size_t to = std::min(runStart + runLength, end);
+        if (from >= to || xPx >= width) {
             return;
         }
+        const std::size_t length = to - from;
         HFONT hfont = ResolveFont(style);
         HFONT oldFont = static_cast<HFONT>(SelectObject(dc, hfont));
         TEXTMETRICW metrics{};
@@ -988,7 +1263,7 @@ void TextViewBase::DrawStyledLine(HDC dc, int y, const DisplayLine& line, int wi
             SetTextCharacterExtra(dc, MulDiv(charWidthPx_, 1, 2));
         }
 
-        const wchar_t* runText = line.text.c_str() + start;
+        const wchar_t* runText = line.text.c_str() + from;
         SIZE extent{};
         GetTextExtentPoint32W(dc, runText, static_cast<int>(length), &extent);
         const RECT runRect{xPx, rowRect.top, xPx + extent.cx, rowRect.bottom};
@@ -1012,26 +1287,16 @@ void TextViewBase::DrawStyledLine(HDC dc, int y, const DisplayLine& line, int wi
         SelectObject(dc, oldFont);
         xPx += extent.cx;
     };
+    ForEachRun(line.text, SegmentsOf(line), drawRun);
 
-    std::size_t pos = 0;
-    for (const StyledSegment& segment : SegmentsOf(line)) {
-        if (segment.start > pos) {
-            drawRun(pos, segment.start - pos, HighlightStyle{});
-        }
-        drawRun(segment.start, segment.length, segment.style);
-        pos = segment.start + segment.length;
-    }
-    if (pos < line.text.size()) {
-        drawRun(pos, line.text.size() - pos, HighlightStyle{});
-    }
     if (xPx < width) {
         // The last drawRun() call above may have left a custom color behind
-        // (e.g. the line's text ends exactly where a highlighted segment
-        // does) - reset to the plain defaults before filling the trailing,
-        // unstyled space to the row's right edge.
+        // (e.g. the row ends exactly where a highlighted segment does) -
+        // reset to the plain defaults before filling the trailing, unstyled
+        // space to the row's right edge.
         SetBkColor(dc, kBackgroundColor);
         SetTextColor(dc, kTextColor);
-        const RECT remainder{xPx, rowRect.top, width, rowRect.bottom};
+        const RECT remainder{std::max(xPx, textLeft), rowRect.top, width, rowRect.bottom};
         ExtTextOutW(dc, xPx, rowRect.top, ETO_OPAQUE, &remainder, nullptr, 0, nullptr);
     }
 }

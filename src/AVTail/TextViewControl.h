@@ -13,8 +13,8 @@
 namespace avtail {
 
 // AVTail's custom text-display control (docs/Decisions.md #13) - owner-drawn
-// (no RichEdit/ListView underneath - see docs/Decisions.md #1 on why), no
-// line wrap, native scrollbars, keyboard navigation, hardcoded default
+// (no RichEdit/ListView underneath - see docs/Decisions.md #1 on why),
+// optional line wrap (#29), native scrollbars, keyboard navigation, hardcoded default
 // font/colors (no user configuration yet).
 //
 //
@@ -206,11 +206,11 @@ protected:
     // TextViewBase hooks - see there.
     const std::vector<DisplayLine>& ActiveLines() const override { return autoScroll_ ? followLines_ : manualLines_; }
 
-    // Ordinary, incremental vertical scrolling: `newTopIndex` is an index
+    // Ordinary, incremental vertical scrolling: `target.line` is an index
     // into the CURRENTLY active buffer (followLines_ while auto-scrolling,
     // manualLines_ in manual mode). See the .cpp for the mode-transition and
     // manual-reload-margin logic layered underneath this in section 15.
-    void ScrollVerticalTo(int newTopIndex) override;
+    void ScrollVerticalTo(ScrollPos target) override;
     void UpdateVerticalScrollBar() override;
     // Ctrl+Home/SB_TOP: a jump to file offset 0 (JumpToOffset()).
     void JumpToStart() override;
