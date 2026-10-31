@@ -2549,6 +2549,98 @@ bool RunHighlightingSmokeTest(std::vector<std::wstring>& log) {
         allPassed &= ok;
     }
 
+    // --- Sweep against a brute-force reference (docs/Decisions.md #30):
+    // several nested/overlapping F-rules, every character's layered style
+    // computed independently, lowest priority first. ---
+    {
+        const std::wstring line = L"xxABCDABCDEFxxDEFABCxxCDxABCDEFCDxx";
+        const wchar_t* patterns[] = {L"CD", L"ABCDEF", L"DEF", L"BCDEFCD"};
+        std::vector<HighlightRule> ruleList(std::size(patterns));
+        for (std::size_t i = 0; i < ruleList.size(); ++i) {
+            ruleList[i].scope = RuleScope::Matches;
+            ruleList[i].mode = SearchMode::PlainText;
+            ruleList[i].pattern = patterns[i];
+            // Each rule sets the foreground; every other one also a background.
+            ruleList[i].style.foreground = RGB(10 * (i + 1), 0, 0);
+            if (i % 2 == 1) {
+                ruleList[i].style.background = RGB(0, 10 * (i + 1), 0);
+            }
+        }
+        std::vector<HighlightStyle> expected(line.size());
+        for (std::size_t i = ruleList.size(); i-- > 0;) {
+            const std::wstring& needle = ruleList[i].pattern;
+            for (std::size_t pos = line.find(needle); pos != std::wstring::npos;
+                 pos = line.find(needle, pos + needle.size())) {
+                for (std::size_t c = pos; c < pos + needle.size(); ++c) {
+                    ApplyOverlay(expected[c], ruleList[i].style);
+                }
+            }
+        }
+        CompiledHighlightRules rules(ruleList, WordBoundaryConfig{});
+        std::vector<HighlightStyle> actual(line.size());
+        for (const StyledSegment& segment : rules.ComputeStyledSegments(line)) {
+            for (std::size_t c = segment.start; c < segment.start + segment.length; ++c) {
+                actual[c] = segment.style;
+            }
+        }
+        bool ok = true;
+        for (std::size_t c = 0; c < line.size(); ++c) {
+            ok &= actual[c].foreground == expected[c].foreground && actual[c].background == expected[c].background;
+        }
+        Report(log, ok, L"Highlighting: layered styles of nested overlapping rules match a per-character reference");
+        allPassed &= ok;
+    }
+
+    // --- Empty regex matches step over a whole surrogate pair: after the
+    // first pcre2_match() the UTF check is skipped (docs/Decisions.md #30),
+    // so a start offset inside a pair would be undefined. ---
+    {
+        const CompiledMatcher matcher(SearchPattern{SearchMode::Regex, L"a*", false, false}, L"Smoke-Test");
+        const WordBoundaryClassifier boundaries(WordBoundaryConfig{});
+        std::wstring spans;
+        for (const MatchSpan& m : matcher.FindMatches(L"\xD83D\xDE00" L"a", false, boundaries)) {
+            spans += (spans.empty() ? L"" : L",") + std::to_wstring(m.start) + L"+" + std::to_wstring(m.length);
+        }
+        const bool ok = spans == L"0+0,2+1,3+0";
+        Report(log, ok, (L"Matcher: empty matches step over a surrogate pair (" + spans + L")").c_str());
+        allPassed &= ok;
+    }
+
+    // --- Very long line (docs/Decisions.md #30): ~1 MB with ~16,000 hits
+    // must stay fast - the old per-interval check over all hits was
+    // quadratic (~8 s in x86 Release). ---
+    {
+        std::vector<HighlightRule> ruleList(2);
+        ruleList[0].scope = RuleScope::Matches;
+        ruleList[0].mode = SearchMode::Regex;
+        ruleList[0].pattern = L"[0-9]+";
+        ruleList[0].style.decoration = Decoration::Bold;
+        ruleList[1].scope = RuleScope::Matches;
+        ruleList[1].mode = SearchMode::PlainText;
+        ruleList[1].pattern = L"XYZ-0";
+        ruleList[1].style.foreground = RGB(0, 0, 255);
+        CompiledHighlightRules rules(ruleList, WordBoundaryConfig{});
+
+        const std::wstring chunk = L"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-";
+        std::wstring line;
+        line.reserve(chunk.size() * 16000);
+        for (int i = 0; i < 16000; ++i) {
+            line += chunk;
+        }
+        const ULONGLONG started = GetTickCount64();
+        const std::vector<StyledSegment> segments = rules.ComputeStyledSegments(line);
+        const ULONGLONG elapsedMs = GetTickCount64() - started;
+        // Per chunk: "0" (bold+blue), "123456789" (bold), "XYZ-" (blue) - the
+        // first chunk has no preceding "XYZ-", so its "0" is bold only and
+        // merges with "123456789".
+        const bool countOk = segments.size() == 16000 * 3 - 2;
+        const bool fastEnough = elapsedMs < 2000;
+        const std::wstring message = L"Highlighting: a ~1 MB line with ~16,000 hits is segmented correctly in " +
+                                     std::to_wstring(elapsedMs) + L" ms (limit 2000 ms)";
+        Report(log, countOk && fastEnough, message.c_str());
+        allPassed &= countOk && fastEnough;
+    }
+
     return allPassed;
 }
 

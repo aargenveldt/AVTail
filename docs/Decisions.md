@@ -2785,6 +2785,63 @@ Gemessen: die Zeit steckt vollständig im Highlighting dieser Zeile
 (`SegmentsOf()` → Regel-Auswertung, ~8 s), ohne Umbruch genauso wie mit;
 die Phase-5-Version verhält sich gleich. Siehe `docs/ToDo.md`.
 
-**Noch offen (Prüfung von Hand):** Gesamteindruck von Leiste, Kreisen,
-Einzug und Icon; Bedienung mit echter Maus/Tastatur über längere Zeit,
-auch bei laufend wachsender Datei mit Umbruch.
+**Von Hand geprüft** durch den Projektverantwortlichen, in Ordnung: der
+Gesamteindruck von Leiste, Kreisen, Einzug und Icon. **Noch offen**
+(später, `docs/ToDo.md` "Offene Prüfungen"): Bedienung mit echter
+Maus/Tastatur über längere Zeit, auch bei laufend wachsender Datei mit
+Umbruch.
+
+**Nachtrag:** Die beobachtete Langsamkeit bei sehr langen Zeilen ist
+behoben, siehe Abschnitt 30.
+
+## 30. Highlighting sehr langer Zeilen: zwei quadratische Stellen beseitigt
+
+**Anlass:** Beim Test von GUI-Phase 6 (Abschnitt 29) blockierte eine Zeile
+von ~1 MB die Oberfläche beim ersten Zeichnen für rund 8 s (x86 Release) –
+nach jedem Neuladen des Manual-Fensters erneut, weil die Segmente an der
+`DisplayLine` hängen. Die Zeit steckte vollständig in
+`CompiledHighlightRules::ComputeStyledSegments()`; Phase 5 verhielt sich
+gleich. Testzeile: 16.000 × "0123456789a…Z-", Regeln aus dem
+Beispiel-Satz bzw. im Smoke-Test `[0-9]+` (fett) und "XYZ-0" (blau) –
+~32.000 Treffer.
+
+**Ursache 1 – UTF-Prüfung bei jedem Suchschritt** (`RunRegex()`,
+`src/Common/Matcher.cpp`): Die Muster sind mit `PCRE2_UTF` kompiliert;
+`pcre2_match()` prüft dann bei jedem Aufruf die *ganze* Zeile auf gültiges
+UTF-16. Alle Treffer einer Zeile zu finden heißt ein Aufruf je Treffer –
+also Treffer × Zeilenlänge. **Lösung:** nur der erste Aufruf prüft, alle
+weiteren laufen mit `PCRE2_NO_UTF_CHECK` (so von PCRE2 für wiederholtes
+Suchen im selben Text vorgesehen). Voraussetzung ist, dass jeder weitere
+Startpunkt auf einer Zeichengrenze liegt: nach einem leeren Treffer rückt
+die Suche deshalb über ein ganzes Ersatzpaar statt nur um eine
+UTF-16-Einheit. Ungültiges UTF-16 meldet weiterhin der erste Aufruf (dann,
+wie bisher, kein Treffer). Gilt für Highlighting und Zeilen-Filterung
+gleichermaßen (gemeinsamer Matcher); die Filterung sucht allerdings nur
+bis zum ersten Treffer und war kaum betroffen.
+
+**Ursache 2 – Sweep über alle Treffer je Teilintervall**
+(`ComputeStyledSegments()`, Phase 3): Für jedes Teilintervall zwischen zwei
+Grenzpunkten wurden *alle* Treffer auf Überdeckung geprüft – Grenzpunkte ×
+Treffer. **Lösung:** ein echter Sweep – je Treffer ein Start- und ein
+Ende-Ereignis, nach Position sortiert, dazu die Menge der aktiven Treffer,
+geordnet nach Priorität (Listenindex). Weil jede Treffergrenze selbst ein
+Grenzpunkt ist, deckt ein Treffer das Teilintervall [p, q) genau dann ab,
+wenn er bei p aktiv ist – das Ergebnis ist identisch, die Reihenfolge des
+Layerings (niedrigste Priorität zuerst) bleibt. Leere Treffer decken nichts
+ab und entfallen.
+
+**Ergebnis:** Smoke-Test mit der 1-MB-Zeile: nach Beseitigen nur der
+zweiten Ursache noch 12,8 s (x86 Debug), mit beiden 0,17 s (Debug) bzw.
+0,03 s (Release). In der Anwendung: 8× Bild auf durch die 1-MB-Zeile
+(Release) von ~8,3 s auf 0,2 s ohne bzw. 0,3 s mit Umbruch.
+
+**Tests** (`RunHighlightingSmokeTest`): die 1-MB-Zeile (Segmentanzahl und
+Laufzeit < 2 s); mehrere verschachtelte, überlappende Regeln Zeichen für
+Zeichen gegen eine einfache Referenz; leere Regex-Treffer rücken über ein
+Ersatzpaar ("a*" auf U+1F600 + "a" → 0+0, 2+1, 3+0). Smoke-Suite grün auf
+x86-win7 und x64, jeweils Debug und Release.
+
+**Nicht geändert:** Highlighting wird weiterhin für die ganze Zeile
+berechnet (nicht nur den sichtbaren Teil), und die Segmente gehen beim
+Neuladen des Manual-Fensters verloren – bei linearem Aufwand (~30 ms für
+1 MB) ist beides vorerst unkritisch.

@@ -72,17 +72,36 @@ std::vector<MatchSpan> RunRegex(pcre2_code* code, pcre2_match_data* matchData, c
     PCRE2_SPTR subject = reinterpret_cast<PCRE2_SPTR>(subjectStr.data());
     const auto subjectLength = static_cast<PCRE2_SIZE>(subjectStr.size());
     PCRE2_SIZE startOffset = 0;
+    // PCRE2_UTF prueft bei jedem pcre2_match() die GANZE Zeile auf gueltiges
+    // UTF-16 - bei vielen Treffern in einer langen Zeile quadratisch (1 MB,
+    // 16.000 Treffer: Sekunden; docs/Decisions.md #30). Geprueft wird deshalb
+    // nur beim ersten Aufruf; danach PCRE2_NO_UTF_CHECK, wie von PCRE2 fuer
+    // wiederholtes Suchen im selben Text vorgesehen. Voraussetzung: jeder
+    // weitere Startpunkt liegt auf einer Zeichengrenze (siehe unten).
+    std::uint32_t matchOptions = 0;
     while (startOffset <= subjectLength) {
-        int rc = pcre2_match(code, subject, subjectLength, startOffset, 0, matchData, nullptr);
+        int rc = pcre2_match(code, subject, subjectLength, startOffset, matchOptions, matchData, nullptr);
         if (rc < 0) {
-            break;  // PCRE2_ERROR_NOMATCH or a genuine error - either way, nothing more to find.
+            break;  // PCRE2_ERROR_NOMATCH or a genuine error (incl. invalid UTF-16) - nothing more to find.
         }
+        matchOptions = PCRE2_NO_UTF_CHECK;
         PCRE2_SIZE* ov = pcre2_get_ovector_pointer(matchData);
         matches.push_back(MatchSpan{static_cast<std::size_t>(ov[0]), static_cast<std::size_t>(ov[1] - ov[0])});
         if (stopAtFirst) {
             break;
         }
-        startOffset = ov[1] > ov[0] ? ov[1] : ov[1] + 1;
+        if (ov[1] > ov[0]) {
+            startOffset = ov[1];
+        } else {
+            // Leerer Treffer: ein ganzes Zeichen weiter - bei einem
+            // Ersatzpaar beide Haelften, sonst laege der naechste Start mitten
+            // im Zeichen (mit PCRE2_NO_UTF_CHECK undefiniert).
+            startOffset = ov[1] + 1;
+            if (startOffset < subjectLength && subject[startOffset - 1] >= 0xD800 &&
+                subject[startOffset - 1] <= 0xDBFF && subject[startOffset] >= 0xDC00 && subject[startOffset] <= 0xDFFF) {
+                ++startOffset;
+            }
+        }
     }
     return matches;
 }
