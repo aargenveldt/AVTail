@@ -293,6 +293,11 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   `src/AVTail/TextViewBase.cpp` – niedrige Priorität.
 - **Zeitfenster für "2x ESC verwirft die Markierung":** `kDoubleEscapeMs`
   (1 s, `src/AVTail/TextViewBase.cpp`) – niedrige Priorität.
+- **Wort-Trennzeichen im Edit-Modus (GUI Phase 8, Abschnitt 32):** kommen
+  bereits aus derselben Quelle wie die Suche nach ganzem Wort in [10]
+  (`WordBoundaryConfig`, heute fest mit den Standardwerten in `main.cpp`
+  erzeugt) – wird diese konfigurierbar, gilt das automatisch auch für
+  Ctrl+Cursor im Edit-Modus.
 - **Farben der Markierung:** heute die Systemfarben (`COLOR_HIGHLIGHT`/
   `COLOR_HIGHLIGHTTEXT`, ohne Fokus `COLOR_BTNFACE`/`COLOR_BTNTEXT`) – ein
   Kandidat zusammen mit den übrigen Farben der Ansicht.
@@ -321,6 +326,10 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   technische Implementierungskonstante ohne sichtbares Nutzerverhalten dahinter.
 
 ## Offene Prüfungen
+
+- **Edit-Modus einer Zeile** (GUI-Phase 8, Abschnitt 32): Bedienung mit
+  echter Maus (Treffsicherheit des Carets, langsamer Doppelklick, Ziehen
+  über den Rand), Gesamteindruck von Rahmen, Caret und markierten Zeichen.
 
 - **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender
