@@ -2631,3 +2631,80 @@ ohne Warnungen.
   Verifiziert: UTF-8-Datei als "Unicode" → Zeichensalat; Zeile wird
   stückweise geschrieben → erscheint live, nach dem Zeilenende ohne
   Duplikat; 14 und 20 pt mit Highlighting gleichmäßig, auch nach Scrollen.
+
+## 28. GUI Phase 5: Reiter verschieben, Position der Reiterleiste
+
+**Anforderung:** [12] GUI (in Phasen).md, Phase 5: Reihenfolge der Tabs per
+Drag & Drop ändern; Reiterleiste oben, unten, links oder rechts als
+Benutzereinstellung, Standard oben (auch wenn beim Start keine Einstellung
+gefunden wird). Rückfragen, alle wie empfohlen beantwortet:
+(1) eigene Reiterleiste statt des nativen Tab-Controls, für alle vier
+Positionen; (2) Umschalten über "View → Tab Position → Top/Bottom/Left/Right",
+wirkt sofort, gespeichert in der Registry; (3) links/rechts als senkrechte
+Liste mit waagerechter Schrift; (4) die Breite richtet sich nach dem
+längsten Namen (max. 30 Zeichen plus Symbole), nicht vom Benutzer ziehbar;
+(5) senkrechte Roll-Buttons ▲●▼ am unteren Ende; (6) unten: Akzentbalken an
+der Unterkante des Reiters, Buttons rechts; (7) Drag & Drop: Ziehen beginnt
+erst nach einigen Pixeln (ein einfacher Klick aktiviert weiterhin),
+Einfügemarke zeigt das Ziel, Autoscroll am Rand, Escape bricht ab, der
+gezogene Tab wird aktiv, die Reihenfolge wird nicht gespeichert.
+
+**Warum kein natives Tab-Control mehr:** `TCS_BOTTOM` zeichnet mit
+Visual Styles falsch (die Theme-Grafik bleibt "oben" ausgerichtet),
+`TCS_VERTICAL` erzwingt `TCS_MULTILINE` und gedrehte Schrift, und Drag &
+Drop müsste ohnehin komplett selbst gebaut werden. Das bisherige Control
+war durch Owner-Draw (Abschnitt 24), Subclassing für Mittelklick/Tooltips
+und die eigenen Roll-Buttons (Abschnitt 26) bereits zum größten Teil
+selbst gezeichnet. `TabStrip` (`src/AVTail/TabStrip.h/.cpp`, Fensterklasse
+"AVTailTabStrip") zeichnet deshalb alles selbst, doppelt gepuffert:
+Reiter (aktiv: Fensterfarbe, fett, Akzentbalken an der Außenkante; Hover:
+Mischfarbe), Filtersymbol und Aktivitätsanzeige (`DrawActivityMeter()`/
+`DrawFilterSymbol()`, aus `MainWindow` hierher umgezogen), Trennlinien,
+Einfügemarke und die drei Roll-Buttons. Die Aussage von Abschnitt 24/26
+zum nativen Tab-Control (Owner-Draw, `SM_CYEDGE`-Versatz, Clamp mit
+`MaxFirst`) ist damit überholt; Verhalten und Optik der Reiter bleiben
+gleich. Die reine Geometrie (Offset, Sichtbarkeit, `EnsureVisible`,
+Zentrieren, Einfügeposition, Zielindex) steckt UI-frei in
+`src/Common/TabStripModel.h/.cpp` und ist per Smoke-Test abgedeckt
+(`RunTabStripModelSmokeTest`).
+
+**Bedienung:** Linksklick aktiviert, Mittelklick schließt, Rechtsklick
+öffnet das Kontextmenü (Abschnitt 25), Mausrad rollt, Tooltip mit dem
+vollen Pfad. Drag & Drop per `SetCapture`: ab `SM_CXDRAG`/`SM_CYDRAG`
+Bewegung beginnt das Ziehen, die Leiste nimmt den Fokus (für Escape),
+Einfügemarke zwischen den Reitern, Autoscroll alle 150 ms, solange der
+Mauszeiger am Rand oder darüber hinaus steht; Escape oder Verlust der
+Capture bricht ab. Beim Loslassen ordnet `TabStrip` seine Einträge um und
+meldet `moved(from, to)`; `MainWindow::MoveTab()` zieht `tabs_` und den
+aktiven Index nach. Die Reihenfolge wird nicht gespeichert.
+
+**Position:** `MainWindow::LayoutChildren()` legt die Leiste an die
+gewählte Seite des Bereichs unter der Symbolleiste, die Tab-Inhalte
+füllen den Rest; ohne Tabs ist die Leiste ausgeblendet. Waagerecht ist sie
+eine Zeile hoch, senkrecht so breit wie der breiteste Reiter (mindestens
+12 Zeichenbreiten). Gespeichert wird beim Umschalten unter
+`HKCU\Software\Aargenveldt\AVTail\Settings`, Wert `TabPosition` (REG_SZ
+`Top`/`Bottom`/`Left`/`Right`; `src/AVTail/Settings.h/.cpp`); fehlt der
+Wert oder ist er unbekannt, gilt `Top`. Das Menü "View" steht zwischen
+"File" und "Help", die aktuelle Position ist per Radio-Haken markiert.
+
+**Fehler unterwegs:** Nach dem Umschalten blieben Pixel der alten Leiste
+stehen bzw. die Leiste war doppelt zu sehen – `SetWindowPos` kopierte den
+alten Inhalt an die neue Stelle. Behoben mit `SWP_NOCOPYBITS` (Leiste und
+`FileTab`) und einem `RedrawWindow(... RDW_ALLCHILDREN)` nach dem Wechsel.
+Außerdem war der aktive Tab nach dem Wechsel nicht mehr sichtbar (andere
+Ausdehnung, alter erster Reiter) – `SetTabPosition()` ruft jetzt
+`SetActive()` und rollt ihn so in den sichtbaren Bereich.
+
+**Verifiziert** (automatisiert, x86-win7 Debug): alle vier Positionen mit
+Screenshots; Speichern in der Registry und Wiederherstellen beim Neustart;
+waagerechtes und senkrechtes Drag & Drop mit korrekt nachgezogener
+Tab-Reihenfolge (Strg+Tab-Abfolge); Abbruch mit Escape; Mittelklick
+schließt; Roll-Buttons (zurück/zentrieren) bei 30 Tabs; Tooltips je
+sichtbarem Reiter; Kontextmenü per Rechtsklick. Smoke-Suite grün auf
+x86-win7 und x64, jeweils Debug und Release.
+
+**Noch offen (Prüfung von Hand):** echtes Ziehen mit der Maus (die Tests
+schicken Nachrichten direkt), Autoscroll beim Ziehen über den Rand,
+Gesamteindruck in allen vier Positionen. Die Einstellung zieht später in
+die Konfigurationsschicht um (`docs/ToDo.md`).

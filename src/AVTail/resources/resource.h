@@ -43,6 +43,12 @@
 #define ID_TAB_NEXT 40010
 #define ID_TAB_PREVIOUS 40011
 #define ID_HELP_ABOUT 40020
+// View -> Tab Position (GUI phase 5) - consecutive, in TabStrip::Position
+// order (Top, Bottom, Left, Right).
+#define ID_VIEW_TABS_TOP 40040
+#define ID_VIEW_TABS_BOTTOM 40041
+#define ID_VIEW_TABS_LEFT 40042
+#define ID_VIEW_TABS_RIGHT 40043
 // Tab context menu ([12] GUI, Phase 2) - the close entries reuse the
 // ID_FILE_CLOSE* commands above, applied to the right-clicked tab.
 #define ID_TAB_COPY_NAME 40030

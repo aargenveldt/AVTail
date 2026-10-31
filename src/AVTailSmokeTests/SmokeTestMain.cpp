@@ -29,11 +29,13 @@ int main() {
     const bool recentFileListOk = avtail::RunRecentFileListSmokeTest(log);
     const bool activityMeterOk = avtail::RunActivityMeterSmokeTest(log);
     const bool encodingChoiceOk = avtail::RunEncodingChoiceSmokeTest(log);
+    const bool tabStripModelOk = avtail::RunTabStripModelSmokeTest(log);
     const bool allPassed = longPathOk && fileWindowOk && fileWindowRefreshOk && fileWatchHandlerOk &&
                             textDecoderOk && fileViewManagerOk && truncateRewriteRaceOk &&
                             manualWindowPlannerOk && highlightingOk && filterResultStoreOk &&
                             lineFilterEngineOk && filterLineReaderOk && loggingOk && displayTextOk &&
-                            recentFileListOk && activityMeterOk && encodingChoiceOk;
+                            recentFileListOk && activityMeterOk && encodingChoiceOk &&
+                            tabStripModelOk;
 
     for (const std::wstring& line : log) {
         std::fwprintf(stdout, L"%ls\n", line.c_str());

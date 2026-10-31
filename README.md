@@ -207,7 +207,9 @@ Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffn
 | Strg+W / Strg+F4, Mittelklick auf Reiter | Tab schließen (weitere Close-Varianten im File-Menü) |
 | Maus über einem Reiter | Vollständiger Pfad als Tooltip |
 | Symbolleiste | Open, Close, Follow Tail (an/aus), Filter (Trefferansicht ein/aus), Highlighting, Kodierung (auch Codepage-Nummer), Schrift, Schriftgröße, Schrift ±, Zeilenabstand ±, Reset; rechts Pfad und Größe der Datei – alles bezogen auf den aktiven Tab (`docs/Decisions.md` §27) |
-| ◀ / ● / ▶ rechts neben den Reitern (nur bei vielen Tabs) | Reiter nach links rollen / aktiven Tab mittig zeigen / nach rechts rollen (`docs/Decisions.md` §26) |
+| ◀ / ● / ▶ am Ende der Reiterleiste (▲ / ● / ▼ bei Position links/rechts; nur bei vielen Tabs) | Reiter zurück rollen / aktiven Tab mittig zeigen / vorwärts rollen (`docs/Decisions.md` §26, §28) |
+| Reiter mit der Maus ziehen | Tab-Reihenfolge ändern; Einfügemarke zeigt das Ziel, Escape bricht ab (`docs/Decisions.md` §28) |
+| View → Tab Position | Reiterleiste oben, unten, links oder rechts; gespeichert unter `HKCU\Software\Aargenveldt\AVTail\Settings` (`docs/Decisions.md` §28) |
 | Rechtsklick auf einen Reiter | Kontextmenü für diesen Tab: Close-Varianten, Dateiname/Ordner/Pfad in die Zwischenablage, Explorer, Konsole, Windows Terminal (`docs/Decisions.md` §25) |
 | Strg+Tab / Strg+Umschalt+Tab | Nächster / vorheriger Tab |
 | Pfeiltasten, Bild↑/↓, Mausrad, Rollbalken | Scrollen; nach oben verlässt den Automatik-Modus (Folgen), Erreichen des Endes nimmt ihn wieder auf |

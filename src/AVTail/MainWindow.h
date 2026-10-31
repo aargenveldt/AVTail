@@ -12,18 +12,18 @@
 #include "Highlighting.h"
 #include "MainToolbar.h"
 #include "RecentFileList.h"
+#include "TabStrip.h"
 
 namespace avtail {
 
 // Das Hauptfenster ([12] GUI (in Phasen).md, Phase 1; docs/Decisions.md
-// #24): Titelzeile, Hauptmenue, Tab-Leiste und je geoeffneter Datei ein
-// FileTab.
+// #24): Titelzeile, Hauptmenue, Symbolleiste (Phase 4), Tab-Leiste und je
+// geoeffneter Datei ein FileTab.
 //
-// Die Tab-Leiste ist ein natives Tab-Control (WC_TABCONTROL), das nur die
-// Reiter zeichnet. Die Inhalte der Tabs sind NICHT seine Kinder, sondern
-// Geschwister ueber ihm (FileTab-Container, Kinder des Hauptfensters) -
-// jeweils auf die Anzeigeflaeche des Tab-Controls gelegt, nur der aktive ist
-// sichtbar. tabs_ und die Reiter des Controls haben dieselbe Reihenfolge.
+// Die Tab-Leiste ist seit Phase 5 eine eigene Reiterleiste (TabStrip, #28) -
+// oben, unten, links oder rechts. Die Inhalte der Tabs (FileTab-Container,
+// Kinder des Hauptfensters) liegen auf der restlichen Flaeche, nur der aktive
+// ist sichtbar. tabs_ und die Reiter der Leiste haben dieselbe Reihenfolge.
 //
 // Alle Methoden nur auf dem UI-Thread aufrufen.
 class MainWindow {
@@ -56,32 +56,19 @@ public:
 private:
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);
-    static LRESULT CALLBACK TabControlSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
-                                                   UINT_PTR id, DWORD_PTR refData);
 
-    void CreateTabControl();
+    void CreateUiFonts();
+    void CreateTabStrip();
     void LayoutChildren();
     RECT TabContentRect() const;
-    void DrawTab(const DRAWITEMSTRUCT& item);
-    void RefreshTabIndicators();
-
-    // Rollen der Reiterzeile bei sehr vielen Tabs ([12] GUI, Phase 3;
-    // docs/Decisions.md #26) - siehe Kommentar an LayoutChildren().
-    static LRESULT CALLBACK UpDownSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id,
-                                               DWORD_PTR refData);
-    void SuppressNativeUpDown();
-    RECT TabItemRect(int index) const;
-    int FirstVisibleTab() const;
-    void ScrollTabsTo(int firstIndex);
-    void ScrollTabs(int delta);
-    void ScrollActiveTabToCenter();
-    void UpdateTabScrollButtons();
-    void DrawScrollButton(const DRAWITEMSTRUCT& item);
+    void SetTabPosition(TabStrip::Position position);
+    // Drag & Drop (Phase 5): die Leiste hat Reiter `from` nach `to` gezogen.
+    void MoveTab(int from, int to);
 
     void OnCommand(int id);
     void ExecuteCloseCommand(int id, int index);
-    // `clientPoint`: Klickposition in Client-Koordinaten des Tab-Controls.
-    void ShowTabContextMenu(POINT clientPoint);
+    // `screen`: Klickposition in Bildschirmkoordinaten.
+    void ShowTabContextMenu(int index, POINT screen);
     void OnInitMenuPopup(HMENU menu);
     void ShowOpenDialog();
     void RebuildRecentFilesMenu(HMENU fileMenu);
@@ -103,29 +90,11 @@ private:
 
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
-    HWND tabControl_ = nullptr;
     HFONT uiFont_ = nullptr;
     HFONT uiBoldFont_ = nullptr;  // aktiver Reiter.
     HACCEL accelerators_ = nullptr;
     MainToolbar toolbar_;
-
-    // Reiter-Anzeigen rechts neben dem Namen (siehe DrawTab()). Die
-    // Image-Liste enthaelt nur ein leeres Bild genau dieser Breite - das
-    // Tab-Control rechnet sie in jede Reiterbreite ein und reserviert so den
-    // Platz, den wir beim Owner-Draw selbst fuellen.
-    HIMAGELIST indicatorSpacer_ = nullptr;
-    int indicatorGapPx_ = 0;       // [12]: "Platzbedarf fuer einen Grossbuchstaben W".
-    int filterSymbolWidthPx_ = 0;
-    int meterWidthPx_ = 0;
-
-    // Roll-Buttons rechts neben den Reitern: links / aktiven Tab zeigen /
-    // rechts. Nur sichtbar, wenn nicht alle Reiter Platz haben.
-    HWND scrollButtons_[3] = {};
-    int scrollButtonSizePx_ = 0;
-
-    // Text des gerade angezeigten Reiter-Tooltips (vollstaendiger Pfad) -
-    // muss ueber TTN_GETDISPINFOW hinaus gueltig bleiben.
-    std::wstring tooltipText_;
+    TabStrip tabStrip_;
 
     std::vector<std::unique_ptr<FileTab>> tabs_;
     int activeIndex_ = -1;
