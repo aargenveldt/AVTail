@@ -2966,7 +2966,20 @@ Goto in der Trefferansicht; Copy with Highlighting mit dem HTML aus der
 Zwischenablage geprüft. Smoke-Suite grün auf x86-win7 und x64, jeweils
 Debug und Release.
 
-**Noch offen (Prüfung von Hand):** Einfügen von "Copy with Highlighting" in
-Word/Outlook/Teams/Browser; Bedienung mit echter Maus (Ziehen, Rollen am
-Rand), Abbruch eines langen Sprungs mit ESC in einer sehr großen Datei;
-Gesamteindruck der Markierungsfarben.
+**Von Hand geprüft** durch den Projektverantwortlichen, in Ordnung: Einfügen
+von "Copy with Highlighting", Ziehen mit echter Maus samt Rollen am Rand,
+Abbruch eines langen Sprungs mit ESC, Gesamteindruck der Markierungsfarben.
+
+**Nachtrag – zwei Wünsche aus der Prüfung:**
+- **Stärkere Beschleunigung beim Ziehen über den Rand:** Zeilen je Takt
+  (60 ms) jetzt quadratisch im Abstand d (in Zeilenhöhen): 1 + d + d²/4,
+  höchstens 2000 – statt linear 1 + d, höchstens 20. Gemessen je 1 s:
+  d = 1 → ~50 Zeilen, d = 10 → ~600, d = 40 → ~7.000.
+- **Zweimal ESC verwirft die Markierung** der Ansicht – beim Bewegen/Rollen
+  mit der Tastatur gab es dafür keinen Weg. Zwei ESC hintereinander, ohne
+  andere Taste dazwischen, die zweite innerhalb einer Sekunde
+  (`kDoubleEscapeMs`, `TextViewBase::OnKeyDown()`). Ein einzelnes ESC
+  ändert nichts; läuft ein "Goto Line", bricht ESC weiterhin diesen ab
+  (`MainWindow::PreTranslateMessage()` kommt vorher). In [12] ergänzt.
+  Verifiziert mit echten Tasten: ESC → bleibt, ESC–Pfeil–ESC → bleibt,
+  ESC–ESC → verworfen.

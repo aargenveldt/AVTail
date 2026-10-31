@@ -27,11 +27,19 @@ constexpr COLORREF kMarkerBorderColor = RGB(0, 0, 0);
 constexpr COLORREF kMarkerFillColor = RGB(211, 211, 211);
 
 // Ziehen ueber den Fensterrand hinaus (Phase 7): Takt des automatischen
-// Rollens; je angefangene Zeilenhoehe Abstand zum Rand eine Zeile mehr pro
-// Takt (bis kDragMaxRowsPerTick).
+// Rollens. Zeilen je Takt wachsen quadratisch mit dem Abstand zum Rand (in
+// Zeilenhoehen d): 1 + d + d*d/4 - knapp ueber dem Rand fein (d=1: 2),
+// weiter draussen sehr schnell (d=10: 36, d=40: 441), bis
+// kDragMaxRowsPerTick (auf Wunsch des Projektverantwortlichen staerker
+// beschleunigt als anfangs linear).
 constexpr UINT_PTR kDragTimerId = 1;
 constexpr UINT kDragTimerMs = 60;
-constexpr int kDragMaxRowsPerTick = 20;
+constexpr int kDragMaxRowsPerTick = 2000;
+
+// Zweimal ESC hintereinander (ohne andere Taste dazwischen) verwirft die
+// Markierung der Ansicht ([12] Phase 7, Ergaenzung) - die zweite Taste
+// innerhalb dieser Zeit.
+constexpr ULONGLONG kDoubleEscapeMs = 1000;
 
 // Font fallback chain from the feature spec: Cascadia Mono if installed,
 // else Consolas, else Courier New. Checked in this order because later
@@ -923,6 +931,22 @@ void TextViewBase::OnHScroll(WPARAM wParam) {
 void TextViewBase::OnKeyDown(WPARAM key) {
     const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
     const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    if (key == VK_ESCAPE) {
+        // Zweimal ESC hintereinander verwirft die Markierung ([12] Phase 7,
+        // Ergaenzung) - beim Rollen per Tastatur gab es sonst keinen Weg.
+        const ULONGLONG now = GetTickCount64();
+        if (lastEscapeMs_ != 0 && now - lastEscapeMs_ <= kDoubleEscapeMs) {
+            lastEscapeMs_ = 0;
+            if (HasSelection()) {
+                selection_.Clear();
+                NotifySelectionChanged();
+            }
+        } else {
+            lastEscapeMs_ = now;
+        }
+        return;
+    }
+    lastEscapeMs_ = 0;  // eine andere Taste dazwischen.
     if (shift && selection_.Current()) {
         // Shift+Cursor/Seite bewegen die aktuelle Zeile und damit das Ende
         // der Markierung ([12] Phase 7); mit Ctrl bleibt der Rest stehen.
@@ -1318,8 +1342,10 @@ void TextViewBase::OnDragTimer() {
         KillTimer(hwnd_, kDragTimerId);
         return;
     }
-    // Schneller, je weiter die Maus ueber den Rand hinaus gezogen wird.
-    const int rowsPerTick = std::clamp(1 + distance / std::max(1, lineHeightPx_), 1, kDragMaxRowsPerTick);
+    // Schneller, je weiter die Maus ueber den Rand hinaus gezogen wird -
+    // quadratisch, siehe kDragMaxRowsPerTick.
+    const long long rows = distance / std::max(1, lineHeightPx_);
+    const int rowsPerTick = static_cast<int>(std::clamp<long long>(1 + rows + rows * rows / 4, 1, kDragMaxRowsPerTick));
     ScrollVerticalTo(StepRows(TopPos(), up ? -rowsPerTick : rowsPerTick));
     const int index = up ? LineIndexAtY(0) : LineIndexAtY(clientHeightPx_ - 1);
     if (index >= 0) {

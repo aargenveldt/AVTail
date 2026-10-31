@@ -457,6 +457,9 @@ private:
     bool dragging_ = false;
     int dragY_ = 0;           // letzte Mausposition beim Ziehen (Client-y).
     bool busy_ = false;
+    // Zeitpunkt (GetTickCount64) der letzten ESC-Taste, 0 nach jeder anderen
+    // Taste - fuer "2x ESC verwirft die Markierung".
+    ULONGLONG lastEscapeMs_ = 0;
 
     VerticalAlignment verticalAlignment_ = VerticalAlignment::SharedBaseline;
     SegmentProvider segmentProvider_;
