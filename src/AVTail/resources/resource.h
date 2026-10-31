@@ -109,3 +109,4 @@
 // Copy / Goto Line (GUI phase 7)
 #define IDS_COPY_CONFIRM_LARGE 1050
 #define IDS_COPY_FAILED 1051
+#define IDS_COPY_HTML_TOO_LARGE 1052

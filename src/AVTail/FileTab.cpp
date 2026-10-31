@@ -4,6 +4,7 @@
 #include <cwchar>
 #include <vector>
 
+#include "ClipboardHtml.h"
 #include "DisplayText.h"
 #include "FileLineScanner.h"
 #include "FilterLineReader.h"
@@ -36,6 +37,10 @@ constexpr int kMinPanePx = 60;
 // Kopieren ([12] Phase 7, Rueckfrage 10): bis hierher direkt, darueber erst
 // nach einer Rueckfrage. Spaeter konfigurierbar (docs/ToDo.md).
 constexpr std::int64_t kCopyConfirmBytes = std::int64_t{100} << 20;  // 100 MB.
+// "Copy with Highlighting": die HTML-Fassung ist ein Vielfaches des Textes -
+// darueber nur reiner Text, mit Hinweis ([12] "Details zum Kopieren mit
+// Highlighting"). In Zeichen; spaeter konfigurierbar.
+constexpr std::size_t kCopyHtmlMaxChars = std::size_t{10} << 20;  // ~10 MB Text.
 
 // Fest verdrahteter Filtersatz (Entwickler-Provisorium, siehe
 // docs/GUI-Baseline.md Abschnitt 6) - jeder Tab bekommt seine eigene Kopie
@@ -605,6 +610,7 @@ void FileTab::CopySelection(View view, bool withHighlighting, HWND owner) {
     HCURSOR previousCursor = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
     const std::optional<std::vector<std::wstring>> lines = CollectSelectedLines(view, owner);
     bool ok = true;
+    bool tooLargeForHtml = false;
     if (lines) {
         // [12] Rueckfrage 8: Zeilen mit CRLF verbunden, nach der letzten
         // keines.
@@ -615,13 +621,30 @@ void FileTab::CopySelection(View view, bool withHighlighting, HWND owner) {
             }
             text += (*lines)[i];
         }
-        static_cast<void>(withHighlighting);  // HTML folgt in Schritt 5.
-        ok = CopyTextToClipboard(owner, text);
+        // "Copy with Highlighting": zusaetzlich HTML, mit dem Highlighting
+        // genau so, wie die Ansicht es zeigt (dieselben Regeln) - in ihrer
+        // Grundschrift. Die Markierungsfarbe gehoert nicht dazu.
+        std::string html;
+        if (withHighlighting && text.size() <= kCopyHtmlMaxChars) {
+            std::vector<HtmlLine> htmlLines;
+            htmlLines.reserve(lines->size());
+            for (const std::wstring& lineText : *lines) {
+                htmlLines.push_back(HtmlLine{lineText, highlightRules_ ? highlightRules_->ComputeStyledSegments(lineText)
+                                                                       : std::vector<StyledSegment>{}});
+            }
+            const std::wstring& face = source.FontFace().empty() ? TextViewBase::DefaultFontFace() : source.FontFace();
+            html = BuildClipboardHtml(htmlLines, face, source.FontPointSize());
+        }
+        ok = CopyTextToClipboard(owner, text, html.empty() ? nullptr : &html);
+        tooLargeForHtml = withHighlighting && text.size() > kCopyHtmlMaxChars;
     }
     SetCursor(previousCursor);
     source.SetBusy(false);
     if (!ok) {
         MessageBoxW(owner, LoadStr(IDS_COPY_FAILED).c_str(), LoadStr(IDS_APP_NAME).c_str(), MB_OK | MB_ICONERROR);
+    } else if (tooLargeForHtml) {
+        const std::wstring message = FormatStr(IDS_COPY_HTML_TOO_LARGE, FormatFileSize(kCopyHtmlMaxChars));
+        MessageBoxW(owner, message.c_str(), LoadStr(IDS_APP_NAME).c_str(), MB_OK | MB_ICONINFORMATION);
     }
 }
 

@@ -3,11 +3,13 @@
 // appends human-readable lines to `log` and returns overall success.
 #include <windows.h>
 
+#include <cstring>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "ActivityMeter.h"
+#include "ClipboardHtml.h"
 #include "DisplayText.h"
 #include "EncodingChoice.h"
 #include "FileLineScanner.h"
@@ -325,6 +327,70 @@ bool RunFileLineScannerSmokeTest(std::vector<std::wstring>& log) {
     }
     DeleteFileW(path.c_str());
     log.push_back(ok ? L"  FileLineScanner OK" : L"  FileLineScanner FAILED");
+    return ok;
+}
+
+bool RunClipboardHtmlSmokeTest(std::vector<std::wstring>& log) {
+    log.push_back(L"[ClipboardHtml]");
+    bool ok = true;
+    auto contains = [&](const wchar_t* what, const std::string& html, const std::string& needle) {
+        const bool found = html.find(needle) != std::string::npos;
+        ok &= Expect(log, what, found ? L"found" : L"missing", L"found");
+    };
+
+    std::vector<HtmlLine> lines(3);
+    // Zeile 0: "  a<b & c" mit einem roten, fetten Segment auf "b & c".
+    lines[0].text = L"  a<b & c";
+    StyledSegment red;
+    red.start = 4;
+    red.length = 5;
+    red.style.foreground = RGB(255, 0, 0);
+    red.style.decoration = Decoration::Bold | Decoration::DoubleStrikethrough;
+    lines[0].segments.push_back(red);
+    // Zeile 1: leer.
+    // Zeile 2: durchgehend gelber Hintergrund (Regel fuer die ganze Zeile),
+    // mit Umlaut und groesserer Schrift auf einem Teil.
+    lines[2].text = L"WARN \x00e4x";
+    StyledSegment whole;
+    whole.start = 0;
+    whole.length = 5;
+    whole.style.background = RGB(255, 255, 0);
+    StyledSegment bigger = whole;
+    bigger.start = 5;
+    bigger.length = 2;
+    bigger.style.fontSize = FontSizeSpec{FontSizeSpec::Kind::RelativeSteps, 0.0f, 2};
+    lines[2].segments = {whole, bigger};
+
+    const std::string html = BuildClipboardHtml(lines, L"Cascadia Mono", 10);
+
+    // Kopf: die Offsets zeigen genau auf Dokument und Fragment.
+    auto offset = [&](const char* key) {
+        const std::size_t at = html.find(key);
+        return at == std::string::npos ? std::size_t{0} : std::stoul(html.substr(at + std::strlen(key), 10));
+    };
+    const std::size_t startHtml = offset("StartHTML:");
+    const std::size_t endHtml = offset("EndHTML:");
+    const std::size_t startFragment = offset("StartFragment:");
+    const std::size_t endFragment = offset("EndFragment:");
+    ok &= Expect(log, L"StartHTML points at <html>", std::to_wstring(html.compare(startHtml, 6, "<html>")), L"0");
+    ok &= Expect(log, L"EndHTML is the end", std::to_wstring(endHtml), std::to_wstring(html.size()));
+    ok &= Expect(log, L"fragment starts after its marker",
+                 std::to_wstring(html.compare(startFragment - 20, 20, "<!--StartFragment-->")), L"0");
+    ok &= Expect(log, L"fragment ends at its end marker",
+                 std::to_wstring(html.compare(endFragment, 18, "<!--EndFragment-->")), L"0");
+
+    contains(L"base font", html, "font-family:'Cascadia Mono',monospace;font-size:10.0pt;");
+    contains(L"leading spaces kept, special chars escaped", html, "<div>&nbsp;&nbsp;a&lt;");
+    contains(L"segment style", html,
+             "<span style=\"color:#ff0000;font-weight:bold;text-decoration:line-through;"
+             "text-decoration-style:double;\">b &amp; c</span>");
+    contains(L"empty line", html, "<div>&nbsp;</div>");
+    contains(L"whole-line background on the div", html, "<div style=\"background-color:#ffff00;\">WARN ");
+    contains(L"relative size, UTF-8", html, "<span style=\"font-size:12.0pt;\">\xC3\xA4x</span>");
+    ok &= Expect(log, L"no background repeated on spans",
+                 html.find("<span style=\"background-color") == std::string::npos ? L"none" : L"found", L"none");
+
+    log.push_back(ok ? L"  ClipboardHtml OK" : L"  ClipboardHtml FAILED");
     return ok;
 }
 

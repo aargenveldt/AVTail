@@ -463,6 +463,7 @@ void MainWindow::OnCommand(int id) {
             SendMessageW(hwnd_, WM_CLOSE, 0, 0);
             break;
         case ID_EDIT_COPY:
+        case ID_EDIT_COPY_HIGHLIGHTING:
         case ID_EDIT_GOTO_LINE:
             if (FileTab* tab = ActiveTab()) {
                 ExecuteEditCommand(id, *tab, tab->TargetView());
@@ -543,7 +544,9 @@ void MainWindow::ExecuteCloseCommand(int id, int index) {
 void MainWindow::ShowViewContextMenu(FileTab& tab, FileTab::View view, POINT screen) {
     HMENU menuBar = LoadMenuW(instance_, MAKEINTRESOURCEW(IDR_VIEW_CONTEXT_MENU));
     HMENU menu = GetSubMenu(menuBar, 0);
-    EnableMenuItem(menu, ID_EDIT_COPY, MF_BYCOMMAND | (tab.HasSelection(view) ? MF_ENABLED : MF_GRAYED));
+    const UINT copyState = MF_BYCOMMAND | (tab.HasSelection(view) ? MF_ENABLED : MF_GRAYED);
+    EnableMenuItem(menu, ID_EDIT_COPY, copyState);
+    EnableMenuItem(menu, ID_EDIT_COPY_HIGHLIGHTING, copyState);
     const int command = static_cast<int>(
         TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, hwnd_, nullptr));
     DestroyMenu(menuBar);
@@ -560,7 +563,8 @@ void MainWindow::ShowViewContextMenu(FileTab& tab, FileTab::View view, POINT scr
 void MainWindow::ExecuteEditCommand(int id, FileTab& tab, FileTab::View view) {
     switch (id) {
         case ID_EDIT_COPY:
-            tab.CopySelection(view, /*withHighlighting=*/false, hwnd_);
+        case ID_EDIT_COPY_HIGHLIGHTING:
+            tab.CopySelection(view, /*withHighlighting=*/id == ID_EDIT_COPY_HIGHLIGHTING, hwnd_);
             break;
         case ID_EDIT_GOTO_LINE: {
             // Zentriert ueber der Ansicht, auf die sich der Sprung bezieht.
@@ -664,6 +668,7 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
         const FileTab* tab = ActiveTab();
         const bool hasSelection = tab && tab->HasSelection(tab->TargetView());
         EnableMenuItem(menu, ID_EDIT_COPY, MF_BYCOMMAND | (hasSelection ? MF_ENABLED : MF_GRAYED));
+        EnableMenuItem(menu, ID_EDIT_COPY_HIGHLIGHTING, MF_BYCOMMAND | (hasSelection ? MF_ENABLED : MF_GRAYED));
         EnableMenuItem(menu, ID_EDIT_GOTO_LINE, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
         return;
     }

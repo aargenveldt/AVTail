@@ -100,6 +100,7 @@ BEGIN
     IDS_TB_WORD_WRAP "Word Wrap"
     IDS_COPY_CONFIRM_LARGE "The marked lines contain more than %ls of text.\n\nCopy them to the clipboard anyway?"
     IDS_COPY_FAILED "The marked lines could not be copied to the clipboard."
+    IDS_COPY_HTML_TOO_LARGE "The marked lines contain more than %ls of text - they were copied as plain text only, without highlighting."
 END
 
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled
@@ -128,6 +129,7 @@ BEGIN
     POPUP "&Edit"
     BEGIN
         MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
+        MENUITEM "Copy with &Highlighting\tCtrl+Shift+C", ID_EDIT_COPY_HIGHLIGHTING
         MENUITEM SEPARATOR
         MENUITEM "&Goto Line...\tCtrl+G", ID_EDIT_GOTO_LINE
     END
@@ -162,6 +164,7 @@ BEGIN
     POPUP "View"
     BEGIN
         MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
+        MENUITEM "Copy with &Highlighting\tCtrl+Shift+C", ID_EDIT_COPY_HIGHLIGHTING
         MENUITEM SEPARATOR
         MENUITEM "&Goto Line...\tCtrl+G", ID_EDIT_GOTO_LINE
     END
@@ -230,6 +233,7 @@ BEGIN
     VK_TAB, ID_TAB_PREVIOUS, VIRTKEY, CONTROL, SHIFT
     "Z", ID_VIEW_WORD_WRAP, VIRTKEY, ALT
     "C", ID_EDIT_COPY, VIRTKEY, CONTROL
+    "C", ID_EDIT_COPY_HIGHLIGHTING, VIRTKEY, CONTROL, SHIFT
     VK_INSERT, ID_EDIT_COPY, VIRTKEY, CONTROL
     "G", ID_EDIT_GOTO_LINE, VIRTKEY, CONTROL
 END
