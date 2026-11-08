@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cwchar>
 
 namespace avtail {
 
@@ -88,6 +89,71 @@ void DrawGlyphFollow(HDC dc, int size, int width) {
     SelectObject(dc, oldBrush);
     const RECT line{left, top + height + gap, right + 1, top + height + gap + bar};
     FillRect(dc, &line, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+}
+
+// Text so gross wie moeglich in die Symbolflaeche (fett), mittig.
+void DrawGlyphText(HDC dc, int size, const wchar_t* text, int top, int bottom) {
+    if (bottom < 0) {
+        bottom = size;
+    }
+    int height = bottom - top;
+    HFONT font = nullptr;
+    SIZE extent{};
+    for (; height > 4; --height) {
+        font = CreateFontW(-height, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
+                           CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        HGDIOBJ old = SelectObject(dc, font);
+        GetTextExtentPoint32W(dc, text, static_cast<int>(wcslen(text)), &extent);
+        SelectObject(dc, old);
+        if (extent.cx <= size) {
+            break;
+        }
+        DeleteObject(font);
+        font = nullptr;
+    }
+    if (!font) {
+        return;
+    }
+    HGDIOBJ old = SelectObject(dc, font);
+    RECT box{0, top, size, bottom};
+    DrawTextW(dc, text, -1, &box, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    SelectObject(dc, old);
+    DeleteObject(font);
+}
+
+void DrawGlyphTriangle(HDC dc, int size, bool up, int inset) {
+    const int left = inset;
+    const int right = size - inset;
+    const int height = (right - left) / 2 + 1;
+    const int top = (size - height) / 2;
+    POINT points[3];
+    if (up) {
+        points[0] = POINT{left, top + height};
+        points[1] = POINT{right, top + height};
+        points[2] = POINT{(left + right) / 2, top};
+    } else {
+        points[0] = POINT{left, top};
+        points[1] = POINT{right, top};
+        points[2] = POINT{(left + right) / 2, top + height};
+    }
+    HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(BLACK_BRUSH));
+    HGDIOBJ oldPen = SelectObject(dc, GetStockObject(BLACK_PEN));
+    Polygon(dc, points, 3);
+    SelectObject(dc, oldPen);
+    SelectObject(dc, oldBrush);
+}
+
+// "ab" mit darunterliegender eckiger Klammer ([12]: ganzes Wort).
+void DrawGlyphWholeWord(HDC dc, int size) {
+    const int bracket = std::max(2, size / 6);
+    DrawGlyphText(dc, size, L"ab", 0, size - bracket - 1);
+    const int line = std::max(1, size / 16);
+    const RECT bottom{1, size - line - 1, size - 1, size - 1};
+    const RECT left{1, size - bracket - 1, 1 + line, size - 1};
+    const RECT right{size - 1 - line, size - bracket - 1, size - 1, size - 1};
+    for (const RECT& r : {bottom, left, right}) {
+        FillRect(dc, &r, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    }
 }
 
 }  // namespace avtail

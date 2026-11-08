@@ -27,6 +27,8 @@ add_executable(AVTail WIN32
     FilterPanel.h
     FilterPanel.cpp
     FilterDropDown.h
+    SearchInput.h
+    SearchInput.cpp
     FilterDropDown.cpp
     FilterLibrary.h
     FilterLibraryRegistry.h

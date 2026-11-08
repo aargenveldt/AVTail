@@ -27,6 +27,14 @@ HBITMAP RenderGlyph(int size, COLORREF color, const GlyphDraw& draw);
 // "ans Ende und dort bleiben". `width`: genutzte Breite von links.
 void DrawGlyphFollow(HDC dc, int size, int width);
 
+// Text so gross wie moeglich in die Symbolflaeche (fett, Segoe UI), mittig
+// zwischen `top` und `bottom` (-1 = size).
+void DrawGlyphText(HDC dc, int size, const wchar_t* text, int top = 0, int bottom = -1);
+// Gefuelltes Dreieck nach oben/unten, `inset` Abstand zum Rand.
+void DrawGlyphTriangle(HDC dc, int size, bool up, int inset);
+// "Whole word": "ab" mit darunterliegender eckiger Klammer.
+void DrawGlyphWholeWord(HDC dc, int size);
+
 // Farbe des Follow-Symbols.
 constexpr COLORREF kFollowGlyphColor = RGB(30, 110, 220);
 
