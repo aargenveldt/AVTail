@@ -18,7 +18,7 @@ constexpr wchar_t kClassName[] = L"AVTailFilterPanel";
 
 // Beschriftung der Buttons ([12] Phase 9): Konfigurationsoption, Standard
 // nur Symbol (docs/ToDo.md).
-constexpr FilterPanel::Labels kLabels = FilterPanel::Labels::Icon;
+constexpr FilterPanel::Labels kLabels = FilterPanel::Labels::Both;
 
 // Symbol und Aktivitaetsanzeige 30 % groesser als im Reiter ([12]).
 constexpr double kIndicatorScale = 1.3;
@@ -43,9 +43,10 @@ enum : int {
     kCmdIgnoreCase,
     kCmdWholeWord,
     kCmdInvert,
+    kCmdTail,
+    kCmdFollow,
     kIdTail = 3101,
     kIdEdit,
-    kIdFollow,
 };
 
 // Indizes in der Image-Liste.
@@ -69,6 +70,11 @@ enum : int {
     kImgExpand,    // Dreieck nach oben: eingeklappt, Klick klappt aus.
     kImgDropDown,
     kImgGroup,     // "{" + Liste: Gruppe mit mehreren Eintraegen.
+    kImgTailOn,    // "Filter Tail": gruenes Dreieck nach unten (wie die Statusanzeige).
+    kImgTailOff,   // ... grau.
+    kImgFollowAlways,  // "Follow Filter Tail": Pfeil auf Strich, blau.
+    kImgFollowAuto,    // ... blau mit kleinem "A".
+    kImgFollowNever,   // ... grau mit rotem Querstrich.
 };
 
 // Abstand zwischen Regex|Textsearch und den uebrigen Optionen (Pixel bei
@@ -100,7 +106,16 @@ constexpr UINT_PTR kToolStatus = 3;
 // Symbole und Dreiecke): schwarz auf weiss gezeichnet (Schrift mit
 // Graustufen-Glaettung), daraus ein vormultiplizierter Alphakanal - so
 // erscheint es auf jedem Hintergrund sauber.
-HBITMAP RenderGlyph(int size, COLORREF color, const std::function<void(HDC dc, int size)>& draw) {
+using GlyphDraw = std::function<void(HDC dc, int size)>;
+struct GlyphLayer {
+    COLORREF color;
+    GlyphDraw draw;
+};
+
+// Mehrere Ebenen uebereinander (z.B. grauer Pfeil + roter Querstrich): jede
+// wird schwarz auf weiss gezeichnet, ihre Deckkraft aus der Helligkeit
+// gewonnen und in ihrer Farbe ueber die bisherigen gelegt.
+HBITMAP RenderGlyphLayers(int size, const std::vector<GlyphLayer>& layers) {
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(info.bmiHeader);
     info.bmiHeader.biWidth = size;
@@ -119,26 +134,45 @@ HBITMAP RenderGlyph(int size, COLORREF color, const std::function<void(HDC dc, i
         }
         return bitmap;
     }
+    const std::size_t count = static_cast<std::size_t>(size) * static_cast<std::size_t>(size);
+    // Ergebnis vormultipliziert, je Pixel B, G, R, A als 0..1.
+    std::vector<float> result(count * 4, 0.0f);
     HGDIOBJ old = SelectObject(dc, bitmap);
-    const RECT all{0, 0, size, size};
-    FillRect(dc, &all, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(0, 0, 0));
-    draw(dc, size);
-    GdiFlush();
     auto* pixels = static_cast<std::uint8_t*>(bits);
-    for (int i = 0; i < size * size; ++i) {
-        std::uint8_t* p = pixels + i * 4;
-        const int luminance = (p[0] + p[1] + p[2]) / 3;
-        const int alpha = 255 - luminance;
-        p[0] = static_cast<std::uint8_t>(GetBValue(color) * alpha / 255);
-        p[1] = static_cast<std::uint8_t>(GetGValue(color) * alpha / 255);
-        p[2] = static_cast<std::uint8_t>(GetRValue(color) * alpha / 255);
-        p[3] = static_cast<std::uint8_t>(alpha);
+    for (const GlyphLayer& layer : layers) {
+        const RECT all{0, 0, size, size};
+        FillRect(dc, &all, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(0, 0, 0));
+        layer.draw(dc, size);
+        GdiFlush();
+        const float b = GetBValue(layer.color) / 255.0f;
+        const float g = GetGValue(layer.color) / 255.0f;
+        const float r = GetRValue(layer.color) / 255.0f;
+        for (std::size_t i = 0; i < count; ++i) {
+            const std::uint8_t* p = pixels + i * 4;
+            const float alpha = 1.0f - ((p[0] + p[1] + p[2]) / 3) / 255.0f;
+            float* out = result.data() + i * 4;
+            out[0] = b * alpha + out[0] * (1.0f - alpha);
+            out[1] = g * alpha + out[1] * (1.0f - alpha);
+            out[2] = r * alpha + out[2] * (1.0f - alpha);
+            out[3] = alpha + out[3] * (1.0f - alpha);
+        }
+    }
+    for (std::size_t i = 0; i < count * 4; ++i) {
+        pixels[i] = static_cast<std::uint8_t>(std::lround(std::clamp(result[i], 0.0f, 1.0f) * 255.0f));
     }
     SelectObject(dc, old);
     DeleteDC(dc);
     return bitmap;
+}
+
+// Ein von der Anwendung gezeichnetes Symbol ([12] Rueckfrage 10: Text-
+// Symbole und Dreiecke): schwarz auf weiss gezeichnet (Schrift mit
+// Graustufen-Glaettung), daraus ein vormultiplizierter Alphakanal - so
+// erscheint es auf jedem Hintergrund sauber.
+HBITMAP RenderGlyph(int size, COLORREF color, const GlyphDraw& draw) {
+    return RenderGlyphLayers(size, {GlyphLayer{color, draw}});
 }
 
 // Text so gross wie moeglich in die Symbolflaeche (fett), mittig.
@@ -191,6 +225,52 @@ void DrawGlyphTriangle(HDC dc, int size, bool up, int inset) {
     Polygon(dc, points, 3);
     SelectObject(dc, oldPen);
     SelectObject(dc, oldBrush);
+}
+
+// "Follow Filter Tail": Dreieck nach unten auf einen waagerechten Strich -
+// "ans Ende und dort bleiben". `width`: genutzte Breite von links (Platz
+// fuer das "A" der Automatik).
+void DrawGlyphFollow(HDC dc, int size, int width) {
+    const int inset = std::max(1, size / 8);
+    const int left = inset;
+    const int right = std::max(left + 4, width - inset);
+    const int height = (right - left) / 2 + 1;
+    const int bar = std::max(2, size / 7);
+    const int gap = std::max(1, size / 16);
+    const int top = (size - height - gap - bar) / 2;
+    POINT points[3] = {POINT{left, top}, POINT{right, top}, POINT{(left + right) / 2, top + height}};
+    HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(BLACK_BRUSH));
+    HGDIOBJ oldPen = SelectObject(dc, GetStockObject(BLACK_PEN));
+    Polygon(dc, points, 3);
+    SelectObject(dc, oldPen);
+    SelectObject(dc, oldBrush);
+    const RECT line{left, top + height + gap, right + 1, top + height + gap + bar};
+    FillRect(dc, &line, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+}
+
+// Kleines "A" (Automatik) unten rechts.
+void DrawGlyphAutoMark(HDC dc, int size) {
+    LOGFONTW font{};
+    font.lfHeight = -std::max(8, size * 5 / 8);
+    font.lfWeight = FW_BOLD;
+    font.lfQuality = ANTIALIASED_QUALITY;
+    wcscpy_s(font.lfFaceName, L"Segoe UI");
+    HFONT handle = CreateFontIndirectW(&font);
+    HGDIOBJ old = SelectObject(dc, handle);
+    RECT area{size / 2, 0, size + 1, size + 1};
+    DrawTextW(dc, L"A", 1, &area, DT_RIGHT | DT_BOTTOM | DT_SINGLELINE | DT_NOPREFIX);
+    SelectObject(dc, old);
+    DeleteObject(handle);
+}
+
+// Roter Querstrich von links oben nach rechts unten ("nie").
+void DrawGlyphSlash(HDC dc, int size) {
+    HPEN pen = CreatePen(PS_SOLID, std::max(2, size / 8), RGB(0, 0, 0));
+    HGDIOBJ old = SelectObject(dc, pen);
+    MoveToEx(dc, 2, 2, nullptr);
+    LineTo(dc, size - 2, size - 2);
+    SelectObject(dc, old);
+    DeleteObject(pen);
 }
 
 int TextWidth(HWND hwnd, HFONT font, const std::wstring& text) {
@@ -254,7 +334,8 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
     texts_ = {LoadStr(IDS_FP_START), LoadStr(IDS_FP_PAUSE), LoadStr(IDS_FP_STOP), LoadStr(IDS_FP_CLEAR),
               L"",                   LoadStr(IDS_FP_FAVORITES), LoadStr(IDS_FP_ADD), L"", L"",
               LoadStr(IDS_FP_REGEX), LoadStr(IDS_FP_TEXT), LoadStr(IDS_FP_IGNORE_CASE),
-              LoadStr(IDS_FP_WHOLE_WORD), LoadStr(IDS_FP_INVERT)};
+              LoadStr(IDS_FP_WHOLE_WORD), LoadStr(IDS_FP_INVERT), LoadStr(IDS_FP_TAIL),
+              LoadStr(IDS_FP_FOLLOW)};
     auto button = [this](int image, int command, BYTE style, const std::wstring& text, bool alwaysIcon = false) {
         TBBUTTON b{};
         const bool icon = alwaysIcon || kLabels != Labels::Text;
@@ -275,16 +356,12 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
                                 button(kImgPause, kCmdPause, BTNS_CHECK, texts_[1]),
                                 button(kImgStop, kCmdStop, 0, texts_[2]), separator(),
                                 button(kImgClear, kCmdClear, 0, texts_[3])});
-    tailCheck_ = CreateWindowExW(0, WC_BUTTONW, LoadStr(IDS_FP_TAIL).c_str(),
-                                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 0, 0, hwnd_,
-                                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdTail)), instance_, nullptr);
-    SendMessageW(tailCheck_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
-    followCheck_ = CreateWindowExW(0, WC_BUTTONW, LoadStr(IDS_FP_FOLLOW).c_str(),
-                                   WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTO3STATE, 0, 0, 0, 0, hwnd_,
-                                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdFollow)), instance_, nullptr);
-    SendMessageW(followCheck_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
-    // Standard: grau = Verhalten wie bisher (Rueckmeldung zur Pruefung).
-    SendMessageW(followCheck_, BM_SETCHECK, BST_INDETERMINATE, 0);
+    // "Filter Tail" und "Follow Filter Tail" als Buttons wie die uebrigen
+    // (einheitliche Formensprache, Rueckmeldung zur Pruefung). Das Symbol
+    // zeigt den Zustand (SyncTailButtons()).
+    tailBar_ = CreateToolbar({button(kImgTailOff, kCmdTail, BTNS_CHECK, texts_[14]),
+                              button(kImgFollowAuto, kCmdFollow, 0, texts_[15])});
+    SyncTailButtons();
     // Die Dreiecke sind reine Symbole ([12]: nie mit Text).
     collapseBar_ = CreateToolbar({button(kImgExpand, kCmdCollapse, 0, texts_[4], true)});
 
@@ -340,10 +417,6 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
     editTool.hwnd = hwnd_;
     editTool.uId = reinterpret_cast<UINT_PTR>(edit_);
     editTool.lpszText = LPSTR_TEXTCALLBACKW;
-    SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&editTool));
-    editTool.uId = reinterpret_cast<UINT_PTR>(tailCheck_);
-    SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&editTool));
-    editTool.uId = reinterpret_cast<UINT_PTR>(followCheck_);
     SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&editTool));
 
     // Hoehen: die der Buttons plus etwas Rand.
@@ -427,6 +500,22 @@ HIMAGELIST FilterPanel::BuildImageList(COLORREF glyph) const {
     add(RenderGlyph(iconSize_, triangle, [](HDC dc, int size) { DrawGlyphTriangle(dc, size, true, size / 5); }));
     add(RenderGlyph(iconSize_, triangle, [](HDC dc, int size) { DrawGlyphTriangle(dc, size, false, size / 3); }));
     add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L"{\x2261"); }));
+    // Filter Tail / Follow Filter Tail - in der ausgegrauten Fassung alles grau.
+    const bool disabled = glyph != RGB(30, 30, 30);
+    const COLORREF tailColor = disabled ? glyph : RGB(0, 170, 0);   // wie das Symbol in der Statusanzeige.
+    const COLORREF followColor = disabled ? glyph : RGB(30, 110, 220);
+    const COLORREF offColor = disabled ? glyph : RGB(150, 150, 150);
+    const COLORREF slashColor = disabled ? glyph : RGB(210, 30, 30);
+    auto tail = [](HDC dc, int size) { DrawGlyphTriangle(dc, size, false, size / 6); };
+    add(RenderGlyph(iconSize_, tailColor, tail));
+    add(RenderGlyph(iconSize_, offColor, tail));
+    add(RenderGlyph(iconSize_, followColor, [](HDC dc, int size) { DrawGlyphFollow(dc, size, size); }));
+    add(RenderGlyphLayers(iconSize_,
+                          {GlyphLayer{followColor, [](HDC dc, int size) { DrawGlyphFollow(dc, size, size * 5 / 8); }},
+                           GlyphLayer{glyph, [](HDC dc, int size) { DrawGlyphAutoMark(dc, size); }}}));
+    add(RenderGlyphLayers(iconSize_,
+                          {GlyphLayer{offColor, [](HDC dc, int size) { DrawGlyphFollow(dc, size, size); }},
+                           GlyphLayer{slashColor, [](HDC dc, int size) { DrawGlyphSlash(dc, size); }}}));
     return images;
 }
 
@@ -512,15 +601,10 @@ void FilterPanel::Layout() {
     const int barTop = (headerHeight_ - headerSize.cy) / 2;
     SetWindowPos(headerBar_, nullptr, x, barTop, headerSize.cx, headerSize.cy, SWP_NOZORDER | SWP_NOACTIVATE);
     x += headerSize.cx + 8;
-    const int checkWidth = GetSystemMetrics(SM_CXMENUCHECK) + 8 + TextWidth(hwnd_, uiFont_, LoadStr(IDS_FP_TAIL));
-    SetWindowPos(tailCheck_, nullptr, x, (headerHeight_ - fontHeight - 6) / 2, checkWidth, fontHeight + 6,
+    const IntSize tailSize = ToolbarSize(tailBar_);
+    SetWindowPos(tailBar_, nullptr, x, (headerHeight_ - tailSize.cy) / 2, tailSize.cx, tailSize.cy,
                  SWP_NOZORDER | SWP_NOACTIVATE);
-    x += checkWidth + 6;
-    const int followWidth =
-        GetSystemMetrics(SM_CXMENUCHECK) + 8 + TextWidth(hwnd_, uiFont_, LoadStr(IDS_FP_FOLLOW));
-    SetWindowPos(followCheck_, nullptr, x, (headerHeight_ - fontHeight - 6) / 2, followWidth, fontHeight + 6,
-                 SWP_NOZORDER | SWP_NOACTIVATE);
-    x += followWidth + 10;
+    x += tailSize.cx + 10;
     const IntSize collapseSize = ToolbarSize(collapseBar_);
     const int collapseX = std::max(x, width - collapseSize.cx - 4);
     SetWindowPos(collapseBar_, nullptr, collapseX, (headerHeight_ - collapseSize.cy) / 2, collapseSize.cx,
@@ -662,31 +746,34 @@ void FilterPanel::SetEntry(const FilterEntry& entry) {
 }
 
 bool FilterPanel::IsTailChecked() const {
-    return SendMessageW(tailCheck_, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    return tailChecked_;
 }
 
 FilterPanel::Follow FilterPanel::FollowMode() const {
-    switch (SendMessageW(followCheck_, BM_GETCHECK, 0, 0)) {
-        case BST_CHECKED: return Follow::Always;
-        case BST_UNCHECKED: return Follow::Never;
-        default: return Follow::Auto;
-    }
+    return follow_;
 }
 
 void FilterPanel::CycleFollow() {
-    // Wie ein Klick auf BS_AUTO3STATE: abgewaehlt -> angewaehlt -> grau.
-    const LRESULT current = SendMessageW(followCheck_, BM_GETCHECK, 0, 0);
-    const WPARAM next = current == BST_UNCHECKED ? BST_CHECKED
-                        : current == BST_CHECKED ? BST_INDETERMINATE
-                                                 : BST_UNCHECKED;
-    updating_ = true;
-    SendMessageW(followCheck_, BM_SETCHECK, next, 0);
-    updating_ = false;
+    // Automatik -> immer -> nie -> Automatik (Klick und Shift+F7).
+    follow_ = follow_ == Follow::Auto ? Follow::Always : follow_ == Follow::Always ? Follow::Never : Follow::Auto;
+    SyncTailButtons();
 }
 
 void FilterPanel::SetTailChecked(bool checked) {
+    tailChecked_ = checked;
+    SyncTailButtons();
+}
+
+void FilterPanel::SyncTailButtons() {
     updating_ = true;
-    SendMessageW(tailCheck_, BM_SETCHECK, checked ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(tailBar_, TB_CHECKBUTTON, kCmdTail, MAKELPARAM(tailChecked_, 0));
+    SendMessageW(tailBar_, TB_CHANGEBITMAP, kCmdTail, MAKELPARAM(tailChecked_ ? kImgTailOn : kImgTailOff, 0));
+    // "Immer" erscheint gedrueckt, "nie" mit Querstrich, die Automatik mit "A".
+    SendMessageW(tailBar_, TB_CHECKBUTTON, kCmdFollow, MAKELPARAM(follow_ == Follow::Always, 0));
+    const int image = follow_ == Follow::Always  ? kImgFollowAlways
+                      : follow_ == Follow::Never ? kImgFollowNever
+                                                 : kImgFollowAuto;
+    SendMessageW(tailBar_, TB_CHANGEBITMAP, kCmdFollow, MAKELPARAM(image, 0));
     updating_ = false;
 }
 
@@ -771,6 +858,11 @@ std::wstring FilterPanel::TooltipFor(int command) const {
         case kCmdIgnoreCase: return LoadStr(IDS_FP_IGNORE_CASE_TIP);
         case kCmdWholeWord: return LoadStr(IDS_FP_WHOLE_WORD_TIP);
         case kCmdInvert: return LoadStr(IDS_FP_INVERT_TIP);
+        case kCmdTail: return LoadStr(IDS_FP_TAIL_TIP);
+        case kCmdFollow:
+            return LoadStr(follow_ == Follow::Always  ? IDS_FP_FOLLOW_TIP_ALWAYS
+                           : follow_ == Follow::Never ? IDS_FP_FOLLOW_TIP_NEVER
+                                                      : IDS_FP_FOLLOW_TIP_AUTO);
         default: return {};
     }
 }
@@ -799,15 +891,15 @@ void FilterPanel::OnCommand(int id, int code) {
             UpdateOptionStates();
             OnOptionsChanged();
             return;
-        case kIdTail:
-            if (code == BN_CLICKED) {
-                Fire(Command::TailToggled);
-            }
+        case kCmdTail:
+            // BTNS_CHECK hat bereits umgeschaltet.
+            tailChecked_ = SendMessageW(tailBar_, TB_ISBUTTONCHECKED, kCmdTail, 0) != 0;
+            SyncTailButtons();
+            Fire(Command::TailToggled);
             return;
-        case kIdFollow:
-            if (code == BN_CLICKED) {
-                Fire(Command::FollowChanged);
-            }
+        case kCmdFollow:
+            CycleFollow();
+            Fire(Command::FollowChanged);
             return;
         case kIdEdit:
             if (code == EN_CHANGE) {
@@ -937,10 +1029,6 @@ LRESULT FilterPanel::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                     text = state_.status.empty() ? LoadStr(IDS_FP_STATUS_TIP_EMPTY) : state_.status;
                 } else if (reinterpret_cast<HWND>(id) == edit_) {
                     text = LoadStr(IDS_FP_INPUT_TIP);
-                } else if (reinterpret_cast<HWND>(id) == tailCheck_) {
-                    text = LoadStr(IDS_FP_TAIL_TIP);
-                } else if (reinterpret_cast<HWND>(id) == followCheck_) {
-                    text = LoadStr(IDS_FP_FOLLOW_TIP);
                 }
                 info->lpszText = text.data();
                 return 0;

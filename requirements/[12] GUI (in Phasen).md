@@ -702,9 +702,13 @@ Er beinhaltet folgende Elemente von links nach rechts:
 
   Der Clear Button verwirft bei Betätigung alle aktuellen Filterergebnisse. Ein ggf. laufende Suche über die gesamte Datei wird nicht abgebrochen. Ein Tail Filter wird ebenso nicht abgebrochen.
 
-* Checkbox "Filter Tail"
+* Button "Filter Tail" (umschaltend)
 
-  Aktiviert oder deaktiviert das Tail Filtering
+  Aktiviert oder deaktiviert das Tail Filtering. Symbol: nach unten weisendes Dreieck wie in der Statusanzeige - grün, wenn aktiv, sonst grau (geändert nach der Prüfung: Button statt Checkbox, für eine einheitliche Formensprache).
+
+* Button "Follow Filter Tail" (drei Zustände, siehe "Trefferansicht" unter den Rückfragen zu Phase 9)
+
+  Symbol: nach unten weisendes Dreieck auf einem waagerechten Strich ("ans Ende und dort bleiben"), blau. Automatik: mit kleinem "A"; immer: Button gedrückt; nie: grau mit rotem Querstrich.
 
 * Label zur Statusanzeige
 
@@ -991,7 +995,7 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 9):
   | Ctrl+F9 | Pause / Fortsetzen |
   | Shift+F9 | Stopp |
   | F7 | "Filter Tail" umschalten |
-  | Shift+F7 | "Follow Filter Tail" durchschalten (grau -> abgewählt -> angewählt -> grau) |
+  | Shift+F7 | "Follow Filter Tail" durchschalten (Automatik -> immer -> nie -> Automatik) |
   | Ctrl+F8 | Clear (bewusst nicht F8 allein - "zu gefährlich") |
   | Alt+R / Alt+T | Regex / Textsearch - auch während der Eingabe, ohne die Eingabezeile zu verlassen |
   | Alt+C / Alt+W / Alt+I | Ignore Case / Whole word / Invert match - ebenso |
@@ -1012,11 +1016,13 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 9):
 
 * Statusanzeige: Statussymbol und Aktivitätsanzeige stehen in einem gemeinsamen Rahmen mit gerundeten Ecken (nach der Prüfung).
 
-* Trefferansicht: Ohne Tail-Filterung bleibt sie am Beginn der Suchergebnisse stehen und folgt nicht. Mit Tail bestimmt die Checkbox "Follow Filter Tail" (rechts neben "Filter Tail", Tristate, Hotkey Shift+F7) das Folgen:
+* Trefferansicht: Ohne Tail-Filterung bleibt sie am Beginn der Suchergebnisse stehen und folgt nicht. Mit Tail bestimmt der Button "Follow Filter Tail" (rechts neben "Filter Tail", drei Zustände, Klick bzw. Hotkey Shift+F7 schalten Automatik -> immer -> nie -> Automatik) das Folgen:
 
-  * angewählt: Ist "Filter Tail" aktiv, springt die Anzeige an das Ende (falls es nicht schon sichtbar ist) und folgt - neue Treffer holen sie immer wieder ans Ende.
-  * abgewählt: Die Anzeige folgt nie, auch nicht, wenn der Benutzer zum Ende rollt.
-  * grau (Standard): wie die Hauptansicht - Rollen zum Ende nimmt das Folgen auf, Rollen von dort nach oben oder der Edit-Modus beenden es. Aktiviert der Benutzer "Filter Tail", springt die Anzeige an das Ende und folgt.
+  * immer (gedrückt): Ist "Filter Tail" aktiv, springt die Anzeige an das Ende (falls es nicht schon sichtbar ist) und folgt - neue Treffer holen sie immer wieder ans Ende.
+  * nie (Querstrich): Die Anzeige folgt nie, auch nicht, wenn der Benutzer zum Ende rollt.
+  * Automatik ("A", Standard): wie die Hauptansicht - Rollen zum Ende nimmt das Folgen auf, Rollen von dort nach oben oder der Edit-Modus beenden es. Aktiviert der Benutzer "Filter Tail", springt die Anzeige an das Ende und folgt.
+
+* Beschriftung der Buttons: Standard ist jetzt "Symbol und Text" wie in der Symbolleiste der Anwendung (Konfigurationsoption; geändert nach der Prüfung - einheitliche Formensprache, spart zunächst keinen Platz).
 
 * "Whole word" ist ausgegraut, solange nicht die Textsuche gewählt ist (ein gesetzter Haken wird dabei abgenommen und bei der Rückkehr zur Textsuche wiederhergestellt). Zwischen Regex|Textsearch und den übrigen Options-Buttons steht ein kleiner Abstand.
 

@@ -224,10 +224,10 @@ Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffn
 | Pos1 / Ende, ←/→ | Horizontal scrollen |
 | F4, Symbolleiste "Filter" | Filteransicht ein-/ausklappen (eingeklappt bleibt ihre Kopfzeile unten sichtbar) |
 | F6 | Eingabezeile der Filteransicht aktivieren (klappt sie bei Bedarf aus) |
-| F9 / Enter in der Eingabezeile | Filterung starten bzw. neu starten – über die ganze Datei, mit Haken "Filter Tail" zusätzlich das Tail |
+| F9 / Enter in der Eingabezeile | Filterung starten bzw. neu starten – über die ganze Datei, mit gedrücktem "Filter Tail" zusätzlich das Tail |
 | Strg+F9 / Umschalt+F9 | Pausieren bzw. fortsetzen / stoppen |
 | F7 | "Filter Tail" umschalten |
-| Umschalt+F7 | "Follow Filter Tail" durchschalten: grau (Standard, folgt ab Erreichen des Endes) / abgewählt (folgt nie) / angewählt (springt ans Ende und folgt) |
+| Umschalt+F7, Button "Follow" | "Follow Filter Tail" durchschalten: Automatik ("A", Standard, folgt ab Erreichen des Endes) / immer (gedrückt, springt ans Ende und folgt) / nie (Querstrich) |
 | Strg+F8 | Ergebnisliste leeren (Clear) |
 | Alt+R / Alt+T / Alt+C / Alt+W / Alt+I | Regex / Textsuche / Ignore Case / Whole word / Invert match – auch während der Eingabe |
 | Alt+↓ | Liste der Favoriten und zuletzt verwendeten Ausdrücke ein-/ausklappen (Strg+Leertaste: Favoritenbereich ein/aus); bei leerer Eingabe filtert Tippen die Liste |
