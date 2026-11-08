@@ -208,7 +208,8 @@ private:
 
     // Kopf-/Eingabebereich der Filteransicht (Phase 9).
     void OnPanelCommand(int command);
-    void StartFilter();
+    // `forcedMode`: sonst nach "Filter Tail" CF bzw. CF+T.
+    void StartFilter(std::optional<FilterMode> forcedMode = std::nullopt);
     void PauseResumeFilter();
     void StopFilter();
     void ToggleTail();

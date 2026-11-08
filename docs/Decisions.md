@@ -3302,3 +3302,19 @@ der Checkbox war die Reihenfolge durch `BS_AUTO3STATE` vorgegeben). Die
 Beschriftung der Buttons steht jetzt standardmäßig auf "Symbol und Text"
 (`kLabels`) wie die Symbolleiste der Anwendung. Zunächst auf dem Branch
 `filter-tail-buttons` zur Erprobung.
+
+**Nachtrag 4 – vor dem Merge:** Der Eingabebereich zeigt wieder nur
+Symbole – eine eigene Einstellung `kInputLabels` neben `kLabels` (Kopfzeile:
+Symbol und Text). Start/Neu starten und Pause/Fortsetzen haben eine feste
+Breite nach der längeren Beschriftung (`FixButtonWidth()`); die Toolbar
+übernimmt `cx` nur in einem eigenen `TB_SETBUTTONINFO` nach dem Text, daher
+setzt `SetButton()` sie bei jedem Wechsel erneut. "Filter Tail" ohne aktive
+Suche wechselt direkt in den Tail-Modus: `EnableTail()` lässt nach Stopp,
+Abbruch oder voller Liste T allein weiterlaufen (die Liste bleibt; lief T
+schon bzw. fehlte das Ende, setzt `tailGapPending_` an der Nahtstelle einen
+Lücken-Marker, `FilterResultStore::ClearMissingAtEnd()`), `FileTab` startet
+bei geänderter Eingabe bzw. ohne Lauf einen neuen Lauf im Modus T. Die
+Symbolleiste des Hauptfensters hat statt der Checkbox "Follow Tail" einen
+Umschalt-Button mit demselben Folge-Symbol; die gemeinsamen Zeichenroutinen
+liegen in `src/AVTail/GlyphDrawing.*`. Smoke-Test 11 entsprechend: nach
+Stopp T zuschalten, erneut nach einem T-Stopp mit Lücken-Marker.

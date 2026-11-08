@@ -168,8 +168,10 @@ public:
     // ueber sie hinaus gelesen hat, ohne Luecke und ohne doppelte Treffer.
     // Ist CF regulaer fertig und lief noch nie T, setzt CF an seiner
     // erreichten Position fort, bis zur Nahtstelle. Sonst (gestoppt,
-    // abgebrochen, Liste voll, T lief schon) false - dann wirkt der Haken
-    // erst beim naechsten Start.
+    // abgebrochen, Liste voll, T lief schon) laeuft ab dem naechsten Event
+    // nur T weiter, die Liste bleibt (lief T schon bzw. fehlte das Ende: mit
+    // Luecken-Marker). false nur, wenn T schon laeuft oder nie eine
+    // Filterung gestartet wurde.
     bool EnableTail();
 
     // Ergebnisliste abloeschen ([11]) - laufende Teiloperationen laufen weiter.
@@ -255,6 +257,8 @@ private:
     // T lief in diesem Durchlauf schon einmal (dann darf CF nicht wieder
     // aufgenommen werden - die Liste enthaelt T-Treffer).
     bool tailUsed_ = false;
+    // Beim naechsten Event einen Luecken-Marker an die Nahtstelle setzen.
+    bool tailGapPending_ = false;
     std::uint64_t tailSkippedLines_ = 0;
 
     // Stand beim letzten Event - fuer die Aenderungserkennung.

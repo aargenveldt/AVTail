@@ -130,6 +130,9 @@ public:
     // Einen regulaer beendeten CF-Bereich wieder oeffnen - nur zulaessig,
     // solange die Liste ausschliesslich CF-Treffer enthaelt (es lief nie T).
     void ReopenCurrentFile();
+    // "Ende fehlt" aufheben - die Luecke markiert dann ein Marker in der
+    // Liste (T wird nach einer vollen CF-Liste zugeschaltet).
+    void ClearMissingAtEnd();
 
     // Stopp-Marker ans Ende des CF-Bereichs setzen und den Bereich
     // schliessen. Passt der Marker nicht mehr (Liste im Modus CF voll), wird

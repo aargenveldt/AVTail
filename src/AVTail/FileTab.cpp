@@ -526,7 +526,7 @@ void FileTab::OnPanelCommand(int command) {
     UpdateFilterHeader();
 }
 
-void FileTab::StartFilter() {
+void FileTab::StartFilter(std::optional<FilterMode> forcedMode) {
     const FilterGroup group = CurrentInputGroup();
     if (group.entries.empty() || group.entries.front().text.empty()) {
         return;  // [12]: bei leerer Eingabe ohne Wirkung.
@@ -541,7 +541,9 @@ void FileTab::StartFilter() {
         }
     }
     // [12] Rueckfrage 1: die ganze Datei, mit "Filter Tail" auch das Tail.
-    const FilterMode mode = panel_->IsTailChecked() ? FilterMode::CurrentFileAndTail : FilterMode::CurrentFile;
+    const FilterMode mode = forcedMode ? *forcedMode
+                            : panel_->IsTailChecked() ? FilterMode::CurrentFileAndTail
+                                                      : FilterMode::CurrentFile;
     // Ohne Tail bleibt die Trefferansicht am Anfang der Ergebnisse.
     ApplyFollowPolicy(ModeHasTail(mode));
     if (lineFilter_->Start(mode, group.ToExpressions())) {
@@ -614,7 +616,10 @@ void FileTab::ToggleTail() {
     //   Wiederanwaehlen die Luecke markieren kann),
     // - anwaehlen: ein so pausiertes Tail laeuft weiter; in einem Lauf ohne
     //   Tail wird es zugeschaltet (LineFilterEngine::EnableTail()).
-    // Nach Stopp bzw. ohne Lauf wirkt er erst beim naechsten Start.
+    // Ohne aktive Suche (Rueckmeldung zur Pruefung, "Filter Tail" als Button)
+    // wechselt Anwaehlen direkt in den Tail-Modus: mit unveraenderter Eingabe
+    // laeuft der bisherige Lauf als reines Tail weiter (die Liste bleibt),
+    // sonst startet ein neuer Lauf nur mit Tail.
     const FilterStatus status = lineFilter_->Status();
     bool activated = false;
     if (!panel_->IsTailChecked()) {
@@ -626,8 +631,21 @@ void FileTab::ToggleTail() {
             lineFilter_->ResumeTail();
         }
         activated = true;
-    } else if (status.tail == FilterPhaseState::Inactive && runExists_ && !stoppedByUser_) {
-        activated = lineFilter_->EnableTail();
+    } else if (status.tail == FilterPhaseState::Inactive) {
+        const bool searchActive =
+            status.currentFile == FilterPhaseState::Running || status.currentFile == FilterPhaseState::Paused;
+        if (searchActive || (runExists_ && CurrentInputGroup().SameContent(runGroup_))) {
+            activated = lineFilter_->EnableTail();
+            if (activated) {
+                stoppedByUser_ = false;
+                runPaused_ = false;
+            }
+        }
+        if (!activated && !searchActive) {
+            StartFilter(FilterMode::Tail);
+            const FilterPhaseState tail = lineFilter_->Status().tail;
+            activated = tail == FilterPhaseState::Running || tail == FilterPhaseState::Paused;
+        }
     }
     const FilterPhaseState tail = EffectiveFilterStatus().tail;
     ApplyFollowPolicy(tail == FilterPhaseState::Running || tail == FilterPhaseState::Paused);

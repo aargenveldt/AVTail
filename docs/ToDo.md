@@ -304,9 +304,12 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 
 ### Filteransicht (GUI Phase 9, Abschnitt 33)
 
-- **Beschriftung der Buttons (Symbol, Text oder beides):** `kLabels`
-  (Standard Symbol und Text wie die Symbolleiste, `src/AVTail/FilterPanel.cpp`) – in [12]
-  ausdrücklich als Konfigurationsoption genannt.
+- **Beschriftung der Buttons (Symbol, Text oder beides):** je Bereich –
+  Kopfzeile `kLabels` (Standard Symbol und Text wie die Symbolleiste),
+  Eingabebereich `kInputLabels` (Standard nur Symbol), beide
+  `src/AVTail/FilterPanel.cpp` – in [12] ausdrücklich als
+  Konfigurationsoption genannt. Denkbar auch für die Symbolleiste des
+  Hauptfensters (heute fest Symbol und Text bzw. nur Symbol je Button).
 - **Eingeklappte Darstellung:** Kopfzeile bleibt unten sichtbar oder nur
   ein Anfasser auf der Hauptansicht – `kCollapsedKeepsHeader` (Standard
   `true`, `src/AVTail/FileTab.cpp`); beide Varianten sind umgesetzt.

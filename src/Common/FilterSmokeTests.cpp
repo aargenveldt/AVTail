@@ -533,16 +533,48 @@ bool RunLineFilterEngineSmokeTest(std::vector<std::wstring>& log) {
         manager.Stop();
     }
 
-    // --- 11. Nach Stopp laesst sich T nicht zuschalten ---
+    // --- 11. Nach Stopp: T laeuft allein weiter, die Liste bleibt; nach
+    // einem weiteren Stopp mit Luecken-Marker ---
+    WriteWholeFile(path, initial.content);
     {
         FileViewManager manager(path, encodingConfig, LineEndingMode::Lf, kPollInterval, 4096);
         LineFilterEngine engine(manager);
         manager.Start();
-        engine.Start(FilterMode::CurrentFile, errorAndWarn);
+        const std::vector<FilterExpression> errorOnly{SearchPattern{SearchMode::PlainText, L"ERROR", false, false}};
+        engine.Start(FilterMode::CurrentFile, errorOnly);
         engine.StopCurrentFile();
         WaitUntil([&] { return engine.Status().currentFile == FilterPhaseState::Stopped; }, kTimeout);
-        check(!engine.EnableTail() && engine.Status().tail == FilterPhaseState::Inactive,
-              L"T cannot be enabled after CF was stopped");
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        const std::size_t before = engine.Status().hitCount;
+        const bool enabled = engine.EnableTail();
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));  // Nahtstelle bestimmen lassen.
+        std::int64_t size = static_cast<std::int64_t>(initial.content.size());
+        GeneratedLines more = GenerateLines(87000, 40, 4, 0, size);
+        AppendText(path, more.content);
+        size += static_cast<std::int64_t>(more.content.size());
+        const bool arrived = WaitUntil(
+            [&] { return engine.Status().hitCount >= before + more.errorOffsets.size(); }, kTimeout);
+        const auto tailHits = engine.CopyHits(before, 1000);
+        check(enabled && arrived && OffsetsOf(tailHits, /*includeMarkers=*/true) == more.errorOffsets &&
+                  engine.Status().tail == FilterPhaseState::Running,
+              L"after a stop, enabling T keeps the list and filters the newly appended lines");
+
+        engine.StopTail();
+        GeneratedLines skipped = GenerateLines(88000, 20, 4, 0, size);
+        AppendText(path, skipped.content);
+        size += static_cast<std::int64_t>(skipped.content.size());
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const std::size_t beforeSecond = engine.Status().hitCount;
+        const bool enabledAgain = engine.EnableTail();
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        GeneratedLines again = GenerateLines(89000, 20, 4, 0, size);
+        AppendText(path, again.content);
+        const bool arrivedAgain = WaitUntil(
+            [&] { return engine.Status().hitCount >= beforeSecond + 1 + again.errorOffsets.size(); }, kTimeout);
+        const auto secondHits = engine.CopyHits(beforeSecond, 1000);
+        const bool gapFirst = !secondHits.empty() && secondHits.front().filterIndex == kFilterMarkerTailGap;
+        check(enabledAgain && arrivedAgain && gapFirst && OffsetsOf(secondHits) == again.errorOffsets,
+              L"enabling T again after it ran marks the gap and continues");
         manager.Stop();
     }
 

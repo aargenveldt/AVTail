@@ -5,6 +5,9 @@
 #include <commctrl.h>
 
 #include <functional>
+#include <initializer_list>
+#include <map>
+#include <utility>
 #include <memory>
 #include <optional>
 #include <string>
@@ -142,6 +145,9 @@ private:
     void SyncTailButtons();  // Symbole/gedrueckt nach tailChecked_/follow_.
     std::wstring TooltipFor(int command) const;
     void SetButton(HWND toolbar, int command, int image, UINT textId);
+    // Feste Breite fuer einen Button, der Symbol/Text wechselt: die groesste
+    // der angegebenen Fassungen (Symbol, Text-ID); danach die erste.
+    void FixButtonWidth(HWND toolbar, int command, std::initializer_list<std::pair<int, UINT>> looks);
 
     // Eingabeverhalten.
     EditState CaptureState() const;
@@ -171,6 +177,7 @@ private:
 
     // Kopfzeile.
     HWND headerBar_ = nullptr;    // Start, Pause, Stopp, Clear.
+    std::map<int, int> fixedWidths_;  // Command -> feste Breite (FixButtonWidth()).
     HWND tailBar_ = nullptr;      // Filter Tail, Follow Filter Tail.
     bool tailChecked_ = false;    // [12] Rueckfrage 1: Standard kein Tail.
     Follow follow_ = Follow::Auto;
