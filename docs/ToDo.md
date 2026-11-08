@@ -362,6 +362,31 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   einer Zeile, oder die Segmente über das Neuladen des Manual-Fensters
   hinweg behalten.
 
+### Programmgröße (Stand 2026-11-08, nur dokumentiert – nichts umgesetzt)
+
+Release-Build: x64 ca. 1,2 MB, x86 ca. 1,1 MB. Aufteilung laut Linker-Map
+(x64): PCRE2 283 KB (davon 118 KB Unicode-Tabellen, nötig für
+`PCRE2_UTF`/`PCRE2_UCP`; JIT nur ein 1,6-KB-Stummel), Ressourcen 226 KB,
+eigener Code ca. 350 KB, statische C/C++-Laufzeit 181 KB. Ungenutzte
+Bibliotheken oder Ressourcen gibt es nicht.
+
+- **Icons als PNG-Frames speichern – Potential ca. 120 KB:** Die
+  Symbolleisten-Icons (je 16/20/24/32 px) und `AVTail.ico` liegen als
+  unkomprimierte Bitmaps vor (215 KB); als PNG-Frames ca. 90 KB, ohne
+  Qualitätsverlust. Umzustellen wäre nur `tools/make_toolbar_icons.py`.
+  Vorher prüfen: Laden kleiner PNG-Frames unter Windows 7 (offiziell sind
+  PNG-Frames erst für 256 px vorgesehen). Einzige Maßnahme, die bei Bedarf
+  in Frage kommt.
+- **`/O1` statt `/O2` – NICHT umsetzen (Empfehlung):** spart geschätzt
+  50–80 KB eigenen Code, macht aber Filtern und Highlighting langsamer –
+  der Gewinn steht in keinem Verhältnis.
+- **Dynamische Laufzeit (`/MD`) statt statischer (`/MT`) – AUF KEINEN FALL
+  umsetzen:** spart ca. 150 KB, setzt aber auf jedem Zielrechner das
+  VC-Redistributable voraus (unter Windows 7 eine zusätzliche Installation).
+  AVTail muss als einzelne EXE ohne Installation laufen. Bei jedem künftigen
+  Versuch, `CMAKE_MSVC_RUNTIME_LIBRARY` bzw. die vcpkg-Triplets
+  (`*-windows-static`) zu ändern, ausdrücklich davor warnen.
+
 ### Diagnose
 
 - **Logging – Mindest-Level und Zieldatei:** Modul (`avtail::log`) ist
