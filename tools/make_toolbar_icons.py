@@ -53,8 +53,9 @@ ICONS = {
     "filter-stop": ("control-stop-square", None),
     "filter-restart": ("arrow-circle", None),
     "filter-clear": ("eraser", None),
-    "favorites": ("star", None),
-    "favorite-add": ("plus", None),
+    "favorites": ("star--pencil", None),
+    "favorite-mark": ("star", None),
+    "favorite-add": ("star--plus", None),
     "edit-group": ("pencil", None),
 }
 

@@ -12,6 +12,7 @@ Only the icons used by AVTail's toolbar are kept here (`icons-2x/`), plus the
 `plus`/`minus` overlays (`overlays/`) used to compose the two line-spacing
 icons. `edit-alignment` and `arrow-return-180` (added 2026-10-31, same
 source) are composed into the "Word Wrap" icon. `control`, `control-pause`,
-`control-stop-square`, `arrow-circle`, `eraser`, `star`, `plus` and `pencil`
+`control-stop-square`, `arrow-circle`, `eraser`, `star`, `star--plus`,
+`star--pencil`, `plus` and `pencil`
 (added 2026-11-08, same source) are used by the filter view (GUI phase 9). `tools/make_toolbar_icons.py` turns them into
 `src/AVTail/resources/toolbar/*.ico` (16/20/24/32 px).

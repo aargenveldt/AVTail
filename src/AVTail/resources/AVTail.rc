@@ -43,6 +43,7 @@ IDI_TB_FILTER_CLEAR ICON "toolbar/filter-clear.ico"
 IDI_TB_FAVORITES ICON "toolbar/favorites.ico"
 IDI_TB_FAVORITE_ADD ICON "toolbar/favorite-add.ico"
 IDI_TB_EDIT_GROUP ICON "toolbar/edit-group.ico"
+IDI_TB_FAVORITE_MARK ICON "toolbar/favorite-mark.ico"
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION AVTAIL_VERSION_MAJOR, AVTAIL_VERSION_MINOR, AVTAIL_VERSION_PATCH, 0

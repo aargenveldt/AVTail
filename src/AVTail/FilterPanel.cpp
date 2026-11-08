@@ -52,6 +52,8 @@ enum : int {
     kImgFavorites,
     kImgAdd,
     kImgEditGroup,
+    kImgFavoriteMark,  // reiner Stern: Markierung "ist Favorit".
+
     kImgRegex,
     kImgText,
     kImgIgnoreCase,
@@ -278,7 +280,7 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
     SendMessageW(edit_, WM_SETFONT, reinterpret_cast<WPARAM>(inputFont_), FALSE);
     SetWindowSubclass(edit_, &FilterPanel::EditSubclassProc, 1, reinterpret_cast<DWORD_PTR>(this));
     // Gelber Stern fuer einen aus der Liste gewaehlten Favoriten ([12]).
-    starIcon_ = ImageList_GetIcon(images_, kImgFavorites, ILD_TRANSPARENT);
+    starIcon_ = ImageList_GetIcon(images_, kImgFavoriteMark, ILD_TRANSPARENT);
     star_ = CreateWindowExW(0, WC_STATICW, nullptr, WS_CHILD | SS_ICON | SS_CENTERIMAGE, 1, 0, iconSize_, iconSize_,
                             edit_, nullptr, instance_, nullptr);
     SendMessageW(star_, STM_SETICON, reinterpret_cast<WPARAM>(starIcon_), 0);
@@ -340,7 +342,7 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
     glyphs.ignoreCase = kImgIgnoreCase;
     glyphs.wholeWord = kImgWholeWord;
     glyphs.invert = kImgInvert;
-    glyphs.favorite = kImgFavorites;
+    glyphs.favorite = kImgFavoriteMark;
     FilterDropDown::Callbacks callbacks;
     callbacks.select = [this](const FilterGroup& group, bool favorite) {
         CloseList();
@@ -361,7 +363,8 @@ void FilterPanel::CreateImages() {
     iconSize_ = dpi <= 108 ? 16 : dpi <= 132 ? 20 : dpi <= 168 ? 24 : 32;
     images_ = ImageList_Create(iconSize_, iconSize_, ILC_COLOR32, 16, 0);
     for (int id : {IDI_TB_FILTER_START, IDI_TB_FILTER_PAUSE, IDI_TB_FILTER_STOP, IDI_TB_FILTER_RESTART,
-                   IDI_TB_FILTER_CLEAR, IDI_TB_FAVORITES, IDI_TB_FAVORITE_ADD, IDI_TB_EDIT_GROUP}) {
+                   IDI_TB_FILTER_CLEAR, IDI_TB_FAVORITES, IDI_TB_FAVORITE_ADD, IDI_TB_EDIT_GROUP,
+                   IDI_TB_FAVORITE_MARK}) {
         HICON icon = static_cast<HICON>(
             LoadImageW(instance_, MAKEINTRESOURCEW(id), IMAGE_ICON, iconSize_, iconSize_, LR_DEFAULTCOLOR));
         ImageList_AddIcon(images_, icon);
