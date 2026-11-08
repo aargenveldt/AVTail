@@ -1473,7 +1473,9 @@ Smoke-Test verifizierbar (`RunHighlightingSmokeTest`). `TextViewControl`
 Beispiel-Regelliste (`BuildExampleHighlightRules()`). Bewusst **nicht**
 Teil dieser Änderung: die zentrale Pool-/Verweislisten-Verwaltung (global
 vs. dateispezifisch), jede Persistenz/Konfigurations-UI dafür – siehe
-`docs/ToDo.md`.
+`docs/ToDo.md`. *Stand GUI-Phase 10:* Die Beispielliste ist entfallen; die
+Regeln kommen aus der Registry und werden im Highlighting-Dialog bearbeitet
+(Abschnitt 34).
 
 **Datenmodell** (`HighlightRule`/`HighlightStyle`/`WordBoundaryConfig`):
 jede Formatierungsoption (Vordergrund-/Hintergrundfarbe, Schriftart,
@@ -3318,3 +3320,118 @@ Symbolleiste des Hauptfensters hat statt der Checkbox "Follow Tail" einen
 Umschalt-Button mit demselben Folge-Symbol; die gemeinsamen Zeichenroutinen
 liegen in `src/AVTail/GlyphDrawing.*`. Smoke-Test 11 entsprechend: nach
 Stopp T zuschalten, erneut nach einem T-Stopp mit Lücken-Marker.
+
+## 34. Highlighting-Dialog (GUI-Phase 10)
+
+**Entscheidung:** Der Dialog aus [12] Phase 10 bearbeitet die
+Highlighting-Regeln des Konfigurationssatzes "[default]". Die Regeln liegen
+in der Registry, die feste Beispielliste in `main.cpp` ist entfallen.
+
+**Rückfragen und Festlegungen** (in [12] nachgeführt):
+
+1. *"Default" in der Farbauswahl* bedeutet "nicht gesetzt": Die Regel legt
+   die Farbe nicht fest, nach dem Layering aus [10] wirkt die Farbe einer
+   niedriger priorisierten Regel bzw. die Standardanzeige.
+2. *HighlightAlways* ([10]) ist bedienbar – Toggle-Button "Always" neben
+   match only/whole line, nur bei match only aktiv (bei whole line wird der
+   Haken wie bei "Whole word" abgenommen und gemerkt), dazu ein Symbol
+   (`∀`) in der Regelliste.
+3. *Startbestand:* Ohne gespeicherte Regeln ist die Liste leer – kein
+   Highlighting.
+4. *Aufruf:* Symbolleiste "Highlighting" (jetzt auch ohne Tab aktiv – die
+   Regeln gelten für alle Tabs), View → "Highlighting Rules..." und
+   Strg+H. Ist der Dialog offen, holt ein Aufruf ihn nur nach vorn.
+5. *OK mit nicht übernommenen Eingaben:* Rückfrage Ja/Nein/Abbrechen
+   ("übernehmen?"); Ja führt Apply bzw. – ohne aktuellen Eintrag – Add aus.
+6. *Zählung für die Cancel-Warnung:* Eine per Move verschobene Regel zählt
+   als verändert (die Position bestimmt die Priorität), die dabei
+   übersprungene Nachbarregel nicht; ist die ursprüngliche Reihenfolge
+   wiederhergestellt, zählt kein Verschieben mehr.
+7. *Demotext:* variable Zeilenhöhe – ein Eintrag ist so hoch wie sein
+   Demotext, mindestens die Standardhöhe (auch bei kleinerer Schrift); die
+   Mindestgröße des Dialogs rechnet mit zehn Einträgen in Standardhöhe.
+
+**Aufbau:**
+
+- `HighlightRuleList` (`src/Common/HighlightRuleList.*`) – das
+  Bearbeitungsmodell ohne Fensterbezug: Einträge (`HighlightRuleEntry` =
+  GUID nach [A1], `HighlightRule`, die zuletzt explizit gewählten
+  "Custom"-Farben), aktueller Eintrag, Add/Apply/Delete/Clear/Move nach
+  [12], `CountChanges()` gegen den Stand beim Öffnen. Dazu die benannten
+  Farben (Gray1 dunkel bis Gray7 hell in gleichen Stufen) und die Texte
+  der Schriftgröße (`"+10%"`…`"-30%"`, `"12"`; 4–99 pt). Smoke-Test
+  `RunHighlightRuleListSmokeTest`.
+- `HighlightRulesRegistry` – `HKCU\Software\Aargenveldt\AVTail\
+  HighlightRules\[default]\0, 1, …`; ein fehlender Wert heißt "nicht
+  gesetzt" (Farben, Schrift, Größe, Auszeichnung). Der Verlauf der
+  Suchtexte des Dialogs liegt global unter `HighlightHistory` (Format wie
+  `FilterHistory`, n = 50). Die Registry-Helfer stehen jetzt gemeinsam in
+  `RegistryValues.*`.
+- `SearchInput` – die Eingabezeile der Filteransicht samt Optionen,
+  Ausklappliste, Autovervollständigung, Rückgängig, 3× Esc und
+  Kontextmenü, aus `FilterPanel` herausgelöst (eigenes Kindfenster,
+  `WS_EX_CONTROLPARENT`). Der Stift (Gruppe bearbeiten) ist optional; die
+  Optionen stehen rechts neben der Eingabe oder rechtsbündig darüber. In
+  einem Dialog nimmt die Eingabezeile Enter und Esc selbst
+  (`WM_GETDLGCODE`). Die Filteransicht verhält sich unverändert.
+- `HighlightRuleListView` – selbst gezeichnete Liste: sechs
+  stellungsgebundene Symbole (Modus, Ignore Case, Whole word, Invert,
+  match only/whole line, Always), der Ausdruck mit "…", rechts der Demotext
+  "Lorem ipsum dolor" im Stil der Regel (gemeinsame Grundlinie; doppelt
+  durchgestrichen und gesperrt nachgebildet). Ohne Fokus ist die Auswahl
+  hellblau statt grau – auf Weiß sonst kaum zu sehen.
+- `HighlightRulesEditor` – das eigenständige Control (für den späteren
+  Dialog der Konfigurationssätze). `Arrange()` rechnet das Layout einmal für
+  die Mindestgröße und einmal zum Anordnen: Buttonleiste mit Lücken von 8 px
+  bis zur halben Buttonbreite; Farbgruppen mittig, Beschriftung über bzw.
+  bei Platz links der Combobox; Optionen der Eingabe darüber bzw. daneben,
+  sobald die Eingabezeile dabei ihre Anfangsbreite behält;
+  Darstellungsoptionen im Fließlayout (Abstände 8 bis 30 px, danach
+  mittig). Die Farb-Comboboxen sind selbst gezeichnet (Kästchen mit
+  schwarzem Rand und Name). Die Schriftliste teilt sich der Dialog mit der
+  Symbolleiste (`FontComboSupport`, `FontList.*`). Schrift- und
+  Größenauswahl sind ausgegraut, solange die Checkbox davor nicht gesetzt
+  ist, und zeigen dann den geltenden Wert (Standardschrift, 10 pt).
+- `FontOptionsDialog` – modal (Vorlage `IDD_FONT_OPTIONS`): unterstrichen,
+  durchgestrichen, doppelt durchgestrichen, gesperrt, Schrift und Größe
+  (je mit "(Default)"); "Defaults" stellt alles auf Standard. Explizit
+  gewählte Schrift/Größe setzen im Dialog die Checkboxen, "(Default)"
+  nimmt sie zurück.
+- `HighlightRulesDialog` – eigenes Fenster, vom Hauptfenster besessen
+  (immer davor, nicht modal), `WS_THICKFRAME` mit `WM_GETMINMAXINFO` aus
+  der Mindestgröße des Controls; Standardgröße = Mindestgröße plus
+  160 × 60 px, mittig über dem Hauptfenster, nicht gespeichert. Die
+  Tastatur des Dialogs läuft über `MainWindow::PreTranslateMessage()` →
+  `IsDialogMessage()` (Tab, Mnemonics, Enter = OK, Esc = Cancel) – ohne
+  Beschleuniger und Filter-Hotkeys des Hauptfensters.
+- *Live-Vorschau:* Jede Änderung der Liste (Add, Apply, Delete, Clear,
+  Move) übersetzt die Regeln neu (`MainWindow::ApplyHighlightRules()`) und
+  gibt sie allen Tabs (`FileTab::SetHighlightRules()`); die Lambdas der
+  Ansichten halten den Regelsatz per `shared_ptr`, ein neuer Provider
+  verwirft die berechneten Segmente. OK speichert, Cancel stellt den Stand
+  vom Öffnen wieder her.
+
+**Weitere Festlegungen (ohne Rückfrage):**
+
+- Enter in der Eingabezeile führt Apply aus, ohne aktuellen Eintrag Add.
+- Hotkeys im Dialog: Alt+R/T/C/W/I wie in der Filteransicht, Alt+M/H
+  match only/whole line, Alt+Y Always, Alt+↓ Verlauf; Mnemonics Add (A),
+  Apply (P), Delete (D), Clear (E), Move up (U), Move down (N), Bold (B),
+  Italic (L), Font (F), Size (Z), Font options (O), Foreground (G),
+  Background (K).
+- Ein regulärer Ausdruck wird vor Add/Apply geprüft; ein Fehler lässt die
+  Eingabezeile blinken und nennt PCRE2s Meldung.
+- Add/Apply nehmen den Ausdruck in den Verlauf auf.
+- Die Schriftgrößen-Auswahl ist eine reine Liste (kein Eintippen); die
+  Schriftliste enthält alle installierten Schriften.
+
+Verifiziert mit echten Tasten (x64 und Win7-x86-Build): leere Liste mit
+Hinweis; drei Regeln per Tastatur angelegt (whole line mit Hintergrund,
+Regex match only rot fett, Text match only mit Always und +30 %), Live-
+Vorschau in der Hauptansicht (größeres "WARN" mit gemeinsamer Grundlinie);
+Move up; Cancel-Warnung mit "3 highlighting rules"; Rückfrage bei OK mit
+geändertem Ausdruck, "Nein" schließt ohne Übernahme; Registry-Inhalt
+geprüft; nach Neustart dieselbe Liste. Mindestgröße, breites Layout
+(Beschriftungen links, Optionen neben der Eingabe), Farbliste und
+Schriftoptionen-Dialog per Screenshot. Filteransicht nach dem Herauslösen
+von `SearchInput` unverändert (Eingabe, Enter, Optionen, Liste).

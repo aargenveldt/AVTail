@@ -181,7 +181,7 @@ Die Smoke-Tests lassen sich in Visual Studio über den **Test-Explorer** (CTest-
 
 ## Tests
 
-`AVTailSmokeTests.exe` führt alle Smoke-Tests der gemeinsamen Logikschicht aus (Dateifenster inkl. Offsets > 4 GiB, Dateiüberwachung, Dekodierung, Management-Ebene, Truncate-/Rewrite-Rennen, manuelle Navigation, Highlighting, Filter-Ergebnisliste, Filter-Engine, Filter-Zeilenleser, Logging, GUI-Hilfsfunktionen wie Größenformat/Pfadkürzung, Recent-Liste und Aktivitätsanzeige) und meldet je Prüfung `PASS`/`FAIL`, am Ende `ALL SMOKE TESTS PASSED` bzw. `SMOKE TESTS FAILED` mit entsprechendem Exit-Code:
+`AVTailSmokeTests.exe` führt alle Smoke-Tests der gemeinsamen Logikschicht aus (Dateifenster inkl. Offsets > 4 GiB, Dateiüberwachung, Dekodierung, Management-Ebene, Truncate-/Rewrite-Rennen, manuelle Navigation, Highlighting, Filter-Ergebnisliste, Filter-Engine, Filter-Zeilenleser, Logging, GUI-Hilfsfunktionen wie Größenformat/Pfadkürzung, Recent-Liste, Aktivitätsanzeige, Eingabe der Filteransicht und Bearbeitungsmodell der Highlighting-Regeln) und meldet je Prüfung `PASS`/`FAIL`, am Ende `ALL SMOKE TESTS PASSED` bzw. `SMOKE TESTS FAILED` mit entsprechendem Exit-Code:
 
 ```bat
 build\default\bin\AVTailSmokeTests.exe
@@ -216,6 +216,7 @@ Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffn
 | 2× Esc | Markierung der Ansicht verwerfen |
 | Doppelklick (auch langsam: zweiter Klick auf die markierte Zeile), F2 | Edit-Modus für eine Zeile: Caret, Pfeile (Strg wortweise), Pos1/Ende (bei Umbruch der dargestellten Zeile; Strg+Pos1/Ende der ganzen Zeile), Umschalt markiert Zeichen, Strg+A die Zeile, Strg+Ziehen weitere Bereiche; Copy kopiert die markierten Zeichen; Esc beendet ihn (`docs/Decisions.md` §32) |
 | Strg+C / Strg+Einfg, Edit → Copy | Markierte Zeilen als Text in die Zwischenablage (Dateireihenfolge, aktuelle Kodierung) |
+| Strg+H, View → Highlighting Rules..., Symbolleiste "Highlighting" | Dialog für die Highlighting-Regeln (siehe unten) |
 | Strg+Umschalt+C, Edit → Copy with Highlighting | Zusätzlich als HTML mit dem Highlighting – für Word, Outlook, Teams, Browser |
 | Strg+G, Edit → Goto Line | Relativ zur aktuellen Zeile springen (±N Zeilen); "Select range" markiert den Bereich, Strg+Enter erweitert die Auswahl |
 | Strg+Tab / Strg+Umschalt+Tab | Nächster / vorheriger Tab |
@@ -236,7 +237,15 @@ Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffn
 
 F5 ist für eine spätere manuelle Aktualisierung der Ansicht reserviert. Der Favoriten-Dialog (Strg+Umschalt+D) und der Gruppen-Dialog (Stift, Strg+E) folgen in einer späteren Phase. Verlauf (die letzten 50 Ausdrücke, global) und Favoriten liegen unter `HKCU\Software\Aargenveldt\AVTail\FilterHistory` bzw. `…\FilterFavorites\[default]` (Details: `docs/Decisions.md` §33).
 
-Highlighting-Regeln sind derzeit fest im Code hinterlegt (`BuildExampleHighlightRules()` in `src/AVTail/main.cpp`); eine Konfigurationsschicht ist geplant (`docs/ToDo.md`).
+Highlighting-Regeln werden im Dialog **Highlighting Rules** bearbeitet (Symbolleiste "Highlighting", View → Highlighting Rules..., Strg+H): oben die Liste der Regeln (Symbole für die Optionen, Ausdruck, Demotext im Stil der Regel – die Reihenfolge ist die Priorität), darunter Add / Apply / Delete / Clear / Move up / Move down und der Bearbeitungsbereich (Vorder-/Hintergrundfarbe mit Farbdialog, Suchtext/-ausdruck mit Verlauf wie in der Filteransicht, match only / whole line, Always, Bold, Italic, Schrift, Größe, Schriftoptionen). Jede Änderung der Liste wirkt sofort in allen Tabs; OK speichert, Cancel verwirft (ab zwei geänderten Regeln mit Rückfrage). Die Regeln liegen unter `HKCU\Software\Aargenveldt\AVTail\HighlightRules\[default]` (Details: `docs/Decisions.md` §34). Ohne gespeicherte Regeln gibt es kein Highlighting.
+
+| Taste im Highlighting-Dialog | Funktion |
+|---|---|
+| Enter in der Eingabezeile | Apply auf die gewählte Regel (ohne Auswahl: Add) |
+| Alt+R / T / C / W / I | Regex / Textsuche / Ignore Case / Whole word / Invert match |
+| Alt+M / Alt+H / Alt+Y | match only / whole line / Always |
+| Alt+↓ | Verlauf der Suchtexte/-ausdrücke |
+| Alt + unterstrichener Buchstabe | Buttons und Checkboxen (Add, Apply, Delete, Clear, Move up/down, Bold, Italic, Font, Size, Font options) |
 
 Das Anwendungs-Icon wird von `tools/make_icon.py` erzeugt (reines Python ohne Zusatzpakete): `python tools/make_icon.py` schreibt `src/AVTail/resources/AVTail.ico` neu. Die Symbole der Symbolleiste stammen aus den [Fugue Icons](https://p.yusukekamiyamane.com/) von Yusuke Kamiyamane (CC BY 3.0, Quellen und Lizenz in `third_party/fugue-icons/`); `python tools/make_toolbar_icons.py` erzeugt daraus `src/AVTail/resources/toolbar/*.ico`.
 

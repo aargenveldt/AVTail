@@ -11,7 +11,8 @@ als `#NN`). Quellen: `src/AVTail/main.cpp`, `TextViewBase.*`,
 > Phasen).md`. Was Phase 1 geändert hat (Tabs, Menü, Titelzeile, Icon,
 > About-Dialog), steht in `docs/Decisions.md` #24. Das Filter-Provisorium
 > aus Abschnitt 6 (F5–F9, feste Beispiel-Filterliste) ist mit Phase 9
-> entfallen (#33).
+> entfallen (#33). Die feste Beispiel-Regelliste des Highlightings ist mit
+> Phase 10 entfallen - die Regeln kommen aus der Registry (#34).
 
 ## 1. Start
 

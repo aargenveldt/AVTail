@@ -1042,6 +1042,176 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 9):
 
 
 
+## Phase 10 - Bearbeitungsdialog Highlighting
+
+Der Dialog dient der Definition von Highlighting Regeln. Er wird beim Aufruf bestückt mit den Highlighting Regeln des aktiven Konfigurationssatzes (und das ist bis auf weiteres immer "[default]"). Die Regeln, die im Dialog definiert werden, sollen in der aktiven Anzeige bereits on the fly angewendet werden (als eine Art Livevorschau). Sie sollen aber erst nach Beendigung des Dialogs mit OK endgültig in den Konfigurationssatz übernommen werden. Wird der Dialog abgebrochen (oder einfach geschlossen), dann sollen alle Änderungen am Regelsatz des Highlighting verworfen werden. Wurden zwei oder mehr Regeln verändert, hinzugefügt oder gelöscht dann mit einer Warnmeldung, die darauf hinweist und die Rückkehr zum Dialog ermöglicht.
+
+Der Dialog wird bezogen auf AVTail immer im Vordergrund angezeigt - ist aber nicht modal.
+
+Das funktionale Innenleben des Dialogs als eigenständiges Control umsetzen - wir brauchen es nochmal im Bearbeitungsdialog für die Konfigurationssätze.
+
+Das Dialogfenster kann in der Größe verändert werden. Eine Minimalgröße, die sich durch die Minimalgröße des Controls zur Bearbeitung des Regelsatzes ergibt, kann nicht unterschritten werden. Die Größenänderung wird nicht persistiert - bei erneutem Aufruf des Dialogs erscheint der wieder in seiner Standardgröße.
+
+Im Dialog erscheint oben das Control für die Definition der Highlighting Regeln. Darunter mittig zentriert Buttons für OK und Cancel.
+
+### Aufbau des Controls zur Definition der Highlighting Regeln
+
+Das Control ist vertikal in drei Bereiche gegliedert - von oben nach unten:
+
+* Hauptelement ist eine Liste der Highlighting Regeln
+
+  Der Aufbau ist im nächsten Abschnitt beschrieben.
+
+  Die Liste wächst/schrumpft bei Größenänderung vertikal und horizontal.
+
+  In der Liste kann per Mausklick ein Eintrag angewählt werden - dies ist dann der aktuelle Eintrag. Die Einstellungen des aktuellen Eintrags werden in die Steuerelemente zur Bearbeitung im unteren Bereich übernommen.
+
+* eine Buttonleiste
+
+  Die Buttons haben alle dieselbe Breite und sind insgesamt horizontal mittig unter der Liste angeordnet. Zwischen den Buttons liegt standardmäßig eine schmale Lücke von 8 Pixeln. Die Buttonleiste in der Standarkonfiguration bestimmt die horizontale Mindestgröße des Controls.
+
+  Wird die Breite des Controls vergrößert, wachsen die Abstände zwischen den Buttons bis auf maximal eine halbe Buttonbreite.
+
+  * "Add"
+
+    Der Liste einen neuen Eintrag hinzufügen mit den aktuellen Einstellungen aus den Bearbeitungscontrols (siehe unten). Ist die Liste leer, dann ist dies der erste Eintrag. War ein Eintrag in der Liste markiert, dann wird der neue Eintrag hinter diesem Eintrag ein- oder angefügt. War kein Eintrag in der Liste markiert, dann wird der neue Eintrag am Ende der Liste angefügt.
+
+    Der neue Eintrag wird zum aktuellen Eintrag.
+
+    Add kann nicht ausgeführt werden, wenn die Eingabezeile für den Suchtext/-ausdruck keinen Inhalt aufweist.
+
+  * "Apply"
+
+    Den aktuellen Bearbeitungsstand aus den Steuerelementen zur Bearbeitung im unteren Bereich in den aktuellen Eintrag der Liste übernehmen (damit werden sie für die "on-the-fly" Anzeige verfügbar).
+
+    Ist kein Eintrag in der Liste ausgewählt, dann ist Apply nicht möglich.
+
+    Apply kann nicht ausgeführt werden, wenn die Eingabezeile für den Suchtext/-ausdruck keinen Inhalt aufweist.
+
+  * "Delete"
+
+    Den aktuellen Eintrag in der Liste löschen. Der folgende Eintrag wird zum neuen aktuellen Eintrag. Existiert kein folgender Eintrag dann der Eintrag davor.
+
+    Delete kann nicht ausgeführt werden, wenn kein aktueller Eintrag ausgewählt ist.
+
+  * "Clear"
+
+    Alle Highlighting Regeln aus der Liste löschen. Sicherheitsabfrage vorsehen.
+
+    Clear kann nicht ausgeführt werden, wenn die Liste leer ist.
+
+  * "Move up"
+
+    Den aktuellen Eintrag in der Liste eine Position nach oben verschieben. Der Eintrag bleibt der aktive Eintrag.
+
+    Move up ist nicht möglich, wenn die Liste leer ist, kein Eintrag gewählt wurde oder der Eintrag bereits das erste Element der Liste ist.
+
+  * "Move down"
+
+    Analog zu "Move up" für Verschiebung des aktuellen Eintrags Richtung Ende der Liste.
+
+* Bearbeitungsbereich
+
+  Hier sind die Steuerelemente angeordnet, mit denen eine Highlighting Regel bearbeitet werden kann.
+
+  * Farbauswahl für Vordergrund (Schriftfarbe) und Hintergrund
+
+    Jedes Element besteht aus einer Combobox mit einer ausklappbaren Liste für die Farbauswahl. Die Combobox erlaubt keine Texteingaben. Die Listenelemente sind wie folgt:
+
+    Default, Custom, Black, White, Red, Green, Blue, Yellow, Cyan, Magenta, Dark Red, Dark Green, Dark Blue, Dark Yellow, Dark Cyan, Dark Magenta  und Gray1 bis Gray7 für Graustufen. Jeder Listeneintrag zeigt links ein schwarzumrandetes Kästchen mit der Farbe und rechts den Namen der Farbe bzw. des Listenelements.
+
+    "Default" ist der vom Benutzer konfigurierte Standardwert - oder der Standardwert der Anwendung (schwarz für Vordergrund/Schrift, weiß für Hintergrund), falls der Benutzer keine Konfiguration vorgenommen hat.
+
+    "Custom" ist die zuletzt für die aktuelle Regel vom Benutzer explizit definierte Farbe. Hat der Benutzer keine Farbe definiert, dann ist das "Default". Der Benutzer kann explizit eine Farbe über einen Standard Farbauswahldialog definieren. Dafür befindet sich rechts neben der Combobox ein Button mit einem Farbkreis- (oder Torten-) Symbol.
+
+    Die Standardbreite der Combobox wird so festgelegt, dass bei horizontaler Minimalgröße des Gesamtcontrols beide Farbauswahlgruppen (Combobox + Button für Farbauswahldialog) nebeneinander angeordnet werden können. Die beiden Auswahlgruppen werden insgesamt horizontal zentriert.
+
+    Das Label sind "Foreground Color" bzw. "Background Color" und sind standardmäßig rechtsbündig oberhalb der Comboboxen angeordnet. Wird die Breite des Gesamtcontrols soweit erhöht, dass der Platz ausreichend ist, dann werden die Beschriftungen links der Combobox angeordnet (und geben so vertikalen Raum für die Liste frei).
+
+  * Eingabebereich für den Suchtext/-ausdruck.
+
+    Dieser arbeitet analog zum Eingabebereich für die Filter Suchtexte/-ausdrücke in der Suchansicht (s.o.). Es gibt eine Historie der letzten n (Standard n=50) Suchtexte-/ausdrücke für das Highlighting (global für die Anwendung persistiert). Allerdings gibt es keine Favoriten. Ansonsten verhält sie sich bzgl. der Listenansicht, Autovervollständigung bzw. Filterung der Liste gleich. Auch die Gestaltung ist analog (monospaced Schrift etc.).
+
+    Die Optionen (Radiobuttons für Regex/Text, Optionstoggle für Ignorieren Gro-/Kleinschreibung, ganzes Wort, invertierte Treffer)  werden bei Standardbreite oberhalb der Texteingabezeile rechtsbündig angeordnet (Gestaltung wie im Eingabebereich der Suchansicht). Wird das Gesamtcontrol horizontal vergrößert, wächst die Eingabezeile in der Breite. Wird soweit vergrößert, dass bei Anfangsgröße der Texteingabezeile alle Optionen rechst daneben Platz haben, dann werden sie dort angezeigt (und geben vertikalen Platz für die Liste frei). Danach bleiben die Optionen rechtsbündig und die Eingabezeile wächst wieder in der Breite. Bei Verkleinerung vice versa.
+
+  * Darstellungsoptionen
+
+    Diese sind linksbündig zur Texteingabe angeordnet und so verteilt, dass sie bei Minimalgröße den verfügbaren Bereich ausnutzen. Wird horizontal vergrößert, dann wachsen die Abstände zwischen den Controls moderat auf max. 30 Pixel - danach werden die Controls als Ganzes mittig zentriert.
+
+    * Umschaltung zwischen
+
+      * "match only" (Symbol "\_□\_"), um nur die Suchtreffer innerhalb einer Zeile zu formatieren
+      * "whole line" (Symbol: ein liegendes Rechteck so breit wie das Symbol "match only" insgesamt), um die gesamte Zeile mit einem Suchtreffer zu formatieren
+
+      "whole line" ist der Standardwert; Standarddarstellung mit Symbol und Text
+
+    * Checkbox Bold - Standard abgewählt
+
+    * Checkbox Italic - Standard abgewählt
+
+    * Combobox zur Schriftauswahl (kann aus der Symbolleiste übernommen werden) - links davon eine Checkbox, die die Schriftauswahl aktiv schaltet (ist sie abgewählt, wird die Standardeinstellung des Konfigurationssatzes verwendet bzw. der Anwendung; die Darstellung ist dann ausgegraut - zeigt aber den Aktualwert).
+
+    * Combobox zur Auswahl der Schriftgröße (kann prinzipell aus der Symbolleiste übernommen werden hat aber zusätzliche Einträge zur Auswahl +10%, +20%, +30%, -10%, -20%, -30% - siehe "[10] AVTail - Text Highlighting.md")  - links davon eine Checkbox, die die Größenauswahl aktiv schaltet (ist sie abgewählt, wird die Standardeinstellung des Konfigurationssatzes verwendet bzw. der Anwendung; die Darstellung ist dann ausgegraut - zeigt aber den Aktualwert).
+
+    * Ein Button zum Aufruf eines Auswahldialogs für Schriftoptionen
+
+      Zusätzlich für unterstrichen, durchstrichen, doppelt durchstrichen, gesperrt - und zur Auswahl von Schriftart und -größe. Vorgaben sind die aktuellen Einstellungen. Wird eine Schriftart oder Größe explizit gewählt, dann wird das in den Steuerelementen für Schriftauswahl und -größe entsprechend angezeigt - und die Checkboxen werden aktiviert. Werden die Standardoptionen gewählt, dann wird das ebenfalls entsprechend angezeigt aber die Checkboxen werden entsprechend abgewählt.
+
+      Der Dialog braucht eine Option, die Standardwerte einzustellen.
+
+Die vertikale Minimalgröße des Controls ist wie folgt festgelegt: Platzbedarf wie für die Minimalbreite beschrieben - und das Listenelement so hoch, dass zehn Einträge sichtbar sind.
+
+### Aufbau der Liste für Highlighting Regeln
+
+Jeder Listeneintrag ist wie folgt aus drei Abschnitten aufgebaut - von links nach rechts:
+
+* links vier Symbole mit Informationen zur Regel und den gewählten Optionen
+
+  Analog zur Anzeige in der Liste zur Suchansicht.
+
+  Die Symbole sind stellungsgebunden - entfällt eine Darstellung, weil die Option irrelevant oder abgewählt ist, dann wird stattdessen Leerraum angezeigt. Die Symbole rechts davon rücken nicht nach links auf.
+
+  * Regex oder Suchtext, falls Gruppe mit einem Eintrag  - ansonsten Gruppe
+
+    Symbol ".*", falls ein Suchausdruck
+
+    Symbol "Aaa", falls Suchtext
+
+  * Symbol "Ab", falls Groß-/Kleinschreibung ignoriert wird
+
+  * Symbol "Aa" (mit unterliegender eckiger Klammer), falls Suche nach ganzem Wort aktiv ist
+
+  * Symbol "!", falls invertierte Suchtreffer angewählt sind
+
+  * Art der Formatierung
+
+    Symbol "\_□\_" für "match only"
+
+    Symbol: liegendes Rechteck für "whole line"
+
+* Mittig der Suchtext-/ausdruck der Regel
+
+  Der mittlere Abschnitt ist größenveränderlich, wenn die horizontale Größe wächst/schrumpft und nimmt den verfügbaren Raum ein.
+
+  Reicht der Platz nicht aus, den gesamten Text darzustellen, dann erscheint rechts eine Ellipse (...).
+
+* Rechts ein Demotext aus drei Worten
+
+  Wenn "match only", dann wird das mittlere Wort so formatiert als ob die Regel einen Treffer gelandet hätte.
+
+  Wenn "whole line", dann werden alle Worte entsprechend formatiert.
+
+Ergänzungen und Festlegungen (Rückfragen zu Phase 10):
+
+* Farbauswahl "Default" bedeutet "nicht gesetzt": Die Regel legt die Farbe nicht fest; nach dem Layering aus [10] wirkt dann die Farbe einer niedriger priorisierten Regel bzw. die Standardanzeige.
+* "HighlightAlways" aus [10] ist im Bearbeitungsbereich bedienbar: Toggle-Button "Always" neben match only/whole line, nur bei "match only" aktiv. In der Regelliste zeigt ein weiteres Symbol (∀) die Option an.
+* Ohne gespeicherte Regeln ist die Liste leer (kein Highlighting) - die bisherigen Beispielregeln entfallen.
+* Aufruf zusätzlich über View -> "Highlighting Rules..." und Strg+H. Ist der Dialog bereits offen, holt ein Aufruf ihn nur nach vorn. Der Button in der Symbolleiste ist auch ohne geöffnete Datei aktiv.
+* OK mit nicht übernommenen Eingaben in den Bearbeitungscontrols: Rückfrage "übernehmen?" mit Ja / Nein / Zurück zum Dialog. Ja führt Apply aus (ohne aktuellen Eintrag Add).
+* Für die Warnung bei Cancel zählt jede per "Move up"/"Move down" verschobene Regel als verändert (die Position bestimmt die Priorität) - nicht die dabei übersprungene Nachbarregel. Ist die ursprüngliche Reihenfolge wiederhergestellt, zählt kein Verschieben mehr.
+* Demotext: variable Zeilenhöhe - ein Eintrag ist so hoch wie sein Demotext. Die Berechnung der Mindesthöhe legt die Standardhöhe eines Eintrags zugrunde; bei kleinerer Schrift bleibt die Standardhöhe erhalten.
+* Enter in der Eingabezeile des Dialogs führt Apply aus (ohne aktuellen Eintrag Add). Hotkeys: Alt+R/T/C/W/I wie in der Suchansicht, Alt+M/H für match only/whole line, Alt+Y für Always; die Buttons und Checkboxen haben Mnemonics.
+
 ## Phase Z - Umbauten...
 
 ### Symbolleiste
