@@ -7,94 +7,9 @@
 #include <string>
 #include <vector>
 
-#include "Highlighting.h"
 #include "MainWindow.h"
 
 namespace {
-
-// Text-Highlighting ([10] AVTail - Text Highlighting.md, docs/Decisions.md -
-// neuer Abschnitt): eine fest verdrahtete Beispiel-Regelliste, die einmal
-// alle Aspekte der Spezifikation zeigt (G-Regel, F-Regeln vor/nach ihr mit
-// und ohne HighlightAlways, ganzes Wort, Invertierung). Die zentrale Pool-/
-// Verweislisten-Verwaltung (global vs. dateispezifisch) sowie jede
-// Persistenz/GUI dafuer sind bewusst noch nicht Teil dieser Anwendung -
-// siehe docs/ToDo.md. Erst hier (nicht in TextViewControl) entsteht das
-// Wissen "was ist eine Regel" - die Ansichten bekommen nur schon fertig
-// berechnete StyledSegments. Von allen Tabs gemeinsam genutzt (nur auf dem
-// UI-Thread, siehe FileTab::Open()).
-
-std::vector<avtail::HighlightRule> BuildExampleHighlightRules() {
-    std::vector<avtail::HighlightRule> rules;
-
-    // Hoechste Prioritaet, F-Regel VOR der untenstehenden G-Regel -> wird in
-    // jedem Fall zusaetzlich zu deren Zeilen-Highlighting angewendet.
-    avtail::HighlightRule errorWord;
-    errorWord.scope = avtail::RuleScope::Matches;
-    errorWord.mode = avtail::SearchMode::PlainText;
-    errorWord.pattern = L"ERROR";
-    errorWord.caseInsensitive = true;
-    errorWord.wholeWord = true;
-    errorWord.style.foreground = RGB(255, 255, 255);
-    errorWord.style.background = RGB(192, 0, 0);
-    errorWord.style.decoration = avtail::Decoration::Bold;
-    rules.push_back(errorWord);
-
-    // G-Regel: eine Zeile, die "WARN" enthaelt, wird komplett eingefaerbt.
-    avtail::HighlightRule warnLine;
-    warnLine.scope = avtail::RuleScope::WholeLine;
-    warnLine.mode = avtail::SearchMode::PlainText;
-    warnLine.pattern = L"WARN";
-    warnLine.caseInsensitive = true;
-    warnLine.style.background = RGB(255, 244, 200);
-    rules.push_back(warnLine);
-
-    // F-Regel NACH der G-Regel, ohne HighlightAlways -> wird auf einer
-    // WARN-Zeile ignoriert, greift aber ganz normal auf jeder anderen Zeile.
-    avtail::HighlightRule timestamp;
-    timestamp.scope = avtail::RuleScope::Matches;
-    timestamp.mode = avtail::SearchMode::Regex;
-    timestamp.pattern = LR"(^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})";
-    timestamp.style.foreground = RGB(0, 0, 160);
-    rules.push_back(timestamp);
-
-    // F-Regel NACH der G-Regel, MIT HighlightAlways -> greift zusaetzlich
-    // auch auf einer bereits per G-Regel eingefaerbten Zeile.
-    avtail::HighlightRule tag;
-    tag.scope = avtail::RuleScope::Matches;
-    tag.mode = avtail::SearchMode::PlainText;
-    tag.pattern = L"#";
-    tag.highlightAlways = true;
-    tag.invert = false;
-    tag.style.decoration = avtail::Decoration::Underline;
-    rules.push_back(tag);
-
-    // Niedrigste Prioritaet, invertiert ([10], "Fund invertieren"): auf
-    // jeder Zeile ohne gewinnende G-Regel wird alles AUSSER Ziffernfolgen
-    // gedimmt dargestellt.
-    avtail::HighlightRule invertDigits;
-    invertDigits.scope = avtail::RuleScope::Matches;
-    invertDigits.mode = avtail::SearchMode::Regex;
-    invertDigits.pattern = LR"(\d+)";
-    invertDigits.invert = true;
-    invertDigits.style.foreground = RGB(140, 140, 140);
-    rules.push_back(invertDigits);
-
-    // Zusaetzliche Prioritaet ueber allen anderen: zeigt variable
-    // Zeilenhoehe (docs/Decisions.md - Text-Highlighting-Abschnitt, Nachtrag
-    // "variable Zeilenhoehe") - eine Zeile mit "BIG" bekommt eine deutlich
-    // groessere Schrift, was die ganze Zeile (nicht nur das Wort) hoeher
-    // macht als ihre Nachbarn, bei gemeinsamer Grundlinie.
-    avtail::HighlightRule bigWord;
-    bigWord.scope = avtail::RuleScope::Matches;
-    bigWord.mode = avtail::SearchMode::PlainText;
-    bigWord.pattern = L"BIG";
-    bigWord.style.foreground = RGB(160, 0, 160);
-    bigWord.style.fontSize = avtail::FontSizeSpec{avtail::FontSizeSpec::Kind::RelativeSteps, 0.0f, 3};
-    bigWord.style.decoration = avtail::Decoration::Bold;
-    rules.insert(rules.begin(), bigWord);
-
-    return rules;
-}
 
 // Every command-line argument is a file to open, one tab each ([12] GUI,
 // Phase 1 - Rueckfrage 6). CommandLineToArgvW (rather than wWinMain's own
@@ -152,10 +67,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
 
     int exitCode = 0;
     {
-        // Text-Highlighting: muss vor dem ersten LineChangeEvent stehen, da
-        // die Ansichten ab dann jederzeit darauf zugreifen.
-        avtail::MainWindow mainWindow(std::make_shared<avtail::CompiledHighlightRules>(
-            BuildExampleHighlightRules(), avtail::WordBoundaryConfig{}));
+        // Die Highlighting-Regeln laedt das Hauptfenster selbst (Registry,
+        // [12] Phase 10).
+        avtail::MainWindow mainWindow;
         if (mainWindow.Create(hInstance, nCmdShow)) {
             for (const std::wstring& path : GetPathsFromCommandLine()) {
                 mainWindow.OpenFile(path, /*followTail=*/true);

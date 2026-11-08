@@ -83,6 +83,10 @@ public:
     FileTab(std::wstring path, bool followTail, std::shared_ptr<CompiledHighlightRules> highlightRules);
     ~FileTab();
 
+    // Neuer Regelsatz fuer beide Ansichten (Highlighting-Dialog, Phase 10) -
+    // sie zeichnen sofort damit neu.
+    void SetHighlightRules(std::shared_ptr<CompiledHighlightRules> rules);
+
     FileTab(const FileTab&) = delete;
     FileTab& operator=(const FileTab&) = delete;
 
@@ -254,6 +258,7 @@ private:
     bool firstLoadSeen_ = false;
     int viewNumber_ = 0;
     std::shared_ptr<CompiledHighlightRules> highlightRules_;
+    void ConnectHighlightRules();
     ChangeCallback changeCallback_;
     ViewContextMenuCallback viewContextMenuCallback_;
     View selectionView_ = View::Main;  // siehe TargetView().

@@ -7,73 +7,20 @@
 #include <iterator>
 #include <optional>
 
+#include "RegistryValues.h"
+
 namespace avtail {
 
 namespace {
 
 constexpr wchar_t kHistoryKey[] = L"Software\\Aargenveldt\\AVTail\\FilterHistory";
+constexpr wchar_t kHighlightHistoryKey[] = L"Software\\Aargenveldt\\AVTail\\HighlightHistory";
 constexpr wchar_t kFavoritesKey[] = L"Software\\Aargenveldt\\AVTail\\FilterFavorites\\[default]";
 
 // Obergrenzen beim Lesen - schuetzen vor einem beschaedigten oder fremd
 // geschriebenen Schluessel.
 constexpr int kMaxEntriesPerGroup = 1000;
 constexpr int kMaxFavorites = 10000;
-
-std::wstring ReadString(HKEY key, const wchar_t* name) {
-    DWORD type = 0;
-    DWORD bytes = 0;
-    if (RegQueryValueExW(key, name, nullptr, &type, nullptr, &bytes) != ERROR_SUCCESS || type != REG_SZ) {
-        return {};
-    }
-    std::wstring value(bytes / sizeof(wchar_t) + 1, L'\0');
-    bytes = static_cast<DWORD>(value.size() * sizeof(wchar_t));
-    if (RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<BYTE*>(value.data()), &bytes) !=
-        ERROR_SUCCESS) {
-        return {};
-    }
-    value.resize(wcsnlen(value.c_str(), value.size()));  // REG_SZ ist nicht garantiert nullterminiert.
-    return value;
-}
-
-bool ReadFlag(HKEY key, const wchar_t* name) {
-    DWORD type = 0;
-    DWORD value = 0;
-    DWORD bytes = sizeof(value);
-    return RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<BYTE*>(&value), &bytes) ==
-               ERROR_SUCCESS &&
-           type == REG_DWORD && value != 0;
-}
-
-bool ValueExists(HKEY key, const wchar_t* name) {
-    return RegQueryValueExW(key, name, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
-}
-
-void WriteString(HKEY key, const wchar_t* name, const std::wstring& value) {
-    RegSetValueExW(key, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()),
-                   static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
-}
-
-void WriteFlag(HKEY key, const wchar_t* name, bool value) {
-    const DWORD data = value ? 1 : 0;
-    RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&data), sizeof(data));
-}
-
-HKEY OpenSub(HKEY parent, std::size_t index) {
-    HKEY key = nullptr;
-    if (RegOpenKeyExW(parent, std::to_wstring(index).c_str(), 0, KEY_READ, &key) != ERROR_SUCCESS) {
-        return nullptr;
-    }
-    return key;
-}
-
-HKEY CreateSub(HKEY parent, const std::wstring& name) {
-    HKEY key = nullptr;
-    if (RegCreateKeyExW(parent, name.c_str(), 0, nullptr, REG_OPTION_NON_VOLATILE, KEY_READ | KEY_WRITE, nullptr,
-                        &key, nullptr) != ERROR_SUCCESS) {
-        return nullptr;
-    }
-    return key;
-}
 
 std::optional<FilterEntry> ReadEntry(HKEY key) {
     if (!ValueExists(key, L"Text")) {
@@ -178,6 +125,18 @@ std::vector<FilterGroup> LoadFilterHistory() {
 }
 
 void SaveFilterHistory(const std::vector<FilterGroup>& groups) { SaveGroups(kHistoryKey, groups); }
+
+std::vector<FilterGroup> LoadHighlightHistory() {
+    return LoadGroups(kHighlightHistoryKey, FilterLibrary::kDefaultHistoryCapacity);
+}
+
+void SaveHighlightHistory(const std::vector<FilterGroup>& groups) { SaveGroups(kHighlightHistoryKey, groups); }
+
+void UseInHighlightHistory(FilterLibrary& library, const FilterGroup& group) {
+    library.history.SetEntries(LoadHighlightHistory());
+    library.history.Use(group);
+    SaveHighlightHistory(library.history.Entries());
+}
 
 std::vector<FilterGroup> LoadFilterFavorites() { return LoadGroups(kFavoritesKey, kMaxFavorites); }
 

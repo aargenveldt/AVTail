@@ -141,6 +141,34 @@ FileTab::FileTab(std::wstring path, bool followTail, std::shared_ptr<CompiledHig
 
 FileTab::~FileTab() { Close(); }
 
+void FileTab::SetHighlightRules(std::shared_ptr<CompiledHighlightRules> rules) {
+    highlightRules_ = std::move(rules);
+    if (textView_) {
+        ConnectHighlightRules();
+    }
+}
+
+void FileTab::ConnectHighlightRules() {
+    // Verzoegertes Highlighting (docs/Decisions.md #22): die Ansichten fragen
+    // die Segmente erst beim Zeichnen ab, immer auf dem UI-Thread - derselbe
+    // Thread, der die (gemeinsam genutzten, nicht thread-sicheren)
+    // CompiledHighlightRules auch sonst ausschliesslich nutzt. Die Lambdas
+    // halten die Regeln selbst: ein neuer Regelsatz (Live-Vorschau des
+    // Highlighting-Dialogs, Phase 10) ersetzt sie, ohne dass ein alter
+    // Verweis haengen bleibt. Ein neuer Provider verwirft alle berechneten
+    // Segmente und Zeilenhoehen.
+    const std::shared_ptr<CompiledHighlightRules> rules = highlightRules_;
+    const TextViewBase::SegmentProvider provider = [rules](const std::wstring& text) {
+        return rules->ComputeStyledSegments(text);
+    };
+    // Wortweise springen im Edit-Modus mit den Trennzeichen aus [10] (Phase 8).
+    const linecaret::SeparatorTest separator = [rules](wchar_t c) { return rules->WordBoundaries().IsSeparatorChar(c); };
+    textView_->SetSegmentProvider(provider);
+    textView_->SetWordSeparatorTest(separator);
+    filterView_->SetSegmentProvider(provider);
+    filterView_->SetWordSeparatorTest(separator);
+}
+
 bool FileTab::Open(HWND parent, HINSTANCE instance) {
     static bool classRegistered = false;
     if (!classRegistered) {
@@ -165,24 +193,12 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     textView_ = std::make_unique<TextViewControl>();
     textView_->Create(container_, instance, /*id=*/1, 0, 0, 0, 0);
 
-    // Verzoegertes Highlighting (docs/Decisions.md #22): die Ansichten fragen
-    // die Segmente erst beim Zeichnen ab, immer auf dem UI-Thread - derselbe
-    // Thread, der die (gemeinsam genutzten, nicht thread-sicheren)
-    // CompiledHighlightRules auch sonst ausschliesslich nutzt.
-    CompiledHighlightRules* rules = highlightRules_.get();
-    textView_->SetSegmentProvider([rules](const std::wstring& text) { return rules->ComputeStyledSegments(text); });
-    // Wortweise springen im Edit-Modus mit den Trennzeichen aus [10] (Phase 8).
-    const linecaret::SeparatorTest separator = [rules](wchar_t c) { return rules->WordBoundaries().IsSeparatorChar(c); };
-    textView_->SetWordSeparatorTest(separator);
-
     // Trefferansicht (docs/Decisions.md #23): gleiche Highlighting-Regeln,
     // anfangs eingeklappt (Phase 9).
     filterView_ = std::make_unique<FilterResultView>();
     filterView_->Create(container_, instance, /*id=*/2, 0, 0, 0, 0);
     ShowWindow(filterView_->Handle(), SW_HIDE);
-    filterView_->SetSegmentProvider(
-        [rules](const std::wstring& text) { return rules->ComputeStyledSegments(text); });
-    filterView_->SetWordSeparatorTest(separator);
+    ConnectHighlightRules();
 
     // Encoding auto-detection, CrAndLf as the robust default line-ending mode
     // (docs/Decisions.md #12) - no GUI for either yet.

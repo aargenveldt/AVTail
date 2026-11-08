@@ -31,6 +31,10 @@ add_executable(AVTail WIN32
     FilterLibrary.h
     FilterLibraryRegistry.h
     FilterLibraryRegistry.cpp
+    RegistryValues.h
+    RegistryValues.cpp
+    HighlightRulesRegistry.h
+    HighlightRulesRegistry.cpp
     Settings.h
     Settings.cpp
     TextViewBase.h

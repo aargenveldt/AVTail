@@ -10,6 +10,7 @@
 #include "LongPath.h"
 #include "OpenFileDialog.h"
 #include "FilterLibraryRegistry.h"
+#include "HighlightRulesRegistry.h"
 #include "RecentFilesRegistry.h"
 #include "Settings.h"
 #include "ShellActions.h"
@@ -109,8 +110,16 @@ std::wstring EscapeMenuText(const std::wstring& text) {
 
 }  // namespace
 
-MainWindow::MainWindow(std::shared_ptr<CompiledHighlightRules> highlightRules)
-    : recentFiles_(kRecentFilesCapacity), highlightRules_(std::move(highlightRules)) {}
+MainWindow::MainWindow()
+    : recentFiles_(kRecentFilesCapacity),
+      highlightRules_(std::make_shared<CompiledHighlightRules>(std::vector<HighlightRule>{}, WordBoundaryConfig{})) {}
+
+void MainWindow::ApplyHighlightRules(const std::vector<HighlightRule>& rules) {
+    highlightRules_ = std::make_shared<CompiledHighlightRules>(rules, WordBoundaryConfig{});
+    for (const std::unique_ptr<FileTab>& tab : tabs_) {
+        tab->SetHighlightRules(highlightRules_);
+    }
+}
 
 MainWindow::~MainWindow() {
     // Normalfall: alles schon in WM_DESTROY abgebaut.
@@ -129,6 +138,13 @@ MainWindow::~MainWindow() {
 bool MainWindow::Create(HINSTANCE instance, int showCommand) {
     instance_ = instance;
     LoadFilterLibrary(filterLibrary_);  // Verlauf und Favoriten ([12] Phase 9).
+    // Highlighting-Regeln von "[default]" ([12] Phase 10).
+    highlightEntries_ = LoadHighlightRules();
+    {
+        HighlightRuleList list;
+        list.Reset(highlightEntries_);
+        ApplyHighlightRules(list.Rules());
+    }
 
     INITCOMMONCONTROLSEX icc{};
     icc.dwSize = sizeof(icc);

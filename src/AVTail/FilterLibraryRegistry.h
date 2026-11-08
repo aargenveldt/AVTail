@@ -13,6 +13,9 @@ namespace avtail {
 //
 //   FilterHistory\0, 1, ...                Verlauf, zuletzt verwendet zuerst
 //   FilterFavorites\[default]\0, 1, ...    Favoriten des Konfigurationssatzes
+//   HighlightHistory\0, 1, ...             Verlauf der Suchtexte/-ausdruecke
+//                                          des Highlighting-Dialogs (Phase 10;
+//                                          global, ohne Favoriten)
 //
 // Jede Gruppe ist ein Unterschluessel mit den REG_SZ-Werten Id, Name und
 // Description und je Eintrag einem Unterschluessel "0", "1", ... mit
@@ -41,5 +44,11 @@ void SaveFilterHistory(const std::vector<FilterGroup>& groups);
 std::vector<FilterGroup> LoadFilterFavorites();
 void SaveFilterFavorites(const std::vector<FilterGroup>& groups);
 std::wstring NewFilterGroupId();
+
+// Verlauf des Highlighting-Dialogs ([12] Phase 10) - gleiches Format, gleicher
+// Abgleich wie UseInFilterHistory(); `library.favorites` bleibt leer.
+std::vector<FilterGroup> LoadHighlightHistory();
+void SaveHighlightHistory(const std::vector<FilterGroup>& groups);
+void UseInHighlightHistory(FilterLibrary& library, const FilterGroup& group);
 
 }  // namespace avtail

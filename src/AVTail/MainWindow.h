@@ -10,6 +10,7 @@
 
 #include "FileTab.h"
 #include "FilterLibrary.h"
+#include "HighlightRuleList.h"
 #include "Highlighting.h"
 #include "MainToolbar.h"
 #include "RecentFileList.h"
@@ -29,8 +30,7 @@ namespace avtail {
 // Alle Methoden nur auf dem UI-Thread aufrufen.
 class MainWindow {
 public:
-    // `highlightRules`: siehe highlightRules_.
-    explicit MainWindow(std::shared_ptr<CompiledHighlightRules> highlightRules);
+    MainWindow();
     ~MainWindow();
 
     MainWindow(const MainWindow&) = delete;
@@ -118,10 +118,15 @@ private:
     RecentFileList recentFiles_;
     std::vector<std::wstring> recentShown_;
 
-    // Text-Highlighting ([10]): von allen Tabs gemeinsam genutzt (nur auf
-    // dem UI-Thread, siehe FileTab::Open()). Eigene Regelsaetze je Datei
-    // folgen in einer spaeteren Phase.
+    // Text-Highlighting ([10]): die Regeln des Konfigurationssatzes
+    // "[default]" ([12] Phase 10, aus der Registry), kompiliert von allen
+    // Tabs gemeinsam genutzt (nur auf dem UI-Thread, siehe FileTab::Open()).
+    // Eigene Regelsaetze je Datei folgen mit der Konfigurationsschicht.
+    std::vector<HighlightRuleEntry> highlightEntries_;
     std::shared_ptr<CompiledHighlightRules> highlightRules_;
+    // Uebersetzt `rules` und gibt sie an alle Tabs (auch die Live-Vorschau
+    // des Highlighting-Dialogs).
+    void ApplyHighlightRules(const std::vector<HighlightRule>& rules);
 };
 
 }  // namespace avtail
