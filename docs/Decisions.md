@@ -3283,3 +3283,6 @@ springt ans Ende und folgt, Mausrad nach oben beendet das Folgen;
 abgewählt – nach Rollen ans Ende kein Folgen; angewählt – springt ans
 Ende und folgt. "Whole word" grau bei Regex, aktiv bei Textsuche, nach
 Rückkehr zu Regex wieder grau.
+
+**Von Hand geprüft** durch den Projektverantwortlichen, in Ordnung: alle
+Punkte der Phase 9 einschließlich beider Nachträge.
