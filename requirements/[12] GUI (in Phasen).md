@@ -621,6 +621,398 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 8):
     * Bei mehrzeiliger Darstellung (Zeilenumbruch) bringen Pos1 und End das Caret an den Anfang bzw. das Ende der dargestellten Zeile, in der es sich befindet; CTRL+Pos1 und CTRL+End an den Anfang bzw. das Ende der Textzeile insgesamt.
     * Zusammen mit Shift wird jeweils entsprechend markiert.
 
+## Phase 9 - Suchansicht
+
+Für alle Buttons gilt: Es ist eine Konfigurationsoption, ob die Buttons mit Symbol, Text (englisch) oder beidem angezeigt werden. Standardmäßig nur mit Symbol. Das Symbol aus Fugue-Icons wählen.
+
+Für alle Elemente im Kopf- und dem darunter liegenden Eingabebereich gilt: Sie erhalten einen Tooltip, der den Bezeichner nennt und die Funktion kurz beschreibt.
+
+### Kopfbereich der Filteransicht
+
+Die Filteransicht erhält ebenfalls einen Kopfbereich. 
+
+Er beinhaltet folgende Elemente von links nach rechts:
+
+* Eine Statusanzeige für eine laufende Filteroperation
+
+  Analog zur Anzeige im Tab - allerdings die Symbole 30% größer:
+
+  Ist nur ein Filter im Tail Modus aktiv dann wird dort ein nach unten weisendes Dreieck angezeigt. Das Dreieck ist leuchtend grün.
+
+  Läuft eine Filteroperation auf der gesamten Datei und der Suchdurchgang ist noch aktiv, dann
+
+  * Filter Tail Modus ist aktiv: nach unten weisendes Dreieck mit zwei darüber liegenden Querstrichen. Der untere doppelt so stark wie der obere. Farbe Grün.
+  * Filter Tail Modus ist inaktiv:  nach unten weisendes Dreieck mit zwei darüber liegenden Querstrichen wie oben. Farbe Magenta.
+
+  Läuft keine Filteroperation (weder auf die gesamte Datei noch ein Tail Filter), dann wird ein grauer Kreis angezeigt.
+
+* Aktivitätsanzeige
+
+  Analog zur Aktivitätsanzeige im Tab - aber 30% größer und bezogen auf den Durchsatz bei den Filtertreffern. Die Aktivitätsanzeige speist sich aus der Aktivität der letzten 3s.
+
+  Es werden vertikal fünf waagerechte, farbige Rechtecke bzw. Linien angezeigt. Folgende Farben und Bedeutungen
+
+  ```
+  [rot] > 100 Zeilen/s
+  [orange] <=100 Zeilen/s
+  [gelb] <=50 Zeilen/s
+  [grün] <=20 Zeilen/s
+  [blau] <=10 Zeilen/s
+  ```
+
+  Die Grenzwerte sind eine Konfigurationsoption (unabhängig von der Aktivitätsanzeige im Tab); die obigen Angaben sind die Standardwerte.
+
+  Die Anzeige erfolgt in dunklen Farben. Alle Rechtecke der aktuell erreichten Durchsätze und darunter werden hell angezeigt. Hat sich >10s keine Änderung an der Datei ergeben, wird die Aktivitätsanzeige durchgehend grau angezeigt.
+
+* drei Buttons für die Steuerung der Filteroperation:
+
+  1. Start
+
+  2. Pause/Fortsetzen
+
+  3. Stopp
+
+  Hinweis: Suchtext/-ausdruck ändern wird weiter unten beschrieben
+
+  Für die Buttons gilt:
+
+  | Zustand                             | Button 1 (Start)  | Button 2 (Pause/Fortsetzen)       |
+  | ----------------------------------- | ----------------- | --------------------------------- |
+  | Bereit (noch nie gelaufen / fertig) | **▶ Start**       | ⏸ Pause, deaktiviert              |
+  | Läuft                               | **⟳ Neu starten** | **⏸ Pause**                       |
+  | Pausiert                            | **⟳ Neu starten** | **▶ Fortsetzen**, Toggle gedrückt |
+
+  Die Buttons 1 und 2 wechseln je nach Zustand (Suche läuft nicht, läuft, ist pausiert) Symbol und Beschriftung. 
+
+  1. **Button 1 tut immer dasselbe**, nämlich „mit der aktuellen Konfiguration von vorn beginnen“. Nur die Beschriftung wechselt zwischen *Start* und *Neu starten*, sobald ein Lauf existiert. So sieht der Benutzer, dass ein Klick den bestehenden Lauf ersetzt.
+  2. **Button 2 bezieht sich immer auf den laufenden Vorgang**, nie auf die aktuellen Angaben für Suchtext/-ausdruck, die der Benutzer ggf. bereits geändert hat. Ohne Lauf ist er deaktiviert.
+  3. **Unterschiedliche Symbole verwenden**: Wenn „Fortsetzen“ ein ▶ zeigt, sollte „Neu starten“ ein anderes Symbol bekommen (⟳ / ↻ bzw. Fugue `arrow-circle`). 
+  4. **Start/Neu starten ohne Rückfrage** - verwirft immer das aktuelle Suchergebnis
+
+  **Suchtext/-ausdruck geändert, während pausiert ist.** Dann passt der pausierte Lauf nicht mehr zur Anzeige. Zwei Optionen per Konfiguration auswählbar:
+
+  - „Neu starten“ hervorheben (fett, Akzentfarbe) und als Tooltip „Konfiguration geändert – Fortsetzen nutzt noch die alte“ anzeigen.
+  - „Fortsetzen“ in diesem Fall deaktivieren. 
+
+  Die zweite Option ist der Standard.
+
+  Der **Stopp Button** ist vom Aussehen her statisch. Der Stopp Button beendet eine laufende Suche (sowohl aktive als auch pausiert). Die Suche kann dann nicht mehr fortgesetzt werden. Das - bisherige - Suchergebnis wird erhalten. Er wird deaktiviert, wenn keine Suche läuft.
+
+* Clear Button
+
+  Der Clear Button verwirft bei Betätigung alle aktuellen Filterergebnisse. Ein ggf. laufende Suche über die gesamte Datei wird nicht abgebrochen. Ein Tail Filter wird ebenso nicht abgebrochen.
+
+* Checkbox "Filter Tail"
+
+  Aktiviert oder deaktiviert das Tail Filtering
+
+* Label zur Statusanzeige
+
+  Das Label hat Spring-Charakteristik und füllt den verbleibenden Raum zum rechten Fensterrand, so dass alle folgenden Elemente rechtsbündig dargestellt werden.
+
+  Die Statusanzeige zeigt je nach Operationszustand verschiedene Inhalte:
+
+  * Eine Filteroperation über die gesamte Datei läuft aktuell (kein Tail Filter):
+
+    ```[xx%] Found n matching lines...```
+
+    Die prozentuale Fortschrittsanzeige und die Anzahl der gefundenen Zeilen wird laufend aktualisiert. Die Anzahl gefundener Zeilen ist die wahre Gesamtanzahl - nicht nur die Anzahl der Filtertreffer im internen Puffer. 
+
+  * Die Filteroperation über die gesamte Datei ist abgeschlossen (kein Tail Filter):
+
+    ```Found n matching lines```
+
+  * Tail Filter ist aktiv
+
+    * Eine Filteroperation über die gesamte Datei läuft aktuell:
+
+      ```[xx%] Found n matching lines so far...```
+
+    * Es läuft keine Filteroperation über die gesamte Datei [mehr]:
+
+      ```Found n matching lines so far...```
+
+   Werden Filtertreffer aus dem Puffer verdrängt, dann wird der Statusanzeige
+  
+   ```(Search results were evicted)```
+  
+    angefügt.
+  
+  * ist die Suche pausiert oder gestoppt, dann wird "(paused)" bzw. "(stopped)" angefügt
+  
+  * Bei einem Rollover (oder der Inhalt der Textdatei wurde gelöscht) wird die Filteransicht gelöscht - es erscheint dann:
+  
+    ```
+    File rolled over or is deleted - filter results are discarded
+    ```
+  
+    Sobald bei laufendem Tail Filter wieder eine Anzeige für Suchergebnisse erscheint, wird "(rolled over or deleted)" angefügt.
+  
+  * Wenn der Benutzer einen Filterausdruck eingegeben hat (siehe weiter unten) und dieser ist fehlerhaft, dann erscheint in der Statusanzeige ein Fehlertext dazu:
+  
+    ```Error in filter expression: "..."```
+  
+    "..." ist eine spezifische Fehlermeldung, welcher Fehler im Ausdruck vorliegt (und möglichst auch, wo er im Ausdruck zu finden ist). Die Anzeige erscheint in roter Schrift. Sie ist solange sichtbar, bis der Benutzer den Fehler behebt. Liegen weitere/andere Fehler vor, wird die Anzeige bzgl. des Fehlertexts aktualisiert. Erst, wenn alle Fehler behoben sind (oder der Filterausdruck gelöscht oder in einen Filtertext konvertiert wird), erfolgt wieder die Statusanzeige gemäß laufender Suchoperationen.
+  
+  * Ist keine Suchoperation aktiv und es liegen keine Fehler im eingegebenen Suchausdruck vor, dann wird im Statusfeld nichts angezeigt.
+  
+  * Das Statusfeld erhält einen Tooltip, der den aktuellen Text anzeigt.
+  
+  * Das Statusfeld erhält ein Kontextmenü, mit dem der aktuelle Inhalt in die Zwischenablage gestellt werden kann.
+  
+* Button zum Ein-/Ausklappen der Filteranzeige
+
+  Der Button zeigt im eingeklappten Zustand ein schwarzes, nach oben weisendes Dreieck. Bei Betätigung klappt der Filterbereich auf die zuvor verwendete Höhe aus.
+
+  Im ausgeklappte Zustand Zustand zeigt der Button ein schwarze, nach unten weisendes Dreieck. Bei Betätigung kollabiert die Filteranzeige (klappe ein).
+
+Es ist eine Konfigurationsoption, ob beim Einklappen (collapse) der Filteranzeige die Statuszeile sichtbar bleiben soll oder nicht.  Soll sie sichtbar bleiben, dann bleibt sie beim Einklappen der Filteranzeige am unteren Bildschirmrand sichtbar.
+
+Soll sie nicht sichtbar bleiben, dann verschwindet auch die Statuszeile der Filteranzeige aus der Anzeige. Der Button zum Ausklappen kann dann nicht mehr betätigt werden. Stattdessen erscheint am unteren Bildschirmrand horizontal mittig zentriert ein halbtransparenter Anfasser, mit dem die Filteranzeige wieder "hochgezogen" werden kann.
+
+Alternativ kann mit F4 die Filteransicht ein-/ausgeklappt werden (je nach vorherigem Zustand).
+
+Standard ist: "Kopfbereich bleibt sichtbar".
+
+Für alle anderen Funktionen, die über Aktionselemente in der Statuszeile ausgelöst werden können, ebenfalls Hotkeys vorsehen und dokumentieren.
+
+### Eingabebereich
+
+Direkt unter dem Kopfbereich der Filteranzeige ist ein Eingabebereich platziert (ohne Zwischenraum). Bei einem Einklappen (collapse) der Filteranzeige verschwindet dieser Eingabebereich aus der Anzeige.
+
+Hier kann der Benutzer schnell einen einzelnen Filter-Suchtext oder -ausdruck eingeben - oder aus einer Liste der letzten n verwendeten Filterausdrücke oder aus der Liste der Favoriten im aktuellen Konfigurationssatz auswählen (bzgl. Konfigurationssatz und Favoriten siehe das Dokument "[A1] Konfigurationen für angezeigte Dateien.md").
+
+Die Liste der letzten n verwendeten Filterausdrücke wird programmweit geführt (ist also in allen Tabs mit gleichem Inhalt verfügbar). Die Anzahl n ist eine Konfigurationsoption. Standardwert ist 50. Die Liste ist in der Reihenfolge der letzten Verwendung absteigend sortiert. Identische Einträge werden nicht mehrfach in die Liste aufgenommen - sie wechseln ggf. ihren Listenplatz von der aktuellen Position zum Kopf der Liste.
+
+Für alle Optionen Hotkeys vorsehen. Für die Optionen rechts der Eingabezeile so, dass sie bei laufenden Eingaben in die Eingabezeile an-/abgewählt werden können, ohne dass die Eingabezeile verlassen wird.
+
+#### Elemente im Eingabebereich
+
+Wenn im folgenden die "Favoritenliste" genannt wird, dann handelt es sich immer um die entsprechende Favoritenliste des Konfigurationssatzes, der aktuell vom Benutzer ausgewählt worden ist - bzw. um diejenige, die automatisch aktiv geworden ist (im Zweifel um den "[default]" Satz).
+
+Von rechts nach links:
+
+* Ein Button zum Aufruf eines Dialogs zur Verwaltung der Favoritenliste von Suchtexten/-ausdrücken (bzw. der Gruppen von Suchtexten/-ausdrücken).
+
+  Symbol ist ein Stern, Beschriftung ist "Favorites...".
+
+  Dieser Dialog wird in einer späteren Phase erstellt. Zunächst bei Betätigung des Buttons eine Messagebox mit einem Hinweistext und einem OK-Button anzeigen.
+
+* Ein Button, der den aktuellen Suchtext-/ausdruck der Liste der Favoriten hinzufügt.
+
+  Symbol ist eine großes Plus, Beschriftung ist "Add"
+
+  Ist in der folgenden Eingabezeile kein Suchtext/-ausdruck angegeben, dann ist der Button inaktiv.
+
+  Handelt es sich bei der Eingabe um einen Suchausdruck (also einen regulären Ausdruck), dann erfolgt eine Prüfung auf syntaktische Korrektheit. Der Ausdruck wird nur dann in die Favoritenliste übernommen, wenn die Prüfung erfolgreich war. Bei einem Misserfolg wird die Statusanzeige wie oben beschrieben ausgelöst und die nebenliegende Eingabezeile blinkt 3x auf.
+
+  Ist ein exakt gleicher Eintrag bereits in der Favoritenliste enthalten, dann wird der Suchtext/-ausdruck nicht nochmals dort aufgenommen.
+
+  Wird der Suchtext/-ausdruck in der Favoritenliste aufgenommen, dann bleiben die Bezeichnung und der Beschreibungstext zunächst leer.
+
+* Eingabezeile für Suchtexte/-ausdrücke
+
+  Die Eingabezeile hat Spring-Verhalten - füllt also nach rechts immer den verfügbaren Platz. Alle Elemente rechts davon sind rechtsbündig.
+
+  Aussehen und Verhalten der Eingabezeile werden weiter unten beschrieben.
+
+* Gruppe aus zwei Radiobuttons für die Auswahl Regex oder Suchtext
+
+  Die Radiobuttons werden als Toggle Button angezeigt. Zwischen den Buttons keine Lücke.
+
+  Standardoption ist "Regex".
+
+  * Option: Regex
+
+    Symbol ".*" (ohne die Anführungszeichen), Beschriftung "Regex"
+
+  * Option: Suchtext
+
+    Symbol "Aaa" (ohne die Anführungszeichen), Beschriftung "Textsearch"
+
+* Toggle Button für "Groß-/Kleinschreibung ignorieren"
+
+  Standardoption ist "Nicht ignorieren" (der Button ist also nicht betätigt).
+
+  Symbol: "Ab" (ohne die Anführungszeichen); Beschriftung "Ignore Case".
+
+* Toggle Button für "Ganzes Wort suchen"
+
+  Standardoption ist abgewählt (der Button ist also nicht betätigt).
+
+  Der Button ist nur bedienbar, wenn die Option "Suchtext" gewählt ist - ansonsten ausgegraut/inaktiv.
+
+  Symbol: "ab" (ohne die Anführungszeichen) mit darunter liegender eckiger Klammer, die die beiden Buchstaben umfasst; Beschriftung "Whole word".
+
+* Toggle Button für "Suchergebnis umkehren"
+
+  Standardoption ist abgewählt (der Button ist also nicht betätigt).
+
+  Symbol: "!" (ohne die Anführungszeichen); Beschriftung "Invert match".
+
+  
+
+#### Eingabezeile für Suchtexte/-ausdrücke
+
+Es handelt sich um eine Eingabezeile, in der der Benutzer schnell einen einzelnen Suchtext-/ausdruck eingeben - oder eine Suchgruppe wählen kann. Über eine Konfigurationsoption kann eine Schriftauswahl erfolgen. Standardmäßig ist sie monospaced gemäß der für die Anwendung festgelegten automatischen Wahl.
+
+Wird die Suchansicht ausgeklappt (per Maus oder Hotkey), dann ist diese Eingabezeile das aktive Steuerelement. Die Eingabezeile selber hat einen eigenen globalen Hotkey (Fx - z.B. F2). Bei Betätigung wird die Suchansicht ausgeklappt, falls sie eingeklappt/ausgeblendet war - auf jeden Fall wird die Eingabezeile das aktive Steuerelement.
+
+Ähnlich einer Combobox wird eine Liste bestehend aus den definierten Favoriten [im aktuellen Konfigurationssatz] und den letzten n Eingaben angeboten. Die Liste kann (per Maus oder Hotkey) ein- und ausgeklappt werden. Auf Basis dieser Liste wird beim Tippen in der Eingabezeile Autovervollständigung angeboten.
+
+Für das Ein-/Ausklappen der Liste wird rechtsbündig in der Eingabezeile (oder direkt rechts daneben) ein Button mit Symbol "nach unten weisendes Dreieck" (nie ein Beschriftungstext) angeboten.
+
+Der Benutzer soll hier schnell einen einzelnen Suchtext/-ausdruck angeben können. Gemäß der Beschreibung handelt es sich immer um "Gruppen von Suchtexten/-ausdrücken". Aber wenn der Benutzer hier eine direkte Eingabe macht, resultiert dies in einer Gruppe mit einem Element.
+
+Weiteres folgt weiter unten.
+
+Links neben dem Dreieck Symbol ist ein weiteres Symbol angeordnet: Ein Stiftsymbol (nie ein Text). Bei Betätigung wird ein Bearbeitungsdialog für eine Gruppe von Suchtexten/-ausdrücken aufgerufen, in dem die aktuell gewählte Gruppe bearbeitet werden kann - oder eine neue Gruppe mit einem Eintrag der bisherigen Eingabe. 
+
+Dieser Dialog wird zu einem späteren Zeitpunkt implementiert. Bei Betätigung dieses Symbols deshalb zunächst eine Messagebox mit Hinweistext und OK-Button anzeigen.
+
+**Somit kann der Benutzer zunächst nur einfache Suchtexte/-ausdrücke eingeben.**
+
+
+
+#### Liste der Suchtexte/-ausdrücke
+
+Die Liste umfasst die Favoriten von Suchtexten-/ausdrücken [des aktuellen Konfigurationssatzes] sowie die letzten n verwendeten Suchtexte/-ausdrücke (programmweit). Der Listeninhalt ist wie folgt aufgebaut:
+
+```
+Kopfzeile für Favoriten
+Listeneinträge für Favoriten
+Trennzeile
+Listeneinträge der letzten n Suchtexte/-asudrücke
+```
+
+Die Kopfzeile der Favoriten hat folgenden Aufbau:
+
+```
+„★ Favorites (x) ▾“
+```
+
+(x) ist die Anzahl der definierten Favoriten.
+
+Über den Button "▾" kann die Liste der Favoriten kollabiert oder ausgeklappt werden. Im kollabierten Zustand wird nur die Kopfzeile der Favoriten angezeigt (und die Trennzeile entfällt). Dieser Zustand wird programmweit für die laufende Sitzung der Anwendung persistiert, so dass sie in jedem Tab gleichartig Anwendung findet. Das Kollabieren/Ausklappen kann per Hotkey gesteuert werden.
+
+Sind im aktuellen Konfigurationssatz keine Favoriten definiert, dann entfallen die Kopfzeile der Favoriten und die Trennzeile in der Anzeige.
+
+
+
+Die Trennzeile ist ein einfacher durchgehender Strich.
+
+
+
+Ein Listeneintrag umfasst mehrere Spalten mit folgenden Aufbau:
+
+* links vier Symbole mit Informationen zum Sucheintrag und den gewählten Optionen
+
+  Die Symbole sind stellungsgebunden - entfällt eine Darstellung, weil die Option irrelevant oder abgewählt ist, dann wird stattdessen Leerraum angezeigt. Die Symbole rechts davon rücken nicht nach links auf.
+
+  * Regex oder Suchtext, falls Gruppe mit einem Eintrag  - ansonsten Gruppe
+
+    Symbol ".*", falls ein Suchausdruck
+
+    Symbol "Aaa", falls Suchtext
+
+    Symbol "{☰", falls Gruppe mit mehr als einem Eintrag
+
+  * Symbol "Ab", falls Groß-/Kleinschreibung ignoriert wird
+
+  * Symbol "Aa" (mit unterliegender eckiger Klammer), falls Suche nach ganzem Wort aktiv ist
+
+  * Symbol "!", falls invertierte Suchtreffer angewählt sind
+
+* Bezeichner einer Gruppe (leer, falls Schnelleintrag oder nicht angegeben)
+
+* Suchtext/-ausdruck
+
+  Mit Ellipse "..." abgeschlossen, falls die Breite der Liste nicht für die vollständige Darstellung reicht.
+
+  Bei einer Gruppe mit mehr als einem Eintrag erscheint hier "[x] ...". x ist die Anzahl der Einträge in der Gruppe und ... ist der Suchtext/-ausdruck des ersten Eintrags in der Gruppe.
+
+
+
+Die Liste kann über einen Anfasse unten rechts in der Größe geändert werden.
+
+
+
+#### Eingabeverhalten
+
+Beim Tippen in der Eingabezeile erfolgt eine Autovervollständigung auf Basis der Suchtext-/ausdruck Favoriten und letzten verwendeten Einträge. Bei benannten Einträgen geht auch der Bezeichner ein.
+
+Ist die Eingabezeile leer und die Liste wird ausgeklappt, dann filtern Eingaben die Liste. Treffer werden an beliebigen Orten (nicht nur am Anfang) von Bezeichner und Suchtext-/ausdruck gefunden und hervorgehoben dargestellt. Durch Druck auf ESC wird die Filterung aufgehoben - bei weiteren Eingaben dann wieder aufgenommen.
+
+Ist die Eingabezeile nicht leer, wenn die Liste ausgeklappt wird, erfolgt keine Filterung.
+
+Durch die Listenauswahl stehen auch Einträge zur Verfügung, die eine Gruppe von Suchtexten-/ausdrücken mit mehr als einem Eintrag repräsentieren. Die werden über ihren Bezeichner adressiert - falls keiner verfügbar ist, dann über den Inhalt des ersten Eintrags in der Gruppe. Ist eine solche Gruppe (mit mehr als einem Element) gewählt, dann kann die nicht über die Eingabezeile direkt editiert werden. Die Eingabezeile bekommt dann einen grauen Hintergrund und schaltet in den "Nur lesen" Modus. Der "nur Lesen" Modus kann per ESC verlassen werden - der Text in der Eingabezeile wird dann als Suchtext/-ausdruck angesehen (nicht mehr als Auswahl eines vorhandenen Suchgruppen Favoriten gleichen Namens oder ersten Eintrags).
+
+Wird ein Listenelement gewählt und es handelt sich um einen Eintrag aus der Favoritenliste, dann wird links ein gelbes Sternsymbol angezeigt.
+
+Wird ein Listenelement ausgewählt, dann werden auch die Steuerelement für die Optionen auf der rechten Seite entsprechend aktualisiert.
+
+Eine Eingabe wird zur Filterung verwendet wenn
+
+* Die Eingabe mit RETURN/ENTER abgeschlossen wird
+* Der Start Button in der Kopfzeile betätigt wird
+* Der Start-Filterung Hotkey betätigt wird
+
+All diese Aktionen bei leerer Filtereingabe haben keine Auswirkung und werden ignoriert.
+
+Handelt es sich um einen Suchausdruck (regulären Ausdruck), dann wird vor Aktivierung der Filterung die Syntax geprüft. Tritt ein Fehler auf, wird die Filterung nicht gestartet und die Statusanzeige im Kopfbereich wechselt in den Modus der Fehleranzeige (wie dort beschrieben).
+
+Eingaben bei einer laufenden Filterung haben keine direkte Auswirkung auf diese.
+
+Die Zeile bietet alle Editiermöglichkeiten eines Editors - z.B.
+
+- navigieren in der Zeile (Cursortasten, Pos1, End usw.)
+- markieren mit Tastatur oder Maus, wortweise markieren per Doppelklick, alles markieren per Ctrl-A oder dreifach Klick
+- Nutzung der Zwischenablage: kopieren, ausschneiden, einfügen
+- Rückgängig über alle Schritte bis zum Beginn der aktuellen Editiersitzung (aber max. 50 Schritte)
+- Restaurieren des Zustands wie er bei Beginn der aktuellen Editiersession bestand (Inhalt der Textzeile und gewählte Optionen) durch 3x ESC (schnell).
+
+Auch ein entsprechendes Kontextmenü bereitstellen.
+
+Ergänzungen und Festlegungen (Rückfragen zu Phase 9):
+
+* Start und "Filter Tail": Start (bzw. Neu starten) filtert über die gesamte Datei, bei gesetztem Haken "Filter Tail" zusätzlich das Tail. Wird der Haken während eines Laufs mit Tail umgeschaltet, dann wird das Tail-Filtern pausiert bzw. fortgesetzt; bei einem Lauf ohne Tail wirkt der Haken erst beim nächsten Start. Standard: kein Tail (Haken nicht gesetzt).
+
+* Pause/Fortsetzen und Stopp wirken auf den gesamten Lauf (Suche über die Datei und Tail gemeinsam).
+
+* Hotkeys (global für den aktiven Tab):
+
+  | Taste | Funktion |
+  | ----- | -------- |
+  | F6 | Eingabezeile aktivieren (klappt die Filteransicht bei Bedarf aus) |
+  | F4 | Filteransicht ein-/ausklappen |
+  | F9 bzw. ENTER in der Eingabezeile | Start / Neu starten |
+  | Ctrl+F9 | Pause / Fortsetzen |
+  | Shift+F9 | Stopp |
+  | F7 | "Filter Tail" umschalten |
+  | Ctrl+F8 | Clear (bewusst nicht F8 allein - "zu gefährlich") |
+  | Alt+R / Alt+T | Regex / Textsearch - auch während der Eingabe, ohne die Eingabezeile zu verlassen |
+  | Alt+C / Alt+W / Alt+I | Ignore Case / Whole word / Invert match - ebenso |
+  | Alt+Cursor runter | Liste ein-/ausklappen; in der offenen Liste klappt Ctrl+Leertaste den Favoritenbereich ein/aus |
+  | Ctrl+D | aktuellen Suchtext/-ausdruck den Favoriten hinzufügen |
+  | Ctrl+Shift+D | Favoriten-Dialog |
+  | Ctrl+E | Gruppe bearbeiten (Stiftsymbol) |
+
+  F5 ist für eine manuelle Aktualisierung der aktuellen Ansicht reserviert (spätere Phase) und wird nicht anderweitig belegt. Das bisherige Provisorium F5-F9 und die fest eingebaute Beispiel-Filterliste entfallen.
+
+* Speicherung: Der Verlauf der letzten n Filterausdrücke wird immer global geführt und persistiert - über alle Konfigurationssätze hinweg. Die Favoriten gehören zum Konfigurationssatz; solange es nur den Satz "[default]" gibt, werden sie für diesen gespeichert. Bis zur Konfigurationsschicht liegen beide in der Registry (HKCU, wie die Liste der zuletzt geöffneten Dateien). Der eingeklappte Zustand des Favoritenbereichs der Liste und die Größe der Liste gelten für die laufende Sitzung.
+
+* Die Filteransicht ist immer vorhanden und startet eingeklappt (Kopfbereich unten sichtbar bzw. nur der Anfasser). Der Symbolleisten-Button "Filter" klappt sie wie F4 ein/aus.
+
+* Statussymbol: pausiert erscheint das jeweilige Symbol in Grau; gestoppt bzw. fertig (ohne Tail) der graue Kreis.
+
+* Aktivitätsanzeige: grau nach 10 s ohne Änderung der Datei - und ebenso, solange keine Filteroperation läuft.
+
+* Editiersitzung der Eingabezeile (Bezug für Rückgängig und 3x ESC): beginnt, wenn die Eingabezeile den Fokus erhält; endet mit Fokusverlust oder dem Start einer Filterung. 3x ESC gilt innerhalb von 1,5 s ohne andere Taste dazwischen.
+
+* Gruppen mit mehr als einem Suchtext/-ausdruck können erst mit dem späteren Gruppen-Dialog angelegt werden; Datenmodell, Listendarstellung und der "Nur lesen" Modus werden aber bereits umgesetzt.
+
+* Symbole: aus Fugue-Icons (Start, Pause, Stopp, Neu starten, Clear, Stern, Plus, Stift); die Text-Symbole (".*", "Aaa", "Ab", "ab" mit Klammer, "!") und die Dreiecke werden von der Anwendung gezeichnet.
+
 
 
 ## Phase Z - Umbauten...
@@ -684,3 +1076,16 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 8):
 * Das Auswahlelement für die Schriftgröße (mit Auswahl 8,9,10...) wird standardmäßig nicht mehr in der Symbolleiste angezeigt (die Symbole für Schrift vergrößern/verkleinern verbleiben dort)
 
   Im "View" Menüpunkt des Hauptmenüs ein Untermenü bereitstellen, über das die Schriftgröße entsprechend gewählt werden kann.
+
+### Funktionen
+
+* Anzeige duplizieren (Clone View)
+
+  Im Hauptmenü im Menü "View" aufnehmen (bezieht sich dann auf den aktiven Tab) und im Kontextmenü eines Tabs.
+
+  "Clone View" erzeugt einen weiteren Tab für dieselbe Datei (so als ob dieselbe Datei per Open ein weiteres Mal geöffnet und die Nachfrage mit Ja/Yes beantwortet worden). Der Tab erscheint direkt rechts von dem ursprünglichen Tab - und wird zum neuen aktiven Tab.
+
+* Eine bereits geöffnete Datei ein weiteres Mal öffnen (bereits implementiert)
+
+  In der Sicherheitsabfrage erscheint explizit "second view". Dies durch "another view" ersetzen.
+
