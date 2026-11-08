@@ -305,7 +305,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 ### Filteransicht (GUI Phase 9, Abschnitt 33)
 
 - **Beschriftung der Buttons (Symbol, Text oder beides):** `kLabels`
-  (Standard nur Symbol, `src/AVTail/FilterPanel.cpp`) – in [12]
+  (Standard Symbol und Text wie die Symbolleiste, `src/AVTail/FilterPanel.cpp`) – in [12]
   ausdrücklich als Konfigurationsoption genannt.
 - **Eingeklappte Darstellung:** Kopfzeile bleibt unten sichtbar oder nur
   ein Anfasser auf der Hauptansicht – `kCollapsedKeepsHeader` (Standard
@@ -341,7 +341,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - **Takt der Kopfzeile / Blinken bei fehlerhaftem Add:** `kHeaderRefreshMs`
   (500 ms, `FileTab.cpp`), `kFlashTimerMs`/`kFlashColor` (`FilterPanel.cpp`)
   – niedrige Priorität.
-- **Standardzustand von "Follow Filter Tail":** grau (Verhalten wie die
+- **Standardzustand von "Follow Filter Tail":** Automatik (Verhalten wie die
   Hauptansicht), je Tab, nicht gespeichert (`FilterPanel::Create()`) –
   Kandidat für eine Benutzereinstellung.
 - **Abstand nach Regex|Textsearch:** `kOptionsGapPx` (8 px bei 96 dpi,

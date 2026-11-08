@@ -66,15 +66,15 @@ public:
         bool addEnabled = false;
     };
 
-    // "Follow Filter Tail" (Tristate-Checkbox): Auto = grau (Standard),
-    // Always = angewaehlt, Never = abgewaehlt.
+    // "Follow Filter Tail" (Button mit drei Zustaenden): Auto = Symbol mit
+    // "A" (Standard), Always = gedrueckt, Never = Symbol mit Querstrich.
     enum class Follow { Auto, Always, Never };
 
     // Optionen der Eingabe - auch fuer die Hotkeys Alt+R/T/C/W/I.
     enum class Option { Regex, Text, IgnoreCase, WholeWord, Invert };
 
     // Beschriftung der Buttons: Symbol, Text oder beides - eine
-    // Konfigurationsoption ([12]), Standard: nur Symbol.
+    // Konfigurationsoption ([12]), Standard: beides (wie die Symbolleiste).
     enum class Labels { Icon, Text, Both };
 
     FilterPanel() = default;
@@ -104,8 +104,8 @@ public:
     void SetTailChecked(bool checked);
     void ToggleOption(Option option);
     Follow FollowMode() const;
-    // Naechster Zustand wie per Klick (Hotkey Shift+F7): grau -> abgewaehlt
-    // -> angewaehlt -> grau.
+    // Naechster Zustand wie per Klick (Hotkey Shift+F7): Automatik ->
+    // immer -> nie -> Automatik.
     void CycleFollow();
     void FocusInput();
     // Die Eingabezeile blinkt 3x auf (Add mit fehlerhaftem Ausdruck).
@@ -139,6 +139,7 @@ private:
     void OnCommand(int id, int code);
     void Fire(Command command);
     void UpdateOptionStates();
+    void SyncTailButtons();  // Symbole/gedrueckt nach tailChecked_/follow_.
     std::wstring TooltipFor(int command) const;
     void SetButton(HWND toolbar, int command, int image, UINT textId);
 
@@ -170,8 +171,9 @@ private:
 
     // Kopfzeile.
     HWND headerBar_ = nullptr;    // Start, Pause, Stopp, Clear.
-    HWND tailCheck_ = nullptr;
-    HWND followCheck_ = nullptr;  // "Follow Filter Tail", Tristate.
+    HWND tailBar_ = nullptr;      // Filter Tail, Follow Filter Tail.
+    bool tailChecked_ = false;    // [12] Rueckfrage 1: Standard kein Tail.
+    Follow follow_ = Follow::Auto;
     HWND collapseBar_ = nullptr;  // Ein-/Ausklappen.
     // Eingabezeile.
     HWND favoritesBar_ = nullptr; // Favorites..., Add.

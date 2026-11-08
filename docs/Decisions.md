@@ -3286,3 +3286,19 @@ Rückkehr zu Regex wieder grau.
 
 **Von Hand geprüft** durch den Projektverantwortlichen, in Ordnung: alle
 Punkte der Phase 9 einschließlich beider Nachträge.
+
+**Nachtrag 3 – "Filter Tail" und "Follow Filter Tail" als Buttons:** Statt
+der beiden Checkboxen stehen in der Kopfzeile zwei Toolbar-Buttons
+(`tailBar_`) – dieselbe Formensprache wie Start, Pause, Stopp und die
+Options-Buttons. Die Symbole zeichnet die Anwendung (wie `.*`, `Aaa`, …):
+"Filter Tail" ist das Dreieck der Statusanzeige (grün gedrückt, sonst
+grau), "Follow" ein Dreieck auf einem Strich (blau; Automatik mit kleinem
+"A", immer gedrückt, nie grau mit rotem Querstrich). Ein Toolbar-Button
+kennt nur gedrückt/nicht gedrückt – der dritte Zustand steckt deshalb im
+Symbol (`TB_CHANGEBITMAP`, `FilterPanel::SyncTailButtons()`). Für Symbole
+aus mehreren Farben zeichnet `RenderGlyphLayers()` Ebenen übereinander.
+Klick und Shift+F7 schalten jetzt Automatik → immer → nie → Automatik (bei
+der Checkbox war die Reihenfolge durch `BS_AUTO3STATE` vorgegeben). Die
+Beschriftung der Buttons steht jetzt standardmäßig auf "Symbol und Text"
+(`kLabels`) wie die Symbolleiste der Anwendung. Zunächst auf dem Branch
+`filter-tail-buttons` zur Erprobung.
