@@ -7,7 +7,9 @@
 #include "ClipboardHtml.h"
 #include "DisplayText.h"
 #include "FileLineScanner.h"
+#include "FilterLibrary.h"
 #include "FilterLineReader.h"
+#include "FilterPanel.h"
 #include "ShellActions.h"
 #include "Strings.h"
 #include "resource.h"
@@ -34,6 +36,20 @@ constexpr UINT kGotoDoneMessage = WM_APP + 3;
 constexpr int kSplitterPx = 6;
 constexpr int kMinPanePx = 60;
 
+// Kopfbereich der Filteransicht (Phase 9): Takt fuer Aktivitaetsanzeige und
+// Status; Konfigurationsoptionen ([12], docs/ToDo.md):
+// - eingeklappt bleibt der Kopfbereich sichtbar (Standard) - sonst nur ein
+//   halbtransparenter Anfasser unten in der Hauptansicht;
+// - Suchtext/-ausdruck waehrend der Pause geaendert: "Fortsetzen"
+//   deaktivieren (Standard) - sonst "Neu starten" hervorheben.
+constexpr UINT_PTR kHeaderTimerId = 1;
+constexpr UINT kHeaderRefreshMs = 500;
+constexpr bool kCollapsedKeepsHeader = true;
+constexpr bool kChangedWhilePausedHighlightsRestart = false;
+// Grenzwerte der Treffer-Aktivitaetsanzeige - unabhaengig von denen des
+// Reiters ([12]); Standard wie dort 10/20/50/100 Zeilen/s.
+constexpr ActivityMeter::Config kFilterActivityConfig{};
+
 // Kopieren ([12] Phase 7, Rueckfrage 10): bis hierher direkt, darueber erst
 // nach einer Rueckfrage. Spaeter konfigurierbar (docs/ToDo.md).
 constexpr std::int64_t kCopyConfirmBytes = std::int64_t{100} << 20;  // 100 MB.
@@ -41,17 +57,6 @@ constexpr std::int64_t kCopyConfirmBytes = std::int64_t{100} << 20;  // 100 MB.
 // darueber nur reiner Text, mit Hinweis ([12] "Details zum Kopieren mit
 // Highlighting"). In Zeichen; spaeter konfigurierbar.
 constexpr std::size_t kCopyHtmlMaxChars = std::size_t{10} << 20;  // ~10 MB Text.
-
-// Fest verdrahteter Filtersatz (Entwickler-Provisorium, siehe
-// docs/GUI-Baseline.md Abschnitt 6) - jeder Tab bekommt seine eigene Kopie
-// ([12]: "Fuer jede Datei wird ein eigener Satz Filterbedingungen
-// verwaltet"); ein Dialog zum Bearbeiten folgt in einer spaeteren Phase.
-std::vector<FilterExpression> BuildExampleFilters() {
-    return {
-        SearchPattern{SearchMode::PlainText, L"error", /*caseInsensitive=*/true, /*wholeWord=*/true},
-        SearchPattern{SearchMode::Regex, L"\\bWARN(ING)?\\b", /*caseInsensitive=*/false, false},
-    };
-}
 
 void LogFilterStatus(const wchar_t* prefix, const FilterStatus& status) {
     wchar_t buffer[512];
@@ -128,7 +133,10 @@ private:
 };
 
 FileTab::FileTab(std::wstring path, bool followTail, std::shared_ptr<CompiledHighlightRules> highlightRules)
-    : path_(std::move(path)), followTail_(followTail), highlightRules_(std::move(highlightRules)) {}
+    : path_(std::move(path)),
+      followTail_(followTail),
+      highlightRules_(std::move(highlightRules)),
+      filterActivity_(kFilterActivityConfig) {}
 
 FileTab::~FileTab() { Close(); }
 
@@ -167,7 +175,7 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     textView_->SetWordSeparatorTest(separator);
 
     // Trefferansicht (docs/Decisions.md #23): gleiche Highlighting-Regeln,
-    // bis zum ersten Filterstart ausgeblendet.
+    // anfangs eingeklappt (Phase 9).
     filterView_ = std::make_unique<FilterResultView>();
     filterView_->Create(container_, instance, /*id=*/2, 0, 0, 0, 0);
     ShowWindow(filterView_->Handle(), SW_HIDE);
@@ -264,6 +272,27 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
         LogFilterStatus(what.c_str(), event.status);
     });
 
+    // Kopf-/Eingabebereich der Filteransicht ([12] Phase 9).
+    panel_ = std::make_unique<FilterPanel>();
+    if (panel_->Create(container_, instance, uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT)),
+                       inputFont_ ? inputFont_ : static_cast<HFONT>(GetStockObject(ANSI_FIXED_FONT)))) {
+        panel_->SetCommandCallback([this](FilterPanel::Command command) { OnPanelCommand(static_cast<int>(command)); });
+    }
+    if (!kCollapsedKeepsHeader) {
+        // Eingeklappt nur ein Anfasser unten in der Hauptansicht: Ziehen bzw.
+        // Klicken klappt die Filteransicht wieder aus.
+        textView_->SetGripCallback([this](int releaseY) {
+            RECT client{};
+            GetClientRect(container_, &client);
+            if (releaseY < client.bottom - 2 * kMinPanePx) {
+                splitterY_ = std::max(kMinPanePx, releaseY);
+            }
+            SetFilterViewVisible(true);
+        });
+    }
+    SetTimer(container_, kHeaderTimerId, kHeaderRefreshMs, nullptr);
+    UpdateFilterHeader();
+
     if (!fileViewManager_->Start()) {
         Close();
         return false;
@@ -273,6 +302,13 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
 
 void FileTab::Close() {
     StopGotoThread();
+    if (panel_) {
+        // Fenster vor dem Objekt abbauen - es verweist auf das Objekt.
+        if (panel_->Handle()) {
+            DestroyWindow(panel_->Handle());
+        }
+        panel_.reset();
+    }
     if (fileViewManager_) {
         // Stop() joins FileWatchHandler's background thread, so no further
         // kLineChangeMessage can be posted after this returns - and
@@ -338,68 +374,296 @@ TabIndicators FileTab::Indicators(std::int64_t nowMs) {
     return indicators;
 }
 
-// F5 = Start CF+T, Shift+F5 = Start CF, Ctrl+F5 = Start T,
-// F6 = CF pausieren/fortsetzen, Shift+F6 = CF stoppen,
-// F7 = T pausieren/fortsetzen, F8 = Ergebnisliste abloeschen,
-// F9 = Status + die ersten/letzten Treffer ausgeben.
-bool FileTab::HandleFilterHotkey(WPARAM key) {
-    if (!lineFilter_ || key < VK_F5 || key > VK_F9) {
+bool FileTab::HandleFilterHotkey(const MSG& msg) {
+    if (!lineFilter_ || !panel_) {
         return false;
     }
-    const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
     const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-    const FilterStatus status = lineFilter_->Status();
-    switch (key) {
-        case VK_F5: {
-            const FilterMode mode = shift  ? FilterMode::CurrentFile
-                                    : ctrl ? FilterMode::Tail
-                                           : FilterMode::CurrentFileAndTail;
-            if (lineFilter_->Start(mode, BuildExampleFilters())) {
-                ShowFilterView();
-            }
-            break;
-        }
-        case VK_F6:
-            if (shift) {
-                lineFilter_->StopCurrentFile();
-            } else if (status.currentFile == FilterPhaseState::Paused) {
-                lineFilter_->ResumeCurrentFile();
-            } else {
-                lineFilter_->PauseCurrentFile();
-            }
-            break;
-        case VK_F7:
-            if (status.tail == FilterPhaseState::Paused) {
-                lineFilter_->ResumeTail();
-            } else {
-                lineFilter_->PauseTail();
-            }
-            break;
-        case VK_F8:
-            lineFilter_->ClearResults();
-            break;
-        case VK_F9: {
-            LogFilterStatus(L"Status:", status);
-            auto logHits = [](const std::vector<FilterHit>& hits) {
-                for (const FilterHit& hit : hits) {
-                    wchar_t buffer[160];
-                    swprintf_s(buffer, L"AVTail: [Filter]   offset=%lld len=%u filter=%d\n",
-                               static_cast<long long>(hit.fileOffset), hit.lineLength, hit.filterIndex);
-                    OutputDebugStringW(buffer);
+    const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    if (msg.message == WM_SYSKEYDOWN) {
+        // Alt+R/T/C/W/I: Optionen, auch waehrend der Eingabe - die
+        // Eingabezeile behaelt den Fokus ([12]).
+        switch (msg.wParam) {
+            case 'R': panel_->ToggleOption(FilterPanel::Option::Regex); return true;
+            case 'T': panel_->ToggleOption(FilterPanel::Option::Text); return true;
+            case 'C': panel_->ToggleOption(FilterPanel::Option::IgnoreCase); return true;
+            case 'W': panel_->ToggleOption(FilterPanel::Option::WholeWord); return true;
+            case 'I': panel_->ToggleOption(FilterPanel::Option::Invert); return true;
+            case VK_DOWN:
+                if (GetFocus() == panel_->InputHandle()) {
+                    OnPanelCommand(static_cast<int>(FilterPanel::Command::DropDown));
+                    return true;
                 }
-            };
-            logHits(lineFilter_->CopyHits(0, 5));
-            if (status.hitCount > 10) {
-                OutputDebugStringW(L"AVTail: [Filter]   ...\n");
-            }
-            if (status.hitCount > 5) {
-                const std::size_t tail = std::min<std::size_t>(5, status.hitCount - 5);
-                logHits(lineFilter_->CopyHits(status.hitCount - tail, tail));
-            }
-            break;
+                return false;
+            default: return false;
         }
     }
-    return true;
+    if (msg.message != WM_KEYDOWN) {
+        return false;
+    }
+    switch (msg.wParam) {
+        case VK_F4:
+            if (ctrl || shift) {
+                return false;
+            }
+            SetFilterViewVisible(!filterViewVisible_);
+            return true;
+        case VK_F6:
+            // Eingabezeile aktivieren, die Filteransicht ggf. ausklappen.
+            SetFilterViewVisible(true);
+            panel_->FocusInput();
+            return true;
+        case VK_F9:
+            if (ctrl) {
+                PauseResumeFilter();
+            } else if (shift) {
+                StopFilter();
+            } else {
+                StartFilter();
+            }
+            return true;
+        case VK_F7:
+            panel_->SetTailChecked(!panel_->IsTailChecked());
+            ToggleTail();
+            return true;
+        case VK_F8:
+            // Clear bewusst nur mit Ctrl ("F8 allein zu gefaehrlich").
+            if (!ctrl) {
+                return false;
+            }
+            lineFilter_->ClearResults();
+            return true;
+        case 'D':
+            if (!ctrl) {
+                return false;
+            }
+            OnPanelCommand(static_cast<int>(shift ? FilterPanel::Command::Favorites
+                                                  : FilterPanel::Command::AddFavorite));
+            return true;
+        case 'E':
+            if (!ctrl || shift) {
+                return false;
+            }
+            OnPanelCommand(static_cast<int>(FilterPanel::Command::EditGroup));
+            return true;
+        default:
+            return false;
+    }
+}
+
+FilterGroup FileTab::CurrentInputGroup() const {
+    FilterGroup group;
+    if (panel_) {
+        group.entries.push_back(panel_->Entry());
+    }
+    return group;
+}
+
+std::optional<std::wstring> FileTab::ValidateInput(const FilterEntry& entry) const {
+    if (entry.mode != SearchMode::Regex || entry.text.empty()) {
+        return std::nullopt;
+    }
+    return ValidateRegex(entry.text, entry.caseInsensitive);
+}
+
+void FileTab::OnPanelCommand(int command) {
+    switch (static_cast<FilterPanel::Command>(command)) {
+        case FilterPanel::Command::Start:
+            StartFilter();
+            break;
+        case FilterPanel::Command::PauseResume:
+            PauseResumeFilter();
+            break;
+        case FilterPanel::Command::Stop:
+            StopFilter();
+            break;
+        case FilterPanel::Command::Clear:
+            // Laufende Teiloperationen laufen weiter ([12]).
+            lineFilter_->ClearResults();
+            break;
+        case FilterPanel::Command::TailToggled:
+            ToggleTail();
+            break;
+        case FilterPanel::Command::Collapse:
+            SetFilterViewVisible(!filterViewVisible_);
+            break;
+        case FilterPanel::Command::AddFavorite:
+            AddCurrentToFavorites();
+            break;
+        case FilterPanel::Command::Favorites:
+            // Der Dialog folgt in einer spaeteren Phase ([12]).
+            MessageBoxW(container_, LoadStr(IDS_FP_FAVORITES_LATER).c_str(), LoadStr(IDS_APP_NAME).c_str(),
+                        MB_OK | MB_ICONINFORMATION);
+            break;
+        case FilterPanel::Command::EditGroup:
+            MessageBoxW(container_, LoadStr(IDS_FP_EDIT_GROUP_LATER).c_str(), LoadStr(IDS_APP_NAME).c_str(),
+                        MB_OK | MB_ICONINFORMATION);
+            break;
+        case FilterPanel::Command::DropDown:
+            break;  // Liste: Schritt 4.
+        case FilterPanel::Command::InputChanged:
+            // Eine angezeigte Fehlermeldung folgt der Eingabe, bis der Fehler
+            // behoben ist ([12]).
+            if (expressionError_) {
+                expressionError_ = ValidateInput(panel_->Entry());
+            }
+            break;
+    }
+    UpdateFilterHeader();
+}
+
+void FileTab::StartFilter() {
+    const FilterGroup group = CurrentInputGroup();
+    if (group.entries.empty() || group.entries.front().text.empty()) {
+        return;  // [12]: bei leerer Eingabe ohne Wirkung.
+    }
+    // Regulaere Ausdruecke vorher pruefen; bei einem Fehler startet nichts
+    // und das Statuslabel zeigt ihn ([12]).
+    for (const FilterEntry& entry : group.entries) {
+        expressionError_ = ValidateInput(entry);
+        if (expressionError_) {
+            UpdateFilterHeader();
+            return;
+        }
+    }
+    // [12] Rueckfrage 1: die ganze Datei, mit "Filter Tail" auch das Tail.
+    const FilterMode mode = panel_->IsTailChecked() ? FilterMode::CurrentFileAndTail : FilterMode::CurrentFile;
+    if (lineFilter_->Start(mode, group.ToExpressions())) {
+        runGroup_ = group;
+        runExists_ = true;
+        stoppedByUser_ = false;
+        rolledOver_ = false;
+        lastHitTotal_ = 0;
+        if (library_) {
+            library_->history.Use(group);
+        }
+        SetFilterViewVisible(true);
+    }
+    UpdateFilterHeader();
+}
+
+void FileTab::PauseResumeFilter() {
+    // Pause/Fortsetzen wirken auf den ganzen Lauf ([12] Rueckfrage 2).
+    const FilterStatus status = lineFilter_->Status();
+    const bool running = status.currentFile == FilterPhaseState::Running || status.tail == FilterPhaseState::Running;
+    const bool paused = status.currentFile == FilterPhaseState::Paused || status.tail == FilterPhaseState::Paused;
+    if (running) {
+        lineFilter_->PauseCurrentFile();
+        lineFilter_->PauseTail();
+    } else if (paused) {
+        const bool changed = !CurrentInputGroup().SameContent(runGroup_);
+        if (changed && !kChangedWhilePausedHighlightsRestart) {
+            MessageBeep(MB_OK);  // "Fortsetzen" ist dann deaktiviert.
+            return;
+        }
+        lineFilter_->ResumeCurrentFile();
+        if (panel_->IsTailChecked()) {
+            lineFilter_->ResumeTail();
+        }
+    }
+    UpdateFilterHeader();
+}
+
+void FileTab::StopFilter() {
+    const FilterStatus status = lineFilter_->Status();
+    auto active = [](FilterPhaseState state) {
+        return state == FilterPhaseState::Running || state == FilterPhaseState::Paused;
+    };
+    if (!active(status.currentFile) && !active(status.tail)) {
+        return;
+    }
+    // Stopp beendet den ganzen Lauf endgueltig; das Ergebnis bleibt ([12]).
+    lineFilter_->StopCurrentFile();
+    lineFilter_->StopTail();
+    stoppedByUser_ = true;
+    UpdateFilterHeader();
+}
+
+void FileTab::ToggleTail() {
+    // Waehrend eines Laufs mit Tail: Tail pausieren bzw. fortsetzen; ohne
+    // Tail wirkt der Haken erst beim naechsten Start ([12] Rueckfrage 1).
+    const FilterStatus status = lineFilter_->Status();
+    if (status.tail == FilterPhaseState::Running && !panel_->IsTailChecked()) {
+        lineFilter_->PauseTail();
+    } else if (status.tail == FilterPhaseState::Paused && panel_->IsTailChecked() &&
+               status.currentFile != FilterPhaseState::Paused) {
+        lineFilter_->ResumeTail();
+    }
+    UpdateFilterHeader();
+}
+
+void FileTab::AddCurrentToFavorites() {
+    const FilterGroup group = CurrentInputGroup();
+    if (group.entries.empty() || group.entries.front().text.empty() || !library_) {
+        return;
+    }
+    // Nur syntaktisch korrekte Ausdruecke; sonst Fehleranzeige und die
+    // Eingabezeile blinkt 3x ([12]).
+    expressionError_ = ValidateInput(group.entries.front());
+    if (expressionError_) {
+        panel_->FlashInput();
+        UpdateFilterHeader();
+        return;
+    }
+    AddFavorite(library_->favorites, group);
+    UpdateFilterHeader();
+}
+
+void FileTab::UpdateFilterHeader() {
+    if (!panel_ || !lineFilter_) {
+        return;
+    }
+    const FilterStatus status = lineFilter_->Status();
+    const std::int64_t now = static_cast<std::int64_t>(GetTickCount64());
+    auto active = [](FilterPhaseState state) {
+        return state == FilterPhaseState::Running || state == FilterPhaseState::Paused;
+    };
+    const bool running = status.currentFile == FilterPhaseState::Running || status.tail == FilterPhaseState::Running;
+    const bool paused = !running && (status.currentFile == FilterPhaseState::Paused ||
+                                     status.tail == FilterPhaseState::Paused);
+
+    // Treffer-Durchsatz: die wahre Gesamtzahl (inkl. verdraengter) - ein
+    // Neustart oder Abloeschen setzt die Basis zurueck.
+    const std::uint64_t total = status.hitCount + status.evictedHitCount;
+    if (total > lastHitTotal_) {
+        filterActivity_.OnLinesAppended(now, static_cast<std::size_t>(total - lastHitTotal_));
+    }
+    lastHitTotal_ = total;
+
+    FilterPanel::HeaderState state;
+    if (active(status.currentFile)) {
+        state.symbol = active(status.tail) ? TabIndicators::Filter::CurrentFileWithTail
+                                           : TabIndicators::Filter::CurrentFileOnly;
+    } else if (active(status.tail)) {
+        state.symbol = TabIndicators::Filter::Tail;
+    }
+    state.symbolPaused = paused;  // Rueckfrage 6: pausiert grau.
+    // Rueckfrage 7: grau ohne laufende Filteroperation und nach 10 s ohne
+    // Aenderung der Datei; sonst der Treffer-Durchsatz (ohne Treffer dunkel).
+    if (!running || activity_.IsIdle(now)) {
+        state.litBars = ActivityMeter::kIdle;
+    } else {
+        state.litBars = std::max(0, filterActivity_.LitBars(now));
+    }
+    state.run = running ? FilterPanel::Run::Running : paused ? FilterPanel::Run::Paused : FilterPanel::Run::Ready;
+    const bool changed = runExists_ && !CurrentInputGroup().SameContent(runGroup_);
+    state.resumeEnabled = !(paused && changed) || kChangedWhilePausedHighlightsRestart;
+    state.highlightRestart = paused && changed && kChangedWhilePausedHighlightsRestart;
+    state.stopEnabled = running || paused;
+    if (expressionError_) {
+        state.status = FormatStr(IDS_FP_STATUS_ERROR, *expressionError_);
+        state.statusError = true;
+    } else {
+        FilterStatusLine line;
+        line.status = status;
+        line.paused = paused;
+        line.stopped = stoppedByUser_ && !running && !paused;
+        line.rolledOver = rolledOver_;
+        state.status = FilterStatusText(line);
+    }
+    state.expanded = filterViewVisible_;
+    state.addEnabled = !panel_->Entry().text.empty();
+    panel_->Update(state);
 }
 
 LRESULT CALLBACK FileTab::StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -475,6 +739,11 @@ LRESULT FileTab::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
         case kGotoDoneMessage:
             OnGotoDone(wParam != 0);
             return 0;
+        case WM_TIMER:
+            if (wParam == kHeaderTimerId) {
+                UpdateFilterHeader();  // Aktivitaetsanzeige, Status.
+            }
+            return 0;
         default:
             return DefWindowProcW(hwnd, msg, wParam, lParam);
     }
@@ -488,18 +757,38 @@ void FileTab::LayoutChildren() {
     GetClientRect(container_, &client);
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
+    const int headerHeight = panel_ ? panel_->HeaderHeight() : 0;
+    const int panelHeight = panel_ ? panel_->FullHeight() : 0;
     if (!filterViewVisible_ || !filterView_ || !filterView_->Handle()) {
-        SetWindowPos(textView_->Handle(), nullptr, 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+        // Eingeklappt ([12] Phase 9): der Kopfbereich bleibt unten sichtbar -
+        // bzw. (Konfigurationsoption) nur ein Anfasser in der Hauptansicht.
+        const bool header = panel_ && kCollapsedKeepsHeader;
+        const int mainHeight = header ? std::max(0, height - headerHeight) : height;
+        SetWindowPos(textView_->Handle(), nullptr, 0, 0, width, mainHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (panel_) {
+            if (header) {
+                panel_->SetBounds(0, mainHeight, width, /*withInput=*/false);
+            } else {
+                ShowWindow(panel_->Handle(), SW_HIDE);
+            }
+        }
         return;
     }
-    if (height >= 2 * kMinPanePx + kSplitterPx) {
-        splitterY_ = std::clamp(splitterY_, kMinPanePx, height - kSplitterPx - kMinPanePx);
+    // Ausgeklappt: Hauptansicht, Trenner, Kopf- und Eingabebereich,
+    // Trefferansicht.
+    const int below = kSplitterPx + panelHeight;
+    if (height >= 2 * kMinPanePx + below) {
+        splitterY_ = std::clamp(splitterY_, kMinPanePx, height - below - kMinPanePx);
     } else {
-        splitterY_ = std::max(0, (height - kSplitterPx) / 2);
+        splitterY_ = std::max(0, (height - below) / 2);
     }
     SetWindowPos(textView_->Handle(), nullptr, 0, 0, width, splitterY_, SWP_NOZORDER | SWP_NOACTIVATE);
-    SetWindowPos(filterView_->Handle(), nullptr, 0, splitterY_ + kSplitterPx, width,
-                 std::max(0, height - splitterY_ - kSplitterPx), SWP_NOZORDER | SWP_NOACTIVATE);
+    if (panel_) {
+        panel_->SetBounds(0, splitterY_ + kSplitterPx, width, /*withInput=*/true);
+    }
+    const int filterTop = splitterY_ + below;
+    SetWindowPos(filterView_->Handle(), nullptr, 0, filterTop, width, std::max(0, height - filterTop),
+                 SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 FileTab::View FileTab::TargetView() const {
@@ -857,6 +1146,9 @@ void FileTab::SetFilterViewWordWrap(bool enabled) {
 
 void FileTab::SetFilterViewVisible(bool visible) {
     if (visible == filterViewVisible_ || !filterView_ || !container_) {
+        if (visible && panel_) {
+            panel_->FocusInput();
+        }
         return;
     }
     filterViewVisible_ = visible;
@@ -870,13 +1162,24 @@ void FileTab::SetFilterViewVisible(bool visible) {
         }
         ShowWindow(filterView_->Handle(), SW_SHOWNA);
     } else {
-        // Hatte die Trefferansicht den Fokus, geht er an die Hauptansicht.
-        if (GetFocus() == filterView_->Handle()) {
+        // Hatte die Trefferansicht oder die Eingabe den Fokus, geht er an die
+        // Hauptansicht.
+        const HWND focus = GetFocus();
+        if (focus == filterView_->Handle() || (panel_ && IsChild(panel_->Handle(), focus))) {
             Focus();
         }
         ShowWindow(filterView_->Handle(), SW_HIDE);
     }
+    if (textView_) {
+        // Anfasser nur eingeklappt (Konfigurationsoption, siehe Open()).
+        textView_->SetGripVisible(!visible && !kCollapsedKeepsHeader);
+    }
     LayoutChildren();
+    UpdateFilterHeader();
+    if (visible && panel_) {
+        // [12]: ausgeklappt ist die Eingabezeile das aktive Steuerelement.
+        panel_->FocusInput();
+    }
     NotifyChanged();
 }
 
@@ -955,6 +1258,12 @@ bool FileTab::IsOverSplitter(int y) const {
 void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
     if (!textView_) {
         return;
+    }
+    if (runExists_ && (event->kind == FileChangeKind::Rotated || event->kind == FileChangeKind::TruncatedInPlace ||
+                       event->kind == FileChangeKind::Deleted)) {
+        // [12] Phase 9: die Filterergebnisse werden verworfen - das
+        // Statuslabel sagt es.
+        rolledOver_ = true;
     }
     switch (event->kind) {
         case FileChangeKind::Loaded:
@@ -1055,6 +1364,7 @@ void FileTab::OnFilterChange() {
     if (filterView_) {
         filterView_->OnResultsChanged(listReset);
     }
+    UpdateFilterHeader();
     NotifyChanged();
 }
 

@@ -92,6 +92,19 @@ std::optional<Completion> AutoComplete(const std::wstring& typed, const std::vec
 std::vector<std::pair<std::size_t, std::size_t>> FindAllCaseless(const std::wstring& haystack,
                                                                  const std::wstring& needle);
 
+// Statuszeile im Kopfbereich der Filteransicht ([12] Phase 9, "Label zur
+// Statusanzeige"). `paused`/`stopped`: der Lauf ist pausiert bzw. vom
+// Benutzer gestoppt; `rolledOver`: die Datei rotierte bzw. wurde geloescht,
+// seit der Lauf begann (die Ergebnisse wurden dabei verworfen). Leer, wenn
+// keine Suchoperation aktiv ist und keine Ergebnisse vorliegen.
+struct FilterStatusLine {
+    FilterStatus status;
+    bool paused = false;
+    bool stopped = false;
+    bool rolledOver = false;
+};
+std::wstring FilterStatusText(const FilterStatusLine& line);
+
 // Rueckgaengig der Eingabezeile ([12]: "ueber alle Schritte bis zum Beginn
 // der aktuellen Editiersitzung (aber max. 50 Schritte)" und 3x ESC stellt den
 // Zustand zu Sitzungsbeginn wieder her - Inhalt und Optionen).

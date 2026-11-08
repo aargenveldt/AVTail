@@ -114,6 +114,9 @@ MainWindow::MainWindow(std::shared_ptr<CompiledHighlightRules> highlightRules)
 MainWindow::~MainWindow() {
     // Normalfall: alles schon in WM_DESTROY abgebaut.
     tabs_.clear();
+    if (filterInputFont_) {
+        DeleteObject(filterInputFont_);
+    }
     if (uiFont_) {
         DeleteObject(uiFont_);
     }
@@ -177,6 +180,7 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail) {
     tab->SetViewContextMenuCallback([this](FileTab& owner, FileTab::View view, POINT screen) {
         ShowViewContextMenu(owner, view, screen);
     });
+    tab->SetFilterResources(uiFont_, filterInputFont_, &filterLibrary_);
     if (!tab->Open(hwnd_, instance_)) {
         MessageBoxW(hwnd_, FormatStr(IDS_ERROR_OPEN_FILE, path).c_str(), LoadStr(IDS_APP_NAME).c_str(),
                     MB_OK | MB_ICONERROR);
@@ -223,11 +227,11 @@ bool MainWindow::PreTranslateMessage(MSG& msg) {
     if (accelerators_ && TranslateAcceleratorW(hwnd_, accelerators_, &msg)) {
         return true;
     }
-    // F5..F9 (Filter-Provisorium, docs/GUI-Baseline.md Abschnitt 6) gelten
-    // fuer den aktiven Tab, egal welches seiner Kind-Fenster den Fokus hat.
-    if (msg.message == WM_KEYDOWN) {
+    // Hotkeys der Filteransicht ([12] Phase 9) gelten fuer den aktiven Tab,
+    // egal welches seiner Kind-Fenster den Fokus hat.
+    if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) {
         FileTab* tab = ActiveTab();
-        if (tab && tab->HandleFilterHotkey(msg.wParam)) {
+        if (tab && tab->HandleFilterHotkey(msg)) {
             return true;
         }
     }
@@ -325,6 +329,13 @@ void MainWindow::CreateUiFonts() {
         GetObjectW(uiFont_, sizeof(bold), &bold);
         bold.lfWeight = FW_BOLD;
         uiBoldFont_ = CreateFontIndirectW(&bold);
+        // Eingabezeile der Filteransicht ([12] Phase 9): Monospace gemaess
+        // der automatischen Wahl der Anwendung, so hoch wie die UI-Schrift.
+        LOGFONTW mono = bold;
+        mono.lfWeight = FW_NORMAL;
+        mono.lfPitchAndFamily = FIXED_PITCH | FF_MODERN;
+        wcsncpy_s(mono.lfFaceName, TextViewBase::DefaultFontFace().c_str(), LF_FACESIZE - 1);
+        filterInputFont_ = CreateFontIndirectW(&mono);
     }
 }
 

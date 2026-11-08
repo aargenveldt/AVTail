@@ -240,9 +240,20 @@ LRESULT TextViewBase::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             // (IsDialogMessage) does not intercept them before we see them -
             // harmless today, since main.cpp uses a plain message loop.
             return DLGC_WANTARROWS | DLGC_WANTCHARS;
-        case WM_SETCURSOR:
-            SetCursor(LoadCursorW(nullptr, busy_ ? IDC_WAIT : IDC_ARROW));
+        case WM_SETCURSOR: {
+            LPCWSTR cursor = busy_ ? IDC_WAIT : IDC_ARROW;
+            if (!busy_ && gripVisible_ && gripCallback_) {
+                POINT point{};
+                GetCursorPos(&point);
+                ScreenToClient(hwnd_, &point);
+                const RECT grip = GripRect();
+                if (PtInRect(&grip, point)) {
+                    cursor = IDC_SIZENS;
+                }
+            }
+            SetCursor(LoadCursorW(nullptr, cursor));
             return TRUE;
+        }
         case WM_NCDESTROY: {
             // Last message this window ever receives - detach, so the
             // destructor does not try to destroy it a second time.
@@ -1184,6 +1195,9 @@ void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
 
     SelectClipRgn(dc, nullptr);
     PaintGutter(dc, height, markerCentersY);
+    if (gripVisible_ && gripCallback_) {
+        PaintGrip(dc);
+    }
     SelectObject(dc, oldFont);
 }
 
@@ -1249,6 +1263,50 @@ void TextViewBase::SelectSpanByKeys(std::int64_t fromKey, std::int64_t toKey, bo
     selection_.SelectSpan(LineSelection::Range{fromKey, fromKey + 1}, LineSelection::Range{toKey, toKey + 1},
                           keepOthers);
     InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+RECT TextViewBase::GripRect() const {
+    const int width = std::max(40, 6 * charWidthPx_);
+    const int height = std::max(8, lineHeightPx_ / 2);
+    const int left = TextLeftPx() + (TextAreaWidthPx() - width) / 2;
+    return RECT{left, clientHeightPx_ - height - 3, left + width, clientHeightPx_ - 3};
+}
+
+void TextViewBase::SetGripVisible(bool visible) {
+    if (visible == gripVisible_) {
+        return;
+    }
+    gripVisible_ = visible;
+    if (hwnd_) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+void TextViewBase::PaintGrip(HDC dc) const {
+    // Halbtransparent ueber dem Text (AlphaBlend - ein Kind-Fenster selbst
+    // kann unter Windows 7 nicht durchscheinend sein), mit drei Rillen.
+    const RECT grip = GripRect();
+    const int width = grip.right - grip.left;
+    const int height = grip.bottom - grip.top;
+    HDC memory = CreateCompatibleDC(dc);
+    HBITMAP bitmap = CreateCompatibleBitmap(dc, width, height);
+    HGDIOBJ old = SelectObject(memory, bitmap);
+    const RECT all{0, 0, width, height};
+    HBRUSH fill = CreateSolidBrush(RGB(110, 110, 110));
+    FillRect(memory, &all, fill);
+    DeleteObject(fill);
+    HBRUSH line = CreateSolidBrush(RGB(230, 230, 230));
+    for (int i = 0; i < 3; ++i) {
+        const int x = width / 2 - 8 + i * 7;
+        const RECT groove{x, height / 2 - 1, x + 3, height / 2 + 1};
+        FillRect(memory, &groove, line);
+    }
+    DeleteObject(line);
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 140, 0};
+    AlphaBlend(dc, grip.left, grip.top, width, height, memory, 0, 0, width, height, blend);
+    SelectObject(memory, old);
+    DeleteObject(bitmap);
+    DeleteDC(memory);
 }
 
 void TextViewBase::SetBusy(bool busy) {
@@ -1337,6 +1395,15 @@ int TextViewBase::SelectableIndexFrom(int index, int step) const {
 
 void TextViewBase::OnMouseDown(int x, int y, WPARAM keys, bool rightButton) {
     SetFocus(hwnd_);
+    if (!rightButton && gripVisible_ && gripCallback_) {
+        const RECT grip = GripRect();
+        const POINT point{x, y};
+        if (PtInRect(&grip, point)) {
+            gripDragging_ = true;  // ausklappen beim Loslassen (OnMouseUp()).
+            SetCapture(hwnd_);
+            return;
+        }
+    }
     const int index = LineIndexAtY(y);
     const bool shift = (keys & MK_SHIFT) != 0;
     const bool ctrl = (keys & MK_CONTROL) != 0;
@@ -1513,6 +1580,17 @@ void TextViewBase::EndDrag() {
 }
 
 void TextViewBase::OnMouseUp() {
+    if (gripDragging_) {
+        gripDragging_ = false;
+        ReleaseCapture();
+        POINT cursor{};
+        GetCursorPos(&cursor);
+        ScreenToClient(hwnd_, &cursor);
+        if (gripCallback_) {
+            gripCallback_(cursor.y);
+        }
+        return;
+    }
     const bool slowEdit = slowEditPending_ && dragging_;
     slowEditPending_ = false;
     if (dragging_ || editDragging_) {

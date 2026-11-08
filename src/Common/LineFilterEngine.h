@@ -158,6 +158,9 @@ public:
     // (kFilterMarkerTailGap).
     void PauseTail();
     void ResumeTail();
+    // Tail-Filtern endgueltig beenden ([12] Phase 9 "Stopp": "kann dann nicht
+    // mehr fortgesetzt werden") - der Zustand wird wieder Inactive.
+    void StopTail();
 
     // Ergebnisliste abloeschen ([11]) - laufende Teiloperationen laufen weiter.
     void ClearResults();

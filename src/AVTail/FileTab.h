@@ -14,6 +14,7 @@
 #include "ActivityMeter.h"
 #include "EncodingChoice.h"
 #include "FileViewManager.h"
+#include "FilterInputModel.h"
 #include "FilterResultView.h"
 #include "GotoLineDialog.h"
 #include "Highlighting.h"
@@ -23,6 +24,8 @@
 namespace avtail {
 
 class FilterViewSource;
+class FilterPanel;
+struct FilterLibrary;
 
 // Anzeigename eines Filter-Teilzustands (Diagnose-Ausgaben, Titelzeile).
 const wchar_t* FilterPhaseName(FilterPhaseState state);
@@ -89,6 +92,15 @@ public:
     // nur noch zu zerstoeren.
     bool Open(HWND parent, HINSTANCE instance);
 
+    // Vor Open(): Schriften des Kopf-/Eingabebereichs der Filteransicht und
+    // die programmweiten Filterdaten (Verlauf, Favoriten - [12] Phase 9).
+    // Gehoeren dem Aufrufer und muessen den Tab ueberleben.
+    void SetFilterResources(HFONT uiFont, HFONT inputFont, FilterLibrary* library) {
+        uiFont_ = uiFont;
+        inputFont_ = inputFont;
+        library_ = library;
+    }
+
     // Stoppt alle Hintergrund-Threads und zerstoert die Fenster. Idempotent;
     // der Destruktor ruft es ebenfalls auf.
     void Close();
@@ -132,8 +144,10 @@ public:
     bool IsFollowing() const;
     void SetFollowing(bool follow);
 
-    // Trefferansicht ein-/ausblenden (Symbolleiste "Filter"). Ein Filterstart
-    // (F5) blendet sie ebenfalls ein.
+    // Filteransicht aus-/einklappen ([12] Phase 9: Symbolleiste "Filter", F4,
+    // Button im Kopfbereich). Eingeklappt bleibt der Kopfbereich unten sichtbar
+    // (bzw. nur ein Anfasser - Konfigurationsoption). Ausklappen macht die
+    // Eingabezeile zum aktiven Steuerelement; ein Filterstart klappt aus.
     bool IsFilterViewVisible() const { return filterViewVisible_; }
     void SetFilterViewVisible(bool visible);
 
@@ -178,10 +192,11 @@ public:
     TabIndicators Indicators(std::int64_t nowMs);
     FilterStatus CurrentFilterStatus() const;
 
-    // F5..F9 - Entwickler-Provisorium fuer die Filtersteuerung (siehe
-    // docs/GUI-Baseline.md, Abschnitt 6). true, wenn die Taste verarbeitet
-    // wurde.
-    bool HandleFilterHotkey(WPARAM key);
+    // Hotkeys der Filteransicht ([12] Phase 9, Rueckfrage 3): F4, F6, F9
+    // (Ctrl/Shift), F7, Ctrl+F8, Ctrl+D, Ctrl+Shift+D, Ctrl+E und Alt+R/T/C/W/I
+    // (auch waehrend der Eingabe). `msg`: WM_KEYDOWN/WM_SYSKEYDOWN aus der
+    // Nachrichtenschleife. true, wenn die Taste verarbeitet wurde.
+    bool HandleFilterHotkey(const MSG& msg);
 
 private:
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -190,6 +205,18 @@ private:
     void LayoutChildren();
     void ShowFilterView();
     bool IsOverSplitter(int y) const;
+
+    // Kopf-/Eingabebereich der Filteransicht (Phase 9).
+    void OnPanelCommand(int command);
+    void StartFilter();
+    void PauseResumeFilter();
+    void StopFilter();
+    void ToggleTail();
+    void AddCurrentToFavorites();
+    void UpdateFilterHeader();
+    FilterGroup CurrentInputGroup() const;
+    // Fehler im regulaeren Ausdruck der Eingabe (leer = keiner bzw. Text).
+    std::optional<std::wstring> ValidateInput(const FilterEntry& entry) const;
 
     void OnLineChange(std::unique_ptr<LineChangeEvent> event);
     void OnFilterChange();
@@ -249,7 +276,20 @@ private:
 
     // Trefferansicht unterhalb der Hauptansicht (docs/Decisions.md #23),
     // bis zum ersten Filterstart ausgeblendet.
-    bool filterViewVisible_ = false;
+    bool filterViewVisible_ = false;  // ausgeklappt.
+
+    // Kopf-/Eingabebereich der Filteransicht (Phase 9).
+    std::unique_ptr<FilterPanel> panel_;
+    HFONT uiFont_ = nullptr;
+    HFONT inputFont_ = nullptr;
+    FilterLibrary* library_ = nullptr;
+    FilterGroup runGroup_;           // womit der aktuelle Lauf gestartet wurde.
+    bool runExists_ = false;
+    bool stoppedByUser_ = false;
+    bool rolledOver_ = false;        // Rotation/Loeschen seit dem Start.
+    std::optional<std::wstring> expressionError_;  // Fehleranzeige im Statuslabel.
+    ActivityMeter filterActivity_;   // Durchsatz der Treffer (eigene Grenzwerte).
+    std::uint64_t lastHitTotal_ = 0;
     int splitterY_ = 0;  // Hoehe der Hauptansicht in Pixeln.
     bool splitterDragging_ = false;
 

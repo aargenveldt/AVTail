@@ -142,6 +142,48 @@ std::vector<std::pair<std::size_t, std::size_t>> FindAllCaseless(const std::wstr
     return spans;
 }
 
+std::wstring FilterStatusText(const FilterStatusLine& line) {
+    const FilterStatus& status = line.status;
+    auto active = [](FilterPhaseState state) {
+        return state == FilterPhaseState::Running || state == FilterPhaseState::Paused;
+    };
+    const bool currentFileActive = active(status.currentFile);
+    const bool tailActive = active(status.tail);
+    // [12]: "die wahre Gesamtanzahl - nicht nur die Anzahl der Filtertreffer
+    // im internen Puffer".
+    const std::uint64_t total = status.hitCount + status.evictedHitCount;
+    const bool anything = currentFileActive || tailActive || total > 0 || line.stopped ||
+                          status.currentFile == FilterPhaseState::Finished;
+    if (line.rolledOver && total == 0) {
+        return L"File rolled over or is deleted - filter results are discarded";
+    }
+    if (!anything) {
+        return {};
+    }
+    std::wstring text;
+    if (currentFileActive) {
+        text = L"[" + std::to_wstring(static_cast<int>(status.currentFilePercent)) + L"%] ";
+    }
+    text += L"Found " + std::to_wstring(total) + L" matching line" + (total == 1 ? L"" : L"s");
+    if (tailActive) {
+        text += L" so far...";
+    } else if (currentFileActive) {
+        text += L"...";
+    }
+    if (status.evictedAtStart || status.evictedHitCount > 0) {
+        text += L" (Search results were evicted)";
+    }
+    if (line.paused) {
+        text += L" (paused)";
+    } else if (line.stopped) {
+        text += L" (stopped)";
+    }
+    if (line.rolledOver) {
+        text += L" (rolled over or deleted)";
+    }
+    return text;
+}
+
 bool EditState::operator==(const EditState& other) const {
     return text == other.text && selectionStart == other.selectionStart && selectionEnd == other.selectionEnd &&
            options.mode == other.options.mode && options.caseInsensitive == other.options.caseInsensitive &&
