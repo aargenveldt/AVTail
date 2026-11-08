@@ -3460,7 +3460,11 @@ Größenänderung.
   Punkte) und ±10/20/30 % (`ParseFontSizeText()`); eine ungültige Eingabe
   meldet Apply/Add bzw. OK des Schriftoptionen-Dialogs und setzt den Fokus
   auf das Feld. Beim Verlassen wird eine gültige Eingabe vereinheitlicht
-  ("+20 %" → "+20%").
+  ("+20 %" → "+20%"). Eine editierbare Combobox markiert ihren Text beim
+  Setzen und bei jedem Verschieben/Vergrößern – ausgegraut wäre er dann
+  hellgrau auf Blau kaum lesbar. `SelectFontSize()` und `Arrange()` nehmen
+  die Markierung deshalb zurück (`CB_SETEDITSEL` mit -1), solange das Feld
+  keinen Fokus hat.
 - *Reste beim Größenändern:* Die flachen Toolbars und das Eingabe-Control
   zeichnen keinen eigenen Hintergrund; beim Verschieben blieben Reste
   alter Rahmen stehen. `HighlightRulesDialog::Layout()` zeichnet jetzt

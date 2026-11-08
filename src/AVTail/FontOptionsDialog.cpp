@@ -53,6 +53,7 @@ void Show(HWND dialog, const FontOptions& options) {
         SendMessageW(size, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(text.c_str()));
     SendMessageW(size, CB_SETCURSEL, found == CB_ERR ? static_cast<WPARAM>(-1) : static_cast<WPARAM>(found), 0);
     SetWindowTextW(size, text.c_str());
+    SendMessageW(size, CB_SETEDITSEL, 0, MAKELPARAM(-1, 0));  // ohne Markierung.
 }
 
 // false bei ungueltiger Groesse (dann mit Meldung, Fokus auf dem Feld).

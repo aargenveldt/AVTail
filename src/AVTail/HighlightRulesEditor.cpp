@@ -496,6 +496,13 @@ int HighlightRulesEditor::Arrange(int width, int height, bool apply) {
         }
         y += optionRowHeight + optionRowGap;
     }
+    // Eine editierbare Combobox markiert beim Verschieben/Vergroessern ihren
+    // Text - ohne Fokus (und ausgegraut) ist er auf der Markierungsfarbe kaum
+    // lesbar. Die Markierung deshalb zuruecknehmen.
+    const HWND focus = GetFocus();
+    if (focus != sizeCombo_ && !IsChild(sizeCombo_, focus)) {
+        SendMessageW(sizeCombo_, CB_SETEDITSEL, 0, MAKELPARAM(-1, 0));
+    }
     InvalidateRect(hwnd_, nullptr, TRUE);
     return fixed;
 }
@@ -569,6 +576,9 @@ void HighlightRulesEditor::SelectFontSize(const std::optional<FontSizeSpec>& siz
         SendMessageW(sizeCombo_, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(shown.c_str()));
     SendMessageW(sizeCombo_, CB_SETCURSEL, index == CB_ERR ? static_cast<WPARAM>(-1) : static_cast<WPARAM>(index), 0);
     SetWindowTextW(sizeCombo_, shown.c_str());
+    // Ohne Markierung: die Combobox markiert den gesetzten Text, und
+    // ausgegraut waere er auf der Markierungsfarbe kaum lesbar.
+    SendMessageW(sizeCombo_, CB_SETEDITSEL, 0, MAKELPARAM(-1, 0));
     CheckDlgButton(hwnd_, kIdSizeCheck, size ? BST_CHECKED : BST_UNCHECKED);
 }
 
