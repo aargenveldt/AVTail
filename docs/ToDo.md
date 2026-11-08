@@ -375,12 +375,6 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 
 ## Offene Prüfungen
 
-- **Filteransicht von Hand** (GUI-Phase 9, Abschnitt 33): Liste,
-  Symbole, Statusanzeige, Flackern, "Filter Tail", Ansicht ohne Tail,
-  Durchsatz und parallele Instanzen sind geprüft. Offen: "Follow Filter
-  Tail" in allen drei Zuständen (auch mit Edit-Modus und Shift+F7),
-  ausgegrautes "Whole word", Abstand nach Regex|Textsearch (Nachtrag 2).
-
 - **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender
   Datei mit eingeschaltetem Umbruch (Folgen, Rollen nach Teilzeilen,
