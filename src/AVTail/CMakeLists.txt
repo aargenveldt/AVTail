@@ -27,6 +27,8 @@ add_executable(AVTail WIN32
     FilterDropDown.h
     FilterDropDown.cpp
     FilterLibrary.h
+    FilterLibraryRegistry.h
+    FilterLibraryRegistry.cpp
     Settings.h
     Settings.cpp
     TextViewBase.h
@@ -74,4 +76,4 @@ endif()
 # see src/Common/CMakeLists.txt) - AboutDialog.cpp includes pcre2.h itself
 # (version macros), hence PUBLIC there rather than PRIVATE.
 # msimg32: AlphaBlend (halbtransparenter Anfasser der Filteransicht).
-target_link_libraries(AVTail PRIVATE AVTailCommon comctl32 msimg32)
+target_link_libraries(AVTail PRIVATE AVTailCommon comctl32 msimg32 ole32)

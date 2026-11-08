@@ -9,6 +9,7 @@
 #include "DisplayText.h"
 #include "LongPath.h"
 #include "OpenFileDialog.h"
+#include "FilterLibraryRegistry.h"
 #include "RecentFilesRegistry.h"
 #include "Settings.h"
 #include "ShellActions.h"
@@ -127,6 +128,7 @@ MainWindow::~MainWindow() {
 
 bool MainWindow::Create(HINSTANCE instance, int showCommand) {
     instance_ = instance;
+    LoadFilterLibrary(filterLibrary_);  // Verlauf und Favoriten ([12] Phase 9).
 
     INITCOMMONCONTROLSEX icc{};
     icc.dwSize = sizeof(icc);
