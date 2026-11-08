@@ -42,17 +42,8 @@ enum : int {
     kCmdCollapse,
     kCmdFavorites,
     kCmdAdd,
-    kCmdEditGroup,
-    kCmdDropDown,
-    kCmdRegex,
-    kCmdText,
-    kCmdIgnoreCase,
-    kCmdWholeWord,
-    kCmdInvert,
     kCmdTail,
     kCmdFollow,
-    kIdTail = 3101,
-    kIdEdit,
 };
 
 // Indizes in der Image-Liste.
@@ -64,18 +55,8 @@ enum : int {
     kImgClear,
     kImgFavorites,
     kImgAdd,
-    kImgEditGroup,
-    kImgFavoriteMark,  // reiner Stern: Markierung "ist Favorit".
-
-    kImgRegex,
-    kImgText,
-    kImgIgnoreCase,
-    kImgWholeWord,
-    kImgInvert,
     kImgCollapse,  // Dreieck nach unten: ausgeklappt, Klick klappt ein.
     kImgExpand,    // Dreieck nach oben: eingeklappt, Klick klappt aus.
-    kImgDropDown,
-    kImgGroup,     // "{" + Liste: Gruppe mit mehreren Eintraegen.
     kImgTailOn,    // "Filter Tail": gruenes Dreieck nach unten (wie die Statusanzeige).
     kImgTailOff,   // ... grau.
     kImgFollowAlways,  // "Follow Filter Tail": Pfeil auf Strich, blau.
@@ -83,82 +64,10 @@ enum : int {
     kImgFollowNever,   // ... grau mit rotem Querstrich.
 };
 
-// Abstand zwischen Regex|Textsearch und den uebrigen Optionen (Pixel bei
-// 96 dpi).
-constexpr int kOptionsGapPx = 8;
-
-// 3x ESC innerhalb dieser Zeit stellt den Zustand zu Sitzungsbeginn wieder
-// her ([12] Rueckfrage 8).
-constexpr ULONGLONG kTripleEscapeMs = 1500;
-
-enum : UINT {
-    kMenuUndo = 1,
-    kMenuCut,
-    kMenuCopy,
-    kMenuPaste,
-    kMenuDelete,
-    kMenuSelectAll,
-};
-
-constexpr UINT_PTR kFlashTimerId = 1;
-constexpr UINT kFlashTimerMs = 120;
-constexpr COLORREF kFlashColor = RGB(255, 190, 190);
 constexpr COLORREF kErrorColor = RGB(200, 0, 0);
 constexpr UINT_PTR kToolSymbol = 1;
 constexpr UINT_PTR kToolMeter = 2;
 constexpr UINT_PTR kToolStatus = 3;
-
-// Text so gross wie moeglich in die Symbolflaeche (fett), mittig.
-void DrawGlyphText(HDC dc, int size, const wchar_t* text, int top = 0, int bottom = -1) {
-    if (bottom < 0) {
-        bottom = size;
-    }
-    int height = bottom - top;
-    HFONT font = nullptr;
-    SIZE extent{};
-    for (; height > 4; --height) {
-        font = CreateFontW(-height, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
-                           CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-        HGDIOBJ old = SelectObject(dc, font);
-        GetTextExtentPoint32W(dc, text, static_cast<int>(wcslen(text)), &extent);
-        SelectObject(dc, old);
-        if (extent.cx <= size) {
-            break;
-        }
-        DeleteObject(font);
-        font = nullptr;
-    }
-    if (!font) {
-        return;
-    }
-    HGDIOBJ old = SelectObject(dc, font);
-    RECT box{0, top, size, bottom};
-    DrawTextW(dc, text, -1, &box, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    SelectObject(dc, old);
-    DeleteObject(font);
-}
-
-void DrawGlyphTriangle(HDC dc, int size, bool up, int inset) {
-    const int left = inset;
-    const int right = size - inset;
-    const int height = (right - left) / 2 + 1;
-    const int top = (size - height) / 2;
-    POINT points[3];
-    if (up) {
-        points[0] = POINT{left, top + height};
-        points[1] = POINT{right, top + height};
-        points[2] = POINT{(left + right) / 2, top};
-    } else {
-        points[0] = POINT{left, top};
-        points[1] = POINT{right, top};
-        points[2] = POINT{(left + right) / 2, top + height};
-    }
-    HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(BLACK_BRUSH));
-    HGDIOBJ oldPen = SelectObject(dc, GetStockObject(BLACK_PEN));
-    Polygon(dc, points, 3);
-    SelectObject(dc, oldPen);
-    SelectObject(dc, oldBrush);
-}
 
 // Kleines "A" (Automatik) unten rechts.
 void DrawGlyphAutoMark(HDC dc, int size) {
@@ -209,14 +118,8 @@ IntSize ToolbarSize(HWND toolbar) {
 }  // namespace
 
 FilterPanel::~FilterPanel() {
-    if (starIcon_) {
-        DestroyIcon(starIcon_);
-    }
     if (images_) {
         ImageList_Destroy(images_);
-    }
-    if (disabledImages_) {
-        ImageList_Destroy(disabledImages_);
     }
 }
 
@@ -287,34 +190,23 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
     barLabels = kInputLabels;
     favoritesBar_ = CreateToolbar({button(kImgFavorites, kCmdFavorites, 0, texts_[5]),
                                    button(kImgAdd, kCmdAdd, 0, texts_[6])});
-    // WS_CLIPCHILDREN: das Edit-Control zeichnet nicht ueber den Stern.
-    edit_ = CreateWindowExW(WS_EX_CLIENTEDGE, WC_EDITW, L"",
-                            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPCHILDREN | ES_AUTOHSCROLL,
-                            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdEdit)), instance_,
-                            nullptr);
-    SendMessageW(edit_, WM_SETFONT, reinterpret_cast<WPARAM>(inputFont_), FALSE);
-    SetWindowSubclass(edit_, &FilterPanel::EditSubclassProc, 1, reinterpret_cast<DWORD_PTR>(this));
-    // Gelber Stern fuer einen aus der Liste gewaehlten Favoriten ([12]).
-    starIcon_ = ImageList_GetIcon(images_, kImgFavoriteMark, ILD_TRANSPARENT);
-    star_ = CreateWindowExW(0, WC_STATICW, nullptr, WS_CHILD | SS_ICON | SS_CENTERIMAGE, 1, 0, iconSize_, iconSize_,
-                            edit_, nullptr, instance_, nullptr);
-    SendMessageW(star_, STM_SETICON, reinterpret_cast<WPARAM>(starIcon_), 0);
-    inputButtons_ = CreateToolbar({button(kImgEditGroup, kCmdEditGroup, 0, texts_[7], true),
-                                   button(kImgDropDown, kCmdDropDown, 0, texts_[8], true)});
-    // Regex|Textsearch in einer eigenen Toolbar - so entsteht der Abstand zu
-    // den uebrigen Optionen ohne Trennlinie (ein Trenner zeichnet in einer
-    // flachen Toolbar eine).
-    modeBar_ = CreateToolbar({button(kImgRegex, kCmdRegex, BTNS_CHECKGROUP, texts_[9]),
-                              button(kImgText, kCmdText, BTNS_CHECKGROUP, texts_[10])});
-    optionsBar_ = CreateToolbar({button(kImgIgnoreCase, kCmdIgnoreCase, BTNS_CHECK, texts_[11]),
-                                 button(kImgWholeWord, kCmdWholeWord, BTNS_CHECK, texts_[12]),
-                                 button(kImgInvert, kCmdInvert, BTNS_CHECK, texts_[13])});
-    SendMessageW(optionsBar_, TB_SETDISABLEDIMAGELIST, 0, reinterpret_cast<LPARAM>(disabledImages_));
-    SendMessageW(modeBar_, TB_SETDISABLEDIMAGELIST, 0, reinterpret_cast<LPARAM>(disabledImages_));
-    // [12]: Standard "Regex", die uebrigen Optionen aus.
-    SendMessageW(OptionBar(kCmdRegex), TB_CHECKBUTTON, kCmdRegex, MAKELPARAM(TRUE, 0));
-    UpdateOptionStates();
-
+    // Eingabezeile mit Stift, Liste und Optionen (gemeinsam mit dem
+    // Highlighting-Dialog, Phase 10).
+    input_ = std::make_unique<SearchInput>();
+    SearchInput::Config inputConfig;
+    inputConfig.groupEditButton = true;
+    inputConfig.inputTipId = IDS_FP_INPUT_TIP;
+    inputConfig.listTipId = IDS_FP_DROPDOWN_TIP;
+    if (!input_->Create(hwnd_, instance_, uiFont_, inputFont_, inputConfig)) {
+        return false;
+    }
+    input_->SetEventCallback([this](SearchInput::Event event) {
+        switch (event) {
+            case SearchInput::Event::Changed: Fire(Command::InputChanged); break;
+            case SearchInput::Event::Submit: Fire(Command::Start); break;
+            case SearchInput::Event::EditGroup: Fire(Command::EditGroup); break;
+        }
+    });
     // Tooltips fuer die gezeichneten Teile der Kopfzeile.
     tooltip_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP,
                                CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, hwnd_, nullptr, instance_,
@@ -329,45 +221,11 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
         tool.lpszText = LPSTR_TEXTCALLBACKW;
         SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
     }
-    // Tooltips der Eingabezeile.
-    TOOLINFOW editTool{};
-    editTool.cbSize = sizeof(editTool);
-    editTool.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
-    editTool.hwnd = hwnd_;
-    editTool.uId = reinterpret_cast<UINT_PTR>(edit_);
-    editTool.lpszText = LPSTR_TEXTCALLBACKW;
-    SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&editTool));
-
     // Hoehen: die der Buttons plus etwas Rand.
     const DWORD buttonSize = static_cast<DWORD>(SendMessageW(headerBar_, TB_GETBUTTONSIZE, 0, 0));
     const int buttonHeight = HIWORD(buttonSize);
     headerHeight_ = buttonHeight + 6;
-    TEXTMETRICW metrics{};
-    HDC dc = GetDC(hwnd_);
-    HGDIOBJ old = SelectObject(dc, inputFont_);
-    GetTextMetricsW(dc, &metrics);
-    SelectObject(dc, old);
-    ReleaseDC(hwnd_, dc);
-    const int editHeight = metrics.tmHeight + 2 * GetSystemMetrics(SM_CYEDGE) + 4;
-    inputHeight_ = std::max(buttonHeight, editHeight) + 4;
-
-    // Ausklappliste der Eingabezeile.
-    dropDown_ = std::make_unique<FilterDropDown>();
-    FilterDropDown::Glyphs glyphs;
-    glyphs.regex = kImgRegex;
-    glyphs.text = kImgText;
-    glyphs.group = kImgGroup;
-    glyphs.ignoreCase = kImgIgnoreCase;
-    glyphs.wholeWord = kImgWholeWord;
-    glyphs.invert = kImgInvert;
-    glyphs.favorite = kImgFavoriteMark;
-    FilterDropDown::Callbacks callbacks;
-    callbacks.select = [this](const FilterGroup& group, bool favorite) {
-        CloseList();
-        SelectGroup(group, favorite);
-        SetFocus(edit_);
-    };
-    dropDown_->Create(instance_, GetAncestor(hwnd_, GA_ROOT), inputFont_, images_, iconSize_, glyphs, callbacks);
+    inputHeight_ = input_->RowHeight();
 
     Update(HeaderState{});
     return true;
@@ -379,15 +237,14 @@ void FilterPanel::CreateImages() {
     const int dpi = GetDeviceCaps(dc, LOGPIXELSY);
     ReleaseDC(hwnd_, dc);
     iconSize_ = dpi <= 108 ? 16 : dpi <= 132 ? 20 : dpi <= 168 ? 24 : 32;
-    images_ = BuildImageList(RGB(30, 30, 30));
-    disabledImages_ = BuildImageList(GetSysColor(COLOR_GRAYTEXT));
+    images_ = BuildImageList();
 }
 
-HIMAGELIST FilterPanel::BuildImageList(COLORREF glyph) const {
+HIMAGELIST FilterPanel::BuildImageList() const {
+    const COLORREF glyph = RGB(30, 30, 30);
     HIMAGELIST images = ImageList_Create(iconSize_, iconSize_, ILC_COLOR32, 16, 0);
     for (int id : {IDI_TB_FILTER_START, IDI_TB_FILTER_PAUSE, IDI_TB_FILTER_STOP, IDI_TB_FILTER_RESTART,
-                   IDI_TB_FILTER_CLEAR, IDI_TB_FAVORITES, IDI_TB_FAVORITE_ADD, IDI_TB_EDIT_GROUP,
-                   IDI_TB_FAVORITE_MARK}) {
+                   IDI_TB_FILTER_CLEAR, IDI_TB_FAVORITES, IDI_TB_FAVORITE_ADD}) {
         HICON icon = static_cast<HICON>(
             LoadImageW(instance_, MAKEINTRESOURCEW(id), IMAGE_ICON, iconSize_, iconSize_, LR_DEFAULTCOLOR));
         ImageList_AddIcon(images, icon);
@@ -397,34 +254,15 @@ HIMAGELIST FilterPanel::BuildImageList(COLORREF glyph) const {
         ImageList_Add(images, bitmap, nullptr);
         DeleteObject(bitmap);
     };
-    add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L".*"); }));
-    add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L"Aaa"); }));
-    add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L"Ab"); }));
-    add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) {
-        // "ab" mit darunterliegender eckiger Klammer ([12]).
-        const int bracket = std::max(2, size / 6);
-        DrawGlyphText(dc, size, L"ab", 0, size - bracket - 1);
-        const int line = std::max(1, size / 16);
-        const RECT bottom{1, size - line - 1, size - 1, size - 1};
-        const RECT left{1, size - bracket - 1, 1 + line, size - 1};
-        const RECT right{size - 1 - line, size - bracket - 1, size - 1, size - 1};
-        for (const RECT& r : {bottom, left, right}) {
-            FillRect(dc, &r, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-        }
-    }));
-    add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L"!"); }));
-    // Die Dreiecke sind schwarz (ausgegraut: wie die Glyphen).
-    const COLORREF triangle = glyph == RGB(30, 30, 30) ? RGB(0, 0, 0) : glyph;
+    // Die Dreiecke sind schwarz.
+    const COLORREF triangle = RGB(0, 0, 0);
     add(RenderGlyph(iconSize_, triangle, [](HDC dc, int size) { DrawGlyphTriangle(dc, size, false, size / 5); }));
     add(RenderGlyph(iconSize_, triangle, [](HDC dc, int size) { DrawGlyphTriangle(dc, size, true, size / 5); }));
-    add(RenderGlyph(iconSize_, triangle, [](HDC dc, int size) { DrawGlyphTriangle(dc, size, false, size / 3); }));
-    add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L"{\x2261"); }));
-    // Filter Tail / Follow Filter Tail - in der ausgegrauten Fassung alles grau.
-    const bool disabled = glyph != RGB(30, 30, 30);
-    const COLORREF tailColor = disabled ? glyph : RGB(0, 170, 0);   // wie das Symbol in der Statusanzeige.
-    const COLORREF followColor = disabled ? glyph : kFollowGlyphColor;
-    const COLORREF offColor = disabled ? glyph : RGB(150, 150, 150);
-    const COLORREF slashColor = disabled ? glyph : RGB(210, 30, 30);
+    // Filter Tail / Follow Filter Tail.
+    const COLORREF tailColor = RGB(0, 170, 0);  // wie das Symbol in der Statusanzeige.
+    const COLORREF followColor = kFollowGlyphColor;
+    const COLORREF offColor = RGB(150, 150, 150);
+    const COLORREF slashColor = RGB(210, 30, 30);
     auto tail = [](HDC dc, int size) { DrawGlyphTriangle(dc, size, false, size / 6); };
     add(RenderGlyph(iconSize_, tailColor, tail));
     add(RenderGlyph(iconSize_, offColor, tail));
@@ -436,10 +274,6 @@ HIMAGELIST FilterPanel::BuildImageList(COLORREF glyph) const {
                           {GlyphLayer{offColor, [](HDC dc, int size) { DrawGlyphFollow(dc, size, size); }},
                            GlyphLayer{slashColor, [](HDC dc, int size) { DrawGlyphSlash(dc, size); }}}));
     return images;
-}
-
-HWND FilterPanel::OptionBar(int command) const {
-    return command == kCmdRegex || command == kCmdText ? modeBar_ : optionsBar_;
 }
 
 HWND FilterPanel::CreateToolbar(const std::vector<TBBUTTON>& buttons) {
@@ -535,27 +369,12 @@ void FilterPanel::Layout() {
     // Stift und Liste, rechts die Optionen.
     const int rowTop = headerHeight_;
     const IntSize favoritesSize = ToolbarSize(favoritesBar_);
-    const IntSize inputButtonsSize = ToolbarSize(inputButtons_);
-    const IntSize optionsSize = ToolbarSize(optionsBar_);
-    const IntSize modeSize = ToolbarSize(modeBar_);
-    const int optionsGap = MulDiv(kOptionsGapPx, iconSize_, 16);
     int left = 4;
     SetWindowPos(favoritesBar_, nullptr, left, rowTop + (inputHeight_ - favoritesSize.cy) / 2, favoritesSize.cx,
                  favoritesSize.cy, SWP_NOZORDER | SWP_NOACTIVATE);
     left += favoritesSize.cx + 4;
-    const int optionsX = std::max(left, width - optionsSize.cx - 4);
-    SetWindowPos(optionsBar_, nullptr, optionsX, rowTop + (inputHeight_ - optionsSize.cy) / 2, optionsSize.cx,
-                 optionsSize.cy, SWP_NOZORDER | SWP_NOACTIVATE);
-    const int modeX = std::max(left, optionsX - optionsGap - modeSize.cx);
-    SetWindowPos(modeBar_, nullptr, modeX, rowTop + (inputHeight_ - modeSize.cy) / 2, modeSize.cx, modeSize.cy,
-                 SWP_NOZORDER | SWP_NOACTIVATE);
-    const int inputButtonsX = std::max(left, modeX - 8 - inputButtonsSize.cx);
-    SetWindowPos(inputButtons_, nullptr, inputButtonsX, rowTop + (inputHeight_ - inputButtonsSize.cy) / 2,
-                 inputButtonsSize.cx, inputButtonsSize.cy, SWP_NOZORDER | SWP_NOACTIVATE);
-    const int editHeight = inputHeight_ - 4;
-    SetWindowPos(edit_, nullptr, left, rowTop + 2, std::max(20, inputButtonsX - 1 - left), editHeight,
-                 SWP_NOZORDER | SWP_NOACTIVATE);
-    for (HWND control : {favoritesBar_, edit_, inputButtons_, modeBar_, optionsBar_}) {
+    input_->SetBounds(left, rowTop, std::max(20, width - 4 - left), /*optionsAbove=*/false);
+    for (HWND control : {favoritesBar_, input_->Handle()}) {
         ShowWindow(control, withInput_ ? SW_SHOWNA : SW_HIDE);
     }
 
@@ -669,33 +488,9 @@ void FilterPanel::Update(const HeaderState& state) {
     }
 }
 
-FilterEntry FilterPanel::Entry() const {
-    FilterEntry entry;
-    const int length = GetWindowTextLengthW(edit_);
-    entry.text.resize(static_cast<std::size_t>(length) + 1);
-    entry.text.resize(static_cast<std::size_t>(GetWindowTextW(edit_, entry.text.data(), length + 1)));
-    auto checked = [this](int command) {
-        return SendMessageW(OptionBar(command), TB_ISBUTTONCHECKED, command, 0) != 0;
-    };
-    entry.mode = checked(kCmdText) ? SearchMode::PlainText : SearchMode::Regex;
-    entry.caseInsensitive = checked(kCmdIgnoreCase);
-    entry.wholeWord = checked(kCmdWholeWord);
-    entry.invert = checked(kCmdInvert);
-    return entry;
-}
+FilterEntry FilterPanel::Entry() const { return input_->Entry(); }
 
-void FilterPanel::SetEntry(const FilterEntry& entry) {
-    updating_ = true;
-    SetWindowTextW(edit_, entry.text.c_str());
-    SendMessageW(modeBar_, TB_CHECKBUTTON, kCmdRegex, MAKELPARAM(entry.mode == SearchMode::Regex, 0));
-    SendMessageW(modeBar_, TB_CHECKBUTTON, kCmdText, MAKELPARAM(entry.mode == SearchMode::PlainText, 0));
-    SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdIgnoreCase, MAKELPARAM(entry.caseInsensitive, 0));
-    SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdWholeWord, MAKELPARAM(entry.wholeWord, 0));
-    SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdInvert, MAKELPARAM(entry.invert, 0));
-    wholeWordKept_ = false;
-    UpdateOptionStates();
-    updating_ = false;
-}
+void FilterPanel::SetEntry(const FilterEntry& entry) { input_->SetEntry(entry); }
 
 bool FilterPanel::IsTailChecked() const {
     return tailChecked_;
@@ -729,61 +524,31 @@ void FilterPanel::SyncTailButtons() {
     updating_ = false;
 }
 
-void FilterPanel::UpdateOptionStates() {
-    // "Whole word" nur bei Textsuche ([12]).
-    const bool text = SendMessageW(modeBar_, TB_ISBUTTONCHECKED, kCmdText, 0) != 0;
-    // Ein deaktivierter, aber angehakter Toolbar-Button wird nicht grau
-    // gezeichnet - bei Regex deshalb den Haken abnehmen und merken, zurueck
-    // bei der Textsuche wiederherstellen (wirksam ist er ohnehin nur dort).
-    const bool checked = SendMessageW(optionsBar_, TB_ISBUTTONCHECKED, kCmdWholeWord, 0) != 0;
-    if (!text && checked) {
-        wholeWordKept_ = true;
-        SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdWholeWord, MAKELPARAM(FALSE, 0));
-    } else if (text && wholeWordKept_) {
-        wholeWordKept_ = false;
-        SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdWholeWord, MAKELPARAM(TRUE, 0));
-    }
-    SendMessageW(optionsBar_, TB_ENABLEBUTTON, kCmdWholeWord, MAKELPARAM(text, 0));
-}
-
 void FilterPanel::ToggleOption(Option option) {
     switch (option) {
-        case Option::Regex:
-        case Option::Text:
-            SendMessageW(modeBar_, TB_CHECKBUTTON, option == Option::Regex ? kCmdRegex : kCmdText,
-                         MAKELPARAM(TRUE, 0));
-            SendMessageW(modeBar_, TB_CHECKBUTTON, option == Option::Regex ? kCmdText : kCmdRegex,
-                         MAKELPARAM(FALSE, 0));
-            break;
-        case Option::IgnoreCase:
-        case Option::WholeWord:
-        case Option::Invert: {
-            const int command = option == Option::IgnoreCase ? kCmdIgnoreCase
-                                : option == Option::WholeWord ? kCmdWholeWord
-                                                              : kCmdInvert;
-            if (!SendMessageW(OptionBar(command), TB_ISBUTTONENABLED, command, 0)) {
-                MessageBeep(MB_OK);
-                return;
-            }
-            const bool checked = SendMessageW(OptionBar(command), TB_ISBUTTONCHECKED, command, 0) != 0;
-            SendMessageW(OptionBar(command), TB_CHECKBUTTON, command, MAKELPARAM(!checked, 0));
-            break;
-        }
+        case Option::Regex: input_->ToggleOption(SearchInput::Option::Regex); break;
+        case Option::Text: input_->ToggleOption(SearchInput::Option::Text); break;
+        case Option::IgnoreCase: input_->ToggleOption(SearchInput::Option::IgnoreCase); break;
+        case Option::WholeWord: input_->ToggleOption(SearchInput::Option::WholeWord); break;
+        case Option::Invert: input_->ToggleOption(SearchInput::Option::Invert); break;
     }
-    UpdateOptionStates();
-    OnOptionsChanged();
 }
 
-void FilterPanel::FocusInput() {
-    SetFocus(edit_);
-    SendMessageW(edit_, EM_SETSEL, 0, -1);
-}
+void FilterPanel::FocusInput() { input_->Focus(); }
 
-void FilterPanel::FlashInput() {
-    flashCount_ = 6;  // 3x an und aus.
-    SetTimer(hwnd_, kFlashTimerId, kFlashTimerMs, nullptr);
-    InvalidateRect(edit_, nullptr, TRUE);
-}
+void FilterPanel::FlashInput() { input_->Flash(); }
+
+HWND FilterPanel::InputHandle() const { return input_->EditHandle(); }
+
+void FilterPanel::ToggleList() { input_->ToggleList(); }
+
+void FilterPanel::RefreshList() { input_->RefreshList(); }
+
+void FilterPanel::SetLibrary(FilterLibrary* library) { input_->SetLibrary(library); }
+
+FilterGroup FilterPanel::CurrentGroup() const { return input_->CurrentGroup(); }
+
+void FilterPanel::OnRunStarted() { input_->BeginSession(); }
 
 void FilterPanel::Fire(Command command) {
     if (!updating_ && callback_) {
@@ -803,13 +568,6 @@ std::wstring FilterPanel::TooltipFor(int command) const {
         case kCmdCollapse: return LoadStr(state_.expanded ? IDS_FP_COLLAPSE_TIP : IDS_FP_EXPAND_TIP);
         case kCmdFavorites: return LoadStr(IDS_FP_FAVORITES_TIP);
         case kCmdAdd: return LoadStr(IDS_FP_ADD_TIP);
-        case kCmdEditGroup: return LoadStr(IDS_FP_EDIT_GROUP_TIP);
-        case kCmdDropDown: return LoadStr(IDS_FP_DROPDOWN_TIP);
-        case kCmdRegex: return LoadStr(IDS_FP_REGEX_TIP);
-        case kCmdText: return LoadStr(IDS_FP_TEXT_TIP);
-        case kCmdIgnoreCase: return LoadStr(IDS_FP_IGNORE_CASE_TIP);
-        case kCmdWholeWord: return LoadStr(IDS_FP_WHOLE_WORD_TIP);
-        case kCmdInvert: return LoadStr(IDS_FP_INVERT_TIP);
         case kCmdTail: return LoadStr(IDS_FP_TAIL_TIP);
         case kCmdFollow:
             return LoadStr(follow_ == Follow::Always  ? IDS_FP_FOLLOW_TIP_ALWAYS
@@ -819,7 +577,7 @@ std::wstring FilterPanel::TooltipFor(int command) const {
     }
 }
 
-void FilterPanel::OnCommand(int id, int code) {
+void FilterPanel::OnCommand(int id) {
     if (updating_) {
         return;
     }
@@ -831,18 +589,6 @@ void FilterPanel::OnCommand(int id, int code) {
         case kCmdCollapse: Fire(Command::Collapse); return;
         case kCmdFavorites: Fire(Command::Favorites); return;
         case kCmdAdd: Fire(Command::AddFavorite); return;
-        case kCmdEditGroup: Fire(Command::EditGroup); return;
-        case kCmdDropDown:
-            ToggleList();
-            return;
-        case kCmdRegex:
-        case kCmdText:
-        case kCmdIgnoreCase:
-        case kCmdWholeWord:
-        case kCmdInvert:
-            UpdateOptionStates();
-            OnOptionsChanged();
-            return;
         case kCmdTail:
             // BTNS_CHECK hat bereits umgeschaltet.
             tailChecked_ = SendMessageW(tailBar_, TB_ISBUTTONCHECKED, kCmdTail, 0) != 0;
@@ -852,19 +598,6 @@ void FilterPanel::OnCommand(int id, int code) {
         case kCmdFollow:
             CycleFollow();
             Fire(Command::FollowChanged);
-            return;
-        case kIdEdit:
-            if (code == EN_CHANGE) {
-                OnEditChanged();
-            } else if (code == EN_KILLFOCUS) {
-                CloseList();
-                escCount_ = 0;
-            } else if (code == EN_SETFOCUS) {
-                // Beginn einer Editiersitzung (Rueckfrage 8).
-                currentState_ = CaptureState();
-                undo_.Begin(currentState_);
-                lastChangeWasTyping_ = false;
-            }
             return;
         default:
             return;
@@ -958,7 +691,7 @@ LRESULT FilterPanel::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_ERASEBKGND:
             return 1;  // Paint() zeichnet den Hintergrund selbst.
         case WM_COMMAND:
-            OnCommand(LOWORD(wParam), HIWORD(wParam));
+            OnCommand(LOWORD(wParam));
             return 0;
         case WM_NOTIFY: {
             const auto* header = reinterpret_cast<const NMHDR*>(lParam);
@@ -979,8 +712,6 @@ LRESULT FilterPanel::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                 } else if (id == kToolStatus) {
                     // [12]: Tooltip mit dem aktuellen Text.
                     text = state_.status.empty() ? LoadStr(IDS_FP_STATUS_TIP_EMPTY) : state_.status;
-                } else if (reinterpret_cast<HWND>(id) == edit_) {
-                    text = LoadStr(IDS_FP_INPUT_TIP);
                 }
                 info->lpszText = text.data();
                 return 0;
@@ -1006,437 +737,9 @@ LRESULT FilterPanel::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             return DefWindowProcW(hwnd_, msg, wParam, lParam);
         }
-        case WM_CTLCOLOREDIT:
-            if (reinterpret_cast<HWND>(lParam) == edit_ && flashCount_ > 0 && flashCount_ % 2 == 0) {
-                static HBRUSH flashBrush = CreateSolidBrush(kFlashColor);
-                SetBkColor(reinterpret_cast<HDC>(wParam), kFlashColor);
-                return reinterpret_cast<LRESULT>(flashBrush);
-            }
-            return DefWindowProcW(hwnd_, msg, wParam, lParam);
-        case WM_TIMER:
-            if (wParam == kFlashTimerId) {
-                if (--flashCount_ <= 0) {
-                    flashCount_ = 0;
-                    KillTimer(hwnd_, kFlashTimerId);
-                }
-                InvalidateRect(edit_, nullptr, TRUE);
-            }
-            return 0;
         default:
             return DefWindowProcW(hwnd_, msg, wParam, lParam);
     }
-}
-
-// ---------------------------------------------------------------------------
-// Eingabeverhalten ([12] Phase 9, "Eingabeverhalten")
-// ---------------------------------------------------------------------------
-
-EditState FilterPanel::CaptureState() const {
-    EditState state;
-    state.options = Entry();
-    state.text = state.options.text;
-    state.options.text.clear();
-    DWORD start = 0;
-    DWORD end = 0;
-    SendMessageW(edit_, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
-    state.selectionStart = start;
-    state.selectionEnd = end;
-    return state;
-}
-
-void FilterPanel::RestoreState(const EditState& state) {
-    FilterEntry entry = state.options;
-    entry.text = state.text;
-    selectedGroup_.reset();
-    selectedFavorite_ = false;
-    completion_.reset();
-    SendMessageW(edit_, EM_SETREADONLY, FALSE, 0);
-    EnableOptions(true);
-    SetEntry(entry);
-    SendMessageW(edit_, EM_SETSEL, state.selectionStart, state.selectionEnd);
-    UpdateStar();
-    currentState_ = CaptureState();
-    Fire(Command::InputChanged);
-}
-
-FilterGroup FilterPanel::CurrentGroup() const {
-    if (selectedGroup_) {
-        return *selectedGroup_;
-    }
-    FilterGroup group;
-    group.entries.push_back(Entry());
-    return group;
-}
-
-void FilterPanel::OnRunStarted() {
-    currentState_ = CaptureState();
-    undo_.Begin(currentState_);
-    lastChangeWasTyping_ = false;
-    RefreshList();
-}
-
-void FilterPanel::SelectGroup(const FilterGroup& group, bool favorite) {
-    if (group.entries.empty()) {
-        return;
-    }
-    undo_.Push(currentState_);
-    lastChangeWasTyping_ = false;
-    completion_.reset();
-    // Die Optionen folgen dem gewaehlten Eintrag ([12]). Eine Gruppe mit
-    // mehreren Eintraegen ist nicht direkt editierbar: grau, "Nur lesen".
-    FilterEntry shown = group.entries.front();
-    shown.text = group.AddressText();
-    SetEntry(shown);
-    const bool multi = group.IsMulti();
-    SendMessageW(edit_, EM_SETREADONLY, multi, 0);
-    EnableOptions(!multi);
-    selectedGroup_ = group;
-    selectedFavorite_ = favorite;
-    UpdateStar();
-    SendMessageW(edit_, EM_SETSEL, shown.text.size(), shown.text.size());
-    currentState_ = CaptureState();
-    Fire(Command::InputChanged);
-}
-
-void FilterPanel::LeaveReadOnly() {
-    // ESC: der Text gilt jetzt als Suchtext/-ausdruck, nicht mehr als
-    // Auswahl der Gruppe ([12]).
-    selectedGroup_.reset();
-    selectedFavorite_ = false;
-    SendMessageW(edit_, EM_SETREADONLY, FALSE, 0);
-    EnableOptions(true);
-    UpdateStar();
-    currentState_ = CaptureState();
-    Fire(Command::InputChanged);
-}
-
-void FilterPanel::EnableOptions(bool enabled) {
-    for (int command : {kCmdRegex, kCmdText, kCmdIgnoreCase, kCmdInvert}) {
-        SendMessageW(OptionBar(command), TB_ENABLEBUTTON, command, MAKELPARAM(enabled, 0));
-    }
-    if (enabled) {
-        UpdateOptionStates();
-    } else {
-        SendMessageW(OptionBar(kCmdWholeWord), TB_ENABLEBUTTON, kCmdWholeWord, MAKELPARAM(FALSE, 0));
-    }
-}
-
-void FilterPanel::OnEditChanged() {
-    if (updating_) {
-        return;  // SetEntry()/RestoreState() - die Aufrufer fuehren nach.
-    }
-    // Rueckgaengig: vor jeder Aenderung den bisherigen Stand ablegen;
-    // fortlaufendes Tippen zaehlt als ein Schritt.
-    if (!(typingKey_ && lastChangeWasTyping_)) {
-        undo_.Push(currentState_);
-    }
-    lastChangeWasTyping_ = typingKey_;
-    // Eine Aenderung von Hand loest die Auswahl aus der Liste.
-    if (selectedGroup_) {
-        selectedGroup_.reset();
-        selectedFavorite_ = false;
-        UpdateStar();
-    }
-    completion_.reset();
-    const std::wstring text = Entry().text;
-    if (dropDown_ && dropDown_->IsVisible() && listFiltering_) {
-        // Liste mit leerer Eingabe geoeffnet: Eingaben filtern sie; nach ESC
-        // erst mit der naechsten Eingabe wieder ([12]).
-        listFilterSuspended_ = false;
-        dropDown_->SetFilter(text);
-    }
-    currentState_ = CaptureState();
-    Fire(Command::InputChanged);
-}
-
-void FilterPanel::OnOptionsChanged() {
-    if (updating_) {
-        return;
-    }
-    undo_.Push(currentState_);
-    lastChangeWasTyping_ = false;
-    // Andere Optionen als der gewaehlte Favorit - kein Favorit mehr.
-    if (selectedGroup_ && !selectedGroup_->IsMulti()) {
-        FilterEntry entry = Entry();
-        if (!entry.SameAs(selectedGroup_->entries.front())) {
-            selectedGroup_.reset();
-            selectedFavorite_ = false;
-            UpdateStar();
-        }
-    }
-    currentState_ = CaptureState();
-    Fire(Command::InputChanged);
-}
-
-void FilterPanel::AutoComplete() {
-    // Nur beim Tippen am Ende, nicht waehrend die Liste gefiltert wird
-    // ([12]: Autovervollstaendigung aus Favoriten und Verlauf).
-    if (!library_ || (dropDown_->IsVisible() && listFiltering_)) {
-        return;
-    }
-    const std::wstring typed = Entry().text;
-    DWORD start = 0;
-    DWORD end = 0;
-    SendMessageW(edit_, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
-    if (start != end || end != typed.size()) {
-        return;
-    }
-    std::optional<Completion> completion =
-        avtail::AutoComplete(typed, library_->favorites, library_->history.Entries());
-    if (!completion) {
-        return;
-    }
-    // Der ergaenzte Teil steht markiert hinter dem Getippten - weitertippen
-    // ersetzt ihn, ENTER uebernimmt den Eintrag.
-    updating_ = true;
-    SetWindowTextW(edit_, completion->text.c_str());
-    SendMessageW(edit_, EM_SETSEL, typed.size(), completion->text.size());
-    updating_ = false;
-    completion_ = std::move(completion);
-    currentState_ = CaptureState();
-}
-
-void FilterPanel::ToggleList() {
-    if (!dropDown_ || !library_) {
-        return;
-    }
-    if (dropDown_->IsVisible()) {
-        CloseList();
-        return;
-    }
-    // Leere Eingabe: Eingaben filtern die Liste; sonst keine Filterung ([12]).
-    listFiltering_ = Entry().text.empty();
-    listFilterSuspended_ = false;
-    RECT anchor{};
-    RECT buttons{};
-    GetWindowRect(edit_, &anchor);
-    GetWindowRect(inputButtons_, &buttons);
-    anchor.right = std::max(anchor.right, buttons.right);
-    dropDown_->Show(anchor, *library_, L"");
-    SetFocus(edit_);
-}
-
-void FilterPanel::RefreshList() {
-    if (dropDown_ && dropDown_->IsVisible()) {
-        dropDown_->Rebuild();
-    }
-}
-
-void FilterPanel::CloseList() {
-    if (dropDown_) {
-        dropDown_->Hide();
-    }
-    listFiltering_ = false;
-}
-
-void FilterPanel::UpdateStar() {
-    // Gelber Stern links in der Eingabezeile fuer einen gewaehlten Favoriten.
-    const int margin = selectedFavorite_ ? iconSize_ + 4 : 1;
-    SendMessageW(edit_, EM_SETMARGINS, EC_LEFTMARGIN, MAKELPARAM(margin, 0));
-    RECT client{};
-    GetClientRect(edit_, &client);
-    SetWindowPos(star_, nullptr, 1, std::max(0, static_cast<int>(client.bottom) - iconSize_) / 2, iconSize_, iconSize_,
-                 SWP_NOZORDER | SWP_NOACTIVATE | (selectedFavorite_ ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
-    InvalidateRect(edit_, nullptr, TRUE);
-}
-
-void FilterPanel::OnEscape() {
-    // Reihenfolge: Listenfilter aufheben, Liste schliessen, "Nur lesen"
-    // verlassen - sonst zaehlt ESC fuer 3x ESC (Ausgangszustand).
-    if (dropDown_ && dropDown_->IsVisible()) {
-        if (listFiltering_ && !listFilterSuspended_ && !Entry().text.empty()) {
-            listFilterSuspended_ = true;
-            dropDown_->SetFilter(L"");
-        } else {
-            CloseList();
-        }
-        escCount_ = 0;
-        return;
-    }
-    if (selectedGroup_ && selectedGroup_->IsMulti()) {
-        LeaveReadOnly();
-        escCount_ = 0;
-        return;
-    }
-    const ULONGLONG now = GetTickCount64();
-    if (escCount_ > 0 && now - firstEscMs_ <= kTripleEscapeMs) {
-        ++escCount_;
-    } else {
-        escCount_ = 1;
-        firstEscMs_ = now;
-    }
-    if (escCount_ >= 3) {
-        escCount_ = 0;
-        RestoreState(undo_.Initial());
-        undo_.Begin(currentState_);
-    }
-}
-
-bool FilterPanel::OnEditKeyDown(WPARAM key) {
-    const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-    if (key != VK_ESCAPE) {
-        escCount_ = 0;
-    }
-    switch (key) {
-        case VK_RETURN:
-            // In der offenen Liste uebernimmt ENTER den markierten Eintrag;
-            // sonst startet es die Filterung ([12]) - eine angezeigte
-            // Vervollstaendigung wird dabei uebernommen.
-            if (dropDown_->IsVisible() && dropDown_->HasHighlight()) {
-                dropDown_->SelectHighlighted();
-                return true;
-            }
-            CloseList();
-            if (completion_ && Entry().text == completion_->text) {
-                const Completion accepted = *completion_;
-                SelectGroup(accepted.group, accepted.favorite);
-            }
-            Fire(Command::Start);
-            return true;
-        case VK_ESCAPE:
-            OnEscape();
-            return true;
-        case VK_UP:
-        case VK_DOWN:
-        case VK_PRIOR:
-        case VK_NEXT:
-            return dropDown_->HandleNavigationKey(key);
-        case VK_SPACE:
-            if (ctrl && dropDown_->IsVisible() && library_) {
-                // Ctrl+Leertaste: Favoritenbereich der Liste ein-/ausklappen.
-                library_->favoritesCollapsed = !library_->favoritesCollapsed;
-                dropDown_->Rebuild();
-                return true;
-            }
-            return false;
-        case 'Z':
-            if (ctrl) {
-                if (std::optional<EditState> state = undo_.Undo()) {
-                    RestoreState(*state);
-                } else {
-                    MessageBeep(MB_OK);
-                }
-                return true;
-            }
-            return false;
-        case 'A':
-            if (ctrl) {
-                SendMessageW(edit_, EM_SETSEL, 0, -1);
-                return true;
-            }
-            return false;
-        case VK_LEFT:
-        case VK_RIGHT:
-        case VK_HOME:
-        case VK_END:
-        case VK_DELETE:
-            lastChangeWasTyping_ = false;  // Navigation/Loeschen beendet den Tipp-Schritt.
-            return false;
-        default:
-            return false;
-    }
-}
-
-void FilterPanel::ShowEditContextMenu(POINT screen) {
-    DWORD start = 0;
-    DWORD end = 0;
-    SendMessageW(edit_, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
-    const bool hasSelection = start != end;
-    const bool readOnly = (GetWindowLongW(edit_, GWL_STYLE) & ES_READONLY) != 0;
-    const bool canPaste = IsClipboardFormatAvailable(CF_UNICODETEXT) != FALSE;
-    HMENU menu = CreatePopupMenu();
-    auto add = [menu](UINT id, UINT text, bool enabled) {
-        AppendMenuW(menu, MF_STRING | (enabled ? 0 : MF_GRAYED), id, LoadStr(text).c_str());
-    };
-    add(kMenuUndo, IDS_FP_MENU_UNDO, undo_.Steps() > 0);
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    add(kMenuCut, IDS_FP_MENU_CUT, hasSelection && !readOnly);
-    add(kMenuCopy, IDS_FP_MENU_COPY, hasSelection);
-    add(kMenuPaste, IDS_FP_MENU_PASTE, canPaste && !readOnly);
-    add(kMenuDelete, IDS_FP_MENU_DELETE, hasSelection && !readOnly);
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    add(kMenuSelectAll, IDS_FP_MENU_SELECT_ALL, GetWindowTextLengthW(edit_) > 0);
-    if (screen.x == -1 && screen.y == -1) {
-        RECT rect{};
-        GetWindowRect(edit_, &rect);
-        screen = POINT{rect.left + 8, rect.bottom};
-    }
-    const UINT command = static_cast<UINT>(
-        TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, hwnd_, nullptr));
-    DestroyMenu(menu);
-    switch (command) {
-        case kMenuUndo:
-            if (std::optional<EditState> state = undo_.Undo()) {
-                RestoreState(*state);
-            }
-            break;
-        case kMenuCut: SendMessageW(edit_, WM_CUT, 0, 0); break;
-        case kMenuCopy: SendMessageW(edit_, WM_COPY, 0, 0); break;
-        case kMenuPaste: SendMessageW(edit_, WM_PASTE, 0, 0); break;
-        case kMenuDelete: SendMessageW(edit_, WM_CLEAR, 0, 0); break;
-        case kMenuSelectAll: SendMessageW(edit_, EM_SETSEL, 0, -1); break;
-        default: break;
-    }
-}
-
-LRESULT CALLBACK FilterPanel::EditSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR,
-                                               DWORD_PTR refData) {
-    auto* self = reinterpret_cast<FilterPanel*>(refData);
-    switch (msg) {
-        case WM_KEYDOWN:
-            if (self->OnEditKeyDown(wParam)) {
-                return 0;
-            }
-            break;
-        case WM_CHAR: {
-            // Steuerzeichen (ENTER, ESC, Ctrl+A/Z, Ctrl+Leertaste) nicht ans
-            // Edit-Control - kein Warnton, keine Leerzeichen.
-            const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-            if (wParam == L'\r' || wParam == L'\n' || wParam == 0x1B || wParam == 0x01 || wParam == 0x1A ||
-                (wParam == L' ' && ctrl)) {
-                return 0;
-            }
-            const bool printable = wParam >= 0x20;
-            self->typingKey_ = printable && wParam != L' ';
-            const LRESULT result = DefSubclassProc(hwnd, msg, wParam, lParam);
-            self->typingKey_ = false;
-            if (printable) {
-                self->AutoComplete();
-            }
-            return result;
-        }
-        case WM_LBUTTONDBLCLK:
-            self->lastDoubleClickMs_ = GetTickCount64();
-            self->lastDoubleClick_ = POINT{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
-            break;  // Doppelklick markiert das Wort (Edit-Control).
-        case WM_LBUTTONDOWN: {
-            // Dreifachklick: alles markieren ([12]).
-            const POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
-            if (GetTickCount64() - self->lastDoubleClickMs_ <= GetDoubleClickTime() &&
-                std::abs(point.x - self->lastDoubleClick_.x) <= GetSystemMetrics(SM_CXDOUBLECLK) &&
-                std::abs(point.y - self->lastDoubleClick_.y) <= GetSystemMetrics(SM_CYDOUBLECLK)) {
-                self->lastDoubleClickMs_ = 0;
-                SetFocus(hwnd);
-                SendMessageW(hwnd, EM_SETSEL, 0, -1);
-                return 0;
-            }
-            self->lastChangeWasTyping_ = false;
-            break;
-        }
-        case WM_CTLCOLORSTATIC:
-            if (reinterpret_cast<HWND>(lParam) == self->star_) {
-                // Der Stern auf dem Hintergrund des Eingabefelds.
-                SetBkColor(reinterpret_cast<HDC>(wParam), GetSysColor(COLOR_WINDOW));
-                return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
-            }
-            break;
-        case WM_CONTEXTMENU:
-            self->ShowEditContextMenu(POINT{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))});
-            return 0;
-        default:
-            break;
-    }
-    return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 
 }  // namespace avtail

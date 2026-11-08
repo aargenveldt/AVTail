@@ -18,6 +18,7 @@
 #include "FilterDropDown.h"
 #include "FilterInputModel.h"
 #include "FilterLibrary.h"
+#include "SearchInput.h"
 
 namespace avtail {
 
@@ -92,7 +93,7 @@ public:
     void SetCommandCallback(CommandCallback callback) { callback_ = std::move(callback); }
 
     HWND Handle() const { return hwnd_; }
-    HWND InputHandle() const { return edit_; }
+    HWND InputHandle() const;
     int HeaderHeight() const { return headerHeight_; }
     int FullHeight() const { return headerHeight_ + inputHeight_; }
     // Positioniert das Panel; `withInput`: Eingabezeile sichtbar (ausgeklappt).
@@ -116,7 +117,7 @@ public:
 
     // --- Eingabeverhalten (Schritt 4) ---
     // Programmweite Filterdaten fuer Liste und Autovervollstaendigung.
-    void SetLibrary(FilterLibrary* library) { library_ = library; }
+    void SetLibrary(FilterLibrary* library);
     // Die Liste ein-/ausklappen (Listen-Button, Alt+Cursor runter).
     void ToggleList();
     void RefreshList();
@@ -129,19 +130,14 @@ public:
 private:
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);
-    static LRESULT CALLBACK EditSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id,
-                                             DWORD_PTR refData);
 
     void CreateImages();
-    HIMAGELIST BuildImageList(COLORREF glyphColor) const;
-    // Die Toolbar eines Options-Buttons (Regex/Text liegen in modeBar_).
-    HWND OptionBar(int command) const;
+    HIMAGELIST BuildImageList() const;
     HWND CreateToolbar(const std::vector<TBBUTTON>& buttons);
     void Layout();
     void Paint(HDC dc);
-    void OnCommand(int id, int code);
+    void OnCommand(int id);
     void Fire(Command command);
-    void UpdateOptionStates();
     void SyncTailButtons();  // Symbole/gedrueckt nach tailChecked_/follow_.
     std::wstring TooltipFor(int command) const;
     void SetButton(HWND toolbar, int command, int image, UINT textId);
@@ -149,30 +145,11 @@ private:
     // der angegebenen Fassungen (Symbol, Text-ID); danach die erste.
     void FixButtonWidth(HWND toolbar, int command, std::initializer_list<std::pair<int, UINT>> looks);
 
-    // Eingabeverhalten.
-    EditState CaptureState() const;
-    void RestoreState(const EditState& state);
-    void SelectGroup(const FilterGroup& group, bool favorite);
-    void LeaveReadOnly();
-    void OnEditChanged();
-    void OnOptionsChanged();
-    void AutoComplete();
-    void CloseList();
-    void ShowEditContextMenu(POINT screen);
-    void UpdateStar();
-    void EnableOptions(bool enabled);
-    bool OnEditKeyDown(WPARAM key);
-    void OnEscape();
-
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
     HFONT uiFont_ = nullptr;
     HFONT inputFont_ = nullptr;
     HIMAGELIST images_ = nullptr;
-    // Ausgegraute Fassung fuer die Optionen-Leiste: die gezeichneten Glyphen
-    // sind fast schwarz, die automatische Graudarstellung der Toolbar laesst
-    // sie unveraendert.
-    HIMAGELIST disabledImages_ = nullptr;
     int iconSize_ = 16;
 
     // Kopfzeile.
@@ -184,12 +161,7 @@ private:
     HWND collapseBar_ = nullptr;  // Ein-/Ausklappen.
     // Eingabezeile.
     HWND favoritesBar_ = nullptr; // Favorites..., Add.
-    HWND edit_ = nullptr;
-    HWND star_ = nullptr;          // gelber Stern im Rand der Eingabezeile (Kind des Edit-Controls).
-    HICON starIcon_ = nullptr;
-    HWND inputButtons_ = nullptr; // Stift, Liste.
-    HWND modeBar_ = nullptr;      // Regex|Textsearch.
-    HWND optionsBar_ = nullptr;   // Regex|Textsearch, Ignore Case, Whole word, Invert.
+    std::unique_ptr<SearchInput> input_;  // Eingabezeile mit Stift, Liste und Optionen.
     HWND tooltip_ = nullptr;      // Statussymbol, Aktivitaet, Statuslabel.
 
     int headerHeight_ = 0;
@@ -207,27 +179,9 @@ private:
     HeaderState state_;
     bool initialized_ = false;
     bool updating_ = false;
-    bool wholeWordKept_ = false;  // "Whole word" bei Regex abgehakt, bei Textsuche wieder an.  // Update()/SetEntry() setzen Steuerelemente - keine Commands.
-    int flashCount_ = 0;
     std::vector<std::wstring> texts_;  // muessen fuer die Toolbar-Controls bestehen bleiben.
     CommandCallback callback_;
 
-    // Eingabeverhalten ([12] Phase 9 "Eingabeverhalten").
-    FilterLibrary* library_ = nullptr;
-    std::unique_ptr<FilterDropDown> dropDown_;
-    std::optional<FilterGroup> selectedGroup_;  // aus der Liste gewaehlt.
-    bool selectedFavorite_ = false;             // gelber Stern.
-    std::optional<Completion> completion_;      // angezeigte Autovervollstaendigung.
-    EditUndoStack undo_;
-    EditState currentState_;
-    bool lastChangeWasTyping_ = false;
-    bool typingKey_ = false;      // WM_CHAR eines druckbaren Zeichens laeuft.
-    bool listFiltering_ = false;  // Liste mit leerer Eingabe geoeffnet: Eingaben filtern sie.
-    bool listFilterSuspended_ = false;  // per ESC aufgehoben, bis zur naechsten Eingabe.
-    int escCount_ = 0;
-    ULONGLONG firstEscMs_ = 0;
-    ULONGLONG lastDoubleClickMs_ = 0;
-    POINT lastDoubleClick_{};
 };
 
 }  // namespace avtail
