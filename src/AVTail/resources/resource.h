@@ -46,6 +46,17 @@
 #define IDC_GOTO_DELTA 311
 #define IDC_GOTO_SELECT_RANGE 312
 #define IDC_GOTO_LABEL 313
+// [12] GUI, Phase 10: font options of a highlighting rule
+#define IDD_FONT_OPTIONS 320
+#define IDC_FO_UNDERLINE 321
+#define IDC_FO_STRIKE 322
+#define IDC_FO_DOUBLE_STRIKE 323
+#define IDC_FO_SPACED 324
+#define IDC_FO_FACE 325
+#define IDC_FO_SIZE 326
+#define IDC_FO_DEFAULTS 327
+#define IDC_FO_FACE_LABEL 328
+#define IDC_FO_SIZE_LABEL 329
 
 // --- Menu / accelerator commands (WM_COMMAND) ---
 #define ID_FILE_OPEN 40001
@@ -71,6 +82,8 @@
 // the active tab.
 #define ID_VIEW_WORD_WRAP 40044
 #define ID_VIEW_FILTER_WORD_WRAP 40045
+// [12] GUI, Phase 10
+#define ID_VIEW_HIGHLIGHTING 40046
 // Edit menu and the context menu of the text views (GUI phase 7) - act on
 // FileTab::TargetView() of the active tab.
 #define ID_EDIT_COPY 40050
@@ -114,7 +127,6 @@
 #define IDS_TB_SPACING_BIGGER 1036
 #define IDS_TB_SPACING_SMALLER 1037
 #define IDS_TB_RESET 1038
-#define IDS_HIGHLIGHTING_LATER 1039
 #define IDS_TB_WORD_WRAP 1040
 // Copy / Goto Line (GUI phase 7)
 #define IDS_COPY_CONFIRM_LARGE 1050
@@ -172,3 +184,39 @@
 #define IDS_FP_FOLLOW_TIP_AUTO 1108
 #define IDS_FP_FOLLOW_TIP_ALWAYS 1109
 #define IDS_FP_FOLLOW_TIP_NEVER 1110
+// Highlighting rules dialog (GUI phase 10)
+#define IDS_HL_TITLE 1200
+#define IDS_HL_EMPTY_LIST 1201
+#define IDS_HL_ADD 1202
+#define IDS_HL_APPLY 1203
+#define IDS_HL_DELETE 1204
+#define IDS_HL_CLEAR 1205
+#define IDS_HL_MOVE_UP 1206
+#define IDS_HL_MOVE_DOWN 1207
+#define IDS_HL_FOREGROUND 1208
+#define IDS_HL_BACKGROUND 1209
+#define IDS_HL_COLOR_DEFAULT 1210
+#define IDS_HL_COLOR_CUSTOM 1211
+#define IDS_HL_PICK_COLOR_TIP 1212
+#define IDS_HL_MATCH_ONLY 1213
+#define IDS_HL_MATCH_ONLY_TIP 1214
+#define IDS_HL_WHOLE_LINE 1215
+#define IDS_HL_WHOLE_LINE_TIP 1216
+#define IDS_HL_ALWAYS 1217
+#define IDS_HL_ALWAYS_TIP 1218
+#define IDS_HL_BOLD 1219
+#define IDS_HL_ITALIC 1220
+#define IDS_HL_FONT 1221
+#define IDS_HL_SIZE 1222
+#define IDS_HL_FONT_OPTIONS_TIP 1223
+#define IDS_HL_INPUT_TIP 1224
+#define IDS_HL_HISTORY_TIP 1225
+#define IDS_HL_CLEAR_CONFIRM 1226
+#define IDS_HL_CANCEL_CONFIRM 1227
+#define IDS_HL_UNAPPLIED 1228
+#define IDS_HL_UNADDED 1229
+#define IDS_HL_INVALID_REGEX 1230
+#define IDS_HL_DEFAULT_ENTRY 1231
+#define IDS_HL_OK 1232
+#define IDS_HL_CANCEL 1233
+#define IDS_HL_FONT_OPTIONS 1234

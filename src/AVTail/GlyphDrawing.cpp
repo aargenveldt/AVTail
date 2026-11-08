@@ -156,4 +156,35 @@ void DrawGlyphWholeWord(HDC dc, int size) {
     }
 }
 
+void DrawGlyphMatchOnly(HDC dc, int size) {
+    const HBRUSH black = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+    const int line = std::max(1, size / 12);
+    const int box = size / 2;
+    const int boxLeft = (size - box) / 2;
+    const int boxTop = (size - box) / 2;
+    const int baseline = boxTop + box;  // die Striche auf Hoehe der Kaestchen-Unterkante.
+    const RECT left{1, baseline - line, boxLeft, baseline};
+    const RECT right{boxLeft + box, baseline - line, size - 1, baseline};
+    FillRect(dc, &left, black);
+    FillRect(dc, &right, black);
+    const RECT frame{boxLeft, boxTop, boxLeft + box, boxTop + box};
+    FrameRect(dc, &frame, black);
+    if (line > 1) {
+        const RECT inner{frame.left + 1, frame.top + 1, frame.right - 1, frame.bottom - 1};
+        FrameRect(dc, &inner, black);
+    }
+}
+
+void DrawGlyphWholeLine(HDC dc, int size) {
+    const HBRUSH black = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+    const int box = size / 2;
+    const int top = (size - box) / 2;
+    const RECT frame{1, top, size - 1, top + box};
+    FrameRect(dc, &frame, black);
+    if (size >= 24) {
+        const RECT inner{frame.left + 1, frame.top + 1, frame.right - 1, frame.bottom - 1};
+        FrameRect(dc, &inner, black);
+    }
+}
+
 }  // namespace avtail

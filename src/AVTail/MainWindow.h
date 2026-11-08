@@ -11,6 +11,7 @@
 #include "FileTab.h"
 #include "FilterLibrary.h"
 #include "HighlightRuleList.h"
+#include "HighlightRulesDialog.h"
 #include "Highlighting.h"
 #include "MainToolbar.h"
 #include "RecentFileList.h"
@@ -127,6 +128,11 @@ private:
     // Uebersetzt `rules` und gibt sie an alle Tabs (auch die Live-Vorschau
     // des Highlighting-Dialogs).
     void ApplyHighlightRules(const std::vector<HighlightRule>& rules);
+    // View -> Highlighting Rules..., Strg+H, Symbolleiste (Phase 10).
+    void ShowHighlightDialog();
+    HighlightRulesDialog highlightDialog_;
+    // Verlauf der Suchtexte/-ausdruecke des Dialogs (ohne Favoriten).
+    FilterLibrary highlightHistory_;
 };
 
 }  // namespace avtail
