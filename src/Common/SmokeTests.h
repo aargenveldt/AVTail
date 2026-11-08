@@ -33,5 +33,6 @@ bool RunFileLineScannerSmokeTest(std::vector<std::wstring>& log);
 bool RunClipboardHtmlSmokeTest(std::vector<std::wstring>& log);
 bool RunLineCaretSmokeTest(std::vector<std::wstring>& log);
 bool RunFilterInputModelSmokeTest(std::vector<std::wstring>& log);
+bool RunHighlightRuleListSmokeTest(std::vector<std::wstring>& log);
 
 }  // namespace avtail

@@ -36,6 +36,7 @@ int main() {
     const bool clipboardHtmlOk = avtail::RunClipboardHtmlSmokeTest(log);
     const bool lineCaretOk = avtail::RunLineCaretSmokeTest(log);
     const bool filterInputModelOk = avtail::RunFilterInputModelSmokeTest(log);
+    const bool highlightRuleListOk = avtail::RunHighlightRuleListSmokeTest(log);
     const bool allPassed = longPathOk && fileWindowOk && fileWindowRefreshOk && fileWatchHandlerOk &&
                             textDecoderOk && fileViewManagerOk && truncateRewriteRaceOk &&
                             manualWindowPlannerOk && highlightingOk && filterResultStoreOk &&
@@ -43,7 +44,7 @@ int main() {
                             recentFileListOk && activityMeterOk && encodingChoiceOk &&
                             tabStripModelOk && textWrapOk && lineSelectionOk &&
                             fileLineScannerOk && clipboardHtmlOk && lineCaretOk &&
-                            filterInputModelOk;
+                            filterInputModelOk && highlightRuleListOk;
 
     for (const std::wstring& line : log) {
         std::fwprintf(stdout, L"%ls\n", line.c_str());
