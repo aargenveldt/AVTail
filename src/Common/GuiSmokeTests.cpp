@@ -14,6 +14,7 @@
 #include "EncodingChoice.h"
 #include "FileLineScanner.h"
 #include "FilterInputModel.h"
+#include "HighlightRuleList.h"
 #include "LineCaret.h"
 #include "LineSelection.h"
 #include "RecentFileList.h"
@@ -672,6 +673,123 @@ bool RunActivityMeterSmokeTest(std::vector<std::wstring>& log) {
     expectBars(L"overload expires with the window", meter.LitBars(24001), 0);
 
     log.push_back(ok ? L"  ActivityMeter OK" : L"  ActivityMeter FAILED");
+    return ok;
+}
+
+bool RunHighlightRuleListSmokeTest(std::vector<std::wstring>& log) {
+    log.push_back(L"[HighlightRuleList]");
+    bool ok = true;
+    auto expect = [&](const wchar_t* what, const std::wstring& actual, const std::wstring& expected) {
+        ok &= Expect(log, what, actual, expected);
+    };
+    auto num = [](int value) { return std::to_wstring(value); };
+    auto rule = [](const wchar_t* id, const wchar_t* text) {
+        HighlightRuleEntry e;
+        e.id = id;
+        e.rule.pattern = text;
+        return e;
+    };
+    auto order = [](const HighlightRuleList& list) {
+        std::wstring ids;
+        for (const HighlightRuleEntry& e : list.Entries()) {
+            ids += e.id;
+        }
+        return ids;
+    };
+
+    // Schriftgroessen-Texte.
+    expect(L"size +20%", FontSizeText(*ParseFontSizeText(L"+20%")), L"+20%");
+    expect(L"size -30 %", FontSizeText(*ParseFontSizeText(L" -30 %")), L"-30%");
+    expect(L"size 12", FontSizeText(*ParseFontSizeText(L"12")), L"12");
+    expect(L"size 10.5", FontSizeText(*ParseFontSizeText(L"10.5")), L"10.5");
+    expect(L"size +15% invalid", ParseFontSizeText(L"+15%") ? L"valid" : L"invalid", L"invalid");
+    expect(L"size +40% invalid", ParseFontSizeText(L"+40%") ? L"valid" : L"invalid", L"invalid");
+    expect(L"size 20% without sign invalid", ParseFontSizeText(L"20%") ? L"valid" : L"invalid", L"invalid");
+    expect(L"size 3 invalid", ParseFontSizeText(L"3") ? L"valid" : L"invalid", L"invalid");
+    expect(L"size 100 invalid", ParseFontSizeText(L"100") ? L"valid" : L"invalid", L"invalid");
+    expect(L"every size choice parses", [&] {
+        for (const std::wstring& choice : FontSizeChoices()) {
+            const std::optional<FontSizeSpec> size = ParseFontSizeText(choice);
+            if (!size || FontSizeText(*size) != choice) {
+                return choice;
+            }
+        }
+        return std::wstring(L"all");
+    }(), L"all");
+
+    // Benannte Farben.
+    expect(L"named colors", num(static_cast<int>(NamedHighlightColors().size())), L"21");
+    expect(L"find Dark Cyan", NamedHighlightColors()[static_cast<std::size_t>(FindNamedColor(RGB(0, 128, 128)))].name,
+           L"Dark Cyan");
+    expect(L"unnamed color", num(FindNamedColor(RGB(1, 2, 3))), L"-1");
+
+    // Add: ohne aktuellen Eintrag ans Ende, sonst dahinter; wird aktuell.
+    HighlightRuleList list;
+    list.Reset({rule(L"A", L"a"), rule(L"B", L"b"), rule(L"C", L"c")});
+    expect(L"no current after reset", num(list.Current()), L"-1");
+    expect(L"no changes after reset", num(list.CountChanges()), L"0");
+    list.Add(rule(L"D", L"d"));
+    expect(L"add without current appends", order(list), L"ABCD");
+    expect(L"added is current", num(list.Current()), L"3");
+    list.SetCurrent(0);
+    list.Add(rule(L"E", L"e"));
+    expect(L"add after current", order(list), L"AEBCD");
+    expect(L"empty text cannot be added", list.CanAdd(rule(L"F", L"")) ? L"yes" : L"no", L"no");
+    list.Add(rule(L"F", L""));
+    expect(L"empty text not added", order(list), L"AEBCD");
+    expect(L"two additions", num(list.CountChanges()), L"2");
+
+    // Delete: der folgende wird aktuell, am Ende der davor.
+    list.Reset({rule(L"A", L"a"), rule(L"B", L"b"), rule(L"C", L"c")});
+    expect(L"delete needs current", list.CanDelete() ? L"yes" : L"no", L"no");
+    list.SetCurrent(1);
+    list.Delete();
+    expect(L"delete middle", order(list), L"AC");
+    expect(L"next becomes current", list.CurrentEntry() ? list.CurrentEntry()->id : L"-", L"C");
+    list.Delete();
+    expect(L"delete last: previous becomes current", list.CurrentEntry() ? list.CurrentEntry()->id : L"-", L"A");
+    list.Delete();
+    expect(L"delete only: none current", num(list.Current()), L"-1");
+    expect(L"three deletions", num(list.CountChanges()), L"3");
+
+    // Apply ersetzt den Inhalt, nicht die Id.
+    list.Reset({rule(L"A", L"a"), rule(L"B", L"b")});
+    expect(L"apply needs current", list.CanApply(rule(L"x", L"new")) ? L"yes" : L"no", L"no");
+    list.SetCurrent(1);
+    HighlightRuleEntry changed = rule(L"ignored", L"bb");
+    changed.rule.style.background = RGB(255, 0, 0);
+    changed.customBackground = RGB(1, 2, 3);
+    list.Apply(changed);
+    expect(L"apply keeps id", list.Entries()[1].id, L"B");
+    expect(L"apply sets pattern", list.Entries()[1].rule.pattern, L"bb");
+    expect(L"one change", num(list.CountChanges()), L"1");
+    list.Apply(rule(L"x", L"b"));
+    expect(L"changed back: no change", num(list.CountChanges()), L"0");
+
+    // Move: nur die bewegte Regel zaehlt; zurueckbewegt zaehlt nichts.
+    list.Reset({rule(L"A", L"a"), rule(L"B", L"b"), rule(L"C", L"c")});
+    list.SetCurrent(0);
+    expect(L"move up at top impossible", list.CanMoveUp() ? L"yes" : L"no", L"no");
+    list.MoveDown();
+    expect(L"move down", order(list), L"BAC");
+    expect(L"moved stays current", list.CurrentEntry()->id, L"A");
+    expect(L"one move counts once", num(list.CountChanges()), L"1");
+    list.MoveDown();
+    expect(L"move down again", order(list), L"BCA");
+    expect(L"move down at end impossible", list.CanMoveDown() ? L"yes" : L"no", L"no");
+    list.MoveUp();
+    list.MoveUp();
+    expect(L"moved back", order(list), L"ABC");
+    expect(L"original order: no change", num(list.CountChanges()), L"0");
+
+    // Clear.
+    list.SetCurrent(1);
+    list.Clear();
+    expect(L"cleared", num(static_cast<int>(list.Entries().size())), L"0");
+    expect(L"clear impossible when empty", list.CanClear() ? L"yes" : L"no", L"no");
+    expect(L"clear counts every rule", num(list.CountChanges()), L"3");
+
+    log.push_back(ok ? L"  HighlightRuleList OK" : L"  HighlightRuleList FAILED");
     return ok;
 }
 
