@@ -1011,7 +1011,9 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 9):
 
 * Gruppen mit mehr als einem Suchtext/-ausdruck können erst mit dem späteren Gruppen-Dialog angelegt werden; Datenmodell, Listendarstellung und der "Nur lesen" Modus werden aber bereits umgesetzt.
 
-* Symbole: aus Fugue-Icons (Start, Pause, Stopp, Neu starten, Clear, Stern, Plus, Stift); die Text-Symbole (".*", "Aaa", "Ab", "ab" mit Klammer, "!") und die Dreiecke werden von der Anwendung gezeichnet.
+* Symbole: aus Fugue-Icons (Start, Pause, Stopp, Neu starten, Clear, Stern mit Stift für den Favoriten-Dialog, Stern mit Plus für "Add", einfacher Stern als Kennzeichen eines gewählten Favoriten, Stift); die Text-Symbole (".*", "Aaa", "Ab", "ab" mit Klammer, "!") und die Dreiecke werden von der Anwendung gezeichnet.
+
+* Anordnung der Eingabezeile: die Optionen (Regex|Textsearch, Ignore Case, Whole word, Invert match) stehen rechts der Eingabezeile, Favorites... und Add links davon.
 
 
 

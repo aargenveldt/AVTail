@@ -291,6 +291,8 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
             }
             SetFilterViewVisible(true);
         });
+        // Die Filteransicht startet eingeklappt - also mit Anfasser.
+        textView_->SetGripVisible(!filterViewVisible_);
     }
     SetTimer(container_, kHeaderTimerId, kHeaderRefreshMs, nullptr);
     UpdateFilterHeader();

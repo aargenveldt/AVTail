@@ -222,13 +222,20 @@ Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffn
 | Pfeiltasten, Bild↑/↓, Mausrad, Rollbalken | Scrollen; nach oben verlässt den Automatik-Modus (Folgen), Erreichen des Endes nimmt ihn wieder auf |
 | Strg+Pos1 / Strg+Ende | Dateianfang / Dateiende (Folgen) |
 | Pos1 / Ende, ←/→ | Horizontal scrollen |
-| F5 / Shift+F5 / Strg+F5 | Zeilen-Filterung im aktiven Tab starten: Current File + Tail / nur Current File / nur Tail (fest eingebaute Beispiel-Filterliste) |
-| F6 / Shift+F6 | Current-File-Durchlauf pausieren bzw. fortsetzen / stoppen |
-| F7 | Tail-Filterung pausieren bzw. fortsetzen |
-| F8 | Ergebnisliste ablöschen |
-| F9 | Filterstatus und erste/letzte Treffer ins Debug-Ausgabefenster |
+| F4, Symbolleiste "Filter" | Filteransicht ein-/ausklappen (eingeklappt bleibt ihre Kopfzeile unten sichtbar) |
+| F6 | Eingabezeile der Filteransicht aktivieren (klappt sie bei Bedarf aus) |
+| F9 / Enter in der Eingabezeile | Filterung starten bzw. neu starten – über die ganze Datei, mit Haken "Filter Tail" zusätzlich das Tail |
+| Strg+F9 / Umschalt+F9 | Pausieren bzw. fortsetzen / stoppen |
+| F7 | "Filter Tail" umschalten |
+| Strg+F8 | Ergebnisliste leeren (Clear) |
+| Alt+R / Alt+T / Alt+C / Alt+W / Alt+I | Regex / Textsuche / Ignore Case / Whole word / Invert match – auch während der Eingabe |
+| Alt+↓ | Liste der Favoriten und zuletzt verwendeten Ausdrücke ein-/ausklappen (Strg+Leertaste: Favoritenbereich ein/aus); bei leerer Eingabe filtert Tippen die Liste |
+| Strg+D | Aktuellen Suchtext/-ausdruck den Favoriten hinzufügen |
+| Strg+Z, 3× Esc, Strg+A | In der Eingabezeile: rückgängig / Stand vom Beginn der Eingabe / alles markieren |
 
-Highlighting-Regeln und Filterausdrücke sind derzeit fest im Code hinterlegt (`BuildExampleHighlightRules()` in `src/AVTail/main.cpp`, `BuildExampleFilters()` in `src/AVTail/FileTab.cpp`); eine Konfigurationsschicht ist geplant (`docs/ToDo.md`).
+F5 ist für eine spätere manuelle Aktualisierung der Ansicht reserviert. Der Favoriten-Dialog (Strg+Umschalt+D) und der Gruppen-Dialog (Stift, Strg+E) folgen in einer späteren Phase. Verlauf (die letzten 50 Ausdrücke, global) und Favoriten liegen unter `HKCU\Software\Aargenveldt\AVTail\FilterHistory` bzw. `…\FilterFavorites\[default]` (Details: `docs/Decisions.md` §33).
+
+Highlighting-Regeln sind derzeit fest im Code hinterlegt (`BuildExampleHighlightRules()` in `src/AVTail/main.cpp`); eine Konfigurationsschicht ist geplant (`docs/ToDo.md`).
 
 Das Anwendungs-Icon wird von `tools/make_icon.py` erzeugt (reines Python ohne Zusatzpakete): `python tools/make_icon.py` schreibt `src/AVTail/resources/AVTail.ico` neu. Die Symbole der Symbolleiste stammen aus den [Fugue Icons](https://p.yusukekamiyamane.com/) von Yusuke Kamiyamane (CC BY 3.0, Quellen und Lizenz in `third_party/fugue-icons/`); `python tools/make_toolbar_icons.py` erzeugt daraus `src/AVTail/resources/toolbar/*.ico`.
 

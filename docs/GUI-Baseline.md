@@ -9,7 +9,9 @@ als `#NN`). Quellen: `src/AVTail/main.cpp`, `TextViewBase.*`,
 > **Historischer Stand.** Dieses Dokument wird nicht fortgeschrieben – es
 > ist der Vergleichspunkt für die GUI-Phasen aus `requirements/[12] GUI (in
 > Phasen).md`. Was Phase 1 geändert hat (Tabs, Menü, Titelzeile, Icon,
-> About-Dialog), steht in `docs/Decisions.md` #24.
+> About-Dialog), steht in `docs/Decisions.md` #24. Das Filter-Provisorium
+> aus Abschnitt 6 (F5–F9, feste Beispiel-Filterliste) ist mit Phase 9
+> entfallen (#33).
 
 ## 1. Start
 
