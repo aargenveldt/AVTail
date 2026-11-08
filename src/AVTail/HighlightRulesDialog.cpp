@@ -15,7 +15,12 @@ constexpr DWORD kStyle = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS
 constexpr DWORD kExStyle = WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT;
 // Abstaende (Pixel bei 96 dpi).
 constexpr int kMargin = 8;
-// Standardgroesse: die Mindestgroesse plus so viel (bei 96 dpi).
+// Anfangsgroesse des Dialogs - eine Konfigurationsoption (Rueckmeldung zu
+// Phase 10, docs/ToDo.md): "Minimal" = die Mindestgroesse des Controls,
+// "Optimiert" = die Mindestgroesse plus kExtraWidth x kExtraHeight (bei
+// 96 dpi). Standard: Minimal.
+enum class InitialSize { Minimal, Optimized };
+constexpr InitialSize kInitialSize = InitialSize::Minimal;
 constexpr int kExtraWidth = 160;
 constexpr int kExtraHeight = 60;
 
@@ -51,6 +56,7 @@ void HighlightRulesDialog::Show(HINSTANCE instance, HWND owner, HFONT uiFont, HF
     if (!registered) {
         WNDCLASSEXW wc{};
         wc.cbSize = sizeof(wc);
+        wc.style = CS_HREDRAW | CS_VREDRAW;
         wc.lpfnWndProc = &HighlightRulesDialog::StaticWndProc;
         wc.hInstance = instance;
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
@@ -95,7 +101,9 @@ void HighlightRulesDialog::Show(HINSTANCE instance, HWND owner, HFONT uiFont, HF
 
     // Standardgroesse, mittig ueber dem Hauptfenster.
     const SIZE client = MinClientSize();
-    RECT frame{0, 0, client.cx + Scale(hwnd_, kExtraWidth), client.cy + Scale(hwnd_, kExtraHeight)};
+    const bool optimized = kInitialSize == InitialSize::Optimized;
+    RECT frame{0, 0, client.cx + (optimized ? Scale(hwnd_, kExtraWidth) : 0),
+               client.cy + (optimized ? Scale(hwnd_, kExtraHeight) : 0)};
     AdjustWindowRectEx(&frame, kStyle, FALSE, kExStyle);
     const int width = frame.right - frame.left;
     const int height = frame.bottom - frame.top;
@@ -138,6 +146,11 @@ void HighlightRulesDialog::Layout() {
     SetWindowPos(ok_, nullptr, left, buttonsTop, buttonWidth_, buttonHeight_, SWP_NOZORDER | SWP_NOACTIVATE);
     SetWindowPos(cancel_, nullptr, left + buttonWidth_ + margin, buttonsTop, buttonWidth_, buttonHeight_,
                  SWP_NOZORDER | SWP_NOACTIVATE);
+    // Alles neu zeichnen, auch die Kind-Fenster: die flachen Toolbars und
+    // das Eingabe-Control zeichnen ihren Hintergrund nicht selbst, beim
+    // Verschieben blieben sonst Reste alter Rahmen stehen (Rueckmeldung zu
+    // Phase 10).
+    RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
 bool HighlightRulesDialog::PreTranslateMessage(MSG& msg) {

@@ -34,15 +34,16 @@ enum : int {
     kIdBgCombo,
     kIdBold,
     kIdItalic,
+    kIdFontLabel,
     kIdFontCheck,
     kIdFontCombo,
+    kIdSizeLabel,
     kIdSizeCheck,
     kIdSizeCombo,
     kIdFontOptions,
     kCmdFgPick = 130,
     kCmdBgPick,
-    kCmdMatchOnly,
-    kCmdWholeLine,
+    kCmdScope,  // match only <-> whole line, ein Button (Rueckmeldung zu Phase 10).
     kCmdAlways,
 };
 
@@ -277,18 +278,32 @@ void HighlightRulesEditor::CreateControls() {
     });
 
     // Darstellungsoptionen.
-    scopeBar_ = CreateToolbar({button(kImgMatchOnly, kCmdMatchOnly, BTNS_CHECKGROUP, texts_[1], true),
-                               button(kImgWholeLine, kCmdWholeLine, BTNS_CHECKGROUP, texts_[2], true),
+    // match only und whole line teilen sich einen Button, der bei jedem
+    // Klick umschaltet; er ist so breit wie die laengere Beschriftung.
+    const bool matchLonger = TextWidth(hwnd_, uiFont_, texts_[1]) >= TextWidth(hwnd_, uiFont_, texts_[2]);
+    scopeBar_ = CreateToolbar({button(matchLonger ? kImgMatchOnly : kImgWholeLine, kCmdScope, 0,
+                                      texts_[matchLonger ? 1 : 2], true),
                                button(kImgAlways, kCmdAlways, BTNS_CHECK, texts_[3], true)});
-    SendMessageW(scopeBar_, TB_CHECKBUTTON, kCmdWholeLine, MAKELPARAM(TRUE, 0));  // [12]: Standard "whole line".
+    {
+        RECT rect{};
+        SendMessageW(scopeBar_, TB_GETRECT, kCmdScope, reinterpret_cast<LPARAM>(&rect));
+        scopeButtonWidth_ = static_cast<int>(rect.right - rect.left);
+    }
+    ShowScope(RuleScope::WholeLine);  // [12]: Standard "whole line".
     boldCheck_ = create(WC_BUTTONW, LoadStr(IDS_HL_BOLD), WS_TABSTOP | BS_AUTOCHECKBOX, kIdBold);
     italicCheck_ = create(WC_BUTTONW, LoadStr(IDS_HL_ITALIC), WS_TABSTOP | BS_AUTOCHECKBOX, kIdItalic);
-    fontCheck_ = create(WC_BUTTONW, LoadStr(IDS_HL_FONT), WS_TABSTOP | BS_AUTOCHECKBOX, kIdFontCheck);
+    // Beschriftung, dann die Checkbox (nur das Kaestchen) direkt vor der
+    // Combobox (Rueckmeldung zu Phase 10). Das Mnemonic der Beschriftung
+    // fuehrt zur Checkbox.
+    fontLabel_ = create(WC_STATICW, LoadStr(IDS_HL_FONT), SS_LEFT, kIdFontLabel);
+    fontCheck_ = create(WC_BUTTONW, L"", WS_TABSTOP | BS_AUTOCHECKBOX, kIdFontCheck);
     fontCombo_ = create(WC_COMBOBOXW, L"", colorStyle, kIdFontCombo);
     fontList_.Fill(fontCombo_, uiFont_);
     SendMessageW(fontCombo_, CB_SETMINVISIBLE, 20, 0);
-    sizeCheck_ = create(WC_BUTTONW, LoadStr(IDS_HL_SIZE), WS_TABSTOP | BS_AUTOCHECKBOX, kIdSizeCheck);
-    sizeCombo_ = create(WC_COMBOBOXW, L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, kIdSizeCombo);
+    sizeLabel_ = create(WC_STATICW, LoadStr(IDS_HL_SIZE), SS_LEFT, kIdSizeLabel);
+    sizeCheck_ = create(WC_BUTTONW, L"", WS_TABSTOP | BS_AUTOCHECKBOX, kIdSizeCheck);
+    // Eingabe erlaubt: Punktgroessen 4 bis 99 und die Prozentstufen.
+    sizeCombo_ = create(WC_COMBOBOXW, L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWN | CBS_AUTOHSCROLL, kIdSizeCombo);
     for (const std::wstring& choice : FontSizeChoices()) {
         SendMessageW(sizeCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(choice.c_str()));
     }
@@ -343,22 +358,45 @@ int HighlightRulesEditor::Arrange(int width, int height, bool apply) {
     const int inputHeight = input_->Height(optionsAbove);
 
     // Darstellungsoptionen: Fliesslayout.
+    // Ein Element besteht aus einem oder mehreren Teilen (Beschriftung,
+    // Checkbox, Combobox), mit kleinem Abstand nebeneinander.
+    struct Part {
+        HWND hwnd;
+        int width;
+        int height;       // fuer die vertikale Mitte.
+        int placeHeight;  // Fensterhoehe (Combobox: samt Liste).
+    };
     struct Item {
-        HWND first;
-        HWND second;  // Combobox hinter der Checkbox.
-        int firstWidth;
-        int secondWidth;
-        int Width() const { return firstWidth + (second ? 4 + secondWidth : 0); }
+        std::vector<Part> parts;
+        int partGap;
+        int Width() const {
+            int width = 0;
+            for (const Part& part : parts) {
+                width += part.width;
+            }
+            return width + partGap * (static_cast<int>(parts.size()) - 1);
+        }
     };
     const int checkExtra = GetSystemMetrics(SM_CXMENUCHECK) + scale(8);
+    // Die Checkbox ohne Text: nur das Kaestchen (seine Groesse gibt das
+    // System vor).
+    const int checkBox = GetSystemMetrics(SM_CXMENUCHECK) + scale(2);
     const SIZE scopeSize = ToolbarSize(scopeBar_);
+    const int partGap = scale(3);
+    auto single = [&](HWND hwnd, int width, int h) { return Item{{Part{hwnd, width, h, h}}, partGap}; };
+    auto labeled = [&](HWND label, UINT textId, HWND check, HWND combo, int comboWidth) {
+        return Item{{Part{label, TextWidth(hwnd_, uiFont_, LoadStr(textId)), textHeight, textHeight},
+                     Part{check, checkBox, buttonHeight_, buttonHeight_},
+                     Part{combo, comboWidth, comboHeight_, scale(300)}},
+                    partGap};
+    };
     std::vector<Item> items = {
-        {scopeBar_, nullptr, static_cast<int>(scopeSize.cx), 0},
-        {boldCheck_, nullptr, TextWidth(hwnd_, uiFont_, LoadStr(IDS_HL_BOLD)) + checkExtra, 0},
-        {italicCheck_, nullptr, TextWidth(hwnd_, uiFont_, LoadStr(IDS_HL_ITALIC)) + checkExtra, 0},
-        {fontCheck_, fontCombo_, TextWidth(hwnd_, uiFont_, LoadStr(IDS_HL_FONT)) + checkExtra, scale(kFontComboWidth)},
-        {sizeCheck_, sizeCombo_, TextWidth(hwnd_, uiFont_, LoadStr(IDS_HL_SIZE)) + checkExtra, scale(kSizeComboWidth)},
-        {fontOptions_, nullptr, TextWidth(hwnd_, uiFont_, LoadStr(IDS_HL_FONT_OPTIONS)) + scale(24), 0},
+        single(scopeBar_, static_cast<int>(scopeSize.cx), static_cast<int>(scopeSize.cy)),
+        single(boldCheck_, TextWidth(hwnd_, uiFont_, LoadStr(IDS_HL_BOLD)) + checkExtra, buttonHeight_),
+        single(italicCheck_, TextWidth(hwnd_, uiFont_, LoadStr(IDS_HL_ITALIC)) + checkExtra, buttonHeight_),
+        labeled(fontLabel_, IDS_HL_FONT, fontCheck_, fontCombo_, scale(kFontComboWidth)),
+        labeled(sizeLabel_, IDS_HL_SIZE, sizeCheck_, sizeCombo_, scale(kSizeComboWidth)),
+        single(fontOptions_, TextWidth(hwnd_, uiFont_, LoadStr(IDS_HL_FONT_OPTIONS)) + scale(24), buttonHeight_),
     };
     std::vector<std::vector<const Item*>> rows(1);
     int rowWidth = 0;
@@ -405,13 +443,21 @@ int HighlightRulesEditor::Arrange(int width, int height, bool apply) {
     const int controlsTop = y + (labelsBeside ? 0 : textHeight + 2);
     for (int pass = 0; pass < 2; ++pass) {
         HWND label = pass == 0 ? fgLabel_ : bgLabel_;
+        // Ueber der Combobox linksbuendig, links daneben rechtsbuendig
+        // (Rueckmeldung zu Phase 10).
+        const LONG_PTR style = GetWindowLongPtrW(label, GWL_STYLE);
+        const LONG_PTR align = labelsBeside ? SS_RIGHT : SS_LEFT;
+        if ((style & SS_TYPEMASK) != align) {
+            SetWindowLongPtrW(label, GWL_STYLE, (style & ~static_cast<LONG_PTR>(SS_TYPEMASK)) | align);
+            InvalidateRect(label, nullptr, TRUE);
+        }
         HWND combo = pass == 0 ? fgCombo_ : bgCombo_;
         HWND pick = pass == 0 ? fgPick_ : bgPick_;
         const int comboX = x + labelPart;
         if (labelsBeside) {
             Place(label, x, controlsTop + (colorControlHeight - textHeight) / 2, labelWidth, textHeight);
         } else {
-            Place(label, comboX, y, colorComboWidth_, textHeight);  // rechtsbuendig ueber der Combobox.
+            Place(label, comboX, y, colorComboWidth_, textHeight);
         }
         Place(combo, comboX, controlsTop + (colorControlHeight - comboHeight_) / 2, colorComboWidth_, scale(300));
         Place(pick, comboX + colorComboWidth_ + 2, controlsTop + (colorControlHeight - pickSize.cy) / 2, pickSize.cx,
@@ -441,18 +487,10 @@ int HighlightRulesEditor::Arrange(int width, int height, bool apply) {
         }
         x = margin + offset;
         for (const Item* item : row) {
-            auto placeCentered = [&](HWND hwnd, int left, int w) {
-                RECT rect{};
-                GetWindowRect(hwnd, &rect);
-                int h = hwnd == item->second || hwnd == fontCombo_ || hwnd == sizeCombo_ ? comboHeight_
-                        : hwnd == scopeBar_                                             ? static_cast<int>(scopeSize.cy)
-                                                                                        : buttonHeight_;
-                Place(hwnd, left, y + (optionRowHeight - h) / 2, w,
-                      hwnd == fontCombo_ || hwnd == sizeCombo_ ? scale(300) : h);
-            };
-            placeCentered(item->first, x, item->firstWidth);
-            if (item->second) {
-                placeCentered(item->second, x + item->firstWidth + 4, item->secondWidth);
+            int partX = x;
+            for (const Part& part : item->parts) {
+                Place(part.hwnd, partX, y + (optionRowHeight - part.height) / 2, part.width, part.placeHeight);
+                partX += part.width + item->partGap;
             }
             x += item->Width() + itemGap;
         }
@@ -495,7 +533,7 @@ void HighlightRulesEditor::UpdateButtons() {
 void HighlightRulesEditor::UpdateScopeStates() {
     // "Always" nur bei match only ([10]: HighlightAlways gilt fuer F-Regeln).
     // Wie "Whole word": abgehakt merken, wieder an bei match only.
-    const bool matches = SendMessageW(scopeBar_, TB_ISBUTTONCHECKED, kCmdMatchOnly, 0) != 0;
+    const bool matches = scope_ == RuleScope::Matches;
     const bool checked = SendMessageW(scopeBar_, TB_ISBUTTONCHECKED, kCmdAlways, 0) != 0;
     if (!matches && checked) {
         alwaysKept_ = true;
@@ -527,12 +565,10 @@ void HighlightRulesEditor::SelectFontFace(const std::optional<std::wstring>& fac
 void HighlightRulesEditor::SelectFontSize(const std::optional<FontSizeSpec>& size) {
     const std::wstring shown =
         size ? FontSizeText(*size) : std::to_wstring(TextViewBase::kDefaultFontPointSize);
-    LRESULT index =
+    const LRESULT index =
         SendMessageW(sizeCombo_, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(shown.c_str()));
-    if (index == CB_ERR) {
-        index = SendMessageW(sizeCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(shown.c_str()));
-    }
-    SendMessageW(sizeCombo_, CB_SETCURSEL, index, 0);
+    SendMessageW(sizeCombo_, CB_SETCURSEL, index == CB_ERR ? static_cast<WPARAM>(-1) : static_cast<WPARAM>(index), 0);
+    SetWindowTextW(sizeCombo_, shown.c_str());
     CheckDlgButton(hwnd_, kIdSizeCheck, size ? BST_CHECKED : BST_UNCHECKED);
 }
 
@@ -589,8 +625,7 @@ void HighlightRulesEditor::LoadEntry(const HighlightRuleEntry& entry) {
     input_->SetEntry(input);
     input_->BeginSession();
     const bool matches = rule.scope == RuleScope::Matches;
-    SendMessageW(scopeBar_, TB_CHECKBUTTON, kCmdMatchOnly, MAKELPARAM(matches, 0));
-    SendMessageW(scopeBar_, TB_CHECKBUTTON, kCmdWholeLine, MAKELPARAM(!matches, 0));
+    ShowScope(rule.scope);
     SendMessageW(scopeBar_, TB_CHECKBUTTON, kCmdAlways, MAKELPARAM(rule.highlightAlways, 0));
     alwaysKept_ = false;
     UpdateScopeStates();
@@ -620,8 +655,7 @@ HighlightRuleEntry HighlightRulesEditor::BuildEntry() const {
     rule.caseInsensitive = input.caseInsensitive;
     rule.wholeWord = input.wholeWord && input.mode == SearchMode::PlainText;
     rule.invert = input.invert;
-    rule.scope = SendMessageW(scopeBar_, TB_ISBUTTONCHECKED, kCmdMatchOnly, 0) != 0 ? RuleScope::Matches
-                                                                                     : RuleScope::WholeLine;
+    rule.scope = scope_;
     rule.highlightAlways =
         rule.scope == RuleScope::Matches && SendMessageW(scopeBar_, TB_ISBUTTONCHECKED, kCmdAlways, 0) != 0;
     rule.style.foreground = SelectedColor(fgCombo_, true);
@@ -645,10 +679,7 @@ HighlightRuleEntry HighlightRulesEditor::BuildEntry() const {
         }
     }
     if (IsDlgButtonChecked(hwnd_, kIdSizeCheck) == BST_CHECKED) {
-        const int index = static_cast<int>(SendMessageW(sizeCombo_, CB_GETCURSEL, 0, 0));
-        if (index >= 0) {
-            rule.style.fontSize = ParseFontSizeText(ComboItemText(sizeCombo_, index));
-        }
+        rule.style.fontSize = ParseFontSizeText(SizeText());
     }
     return entry;
 }
@@ -668,9 +699,24 @@ bool HighlightRulesEditor::HasUnappliedEdits() const {
     return !SameHighlightRule(edited.rule, stored);
 }
 
+std::wstring HighlightRulesEditor::SizeText() const {
+    const int length = GetWindowTextLengthW(sizeCombo_);
+    std::wstring text(static_cast<std::size_t>(length) + 1, L'\0');
+    text.resize(static_cast<std::size_t>(GetWindowTextW(sizeCombo_, text.data(), length + 1)));
+    return text;
+}
+
 bool HighlightRulesEditor::Validate() {
     const FilterEntry input = input_->Entry();
     if (input.text.empty()) {
+        return false;
+    }
+    // Eingetippte Schriftgroesse: 4 bis 99 Punkt oder eine der Prozentstufen.
+    if (IsDlgButtonChecked(hwnd_, kIdSizeCheck) == BST_CHECKED && !ParseFontSizeText(SizeText())) {
+        MessageBoxW(GetAncestor(hwnd_, GA_ROOT), FormatStr(IDS_HL_INVALID_SIZE, SizeText()).c_str(),
+                    LoadStr(IDS_HL_TITLE).c_str(), MB_OK | MB_ICONWARNING);
+        SetFocus(sizeCombo_);
+        SendMessageW(sizeCombo_, CB_SETEDITSEL, 0, MAKELPARAM(0, -1));
         return false;
     }
     if (input.mode == SearchMode::Regex) {
@@ -789,9 +835,30 @@ void HighlightRulesEditor::ShowFontOptions() {
 }
 
 void HighlightRulesEditor::SetScope(RuleScope scope) {
-    SendMessageW(scopeBar_, TB_CHECKBUTTON, kCmdMatchOnly, MAKELPARAM(scope == RuleScope::Matches, 0));
-    SendMessageW(scopeBar_, TB_CHECKBUTTON, kCmdWholeLine, MAKELPARAM(scope == RuleScope::WholeLine, 0));
+    ShowScope(scope);
     UpdateScopeStates();
+}
+
+void HighlightRulesEditor::ShowScope(RuleScope scope) {
+    scope_ = scope;
+    const bool matches = scope == RuleScope::Matches;
+    TBBUTTONINFOW info{};
+    info.cbSize = sizeof(info);
+    info.dwMask = TBIF_TEXT | TBIF_IMAGE;
+    info.iImage = matches ? kImgMatchOnly : kImgWholeLine;
+    std::wstring text = LoadStr(matches ? IDS_HL_MATCH_ONLY : IDS_HL_WHOLE_LINE);
+    info.pszText = text.data();
+    SendMessageW(scopeBar_, TB_SETBUTTONINFOW, kCmdScope, reinterpret_cast<LPARAM>(&info));
+    // Feste Breite (die der laengeren Beschriftung) - eigener Aufruf, mit
+    // dem Text zusammen bemisst die Toolbar den Button neu.
+    TBBUTTONINFOW size{};
+    size.cbSize = sizeof(size);
+    size.dwMask = TBIF_STYLE;
+    SendMessageW(scopeBar_, TB_GETBUTTONINFOW, kCmdScope, reinterpret_cast<LPARAM>(&size));
+    size.dwMask = TBIF_STYLE | TBIF_SIZE;
+    size.fsStyle = static_cast<BYTE>(size.fsStyle & ~BTNS_AUTOSIZE);
+    size.cx = static_cast<WORD>(scopeButtonWidth_);
+    SendMessageW(scopeBar_, TB_SETBUTTONINFOW, kCmdScope, reinterpret_cast<LPARAM>(&size));
 }
 
 void HighlightRulesEditor::ToggleAlways() {
@@ -845,8 +912,9 @@ void HighlightRulesEditor::OnCommand(int id, int code, HWND) {
             return;
         case kCmdFgPick: PickColor(true); return;
         case kCmdBgPick: PickColor(false); return;
-        case kCmdMatchOnly:
-        case kCmdWholeLine:
+        case kCmdScope:
+            SetScope(scope_ == RuleScope::Matches ? RuleScope::WholeLine : RuleScope::Matches);
+            return;
         case kCmdAlways: UpdateScopeStates(); return;
         case kIdFontCheck:
         case kIdSizeCheck: UpdateFontControls(); return;
@@ -855,6 +923,16 @@ void HighlightRulesEditor::OnCommand(int id, int code, HWND) {
             if (code == CBN_SELCHANGE &&
                 SendMessageW(fontCombo_, CB_GETCURSEL, 0, 0) == fontList_.SeparatorIndex()) {
                 SendMessageW(fontCombo_, CB_SETCURSEL, 0, 0);
+            }
+            return;
+        case kIdSizeCombo:
+            // Beim Verlassen eine gueltige Eingabe vereinheitlichen ("+20 %"
+            // -> "+20%").
+            if (code == CBN_KILLFOCUS) {
+                if (const std::optional<FontSizeSpec> size = ParseFontSizeText(SizeText())) {
+                    SelectFontSize(size);
+                    CheckDlgButton(hwnd_, kIdSizeCheck, BST_CHECKED);
+                }
             }
             return;
         case kIdFontOptions: ShowFontOptions(); return;
@@ -937,8 +1015,7 @@ LRESULT HighlightRulesEditor::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                 switch (info->iItem) {
                     case kCmdFgPick:
                     case kCmdBgPick: id = IDS_HL_PICK_COLOR_TIP; break;
-                    case kCmdMatchOnly: id = IDS_HL_MATCH_ONLY_TIP; break;
-                    case kCmdWholeLine: id = IDS_HL_WHOLE_LINE_TIP; break;
+                    case kCmdScope: id = IDS_HL_SCOPE_TIP; break;
                     case kCmdAlways: id = IDS_HL_ALWAYS_TIP; break;
                     default: break;
                 }

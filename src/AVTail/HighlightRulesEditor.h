@@ -103,6 +103,9 @@ private:
     void PickColor(bool foreground);
     void ShowFontOptions();
     void SetScope(RuleScope scope);
+    // Symbol und Text des Umschalt-Buttons (ohne UpdateScopeStates()).
+    void ShowScope(RuleScope scope);
+    std::wstring SizeText() const;
     void ToggleAlways();
 
     void DrawColorItem(const DRAWITEMSTRUCT& item, bool foreground);
@@ -129,11 +132,15 @@ private:
     HWND bgCombo_ = nullptr;
     HWND bgPick_ = nullptr;
     std::unique_ptr<SearchInput> input_;
-    HWND scopeBar_ = nullptr;      // match only | whole line, Always.
+    HWND scopeBar_ = nullptr;      // match only/whole line (ein Button), Always.
+    RuleScope scope_ = RuleScope::WholeLine;
+    int scopeButtonWidth_ = 0;
     HWND boldCheck_ = nullptr;
     HWND italicCheck_ = nullptr;
+    HWND fontLabel_ = nullptr;
     HWND fontCheck_ = nullptr;
     HWND fontCombo_ = nullptr;
+    HWND sizeLabel_ = nullptr;
     HWND sizeCheck_ = nullptr;
     HWND sizeCombo_ = nullptr;
     HWND fontOptions_ = nullptr;

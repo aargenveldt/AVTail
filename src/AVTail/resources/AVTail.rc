@@ -174,9 +174,8 @@ BEGIN
     IDS_HL_COLOR_CUSTOM "Custom"
     IDS_HL_PICK_COLOR_TIP "Choose a color..."
     IDS_HL_MATCH_ONLY "Match only"
-    IDS_HL_MATCH_ONLY_TIP "Match only - format only the matches within a line (Alt+M)"
+    IDS_HL_SCOPE_TIP "Match only: format only the matches within a line - Whole line: format the whole line containing a match. Click switches (Alt+M / Alt+H)"
     IDS_HL_WHOLE_LINE "Whole line"
-    IDS_HL_WHOLE_LINE_TIP "Whole line - format the whole line containing a match (Alt+H)"
     IDS_HL_ALWAYS "Always"
     IDS_HL_ALWAYS_TIP "Highlight always - also on lines that a higher-priority whole-line rule already formats (Alt+Y)"
     IDS_HL_BOLD "&Bold"
@@ -195,6 +194,7 @@ BEGIN
     IDS_HL_OK "OK"
     IDS_HL_CANCEL "Cancel"
     IDS_HL_FONT_OPTIONS "Font &options..."
+    IDS_HL_INVALID_SIZE "The font size ""%ls"" is invalid.\n\nAllowed are point sizes from 4 to 99 and +10%%, +20%%, +30%%, -10%%, -20%%, -30%%."
 END
 
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled
@@ -335,7 +335,7 @@ BEGIN
     LTEXT "&Font:", IDC_FO_FACE_LABEL, 7, 41, 40, 10
     COMBOBOX IDC_FO_FACE, 50, 39, 163, 200, CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
     LTEXT "Si&ze:", IDC_FO_SIZE_LABEL, 7, 60, 40, 10
-    COMBOBOX IDC_FO_SIZE, 50, 58, 60, 200, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    COMBOBOX IDC_FO_SIZE, 50, 58, 60, 200, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
     LTEXT "Unchecked options and ""(Default)"" use the settings of the display.", -1, 7, 79, 206, 10
     PUSHBUTTON "De&faults", IDC_FO_DEFAULTS, 7, 107, 50, 14
     DEFPUSHBUTTON "OK", IDOK, 109, 107, 50, 14
