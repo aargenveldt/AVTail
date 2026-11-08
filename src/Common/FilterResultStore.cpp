@@ -137,6 +137,13 @@ void FilterResultStore::ReopenCurrentFile() {
     ++changeSerial_;
 }
 
+void FilterResultStore::ClearMissingAtEnd() {
+    if (missingAtEnd_) {
+        missingAtEnd_ = false;
+        ++changeSerial_;
+    }
+}
+
 void FilterResultStore::MarkCurrentFileStopped(std::int64_t atOffset) {
     if (!cfOpen_) {
         return;

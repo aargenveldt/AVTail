@@ -122,7 +122,6 @@ private:
     HINSTANCE instance_ = nullptr;
     HWND host_ = nullptr;
     HWND toolbar_ = nullptr;
-    HWND followCheck_ = nullptr;
     HWND encodingCombo_ = nullptr;
     HWND fontCombo_ = nullptr;
     HWND sizeCombo_ = nullptr;

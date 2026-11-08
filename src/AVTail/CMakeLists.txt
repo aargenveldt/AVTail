@@ -22,6 +22,8 @@ add_executable(AVTail WIN32
     TabStrip.cpp
     IndicatorDrawing.h
     IndicatorDrawing.cpp
+    GlyphDrawing.h
+    GlyphDrawing.cpp
     FilterPanel.h
     FilterPanel.cpp
     FilterDropDown.h

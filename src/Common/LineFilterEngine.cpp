@@ -106,6 +106,7 @@ bool LineFilterEngine::Start(FilterMode mode, std::vector<FilterExpression> filt
         tailSkippedLines_ = 0;
         currentFileResumeOffset_ = 0;
         tailUsed_ = ModeHasTail(mode);
+        tailGapPending_ = false;
     }
     wakeCv_.notify_all();
     return true;
@@ -132,7 +133,12 @@ bool LineFilterEngine::EnableTail() {
         const bool revive =
             currentFileState_ == FilterPhaseState::Finished && !tailUsed_ && !store_.MissingAtEnd();
         if (!IsCurrentFileActive(currentFileState_) && !revive) {
-            return false;
+            // Keine aktive Suche ueber die Datei (gestoppt, abgebrochen, Liste
+            // voll, oder T lief schon): nur T, ab dem naechsten Event - die
+            // Liste bleibt. Lief T schon einmal bzw. fehlt das Ende, markiert
+            // ein Luecken-Marker die nicht ausgewerteten Zeilen.
+            tailGapPending_ = tailUsed_ || store_.MissingAtEnd();
+            store_.ClearMissingAtEnd();
         }
         if (revive) {
             // CF setzt an seiner Position fort - bis zur neuen Nahtstelle.
@@ -364,6 +370,13 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
         }
         seamKnown_ = true;
         tailNextOffset_ = seam_;
+        if (tailGapPending_) {
+            tailGapPending_ = false;
+            FilterHit marker;
+            marker.fileOffset = seam_;
+            marker.filterIndex = kFilterMarkerTailGap;
+            store_.AppendTail(marker);
+        }
         if (ModeHasCurrentFile(mode_)) {
             currentFileTarget_ = seam_;
         }

@@ -1,5 +1,7 @@
 #include "MainToolbar.h"
 
+#include "GlyphDrawing.h"
+
 #include <algorithm>
 
 #include "Strings.h"
@@ -24,12 +26,12 @@ enum : int {
     kCmdSpacingBigger,
     kCmdSpacingSmaller,
     kCmdReset,
+    kCmdFollow,
 };
 
 // IDs der Steuerelemente ueber den Platzhaltern.
 enum : int {
-    kIdFollow = 1101,
-    kIdEncoding,
+    kIdEncoding = 1102,
     kIdFont,
     kIdSize,
     kIdPath,
@@ -38,7 +40,6 @@ enum : int {
 // Reihenfolge der Toolbar-Eintraege ([12], von links nach rechts) - die
 // Indizes der Platzhalter werden fuer die Positionierung gebraucht.
 enum : int {
-    kIndexFollowPlaceholder = 3,
     kIndexEncodingPlaceholder = 8,
     kIndexFontPlaceholder = 9,
     kIndexSizePlaceholder = 10,
@@ -181,11 +182,6 @@ LRESULT MainToolbar::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             return FALSE;
         }
         case WM_CTLCOLORSTATIC:
-            // Checkbox und schreibgeschuetztes Pfadfeld im Leistenhintergrund.
-            if (reinterpret_cast<HWND>(lParam) == followCheck_) {
-                SetBkMode(reinterpret_cast<HDC>(wParam), TRANSPARENT);
-                return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_BTNFACE));
-            }
             return DefWindowProcW(host_, msg, wParam, lParam);
         default:
             return DefWindowProcW(host_, msg, wParam, lParam);
@@ -219,6 +215,12 @@ void MainToolbar::CreateToolbar() {
         ImageList_AddIcon(images_, icon);
         DestroyIcon(icon);
     }
+    // "Follow Tail": gezeichnetes Symbol wie "Follow" der Filteransicht
+    // (einheitliche Formensprache; ausgegraut zeichnet die Toolbar es grau).
+    HBITMAP follow = RenderGlyph(iconSize, kFollowGlyphColor,
+                                 [](HDC glyphDc, int size) { DrawGlyphFollow(glyphDc, size, size); });
+    ImageList_Add(images_, follow, nullptr);
+    DeleteObject(follow);
     SendMessageW(toolbar_, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images_));
 
     // Breiten der Platzhalter relativ zur Schrift (skaliert mit der DPI).
@@ -230,7 +232,6 @@ void MainToolbar::CreateToolbar() {
     ReleaseDC(host_, dc);
     const int charWidth = static_cast<int>(metrics.tmAveCharWidth);
     const int arrowWidth = GetSystemMetrics(SM_CXVSCROLL);
-    const int checkWidth = GetSystemMetrics(SM_CXMENUCHECK) + 6 + TextWidth(host_, uiFont_, LoadStr(IDS_OPEN_FOLLOW_TAIL));
     const int encodingWidth = 17 * charWidth + arrowWidth;
     const int fontWidth = 22 * charWidth + arrowWidth;
     const int sizeWidth = 4 * charWidth + arrowWidth;
@@ -238,7 +239,7 @@ void MainToolbar::CreateToolbar() {
     buttonTexts_ = {LoadStr(IDS_TB_OPEN),           LoadStr(IDS_TB_CLOSE),         LoadStr(IDS_TB_FILTER),
              LoadStr(IDS_TB_HIGHLIGHTING),   LoadStr(IDS_TB_FONT_BIGGER),   LoadStr(IDS_TB_FONT_SMALLER),
              LoadStr(IDS_TB_SPACING_BIGGER), LoadStr(IDS_TB_SPACING_SMALLER), LoadStr(IDS_TB_RESET),
-             LoadStr(IDS_TB_WORD_WRAP)};
+             LoadStr(IDS_TB_WORD_WRAP), LoadStr(IDS_OPEN_FOLLOW_TAIL)};
     const std::vector<std::wstring>& texts = buttonTexts_;
     auto button = [](int image, int command, BYTE style, const std::wstring& text) {
         TBBUTTON b{};
@@ -259,7 +260,8 @@ void MainToolbar::CreateToolbar() {
         button(0, kCmdOpen, BTNS_SHOWTEXT, texts[0]),
         button(1, kCmdClose, BTNS_SHOWTEXT, texts[1]),
         placeholder(0),
-        placeholder(checkWidth),
+        // "Follow Tail" als Umschalt-Button (vorher Checkbox).
+        button(10, kCmdFollow, BTNS_SHOWTEXT | BTNS_CHECK, texts[10]),
         button(2, kCmdFilter, BTNS_SHOWTEXT | BTNS_CHECK, texts[2]),
         button(9, kCmdWordWrap, BTNS_SHOWTEXT | BTNS_CHECK, texts[9]),
         button(3, kCmdHighlighting, BTNS_SHOWTEXT, texts[3]),
@@ -290,8 +292,6 @@ void MainToolbar::CreateControls() {
         SendMessageW(hwnd, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
         return hwnd;
     };
-    followCheck_ = create(WC_BUTTONW, LoadStr(IDS_OPEN_FOLLOW_TAIL).c_str(),
-                          WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, kIdFollow);
     encodingCombo_ = create(WC_COMBOBOXW, L"", comboStyle, 0, kIdEncoding);
     for (EncodingChoice::Kind kind : kEncodingKinds) {
         SendMessageW(encodingCombo_, CB_ADDSTRING, 0,
@@ -402,8 +402,6 @@ void MainToolbar::Layout() {
                  SWP_NOZORDER | SWP_NOACTIVATE);
 
     RECT rect{};
-    SendMessageW(toolbar_, TB_GETITEMRECT, kIndexFollowPlaceholder, reinterpret_cast<LPARAM>(&rect));
-    PositionOverPlaceholder(followCheck_, kIndexFollowPlaceholder, rect.right - rect.left);
     SendMessageW(toolbar_, TB_GETITEMRECT, kIndexEncodingPlaceholder, reinterpret_cast<LPARAM>(&rect));
     PositionOverPlaceholder(encodingCombo_, kIndexEncodingPlaceholder, rect.right - rect.left - 4);
     SendMessageW(toolbar_, TB_GETITEMRECT, kIndexFontPlaceholder, reinterpret_cast<LPARAM>(&rect));
@@ -424,13 +422,13 @@ void MainToolbar::PositionOverPlaceholder(HWND control, int buttonIndex, int wid
     RECT controlRect{};
     GetWindowRect(control, &controlRect);
     int controlHeight = controlRect.bottom - controlRect.top;
-    if (control == followCheck_ || control == pathEdit_) {
+    if (control == pathEdit_) {
         // So hoch wie die Comboboxen.
         RECT comboRect{};
         GetWindowRect(encodingCombo_, &comboRect);
         controlHeight = comboRect.bottom - comboRect.top;
     }
-    const int x = toolbarRect.left + rect.left + (control == followCheck_ ? 2 : 0);
+    const int x = toolbarRect.left + rect.left;
     const int y = (height_ - controlHeight) / 2;
     // Comboboxen: die angegebene Hoehe bestimmt die aufgeklappte Liste.
     const bool isCombo = control == encodingCombo_ || control == fontCombo_ || control == sizeCombo_;
@@ -468,13 +466,12 @@ void MainToolbar::OnCommand(int id, int code, HWND control) {
             Fire(event);
             return;
         }
-        case kIdFollow:
-            if (code == BN_CLICKED) {
-                Event event{Event::Kind::Follow};
-                event.flag = SendMessageW(followCheck_, BM_GETCHECK, 0, 0) == BST_CHECKED;
-                Fire(event);
-            }
+        case kCmdFollow: {
+            Event event{Event::Kind::Follow};
+            event.flag = SendMessageW(toolbar_, TB_ISBUTTONCHECKED, kCmdFollow, 0) != 0;
+            Fire(event);
             return;
+        }
         default:
             break;
     }
@@ -712,12 +709,13 @@ void MainToolbar::Update(const State& state) {
     SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdReset, MAKELPARAM(tab, 0));
     SendMessageW(toolbar_, TB_CHECKBUTTON, kCmdFilter, MAKELPARAM(tab && state.filterVisible, 0));
     SendMessageW(toolbar_, TB_CHECKBUTTON, kCmdWordWrap, MAKELPARAM(tab && state.wordWrap, 0));
-    for (HWND control : {followCheck_, encodingCombo_, fontCombo_, sizeCombo_}) {
+    SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdFollow, MAKELPARAM(tab, 0));
+    for (HWND control : {encodingCombo_, fontCombo_, sizeCombo_}) {
         if ((IsWindowEnabled(control) != FALSE) != tab) {
             EnableWindow(control, tab ? TRUE : FALSE);
         }
     }
-    SendMessageW(followCheck_, BM_SETCHECK, tab && state.following ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(toolbar_, TB_CHECKBUTTON, kCmdFollow, MAKELPARAM(tab && state.following, 0));
     if (pathChanged || hasTabChanged || first) {
         SetWindowTextW(pathEdit_, tab ? state.pathText.c_str() : L"");
     }

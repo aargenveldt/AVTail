@@ -278,6 +278,8 @@ Folgende Funktionen (von links nach rechts):
 
   Schaltet manuell zwischen dem Folgemodus (Tail) und statischer Anzeige um.
 
+  Geändert in Phase 9 (einheitliche Formensprache): ein Umschalt-Button "Follow Tail" mit Symbol und Text; Symbol wie "Follow" der Filteransicht (Dreieck nach unten auf einem Strich, blau).
+
 * Toggle Button "Filter"
 
   Blendet die Filteranzeige unten ein/aus
@@ -981,7 +983,7 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 9):
 
 * Start und "Filter Tail": Start (bzw. Neu starten) filtert über die gesamte Datei, bei gesetztem Haken "Filter Tail" zusätzlich das Tail. Standard: kein Tail (Haken nicht gesetzt).
 
-  Geändert nach der Prüfung: Der Haken wirkt sofort - auch während einer laufenden Suche über die Datei und nach deren Ende. Anwählen schaltet das Tail-Filtern zu (ohne Lücke und ohne doppelte Treffer; ist die Suche über die Datei schon fertig, werden die seitdem angehängten Zeilen nachgeholt), Abwählen beendet es; Statussymbol und Statustext folgen. Wird der Haken danach wieder angewählt, markiert die Liste die Lücke. Nach Stopp bzw. ohne Lauf wirkt der Haken erst beim nächsten Start.
+  Geändert nach der Prüfung: Der Haken wirkt sofort - auch während einer laufenden Suche über die Datei und nach deren Ende. Anwählen schaltet das Tail-Filtern zu (ohne Lücke und ohne doppelte Treffer; ist die Suche über die Datei schon fertig, werden die seitdem angehängten Zeilen nachgeholt), Abwählen beendet es; Statussymbol und Statustext folgen. Wird der Haken danach wieder angewählt, markiert die Liste die Lücke. Nach Stopp bzw. ohne Lauf: siehe unten ("Filter Tail" ohne aktive Suche).
 
 * Pause/Fortsetzen und Stopp wirken auf den gesamten Lauf (Suche über die Datei und Tail gemeinsam).
 
@@ -1022,7 +1024,11 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 9):
   * nie (Querstrich): Die Anzeige folgt nie, auch nicht, wenn der Benutzer zum Ende rollt.
   * Automatik ("A", Standard): wie die Hauptansicht - Rollen zum Ende nimmt das Folgen auf, Rollen von dort nach oben oder der Edit-Modus beenden es. Aktiviert der Benutzer "Filter Tail", springt die Anzeige an das Ende und folgt.
 
-* Beschriftung der Buttons: Standard ist jetzt "Symbol und Text" wie in der Symbolleiste der Anwendung (Konfigurationsoption; geändert nach der Prüfung - einheitliche Formensprache, spart zunächst keinen Platz).
+* Beschriftung der Buttons: in der Kopfzeile Standard "Symbol und Text" wie in der Symbolleiste der Anwendung (geändert nach der Prüfung - einheitliche Formensprache, spart zunächst keinen Platz); im Eingabebereich Standard "nur Symbol". Beides ist je Bereich eine Konfigurationsoption.
+
+* Buttons, die ihre Beschriftung wechseln (Start/Neu starten, Pause/Fortsetzen), haben eine feste Breite nach der längeren Beschriftung - die Kopfzeile springt nicht.
+
+* "Filter Tail" ohne aktive Suche: Anwählen wechselt direkt in den Tail-Modus und filtert neu angehängte Zeilen - mit unveränderter Eingabe als Fortsetzung des bisherigen Laufs (die Liste bleibt; lief das Tail schon, markiert sie die Lücke), sonst als neuer Lauf nur mit Tail. Das gilt auch für an -> aus -> an.
 
 * "Whole word" ist ausgegraut, solange nicht die Textsuche gewählt ist (ein gesetzter Haken wird dabei abgenommen und bei der Rückkehr zur Textsuche wiederhergestellt). Zwischen Regex|Textsearch und den übrigen Options-Buttons steht ein kleiner Abstand.
 
