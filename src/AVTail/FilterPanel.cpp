@@ -60,6 +60,20 @@ enum : int {
     kImgCollapse,  // Dreieck nach unten: ausgeklappt, Klick klappt ein.
     kImgExpand,    // Dreieck nach oben: eingeklappt, Klick klappt aus.
     kImgDropDown,
+    kImgGroup,     // "{" + Liste: Gruppe mit mehreren Eintraegen.
+};
+
+// 3x ESC innerhalb dieser Zeit stellt den Zustand zu Sitzungsbeginn wieder
+// her ([12] Rueckfrage 8).
+constexpr ULONGLONG kTripleEscapeMs = 1500;
+
+enum : UINT {
+    kMenuUndo = 1,
+    kMenuCut,
+    kMenuCopy,
+    kMenuPaste,
+    kMenuDelete,
+    kMenuSelectAll,
 };
 
 constexpr UINT_PTR kFlashTimerId = 1;
@@ -191,6 +205,9 @@ IntSize ToolbarSize(HWND toolbar) {
 }  // namespace
 
 FilterPanel::~FilterPanel() {
+    if (starIcon_) {
+        DestroyIcon(starIcon_);
+    }
     if (images_) {
         ImageList_Destroy(images_);
     }
@@ -253,11 +270,18 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
     // Eingabezeile.
     favoritesBar_ = CreateToolbar({button(kImgFavorites, kCmdFavorites, 0, texts_[5]),
                                    button(kImgAdd, kCmdAdd, 0, texts_[6])});
-    edit_ = CreateWindowExW(WS_EX_CLIENTEDGE, WC_EDITW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+    // WS_CLIPCHILDREN: das Edit-Control zeichnet nicht ueber den Stern.
+    edit_ = CreateWindowExW(WS_EX_CLIENTEDGE, WC_EDITW, L"",
+                            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPCHILDREN | ES_AUTOHSCROLL,
                             0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdEdit)), instance_,
                             nullptr);
     SendMessageW(edit_, WM_SETFONT, reinterpret_cast<WPARAM>(inputFont_), FALSE);
     SetWindowSubclass(edit_, &FilterPanel::EditSubclassProc, 1, reinterpret_cast<DWORD_PTR>(this));
+    // Gelber Stern fuer einen aus der Liste gewaehlten Favoriten ([12]).
+    starIcon_ = ImageList_GetIcon(images_, kImgFavorites, ILD_TRANSPARENT);
+    star_ = CreateWindowExW(0, WC_STATICW, nullptr, WS_CHILD | SS_ICON | SS_CENTERIMAGE, 1, 0, iconSize_, iconSize_,
+                            edit_, nullptr, instance_, nullptr);
+    SendMessageW(star_, STM_SETICON, reinterpret_cast<WPARAM>(starIcon_), 0);
     inputButtons_ = CreateToolbar({button(kImgEditGroup, kCmdEditGroup, 0, texts_[7], true),
                                    button(kImgDropDown, kCmdDropDown, 0, texts_[8], true)});
     optionsBar_ = CreateToolbar({button(kImgRegex, kCmdRegex, BTNS_CHECKGROUP, texts_[9]),
@@ -307,6 +331,24 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
     const int editHeight = metrics.tmHeight + 2 * GetSystemMetrics(SM_CYEDGE) + 4;
     inputHeight_ = std::max(buttonHeight, editHeight) + 4;
 
+    // Ausklappliste der Eingabezeile.
+    dropDown_ = std::make_unique<FilterDropDown>();
+    FilterDropDown::Glyphs glyphs;
+    glyphs.regex = kImgRegex;
+    glyphs.text = kImgText;
+    glyphs.group = kImgGroup;
+    glyphs.ignoreCase = kImgIgnoreCase;
+    glyphs.wholeWord = kImgWholeWord;
+    glyphs.invert = kImgInvert;
+    glyphs.favorite = kImgFavorites;
+    FilterDropDown::Callbacks callbacks;
+    callbacks.select = [this](const FilterGroup& group, bool favorite) {
+        CloseList();
+        SelectGroup(group, favorite);
+        SetFocus(edit_);
+    };
+    dropDown_->Create(instance_, GetAncestor(hwnd_, GA_ROOT), inputFont_, images_, iconSize_, glyphs, callbacks);
+
     Update(HeaderState{});
     return true;
 }
@@ -349,6 +391,7 @@ void FilterPanel::CreateImages() {
     add(RenderGlyph(iconSize_, RGB(0, 0, 0), [](HDC dc, int size) { DrawGlyphTriangle(dc, size, false, size / 5); }));
     add(RenderGlyph(iconSize_, RGB(0, 0, 0), [](HDC dc, int size) { DrawGlyphTriangle(dc, size, true, size / 5); }));
     add(RenderGlyph(iconSize_, RGB(0, 0, 0), [](HDC dc, int size) { DrawGlyphTriangle(dc, size, false, size / 3); }));
+    add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L"{\x2261"); }));
 }
 
 HWND FilterPanel::CreateToolbar(const std::vector<TBBUTTON>& buttons) {
@@ -560,7 +603,7 @@ void FilterPanel::ToggleOption(Option option) {
         }
     }
     UpdateOptionStates();
-    Fire(Command::InputChanged);
+    OnOptionsChanged();
 }
 
 void FilterPanel::FocusInput() {
@@ -616,14 +659,16 @@ void FilterPanel::OnCommand(int id, int code) {
         case kCmdFavorites: Fire(Command::Favorites); return;
         case kCmdAdd: Fire(Command::AddFavorite); return;
         case kCmdEditGroup: Fire(Command::EditGroup); return;
-        case kCmdDropDown: Fire(Command::DropDown); return;
+        case kCmdDropDown:
+            ToggleList();
+            return;
         case kCmdRegex:
         case kCmdText:
         case kCmdIgnoreCase:
         case kCmdWholeWord:
         case kCmdInvert:
             UpdateOptionStates();
-            Fire(Command::InputChanged);
+            OnOptionsChanged();
             return;
         case kIdTail:
             if (code == BN_CLICKED) {
@@ -632,7 +677,15 @@ void FilterPanel::OnCommand(int id, int code) {
             return;
         case kIdEdit:
             if (code == EN_CHANGE) {
-                Fire(Command::InputChanged);
+                OnEditChanged();
+            } else if (code == EN_KILLFOCUS) {
+                CloseList();
+                escCount_ = 0;
+            } else if (code == EN_SETFOCUS) {
+                // Beginn einer Editiersitzung (Rueckfrage 8).
+                currentState_ = CaptureState();
+                undo_.Begin(currentState_);
+                lastChangeWasTyping_ = false;
             }
             return;
         default:
@@ -767,22 +820,412 @@ LRESULT FilterPanel::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Eingabeverhalten ([12] Phase 9, "Eingabeverhalten")
+// ---------------------------------------------------------------------------
+
+EditState FilterPanel::CaptureState() const {
+    EditState state;
+    state.options = Entry();
+    state.text = state.options.text;
+    state.options.text.clear();
+    DWORD start = 0;
+    DWORD end = 0;
+    SendMessageW(edit_, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
+    state.selectionStart = start;
+    state.selectionEnd = end;
+    return state;
+}
+
+void FilterPanel::RestoreState(const EditState& state) {
+    FilterEntry entry = state.options;
+    entry.text = state.text;
+    selectedGroup_.reset();
+    selectedFavorite_ = false;
+    completion_.reset();
+    SendMessageW(edit_, EM_SETREADONLY, FALSE, 0);
+    EnableOptions(true);
+    SetEntry(entry);
+    SendMessageW(edit_, EM_SETSEL, state.selectionStart, state.selectionEnd);
+    UpdateStar();
+    currentState_ = CaptureState();
+    Fire(Command::InputChanged);
+}
+
+FilterGroup FilterPanel::CurrentGroup() const {
+    if (selectedGroup_) {
+        return *selectedGroup_;
+    }
+    FilterGroup group;
+    group.entries.push_back(Entry());
+    return group;
+}
+
+void FilterPanel::OnRunStarted() {
+    currentState_ = CaptureState();
+    undo_.Begin(currentState_);
+    lastChangeWasTyping_ = false;
+    RefreshList();
+}
+
+void FilterPanel::SelectGroup(const FilterGroup& group, bool favorite) {
+    if (group.entries.empty()) {
+        return;
+    }
+    undo_.Push(currentState_);
+    lastChangeWasTyping_ = false;
+    completion_.reset();
+    // Die Optionen folgen dem gewaehlten Eintrag ([12]). Eine Gruppe mit
+    // mehreren Eintraegen ist nicht direkt editierbar: grau, "Nur lesen".
+    FilterEntry shown = group.entries.front();
+    shown.text = group.AddressText();
+    SetEntry(shown);
+    const bool multi = group.IsMulti();
+    SendMessageW(edit_, EM_SETREADONLY, multi, 0);
+    EnableOptions(!multi);
+    selectedGroup_ = group;
+    selectedFavorite_ = favorite;
+    UpdateStar();
+    SendMessageW(edit_, EM_SETSEL, shown.text.size(), shown.text.size());
+    currentState_ = CaptureState();
+    Fire(Command::InputChanged);
+}
+
+void FilterPanel::LeaveReadOnly() {
+    // ESC: der Text gilt jetzt als Suchtext/-ausdruck, nicht mehr als
+    // Auswahl der Gruppe ([12]).
+    selectedGroup_.reset();
+    selectedFavorite_ = false;
+    SendMessageW(edit_, EM_SETREADONLY, FALSE, 0);
+    EnableOptions(true);
+    UpdateStar();
+    currentState_ = CaptureState();
+    Fire(Command::InputChanged);
+}
+
+void FilterPanel::EnableOptions(bool enabled) {
+    for (int command : {kCmdRegex, kCmdText, kCmdIgnoreCase, kCmdInvert}) {
+        SendMessageW(optionsBar_, TB_ENABLEBUTTON, command, MAKELPARAM(enabled, 0));
+    }
+    if (enabled) {
+        UpdateOptionStates();
+    } else {
+        SendMessageW(optionsBar_, TB_ENABLEBUTTON, kCmdWholeWord, MAKELPARAM(FALSE, 0));
+    }
+}
+
+void FilterPanel::OnEditChanged() {
+    if (updating_) {
+        return;  // SetEntry()/RestoreState() - die Aufrufer fuehren nach.
+    }
+    // Rueckgaengig: vor jeder Aenderung den bisherigen Stand ablegen;
+    // fortlaufendes Tippen zaehlt als ein Schritt.
+    if (!(typingKey_ && lastChangeWasTyping_)) {
+        undo_.Push(currentState_);
+    }
+    lastChangeWasTyping_ = typingKey_;
+    // Eine Aenderung von Hand loest die Auswahl aus der Liste.
+    if (selectedGroup_) {
+        selectedGroup_.reset();
+        selectedFavorite_ = false;
+        UpdateStar();
+    }
+    completion_.reset();
+    const std::wstring text = Entry().text;
+    if (dropDown_ && dropDown_->IsVisible() && listFiltering_) {
+        // Liste mit leerer Eingabe geoeffnet: Eingaben filtern sie; nach ESC
+        // erst mit der naechsten Eingabe wieder ([12]).
+        listFilterSuspended_ = false;
+        dropDown_->SetFilter(text);
+    }
+    currentState_ = CaptureState();
+    Fire(Command::InputChanged);
+}
+
+void FilterPanel::OnOptionsChanged() {
+    if (updating_) {
+        return;
+    }
+    undo_.Push(currentState_);
+    lastChangeWasTyping_ = false;
+    // Andere Optionen als der gewaehlte Favorit - kein Favorit mehr.
+    if (selectedGroup_ && !selectedGroup_->IsMulti()) {
+        FilterEntry entry = Entry();
+        if (!entry.SameAs(selectedGroup_->entries.front())) {
+            selectedGroup_.reset();
+            selectedFavorite_ = false;
+            UpdateStar();
+        }
+    }
+    currentState_ = CaptureState();
+    Fire(Command::InputChanged);
+}
+
+void FilterPanel::AutoComplete() {
+    // Nur beim Tippen am Ende, nicht waehrend die Liste gefiltert wird
+    // ([12]: Autovervollstaendigung aus Favoriten und Verlauf).
+    if (!library_ || (dropDown_->IsVisible() && listFiltering_)) {
+        return;
+    }
+    const std::wstring typed = Entry().text;
+    DWORD start = 0;
+    DWORD end = 0;
+    SendMessageW(edit_, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
+    if (start != end || end != typed.size()) {
+        return;
+    }
+    std::optional<Completion> completion =
+        avtail::AutoComplete(typed, library_->favorites, library_->history.Entries());
+    if (!completion) {
+        return;
+    }
+    // Der ergaenzte Teil steht markiert hinter dem Getippten - weitertippen
+    // ersetzt ihn, ENTER uebernimmt den Eintrag.
+    updating_ = true;
+    SetWindowTextW(edit_, completion->text.c_str());
+    SendMessageW(edit_, EM_SETSEL, typed.size(), completion->text.size());
+    updating_ = false;
+    completion_ = std::move(completion);
+    currentState_ = CaptureState();
+}
+
+void FilterPanel::ToggleList() {
+    if (!dropDown_ || !library_) {
+        return;
+    }
+    if (dropDown_->IsVisible()) {
+        CloseList();
+        return;
+    }
+    // Leere Eingabe: Eingaben filtern die Liste; sonst keine Filterung ([12]).
+    listFiltering_ = Entry().text.empty();
+    listFilterSuspended_ = false;
+    RECT anchor{};
+    RECT buttons{};
+    GetWindowRect(edit_, &anchor);
+    GetWindowRect(inputButtons_, &buttons);
+    anchor.right = std::max(anchor.right, buttons.right);
+    dropDown_->Show(anchor, *library_, L"");
+    SetFocus(edit_);
+}
+
+void FilterPanel::RefreshList() {
+    if (dropDown_ && dropDown_->IsVisible()) {
+        dropDown_->Rebuild();
+    }
+}
+
+void FilterPanel::CloseList() {
+    if (dropDown_) {
+        dropDown_->Hide();
+    }
+    listFiltering_ = false;
+}
+
+void FilterPanel::UpdateStar() {
+    // Gelber Stern links in der Eingabezeile fuer einen gewaehlten Favoriten.
+    const int margin = selectedFavorite_ ? iconSize_ + 4 : 1;
+    SendMessageW(edit_, EM_SETMARGINS, EC_LEFTMARGIN, MAKELPARAM(margin, 0));
+    RECT client{};
+    GetClientRect(edit_, &client);
+    SetWindowPos(star_, nullptr, 1, std::max(0, static_cast<int>(client.bottom) - iconSize_) / 2, iconSize_, iconSize_,
+                 SWP_NOZORDER | SWP_NOACTIVATE | (selectedFavorite_ ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    InvalidateRect(edit_, nullptr, TRUE);
+}
+
+void FilterPanel::OnEscape() {
+    // Reihenfolge: Listenfilter aufheben, Liste schliessen, "Nur lesen"
+    // verlassen - sonst zaehlt ESC fuer 3x ESC (Ausgangszustand).
+    if (dropDown_ && dropDown_->IsVisible()) {
+        if (listFiltering_ && !listFilterSuspended_ && !Entry().text.empty()) {
+            listFilterSuspended_ = true;
+            dropDown_->SetFilter(L"");
+        } else {
+            CloseList();
+        }
+        escCount_ = 0;
+        return;
+    }
+    if (selectedGroup_ && selectedGroup_->IsMulti()) {
+        LeaveReadOnly();
+        escCount_ = 0;
+        return;
+    }
+    const ULONGLONG now = GetTickCount64();
+    if (escCount_ > 0 && now - firstEscMs_ <= kTripleEscapeMs) {
+        ++escCount_;
+    } else {
+        escCount_ = 1;
+        firstEscMs_ = now;
+    }
+    if (escCount_ >= 3) {
+        escCount_ = 0;
+        RestoreState(undo_.Initial());
+        undo_.Begin(currentState_);
+    }
+}
+
+bool FilterPanel::OnEditKeyDown(WPARAM key) {
+    const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    if (key != VK_ESCAPE) {
+        escCount_ = 0;
+    }
+    switch (key) {
+        case VK_RETURN:
+            // In der offenen Liste uebernimmt ENTER den markierten Eintrag;
+            // sonst startet es die Filterung ([12]) - eine angezeigte
+            // Vervollstaendigung wird dabei uebernommen.
+            if (dropDown_->IsVisible() && dropDown_->HasHighlight()) {
+                dropDown_->SelectHighlighted();
+                return true;
+            }
+            CloseList();
+            if (completion_ && Entry().text == completion_->text) {
+                const Completion accepted = *completion_;
+                SelectGroup(accepted.group, accepted.favorite);
+            }
+            Fire(Command::Start);
+            return true;
+        case VK_ESCAPE:
+            OnEscape();
+            return true;
+        case VK_UP:
+        case VK_DOWN:
+        case VK_PRIOR:
+        case VK_NEXT:
+            return dropDown_->HandleNavigationKey(key);
+        case VK_SPACE:
+            if (ctrl && dropDown_->IsVisible() && library_) {
+                // Ctrl+Leertaste: Favoritenbereich der Liste ein-/ausklappen.
+                library_->favoritesCollapsed = !library_->favoritesCollapsed;
+                dropDown_->Rebuild();
+                return true;
+            }
+            return false;
+        case 'Z':
+            if (ctrl) {
+                if (std::optional<EditState> state = undo_.Undo()) {
+                    RestoreState(*state);
+                } else {
+                    MessageBeep(MB_OK);
+                }
+                return true;
+            }
+            return false;
+        case 'A':
+            if (ctrl) {
+                SendMessageW(edit_, EM_SETSEL, 0, -1);
+                return true;
+            }
+            return false;
+        case VK_LEFT:
+        case VK_RIGHT:
+        case VK_HOME:
+        case VK_END:
+        case VK_DELETE:
+            lastChangeWasTyping_ = false;  // Navigation/Loeschen beendet den Tipp-Schritt.
+            return false;
+        default:
+            return false;
+    }
+}
+
+void FilterPanel::ShowEditContextMenu(POINT screen) {
+    DWORD start = 0;
+    DWORD end = 0;
+    SendMessageW(edit_, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
+    const bool hasSelection = start != end;
+    const bool readOnly = (GetWindowLongW(edit_, GWL_STYLE) & ES_READONLY) != 0;
+    const bool canPaste = IsClipboardFormatAvailable(CF_UNICODETEXT) != FALSE;
+    HMENU menu = CreatePopupMenu();
+    auto add = [menu](UINT id, UINT text, bool enabled) {
+        AppendMenuW(menu, MF_STRING | (enabled ? 0 : MF_GRAYED), id, LoadStr(text).c_str());
+    };
+    add(kMenuUndo, IDS_FP_MENU_UNDO, undo_.Steps() > 0);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    add(kMenuCut, IDS_FP_MENU_CUT, hasSelection && !readOnly);
+    add(kMenuCopy, IDS_FP_MENU_COPY, hasSelection);
+    add(kMenuPaste, IDS_FP_MENU_PASTE, canPaste && !readOnly);
+    add(kMenuDelete, IDS_FP_MENU_DELETE, hasSelection && !readOnly);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    add(kMenuSelectAll, IDS_FP_MENU_SELECT_ALL, GetWindowTextLengthW(edit_) > 0);
+    if (screen.x == -1 && screen.y == -1) {
+        RECT rect{};
+        GetWindowRect(edit_, &rect);
+        screen = POINT{rect.left + 8, rect.bottom};
+    }
+    const UINT command = static_cast<UINT>(
+        TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, hwnd_, nullptr));
+    DestroyMenu(menu);
+    switch (command) {
+        case kMenuUndo:
+            if (std::optional<EditState> state = undo_.Undo()) {
+                RestoreState(*state);
+            }
+            break;
+        case kMenuCut: SendMessageW(edit_, WM_CUT, 0, 0); break;
+        case kMenuCopy: SendMessageW(edit_, WM_COPY, 0, 0); break;
+        case kMenuPaste: SendMessageW(edit_, WM_PASTE, 0, 0); break;
+        case kMenuDelete: SendMessageW(edit_, WM_CLEAR, 0, 0); break;
+        case kMenuSelectAll: SendMessageW(edit_, EM_SETSEL, 0, -1); break;
+        default: break;
+    }
+}
+
 LRESULT CALLBACK FilterPanel::EditSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR,
                                                DWORD_PTR refData) {
     auto* self = reinterpret_cast<FilterPanel*>(refData);
     switch (msg) {
         case WM_KEYDOWN:
-            if (wParam == VK_RETURN) {
-                // [12]: ENTER verwendet die Eingabe zur Filterung.
-                self->Fire(Command::Start);
+            if (self->OnEditKeyDown(wParam)) {
                 return 0;
             }
             break;
-        case WM_CHAR:
-            if (wParam == L'\r' || wParam == L'\n') {
-                return 0;  // kein Warnton des Edit-Controls.
+        case WM_CHAR: {
+            // Steuerzeichen (ENTER, ESC, Ctrl+A/Z, Ctrl+Leertaste) nicht ans
+            // Edit-Control - kein Warnton, keine Leerzeichen.
+            const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+            if (wParam == L'\r' || wParam == L'\n' || wParam == 0x1B || wParam == 0x01 || wParam == 0x1A ||
+                (wParam == L' ' && ctrl)) {
+                return 0;
+            }
+            const bool printable = wParam >= 0x20;
+            self->typingKey_ = printable && wParam != L' ';
+            const LRESULT result = DefSubclassProc(hwnd, msg, wParam, lParam);
+            self->typingKey_ = false;
+            if (printable) {
+                self->AutoComplete();
+            }
+            return result;
+        }
+        case WM_LBUTTONDBLCLK:
+            self->lastDoubleClickMs_ = GetTickCount64();
+            self->lastDoubleClick_ = POINT{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+            break;  // Doppelklick markiert das Wort (Edit-Control).
+        case WM_LBUTTONDOWN: {
+            // Dreifachklick: alles markieren ([12]).
+            const POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+            if (GetTickCount64() - self->lastDoubleClickMs_ <= GetDoubleClickTime() &&
+                std::abs(point.x - self->lastDoubleClick_.x) <= GetSystemMetrics(SM_CXDOUBLECLK) &&
+                std::abs(point.y - self->lastDoubleClick_.y) <= GetSystemMetrics(SM_CYDOUBLECLK)) {
+                self->lastDoubleClickMs_ = 0;
+                SetFocus(hwnd);
+                SendMessageW(hwnd, EM_SETSEL, 0, -1);
+                return 0;
+            }
+            self->lastChangeWasTyping_ = false;
+            break;
+        }
+        case WM_CTLCOLORSTATIC:
+            if (reinterpret_cast<HWND>(lParam) == self->star_) {
+                // Der Stern auf dem Hintergrund des Eingabefelds.
+                SetBkColor(reinterpret_cast<HDC>(wParam), GetSysColor(COLOR_WINDOW));
+                return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
             }
             break;
+        case WM_CONTEXTMENU:
+            self->ShowEditContextMenu(POINT{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))});
+            return 0;
         default:
             break;
     }

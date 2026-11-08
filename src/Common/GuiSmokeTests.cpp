@@ -551,6 +551,29 @@ bool RunFilterInputModelSmokeTest(std::vector<std::wstring>& log) {
     expect(L"undo returns the last state", last ? std::to_wstring(last->text.size()) : L"-", L"60");
     expect(L"initial state kept", std::to_wstring(undo.Initial().text.size()), L"0");
 
+    // Ausklappliste: Kopf, Favoriten, Trennzeile, Verlauf; eingeklappt; Filter.
+    auto rowsText = [](const std::vector<FilterListRow>& rows) {
+        std::wstring text;
+        for (const FilterListRow& row : rows) {
+            switch (row.kind) {
+                case FilterListRow::Kind::FavoritesHeader: text += L"H"; break;
+                case FilterListRow::Kind::Favorite: text += L"F" + std::to_wstring(row.index); break;
+                case FilterListRow::Kind::Separator: text += L"-"; break;
+                case FilterListRow::Kind::Recent: text += L"R" + std::to_wstring(row.index); break;
+            }
+        }
+        return text;
+    };
+    const std::vector<FilterGroup> listFavorites = {group(L"ERROR"), group(L"x", L"Network")};
+    const std::vector<FilterGroup> listRecent = {group(L"warn"), group(L"net timeout")};
+    expect(L"list rows", rowsText(BuildFilterListRows(listFavorites, listRecent, false, L"")), L"HF0F1-R0R1");
+    expect(L"list rows collapsed", rowsText(BuildFilterListRows(listFavorites, listRecent, true, L"")), L"HR0R1");
+    expect(L"list rows without favorites", rowsText(BuildFilterListRows({}, listRecent, false, L"")), L"R0R1");
+    const std::vector<FilterListRow> filtered = BuildFilterListRows(listFavorites, listRecent, false, L"NET");
+    expect(L"list filter by name and text", rowsText(filtered), L"HF1-R1");
+    expect(L"list filter spans", std::to_wstring(filtered[1].nameSpans.size()) + std::to_wstring(filtered[3].textSpans.front().first),
+           L"10");
+
     // Statuszeile ([12] Phase 9).
     FilterStatusLine line;
     expect(L"status: nothing", FilterStatusText(line), L"");

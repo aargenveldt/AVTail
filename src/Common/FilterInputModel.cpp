@@ -142,6 +142,36 @@ std::vector<std::pair<std::size_t, std::size_t>> FindAllCaseless(const std::wstr
     return spans;
 }
 
+std::vector<FilterListRow> BuildFilterListRows(const std::vector<FilterGroup>& favorites,
+                                               const std::vector<FilterGroup>& history, bool favoritesCollapsed,
+                                               const std::wstring& filter) {
+    std::vector<FilterListRow> rows;
+    auto add = [&](FilterListRow::Kind kind, const std::vector<FilterGroup>& groups) {
+        for (std::size_t i = 0; i < groups.size(); ++i) {
+            FilterListRow row;
+            row.kind = kind;
+            row.index = i;
+            if (!filter.empty()) {
+                row.nameSpans = FindAllCaseless(groups[i].name, filter);
+                row.textSpans = FindAllCaseless(groups[i].ListText(), filter);
+                if (row.nameSpans.empty() && row.textSpans.empty()) {
+                    continue;
+                }
+            }
+            rows.push_back(std::move(row));
+        }
+    };
+    if (!favorites.empty()) {
+        rows.push_back(FilterListRow{FilterListRow::Kind::FavoritesHeader});
+        if (!favoritesCollapsed) {
+            add(FilterListRow::Kind::Favorite, favorites);
+            rows.push_back(FilterListRow{FilterListRow::Kind::Separator});
+        }
+    }
+    add(FilterListRow::Kind::Recent, history);
+    return rows;
+}
+
 std::wstring FilterStatusText(const FilterStatusLine& line) {
     const FilterStatus& status = line.status;
     auto active = [](FilterPhaseState state) {

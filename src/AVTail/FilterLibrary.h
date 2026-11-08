@@ -1,5 +1,7 @@
 #pragma once
 
+#include <windows.h>
+
 #include <vector>
 
 #include "FilterInputModel.h"
@@ -22,6 +24,8 @@ struct FilterLibrary {
     FilterHistory history{kDefaultHistoryCapacity};
     std::vector<FilterGroup> favorites;
     bool favoritesCollapsed = false;
+    // Groesse der Ausklappliste (leer = Standard), nur fuer die Sitzung.
+    SIZE listSize{};
 };
 
 }  // namespace avtail

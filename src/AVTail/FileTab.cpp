@@ -277,6 +277,7 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     if (panel_->Create(container_, instance, uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT)),
                        inputFont_ ? inputFont_ : static_cast<HFONT>(GetStockObject(ANSI_FIXED_FONT)))) {
         panel_->SetCommandCallback([this](FilterPanel::Command command) { OnPanelCommand(static_cast<int>(command)); });
+        panel_->SetLibrary(library_);
     }
     if (!kCollapsedKeepsHeader) {
         // Eingeklappt nur ein Anfasser unten in der Hauptansicht: Ziehen bzw.
@@ -391,7 +392,7 @@ bool FileTab::HandleFilterHotkey(const MSG& msg) {
             case 'I': panel_->ToggleOption(FilterPanel::Option::Invert); return true;
             case VK_DOWN:
                 if (GetFocus() == panel_->InputHandle()) {
-                    OnPanelCommand(static_cast<int>(FilterPanel::Command::DropDown));
+                    panel_->ToggleList();
                     return true;
                 }
                 return false;
@@ -452,11 +453,9 @@ bool FileTab::HandleFilterHotkey(const MSG& msg) {
 }
 
 FilterGroup FileTab::CurrentInputGroup() const {
-    FilterGroup group;
-    if (panel_) {
-        group.entries.push_back(panel_->Entry());
-    }
-    return group;
+    // Die aus der Liste gewaehlte Gruppe (auch mit mehreren Eintraegen) bzw.
+    // die Eingabe ([12] "Eingabeverhalten").
+    return panel_ ? panel_->CurrentGroup() : FilterGroup{};
 }
 
 std::optional<std::wstring> FileTab::ValidateInput(const FilterEntry& entry) const {
@@ -500,7 +499,8 @@ void FileTab::OnPanelCommand(int command) {
                         MB_OK | MB_ICONINFORMATION);
             break;
         case FilterPanel::Command::DropDown:
-            break;  // Liste: Schritt 4.
+            panel_->ToggleList();
+            break;
         case FilterPanel::Command::InputChanged:
             // Eine angezeigte Fehlermeldung folgt der Eingabe, bis der Fehler
             // behoben ist ([12]).
@@ -538,6 +538,7 @@ void FileTab::StartFilter() {
             library_->history.Use(group);
         }
         SetFilterViewVisible(true);
+        panel_->OnRunStarted();  // neue Editiersitzung, Liste aktualisieren.
     }
     UpdateFilterHeader();
 }
@@ -606,6 +607,7 @@ void FileTab::AddCurrentToFavorites() {
         return;
     }
     AddFavorite(library_->favorites, group);
+    panel_->RefreshList();
     UpdateFilterHeader();
 }
 

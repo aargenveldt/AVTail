@@ -5,12 +5,16 @@
 #include <commctrl.h>
 
 #include <functional>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "ActivityMeter.h"
 #include "FileTab.h"
+#include "FilterDropDown.h"
 #include "FilterInputModel.h"
+#include "FilterLibrary.h"
 
 namespace avtail {
 
@@ -98,6 +102,18 @@ public:
     // Die Eingabezeile blinkt 3x auf (Add mit fehlerhaftem Ausdruck).
     void FlashInput();
 
+    // --- Eingabeverhalten (Schritt 4) ---
+    // Programmweite Filterdaten fuer Liste und Autovervollstaendigung.
+    void SetLibrary(FilterLibrary* library) { library_ = library; }
+    // Die Liste ein-/ausklappen (Listen-Button, Alt+Cursor runter).
+    void ToggleList();
+    void RefreshList();
+    // Die aktuelle Eingabe als Gruppe: die aus der Liste gewaehlte (auch mit
+    // mehreren Eintraegen), sonst ein Eintrag aus Text und Optionen.
+    FilterGroup CurrentGroup() const;
+    // Nach einem Filterstart beginnt eine neue Editiersitzung.
+    void OnRunStarted();
+
 private:
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);
@@ -114,6 +130,21 @@ private:
     std::wstring TooltipFor(int command) const;
     void SetButton(HWND toolbar, int command, int image, UINT textId);
 
+    // Eingabeverhalten.
+    EditState CaptureState() const;
+    void RestoreState(const EditState& state);
+    void SelectGroup(const FilterGroup& group, bool favorite);
+    void LeaveReadOnly();
+    void OnEditChanged();
+    void OnOptionsChanged();
+    void AutoComplete();
+    void CloseList();
+    void ShowEditContextMenu(POINT screen);
+    void UpdateStar();
+    void EnableOptions(bool enabled);
+    bool OnEditKeyDown(WPARAM key);
+    void OnEscape();
+
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
     HFONT uiFont_ = nullptr;
@@ -128,6 +159,8 @@ private:
     // Eingabezeile.
     HWND favoritesBar_ = nullptr; // Favorites..., Add.
     HWND edit_ = nullptr;
+    HWND star_ = nullptr;          // gelber Stern im Rand der Eingabezeile (Kind des Edit-Controls).
+    HICON starIcon_ = nullptr;
     HWND inputButtons_ = nullptr; // Stift, Liste.
     HWND optionsBar_ = nullptr;   // Regex|Textsearch, Ignore Case, Whole word, Invert.
     HWND tooltip_ = nullptr;      // Statussymbol, Aktivitaet, Statuslabel.
@@ -146,6 +179,23 @@ private:
     int flashCount_ = 0;
     std::vector<std::wstring> texts_;  // muessen fuer die Toolbar-Controls bestehen bleiben.
     CommandCallback callback_;
+
+    // Eingabeverhalten ([12] Phase 9 "Eingabeverhalten").
+    FilterLibrary* library_ = nullptr;
+    std::unique_ptr<FilterDropDown> dropDown_;
+    std::optional<FilterGroup> selectedGroup_;  // aus der Liste gewaehlt.
+    bool selectedFavorite_ = false;             // gelber Stern.
+    std::optional<Completion> completion_;      // angezeigte Autovervollstaendigung.
+    EditUndoStack undo_;
+    EditState currentState_;
+    bool lastChangeWasTyping_ = false;
+    bool typingKey_ = false;      // WM_CHAR eines druckbaren Zeichens laeuft.
+    bool listFiltering_ = false;  // Liste mit leerer Eingabe geoeffnet: Eingaben filtern sie.
+    bool listFilterSuspended_ = false;  // per ESC aufgehoben, bis zur naechsten Eingabe.
+    int escCount_ = 0;
+    ULONGLONG firstEscMs_ = 0;
+    ULONGLONG lastDoubleClickMs_ = 0;
+    POINT lastDoubleClick_{};
 };
 
 }  // namespace avtail

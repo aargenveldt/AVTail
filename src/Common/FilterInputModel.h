@@ -92,6 +92,24 @@ std::optional<Completion> AutoComplete(const std::wstring& typed, const std::vec
 std::vector<std::pair<std::size_t, std::size_t>> FindAllCaseless(const std::wstring& haystack,
                                                                  const std::wstring& needle);
 
+// Zeilen der Ausklappliste der Eingabezeile ([12] Phase 9, "Liste der
+// Suchtexte/-ausdruecke"): Kopfzeile der Favoriten, die Favoriten, eine
+// Trennzeile, die zuletzt verwendeten. Ohne Favoriten entfallen Kopf- und
+// Trennzeile; eingeklappt bleibt von den Favoriten nur die Kopfzeile (und die
+// Trennzeile entfaellt). `filter` (Listenfilter, nur bei leerer Eingabezeile):
+// nur Eintraege, deren Bezeichner oder Listentext ihn enthalten - mit den
+// Fundstellen fuer die Hervorhebung.
+struct FilterListRow {
+    enum class Kind { FavoritesHeader, Favorite, Separator, Recent };
+    Kind kind = Kind::Recent;
+    std::size_t index = 0;  // in favorites bzw. history.
+    std::vector<std::pair<std::size_t, std::size_t>> nameSpans;
+    std::vector<std::pair<std::size_t, std::size_t>> textSpans;
+};
+std::vector<FilterListRow> BuildFilterListRows(const std::vector<FilterGroup>& favorites,
+                                               const std::vector<FilterGroup>& history, bool favoritesCollapsed,
+                                               const std::wstring& filter);
+
 // Statuszeile im Kopfbereich der Filteransicht ([12] Phase 9, "Label zur
 // Statusanzeige"). `paused`/`stopped`: der Lauf ist pausiert bzw. vom
 // Benutzer gestoppt; `rolledOver`: die Datei rotierte bzw. wurde geloescht,

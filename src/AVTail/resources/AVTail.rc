@@ -149,6 +149,12 @@ BEGIN
     IDS_FP_FAVORITES_LATER "The dialog for managing the favorite filters will be available in a later version."
     IDS_FP_EDIT_GROUP_LATER "The dialog for editing filter groups will be available in a later version."
     IDS_FP_STATUS_TIP_EMPTY "Filter status"
+    IDS_FP_MENU_UNDO "&Undo\tCtrl+Z"
+    IDS_FP_MENU_CUT "Cu&t\tCtrl+X"
+    IDS_FP_MENU_COPY "&Copy\tCtrl+C"
+    IDS_FP_MENU_PASTE "&Paste\tCtrl+V"
+    IDS_FP_MENU_DELETE "&Delete\tDel"
+    IDS_FP_MENU_SELECT_ALL "Select &All\tCtrl+A"
     IDS_COPY_HTML_TOO_LARGE "The marked lines contain more than %ls of text - they were copied as plain text only, without highlighting."
 END
 
