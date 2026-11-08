@@ -147,10 +147,10 @@ bereits eingetragen).
   Zeilenteile anhand von Suchtexten/-mustern (Farbe, ggf. Auszeichnung) –
   umgesetzt als eigenständige Engine (`avtail::CompiledHighlightRules`,
   Match-/Prioritäts-/Layering-Logik) plus `TextViewControl`-Rendering
-  inkl. variabler Zeilenhöhe, siehe Abschnitt 18. In `main.cpp` weiterhin
-  nur über eine fest verdrahtete Beispiel-Regelliste angebunden (analog
-  zum früheren synthetischen Demo-Puffer, Abschnitt 13) – die eigentliche
-  Konfigurierbarkeit ist der nächste Punkt:
+  inkl. variabler Zeilenhöhe, siehe Abschnitt 18. Seit GUI-Phase 10
+  (Abschnitt 34) über den Highlighting-Dialog bearbeitbar, gespeichert
+  unter `HighlightRules\[default]` in der Registry; offen bleibt der
+  folgende Punkt:
 - **Zurückgestellt (bewusst, Text-Highlighting-Session):** die zentrale
   Pool-/Verwaltungsstruktur für Regeln – globaler Regel-Pool plus
   dateispezifische Verweislisten darauf, adressiert über
@@ -353,6 +353,33 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   Ansicht (spätere Phase, [12] Rückfragen zu Phase 9) – nicht anderweitig
   belegen.
 
+### Highlighting-Dialog (GUI Phase 10, Abschnitt 34)
+
+- **"Default"-Farben:** heute die Systemfarben der Anzeige
+  (`COLOR_WINDOWTEXT`/`COLOR_WINDOW`) – [12]: "der vom Benutzer
+  konfigurierte Standardwert"; mit der Konfigurationsschicht aus dem
+  Konfigurationssatz bzw. den Anwendungseinstellungen.
+- **Größe des Verlaufs (n):** wie bei der Filteransicht
+  `FilterLibrary::kDefaultHistoryCapacity` (50) – in [12] als
+  Konfigurationsoption genannt (eigener Wert denkbar).
+- **Speicherort der Regeln:** heute die Registry
+  (`HighlightRules\[default]`, `HighlightHistory`,
+  `src/AVTail/HighlightRulesRegistry.cpp`) – zieht mit der
+  Konfigurationsschicht in den jeweiligen Konfigurationssatz um.
+- **Standardgröße des Dialogs:** Mindestgröße plus `kExtraWidth`/
+  `kExtraHeight` (160 × 60 px bei 96 dpi, `HighlightRulesDialog.cpp`),
+  bewusst nicht gespeichert ([12]).
+- **Demotext der Regelliste:** "Lorem ipsum dolor" (`kDemoWords`,
+  `HighlightRuleListView.cpp`), Grundgröße
+  `TextViewBase::kDefaultFontPointSize` – niedrige Priorität.
+- **Abstände des Controls:** `kMargin`, `kGap`, `kButtonGapMin` (8 px),
+  `kOptionGapMax` (30 px), Breiten der Schrift-/Größenauswahl
+  (`kFontComboWidth`/`kSizeComboWidth`, `HighlightRulesEditor.cpp`) –
+  niedrige Priorität.
+- **Werte der Schriftgrößen-Auswahl:** `FontSizeChoices()`
+  (`HighlightRuleList.cpp`) – heute eine reine Liste, Eintippen anderer
+  Größen wäre eine Erweiterung.
+
 ### Leistung
 
 - **Highlighting sehr langer Zeilen – umgesetzt, siehe Abschnitt 30:** zwei
@@ -402,6 +429,11 @@ Bibliotheken oder Ressourcen gibt es nicht.
   technische Implementierungskonstante ohne sichtbares Nutzerverhalten dahinter.
 
 ## Offene Prüfungen
+
+- **Highlighting-Dialog von Hand** (GUI-Phase 10, Abschnitt 34): Bedienung
+  mit Maus und Tastatur, Live-Vorschau, OK/Cancel samt Rückfragen,
+  Größenänderung, Farbdialog, Schriftoptionen, Verlauf der Eingabezeile;
+  Filteransicht nach dem Herauslösen der Eingabezeile.
 
 - **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender
