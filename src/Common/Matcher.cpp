@@ -156,6 +156,29 @@ CompiledMatcher::CompiledMatcher(SearchPattern pattern, const wchar_t* logContex
 
 CompiledMatcher::~CompiledMatcher() = default;
 
+std::optional<std::wstring> ValidateRegex(const std::wstring& pattern, bool caseInsensitive,
+                                          std::size_t* errorOffset) {
+    std::uint32_t options = kBaseCompileOptions;
+    if (caseInsensitive) {
+        options |= PCRE2_CASELESS;
+    }
+    int errorCode = 0;
+    PCRE2_SIZE offset = 0;
+    pcre2_code* code = pcre2_compile(reinterpret_cast<PCRE2_SPTR>(pattern.c_str()), pattern.size(), options,
+                                     &errorCode, &offset, nullptr);
+    if (code) {
+        pcre2_code_free(code);
+        return std::nullopt;
+    }
+    PCRE2_UCHAR buffer[256];
+    pcre2_get_error_message(errorCode, buffer, 256);
+    if (errorOffset) {
+        *errorOffset = static_cast<std::size_t>(offset);
+    }
+    return std::wstring(reinterpret_cast<const wchar_t*>(buffer)) + L" (at position " +
+           std::to_wstring(static_cast<std::size_t>(offset) + 1) + L")";
+}
+
 bool CompiledMatcher::IsValid() const {
     return pattern_.mode == SearchMode::Regex ? code_ != nullptr : !pattern_.pattern.empty();
 }

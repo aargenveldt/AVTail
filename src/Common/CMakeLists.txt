@@ -48,6 +48,8 @@ add_library(AVTailCommon STATIC
     ClipboardHtml.cpp
     LineCaret.h
     LineCaret.cpp
+    FilterInputModel.h
+    FilterInputModel.cpp
     GuiSmokeTests.cpp
 )
 

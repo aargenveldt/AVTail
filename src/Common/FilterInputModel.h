@@ -1,0 +1,125 @@
+#pragma once
+
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "LineFilterEngine.h"
+#include "Matcher.h"
+
+namespace avtail {
+
+// Eingabebereich der Filteransicht ([12] GUI (in Phasen).md, Phase 9;
+// [A1]; docs/Decisions.md #33) - das Modell ohne Fensterbezug, damit es in
+// AVTailSmokeTests geprueft werden kann.
+
+// Ein Suchtext/-ausdruck samt der vom Benutzer gewaehlten Optionen ([A1]:
+// "Zu einem einzelnen Filtertext/-ausdruck werden immer auch die [...]
+// Optionen vermerkt").
+struct FilterEntry {
+    std::wstring text;
+    SearchMode mode = SearchMode::Regex;  // [12]: Standardoption "Regex".
+    bool caseInsensitive = false;
+    bool wholeWord = false;  // nur bei SearchMode::PlainText wirksam.
+    bool invert = false;
+    std::wstring description;  // [A1]: optional, je Eintrag einer Gruppe.
+
+    // Gleicher Text und gleiche (wirksame) Optionen - die Beschreibung zaehlt
+    // nicht.
+    bool SameAs(const FilterEntry& other) const;
+    FilterExpression ToExpression() const;
+};
+
+// Eine Gruppe von Suchtexten/-ausdruecken ([A1]: jeder Favorit ist eine
+// Liste; eine direkte Eingabe ergibt eine Gruppe mit einem Element).
+struct FilterGroup {
+    std::wstring id;  // GUID-Text; leer fuer Schnelleintraege.
+    std::wstring name;
+    std::wstring description;
+    std::vector<FilterEntry> entries;
+
+    bool IsMulti() const { return entries.size() > 1; }
+    // Gleiche Eintraege in gleicher Reihenfolge (Name/Beschreibung zaehlen
+    // nicht) - "exakt gleicher Eintrag" fuer Verlauf und Favoriten.
+    bool SameContent(const FilterGroup& other) const;
+    // Was die Liste in der Spalte "Suchtext" zeigt: der Ausdruck, bei einer
+    // Gruppe mit mehreren Eintraegen "[x] " + der erste ([12]).
+    std::wstring ListText() const;
+    // Womit die Gruppe in der Eingabezeile steht: ihr Bezeichner, ohne einen
+    // solchen der erste Ausdruck ([12] "Eingabeverhalten").
+    std::wstring AddressText() const;
+    std::vector<FilterExpression> ToExpressions() const;
+};
+
+// Die letzten n verwendeten Filterausdruecke - programmweit, ueber alle
+// Konfigurationssaetze ([12] Rueckfrage 4). Zuletzt verwendet zuerst; ein
+// erneut verwendeter Eintrag wandert an den Kopf statt doppelt zu stehen.
+class FilterHistory {
+public:
+    explicit FilterHistory(std::size_t capacity = 50) : capacity_(capacity) {}
+
+    void Use(const FilterGroup& group);
+    const std::vector<FilterGroup>& Entries() const { return entries_; }
+    void SetEntries(std::vector<FilterGroup> entries);  // Laden; auf die Kapazitaet gekuerzt.
+    std::size_t Capacity() const { return capacity_; }
+
+private:
+    std::size_t capacity_;
+    std::vector<FilterGroup> entries_;
+};
+
+// Fuegt `group` den Favoriten hinzu, sofern dort kein inhaltsgleicher Eintrag
+// steht ([12]: "nicht nochmals aufgenommen"). true = hinzugefuegt.
+bool AddFavorite(std::vector<FilterGroup>& favorites, const FilterGroup& group);
+
+// Autovervollstaendigung ([12] "Eingabeverhalten"): der erste Kandidat -
+// Favoriten vor dem Verlauf -, dessen Bezeichner oder (erster) Ausdruck mit
+// `typed` beginnt (Gross-/Kleinschreibung egal) und laenger ist. Ergebnis:
+// der vollstaendige Text fuer die Eingabezeile und die Gruppe dazu.
+struct Completion {
+    std::wstring text;
+    FilterGroup group;
+    bool favorite = false;
+};
+std::optional<Completion> AutoComplete(const std::wstring& typed, const std::vector<FilterGroup>& favorites,
+                                       const std::vector<FilterGroup>& history);
+
+// Listenfilter ([12]: Treffer "an beliebigen Orten [...] von Bezeichner und
+// Suchtext/-ausdruck", hervorgehoben): alle Fundstellen von `needle` in
+// `haystack` (Gross-/Kleinschreibung egal) als [Anfang, Laenge).
+std::vector<std::pair<std::size_t, std::size_t>> FindAllCaseless(const std::wstring& haystack,
+                                                                 const std::wstring& needle);
+
+// Rueckgaengig der Eingabezeile ([12]: "ueber alle Schritte bis zum Beginn
+// der aktuellen Editiersitzung (aber max. 50 Schritte)" und 3x ESC stellt den
+// Zustand zu Sitzungsbeginn wieder her - Inhalt und Optionen).
+struct EditState {
+    std::wstring text;
+    std::size_t selectionStart = 0;
+    std::size_t selectionEnd = 0;
+    FilterEntry options;  // text bleibt leer - nur die Optionen.
+    bool operator==(const EditState& other) const;
+};
+
+class EditUndoStack {
+public:
+    static constexpr std::size_t kMaxSteps = 50;
+
+    // Beginn einer Editiersitzung.
+    void Begin(const EditState& initial);
+    // Vor jeder Aenderung den bisherigen Zustand ablegen (gleiche Zustaende
+    // hintereinander nur einmal); aelteste Schritte fallen ueber kMaxSteps.
+    void Push(const EditState& before);
+    // Der zuletzt abgelegte Zustand, oder leer am Sitzungsbeginn.
+    std::optional<EditState> Undo();
+    const EditState& Initial() const { return initial_; }
+    std::size_t Steps() const { return steps_.size(); }
+
+private:
+    EditState initial_;
+    std::vector<EditState> steps_;
+};
+
+}  // namespace avtail

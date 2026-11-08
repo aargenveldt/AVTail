@@ -9,6 +9,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "FileViewManager.h"
@@ -16,6 +17,18 @@
 #include "Matcher.h"
 
 namespace avtail {
+
+// Ein Filterausdruck: das Suchkriterium plus "Suchergebnis umkehren"
+// ([12] GUI, Phase 9 "Invert match"; [11]). Invertiert trifft der Ausdruck
+// eine Zeile, in der das Suchkriterium NICHT vorkommt. Implizit aus einem
+// SearchPattern konstruierbar (nicht invertiert).
+struct FilterExpression {
+    FilterExpression() = default;
+    FilterExpression(SearchPattern searchPattern, bool invertMatch = false)  // NOLINT: bewusst implizit.
+        : pattern(std::move(searchPattern)), invert(invertMatch) {}
+    SearchPattern pattern;
+    bool invert = false;
+};
 
 // Die Filterausdruecke einer Filteroperation, einmalig kompiliert. [11]
 // "Bewertung der Filterausdruecke": Auswertung in Listenreihenfolge, Abbruch
@@ -25,13 +38,14 @@ namespace avtail {
 // haelt deshalb je Thread eine eigene Instanz.
 class CompiledFilterList {
 public:
-    CompiledFilterList(const std::vector<SearchPattern>& filters, const WordBoundaryConfig& wordBoundaries);
+    CompiledFilterList(const std::vector<FilterExpression>& filters, const WordBoundaryConfig& wordBoundaries);
 
     // 0-basierter Index des ersten zutreffenden Ausdrucks, -1 wenn keiner.
     int FirstMatch(const std::wstring& line) const;
 
 private:
     std::vector<CompiledMatcher> matchers_;
+    std::vector<bool> invert_;
     WordBoundaryClassifier boundaries_;
 };
 
@@ -132,7 +146,7 @@ public:
     // verworfen. Bei CF+T werden beide Teiloperationen gestartet. Eine leere
     // Filterliste bedeutet "keine Filterung" ([11]) - dann passiert nichts,
     // Rueckgabe false.
-    bool Start(FilterMode mode, std::vector<SearchPattern> filters);
+    bool Start(FilterMode mode, std::vector<FilterExpression> filters);
 
     // CF-Steuerung - jeweils ohne Wirkung, wenn der Zustand nicht passt.
     void PauseCurrentFile();   // Running -> Paused
@@ -202,7 +216,7 @@ private:
     // --- durch mutex_ geschuetzt ---
     FilterResultStore store_;
     FilterMode mode_ = FilterMode::CurrentFile;
-    std::vector<SearchPattern> filters_;
+    std::vector<FilterExpression> filters_;
     // Neu bei jedem Start/Rollover - trennt Ergebnisse alter Durchlaeufe ab.
     std::uint64_t generation_ = 0;
     // Zaehlt ClearResults()-Aufrufe (fuer FilterEvent::listReset).

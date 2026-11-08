@@ -13,6 +13,7 @@
 #include "DisplayText.h"
 #include "EncodingChoice.h"
 #include "FileLineScanner.h"
+#include "FilterInputModel.h"
 #include "LineCaret.h"
 #include "LineSelection.h"
 #include "RecentFileList.h"
@@ -450,6 +451,107 @@ bool RunLineCaretSmokeTest(std::vector<std::wstring>& log) {
     ok &= Expect(log, L"select all", std::to_wstring(s.Ranges().front().end - s.Ranges().front().start), L"11");
 
     log.push_back(ok ? L"  LineCaret OK" : L"  LineCaret FAILED");
+    return ok;
+}
+
+bool RunFilterInputModelSmokeTest(std::vector<std::wstring>& log) {
+    log.push_back(L"[FilterInputModel]");
+    bool ok = true;
+    auto expect = [&](const wchar_t* what, const std::wstring& actual, const std::wstring& expected) {
+        ok &= Expect(log, what, actual, expected);
+    };
+    auto entry = [](const wchar_t* text, SearchMode mode = SearchMode::Regex) {
+        FilterEntry e;
+        e.text = text;
+        e.mode = mode;
+        return e;
+    };
+    auto group = [&](const wchar_t* text, const wchar_t* name = L"") {
+        FilterGroup g;
+        g.name = name;
+        g.entries.push_back(entry(text));
+        return g;
+    };
+
+    // Regex-Pruefung mit Fehlertext und Position.
+    std::size_t offset = 0;
+    const std::optional<std::wstring> error = ValidateRegex(L"ab(cd", false, &offset);
+    expect(L"invalid regex reported", error ? L"error" : L"valid", L"error");
+    expect(L"error position", std::to_wstring(offset), L"5");
+    expect(L"message names the position", error && error->find(L"(at position 6)") != std::wstring::npos ? L"yes" : L"no",
+           L"yes");
+    expect(L"valid regex", ValidateRegex(L"\\bWARN(ING)?\\b", true) ? L"error" : L"valid", L"valid");
+
+    // Optionen: "ganzes Wort" zaehlt nur bei Textsuche.
+    FilterEntry regexWord = entry(L"x");
+    regexWord.wholeWord = true;
+    expect(L"whole word ignored for regex", regexWord.SameAs(entry(L"x")) ? L"same" : L"different", L"same");
+    FilterEntry textWord = entry(L"x", SearchMode::PlainText);
+    textWord.wholeWord = true;
+    expect(L"whole word counts for text search",
+           textWord.SameAs(entry(L"x", SearchMode::PlainText)) ? L"same" : L"different", L"different");
+
+    // Verlauf: zuletzt verwendet zuerst, Duplikate wandern nach vorn, Kapazitaet.
+    FilterHistory history(3);
+    history.Use(group(L"a"));
+    history.Use(group(L"b"));
+    history.Use(group(L"c"));
+    history.Use(group(L"a"));
+    history.Use(group(L"d"));
+    std::wstring order;
+    for (const FilterGroup& g : history.Entries()) {
+        order += g.entries.front().text;
+    }
+    expect(L"history order and capacity", order, L"dac");
+
+    // Favoriten ohne Duplikate.
+    std::vector<FilterGroup> favorites;
+    expect(L"add favorite", AddFavorite(favorites, group(L"ERROR")) ? L"added" : L"not added", L"added");
+    expect(L"duplicate favorite", AddFavorite(favorites, group(L"ERROR")) ? L"added" : L"not added", L"not added");
+    favorites.push_back(group(L"timeout|refused", L"Network"));
+
+    // Autovervollstaendigung: Favoriten vor Verlauf, Bezeichner zaehlt mit.
+    const std::vector<FilterGroup> recent = {group(L"Error in module"), group(L"netstat")};
+    std::optional<Completion> completion = AutoComplete(L"err", favorites, recent);
+    expect(L"complete from favorites first", completion ? completion->text : L"-", L"ERROR");
+    completion = AutoComplete(L"Error ", favorites, recent);
+    expect(L"complete from history", completion ? completion->text : L"-", L"Error in module");
+    completion = AutoComplete(L"net", favorites, recent);
+    expect(L"complete by name", completion ? completion->text + (completion->favorite ? L"*" : L"") : L"-", L"Network*");
+    expect(L"nothing longer", AutoComplete(L"ERROR", favorites, {}) ? L"found" : L"none", L"none");
+
+    // Listenfilter: alle Fundstellen, Gross-/Kleinschreibung egal.
+    std::wstring spans;
+    for (const auto& [start, length] : FindAllCaseless(L"Error: error!", L"ERR")) {
+        spans += L"[" + std::to_wstring(start) + L"," + std::to_wstring(length) + L")";
+    }
+    expect(L"caseless spans", spans, L"[0,3)[7,3)");
+
+    // Gruppen: Listentext und Adressierung.
+    FilterGroup multi;
+    multi.entries = {entry(L"first"), entry(L"second")};
+    expect(L"multi list text", multi.ListText(), L"[2] first");
+    expect(L"address without name", multi.AddressText(), L"first");
+    multi.name = L"Both";
+    expect(L"address by name", multi.AddressText(), L"Both");
+
+    // Rueckgaengig: Schritte, Duplikate, Grenze, Anfangszustand.
+    EditUndoStack undo;
+    EditState state;
+    undo.Begin(state);
+    for (int i = 1; i <= 60; ++i) {
+        undo.Push(state);
+        state.text += L"x";
+        state.selectionStart = state.selectionEnd = state.text.size();
+    }
+    undo.Push(state);
+    undo.Push(state);  // gleicher Zustand nur einmal.
+    expect(L"undo limited to 50 steps", std::to_wstring(undo.Steps()), L"50");
+    const std::optional<EditState> last = undo.Undo();
+    expect(L"undo returns the last state", last ? std::to_wstring(last->text.size()) : L"-", L"60");
+    expect(L"initial state kept", std::to_wstring(undo.Initial().text.size()), L"0");
+
+    log.push_back(ok ? L"  FilterInputModel OK" : L"  FilterInputModel FAILED");
     return ok;
 }
 

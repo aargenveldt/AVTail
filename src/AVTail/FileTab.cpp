@@ -46,7 +46,7 @@ constexpr std::size_t kCopyHtmlMaxChars = std::size_t{10} << 20;  // ~10 MB Text
 // docs/GUI-Baseline.md Abschnitt 6) - jeder Tab bekommt seine eigene Kopie
 // ([12]: "Fuer jede Datei wird ein eigener Satz Filterbedingungen
 // verwaltet"); ein Dialog zum Bearbeiten folgt in einer spaeteren Phase.
-std::vector<SearchPattern> BuildExampleFilters() {
+std::vector<FilterExpression> BuildExampleFilters() {
     return {
         SearchPattern{SearchMode::PlainText, L"error", /*caseInsensitive=*/true, /*wholeWord=*/true},
         SearchPattern{SearchMode::Regex, L"\\bWARN(ING)?\\b", /*caseInsensitive=*/false, false},
