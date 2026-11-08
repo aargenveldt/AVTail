@@ -3090,3 +3090,118 @@ Verifiziert mit echten Tasten: ohne Umbruch Ctrl+Ende, dann
 Ctrl+Shift+Pos1 → die ganze Zeile; mit Umbruch Pos1 + Shift+Ende → genau
 eine dargestellte Zeile, das Caret danach am rechten Rand dieser Zeile;
 Ctrl+Pos1 + Ctrl+Shift+Ende → die ganze Textzeile.
+
+## 33. GUI Phase 9: Kopf- und Eingabebereich der Filteransicht
+
+**Anforderung:** [12] GUI (in Phasen).md, Phase 9, samt "Ergänzungen und
+Festlegungen (Rückfragen zu Phase 9)" und [A1] (Favoriten als Gruppen).
+Alle Rückfragen wie empfohlen beantwortet, mit diesen Vorgaben des
+Projektverantwortlichen: Standard "kein Tail"; F5 bleibt für eine spätere
+manuelle Aktualisierung frei, Start/Pause/Stopp liegen auf F9/Ctrl+F9/
+Shift+F9, Clear auf Ctrl+F8 (F8 allein "zu gefährlich"); der Verlauf ist
+immer global. Zur Anordnung der Eingabezeile (in [12] widersprüchlich)
+entschied der Projektverantwortliche: Optionen rechts der Eingabezeile.
+
+**Engine** (`src/Common/LineFilterEngine.*`, `Matcher.*`): Jeder Ausdruck
+ist jetzt eine `FilterExpression` (Muster + `invert`); ein Treffer ist
+`HasMatch != invert`. `StopTail()` beendet nur das Tail-Filtern.
+`ValidateRegex()` prüft einen Ausdruck vor dem Start und liefert die
+PCRE2-Meldung samt Position für die rote Fehleranzeige.
+
+**Modell ohne Fensterbezug** (`src/Common/FilterInputModel.*`, Smoke-Test
+`RunFilterInputModelSmokeTest`): `FilterEntry` (Text, Modus, Optionen,
+Beschreibung) und `FilterGroup` (Id, Name, Beschreibung, Einträge – [A1]:
+jeder Favorit ist eine Liste, eine direkte Eingabe eine Gruppe mit einem
+Element), `FilterHistory` (MRU, Kapazität 50, ein erneut verwendeter
+Eintrag wandert an den Kopf), `AddFavorite()` (kein inhaltsgleicher
+Doppeleintrag), `AutoComplete()` (Favoriten vor dem Verlauf, Bezeichner
+oder erster Ausdruck, Groß-/Kleinschreibung egal), der Listenfilter
+(`BuildFilterListRows()`, Treffer an beliebiger Stelle von Bezeichner und
+Ausdruck), alle Statustexte aus [12] (`FilterStatusText()`) und der
+Rückgängig-Stapel der Eingabezeile (`EditUndoStack`, höchstens 50
+Schritte).
+
+**Fenster** (`src/AVTail/FilterPanel.*`, `FilterDropDown.*`,
+`IndicatorDrawing.*`): Das Panel liegt zwischen Trenner und
+Trefferansicht. Kopfzeile: Statussymbol und Aktivitätsanzeige (30 %
+größer als im Reiter; die Zeichenroutinen sind dafür aus `TabStrip.cpp`
+nach `IndicatorDrawing` gewandert), Start/Neu starten, Pause/Fortsetzen,
+Stopp, Clear, "Filter Tail", das Statuslabel (füllt den Rest; Tooltip mit
+dem vollen Text, Kontextmenü "Copy") und rechts Ein-/Ausklappen.
+Eingabezeile: Favorites… und Add, die Eingabezeile (Monospace-Schrift der
+Ansichten, füllt den Rest) mit Stift und Listen-Button, rechts davon
+Regex|Textsearch, Ignore Case, Whole word, Invert match. Die Text-Symbole
+(".*", "Aaa", "Ab", "ab", "!") und die Dreiecke zeichnet die Anwendung zur
+Laufzeit in die Bildliste; die übrigen Symbole sind Fugue-Icons. Das Panel
+kennt keine Engine: es meldet Bedienungen als `Command`, `FileTab` steuert
+den Lauf und gibt den Zustand per `Update()` zurück (Takt 500 ms).
+
+Symbole der Favoriten (Nachtrag aus einem Seitenzweig des
+Projektverantwortlichen): Favorites… zeigt `star--pencil`, Add
+`star--plus`; der einfache Stern (`favorite-mark`) kennzeichnet nur noch
+einen gewählten Favoriten in der Eingabezeile und den Favoritenbereich der
+Liste.
+
+**Ein-/Ausklappen** (`FileTab::LayoutChildren()`): Die Filteransicht ist
+immer vorhanden und startet eingeklappt. Eingeklappt bleibt die Kopfzeile
+unten sichtbar (`kCollapsedKeepsHeader` = true); die Alternative aus [12]
+– nur ein halbtransparenter Anfasser auf der Hauptansicht
+(`TextViewBase::SetGripVisible()`, AlphaBlend) – ist umgesetzt und per
+Konstante wählbar. F4 und der Symbolleisten-Button "Filter" klappen um.
+
+**Lauf** (`FileTab::StartFilter()` usw.): Start prüft jeden Ausdruck,
+startet CF bzw. mit Haken "Filter Tail" CF+T, nimmt die Gruppe in den
+Verlauf und klappt die Ansicht aus. Pause/Fortsetzen und Stopp wirken auf
+den ganzen Lauf; der Haken schaltet während eines Laufs mit Tail das Tail
+um, sonst wirkt er beim nächsten Start. "Fortsetzen" ist gesperrt, sobald
+die Eingabe vom laufenden Ausdruck abweicht (Alternative: Neu starten
+hervorheben, `kChangedWhilePausedHighlightsRestart`). Statussymbol grau,
+wenn pausiert; grauer Kreis, wenn gestoppt bzw. fertig ohne Tail.
+
+**Eingabeverhalten** ([12] "Eingabeverhalten"): Liste als eigenes
+Popup ohne Aktivierung (`WS_EX_NOACTIVATE`, der Fokus bleibt in der
+Eingabezeile) mit Favoritenbereich (ein-/ausklappbar, Ctrl+Leertaste),
+Verlauf, festen Symbolspalten, hervorgehobenen Listenfilter-Treffern und
+Größen-Anfasser (Größe gilt für die Sitzung). Eine gewählte Gruppe mit
+mehreren Einträgen macht die Eingabezeile "nur lesen"; ein gewählter
+Favorit zeigt den gelben Stern (ein Kind-Static im Edit-Control, damit
+das Neuzeichnen des Controls ihn nicht überdeckt). Autovervollständigung
+mit markiertem Rest, Rückgängig mit zusammengefassten Tippfolgen
+(getrennt nur durch Navigationstasten), 3x ESC innerhalb von 1,5 s stellt
+den Stand vom Beginn der Editiersitzung her, Ctrl+A/Dreifachklick
+markieren alles, eigenes Kontextmenü (Undo, Cut, Copy, Paste, Delete,
+Select All).
+
+**Hotkeys** (`FileTab::HandleFilterHotkey()`, aus
+`MainWindow::PreTranslateMessage()` für den aktiven Tab): F6, F4, F9/
+Ctrl+F9/Shift+F9, F7, Ctrl+F8, Alt+R/T/C/W/I (auch während der Eingabe),
+Alt+Cursor runter, Ctrl+D, Ctrl+Shift+D, Ctrl+E. Das Entwickler-Provisorium
+F5–F9 und `BuildExampleFilters()` sind entfallen.
+
+**Persistenz** (`src/AVTail/FilterLibraryRegistry.*`): Programmweite
+Daten in `FilterLibrary` (gehört dem Hauptfenster). Verlauf unter
+`HKCU\Software\Aargenveldt\AVTail\FilterHistory`, Favoriten unter
+`…\FilterFavorites\[default]`; je Gruppe ein Unterschlüssel "0", "1", …
+(Werte Id, Name, Description) und je Eintrag ein Unterschlüssel (Text,
+Mode "Regex"|"Text", IgnoreCase, WholeWord, Invert, Description). Geladen
+beim Start; bei jeder Änderung wie die Recent-Liste erst frisch gelesen,
+dann geändert und ganz neu geschrieben – parallele Instanzen überschreiben
+sich so nicht gegenseitig. Neue Favoriten erhalten eine GUID als Id. Mit
+der Konfigurationsschicht zieht das dorthin um (`docs/ToDo.md`).
+
+Nicht in dieser Phase (Platzhalter ohne Funktion): der Favoriten-Dialog
+(Ctrl+Shift+D) und der Gruppen-Dialog (Stift, Ctrl+E) – Gruppen mit
+mehreren Einträgen entstehen erst mit ihm.
+
+**Verifiziert** (automatisiert, x86-win7 Debug, echte Tasten, Screenshots):
+eingeklappt/ausgeklappt, Start, Regex-Fehleranzeige samt Blinken bei Add,
+Pause, gesperrtes Fortsetzen nach geänderter Eingabe, Treffer, Liste mit
+Favoriten und Verlauf, Listenfilter, Auswahl, Autovervollständigung,
+Rückgängig, 3x ESC, Stern, Kontextmenü; Verlauf und Favoriten überstehen
+einen Neustart (Registry vorher gesichert und danach wiederhergestellt);
+Tooltip des Statuslabels mit dem vollen Text; die Anfasser-Variante
+(`kCollapsedKeepsHeader` = false, testweise gebaut): Anfasser sichtbar,
+Klick klappt aus, F4 klappt wieder ein. Dabei gefunden und behoben: beim
+Start fehlte der Anfasser, bis die Ansicht einmal aus- und eingeklappt
+war (`FileTab::Open()` setzt ihn jetzt gleich mit dem Callback).
+Smoke-Suite grün auf x86-win7 und x64, jeweils Debug und Release.

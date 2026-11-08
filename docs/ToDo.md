@@ -193,13 +193,13 @@ bereits eingetragen).
   Fortschritt/Treffer gebündelt), Abschnitt 20 – niedrige Priorität.
 - **Thread-Priorität des CF-Durchlaufs:** fest `THREAD_PRIORITY_BELOW_NORMAL`
   (`LineFilterEngine::WorkerMain()`), Abschnitt 20 – niedrige Priorität.
-- **Filterausdrücke selbst** (je Ausdruck `SearchPattern`: Modus,
-  Muster, `caseInsensitive`, `wholeWord`) sowie die Wortgrenzen-Konfiguration
-  der Filterung (`WordBoundaryConfig`, eigene Instanz neben der des
-  Highlightings): aktuell fest verdrahtet in `src/AVTail/FileTab.cpp`
-  (`BuildExampleFilters()`, je Tab eine eigene Kopie), Steuerung nur über
-  F5–F9 für den aktiven Tab. Offen analog zum Highlighting:
-  Verwaltung/Persistenz/GUI der Filterlisten.
+- **Filterausdrücke selbst:** seit GUI-Phase 9 (Abschnitt 33) über die
+  Eingabezeile der Filteransicht; Verlauf und Favoriten liegen in der
+  Registry (siehe "Filteransicht" unten). Die feste Beispielliste
+  (`BuildExampleFilters()`) und die Provisoriums-Tasten F5–F9 sind
+  entfallen. Offen: die Wortgrenzen-Konfiguration der Filterung
+  (`WordBoundaryConfig`, eigene Instanz neben der des Highlightings) ist
+  weiter fest mit den Standardwerten erzeugt.
 - **Trefferansicht – Fenstergröße/Nachladegrenze:**
   `FilterResultView::kWindowHits` (600 Einträge),
   `kWindowTextBudgetBytes` (2 MiB Rohtext), `kReloadMarginRows`
@@ -302,6 +302,49 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   `COLOR_HIGHLIGHTTEXT`, ohne Fokus `COLOR_BTNFACE`/`COLOR_BTNTEXT`) – ein
   Kandidat zusammen mit den übrigen Farben der Ansicht.
 
+### Filteransicht (GUI Phase 9, Abschnitt 33)
+
+- **Beschriftung der Buttons (Symbol, Text oder beides):** `kLabels`
+  (Standard nur Symbol, `src/AVTail/FilterPanel.cpp`) – in [12]
+  ausdrücklich als Konfigurationsoption genannt.
+- **Eingeklappte Darstellung:** Kopfzeile bleibt unten sichtbar oder nur
+  ein Anfasser auf der Hauptansicht – `kCollapsedKeepsHeader` (Standard
+  `true`, `src/AVTail/FileTab.cpp`); beide Varianten sind umgesetzt.
+- **Pausiert und Eingabe geändert:** "Fortsetzen" sperren (Standard) oder
+  stattdessen "Neu starten" hervorheben –
+  `kChangedWhilePausedHighlightsRestart` (Standard `false`,
+  `FileTab.cpp`), in [12] als alternative Option beschrieben.
+- **Aktivitätsanzeige der Filteransicht – Grenzwerte:**
+  `kFilterActivityConfig` (`FileTab.cpp`, heute die Standardwerte von
+  `ActivityMeter::Config`, 10/20/50/100 je s), unabhängig von denen des
+  Reiters.
+- **Größe des Verlaufs (n):** `FilterLibrary::kDefaultHistoryCapacity`
+  (Standard 50, `src/AVTail/FilterLibrary.h`) – in [12] ausdrücklich als
+  Konfigurationsoption genannt.
+- **Speicherort von Verlauf und Favoriten:** heute die Registry,
+  `HKCU\Software\Aargenveldt\AVTail\FilterHistory` und
+  `…\FilterFavorites\[default]` (`src/AVTail/FilterLibraryRegistry.cpp`).
+  Der Verlauf bleibt global, die Favoriten ziehen mit der
+  Konfigurationsschicht in den jeweiligen Konfigurationssatz um.
+- **Schrift der Eingabezeile:** heute die Monospace-Standardschrift der
+  Ansichten (`filterInputFont_`, `MainWindow.cpp`), Größe der
+  Oberflächenschrift.
+- **Zeitfenster für 3x ESC in der Eingabezeile:** `kTripleEscapeMs`
+  (1,5 s, `FilterPanel.cpp`) – niedrige Priorität.
+- **Größe der Liste:** Standardhöhe `kVisibleRowsDefault` (12 Zeilen,
+  `src/AVTail/FilterDropDown.cpp`); eine per Anfasser geänderte Größe gilt
+  nur für die Sitzung – perspektivisch merken.
+- **Zustand des Favoritenbereichs der Liste (eingeklappt):** gilt nur für
+  die Sitzung – perspektivisch merken.
+- **Rückgängig-Tiefe der Eingabezeile:** `EditUndoStack::kMaxSteps` (50,
+  `src/Common/FilterInputModel.h`) – niedrige Priorität.
+- **Takt der Kopfzeile / Blinken bei fehlerhaftem Add:** `kHeaderRefreshMs`
+  (500 ms, `FileTab.cpp`), `kFlashTimerMs`/`kFlashColor` (`FilterPanel.cpp`)
+  – niedrige Priorität.
+- **Taste F5:** reserviert für die manuelle Aktualisierung der aktuellen
+  Ansicht (spätere Phase, [12] Rückfragen zu Phase 9) – nicht anderweitig
+  belegen.
+
 ### Leistung
 
 - **Highlighting sehr langer Zeilen – umgesetzt, siehe Abschnitt 30:** zwei
@@ -327,6 +370,12 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 
 ## Offene Prüfungen
 
+- **Filteransicht von Hand** (GUI-Phase 9, Abschnitt 33): Bedienung mit
+  echter Maus (Liste: Klick, Größen-Anfasser, Favoritenbereich
+  ein-/ausklappen; Dreifachklick in der Eingabezeile; Tooltips),
+  Anmutung der gezeichneten Symbole und der 30 % größeren Statusanzeige,
+  Wirkung bei laufend wachsender Datei mit "Filter Tail", zwei parallele
+  AVTail-Instanzen mit gemeinsamem Verlauf.
 
 - **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender
