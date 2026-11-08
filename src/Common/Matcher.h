@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -95,6 +96,15 @@ private:
     std::unique_ptr<void, detail::Pcre2Code16Deleter> controlClassCode_;
     std::unique_ptr<void, detail::Pcre2MatchData16Deleter> matchData_;
 };
+
+// Prueft einen regulaeren Ausdruck mit denselben Optionen, mit denen er
+// spaeter gesucht wird ([12] GUI, Phase 9: Fehleranzeige im Kopfbereich der
+// Filteransicht). Leer, wenn er gueltig ist; sonst die Fehlermeldung von
+// PCRE2 samt Position (1-basiert, in Zeichen), z.B. "missing closing
+// parenthesis (at position 7)". `errorOffset` (optional): die Position
+// 0-basiert.
+std::optional<std::wstring> ValidateRegex(const std::wstring& pattern, bool caseInsensitive,
+                                          std::size_t* errorOffset = nullptr);
 
 // Ein einmalig kompiliertes SearchPattern. Ein Regex-Muster, das sich nicht
 // kompilieren laesst, fuehrt nicht zum Abbruch, sondern zu einem Matcher,

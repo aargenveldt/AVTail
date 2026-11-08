@@ -26,7 +26,7 @@ bool IsCurrentFileEnded(FilterPhaseState state) {
 
 // --- CompiledFilterList ---
 
-CompiledFilterList::CompiledFilterList(const std::vector<SearchPattern>& filters,
+CompiledFilterList::CompiledFilterList(const std::vector<FilterExpression>& filters,
                                        const WordBoundaryConfig& wordBoundaries)
     : boundaries_(wordBoundaries) {
     // FilterHit::filterIndex ist int16 - mehr Ausdruecke waeren ohnehin
@@ -37,13 +37,15 @@ CompiledFilterList::CompiledFilterList(const std::vector<SearchPattern>& filters
     }
     matchers_.reserve(limit);
     for (std::size_t i = 0; i < limit; ++i) {
-        matchers_.emplace_back(filters[i], L"Filterausdruck");
+        matchers_.emplace_back(filters[i].pattern, L"Filterausdruck");
+        invert_.push_back(filters[i].invert);
     }
 }
 
 int CompiledFilterList::FirstMatch(const std::wstring& line) const {
     for (std::size_t i = 0; i < matchers_.size(); ++i) {
-        if (matchers_[i].HasMatch(line, boundaries_)) {
+        // Invertiert: trifft, wenn das Suchkriterium nicht vorkommt.
+        if (matchers_[i].HasMatch(line, boundaries_) != invert_[i]) {
             return static_cast<int>(i);
         }
     }
@@ -75,7 +77,7 @@ void LineFilterEngine::SetEventCallback(EventCallback callback) {
     eventCallback_ = std::move(callback);
 }
 
-bool LineFilterEngine::Start(FilterMode mode, std::vector<SearchPattern> filters) {
+bool LineFilterEngine::Start(FilterMode mode, std::vector<FilterExpression> filters) {
     if (filters.empty()) {
         AVTAIL_LOG_INF(L"Filterung nicht gestartet: leere Filterliste");
         return false;
@@ -389,7 +391,7 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
         // Filterliste frisch aufsetzen - ausserhalb des Locks (Datei-I/O,
         // Regex-Kompilierung).
         const std::uint64_t generation = generation_;
-        const std::vector<SearchPattern> filters = filters_;
+        const std::vector<FilterExpression> filters = filters_;
         lock.unlock();
 
         scan.config = fileViewManager_.CurrentDecoderConfig();

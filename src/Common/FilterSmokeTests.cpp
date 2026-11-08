@@ -255,6 +255,18 @@ bool RunLineFilterEngineSmokeTest(std::vector<std::wstring>& log) {
         allPassed &= ok;
     };
 
+    // --- Invertierte Ausdruecke ([12] Phase 9 "Invert match"): treffen eine
+    // Zeile, in der das Suchkriterium NICHT vorkommt. ---
+    {
+        const CompiledFilterList list(
+            {FilterExpression{SearchPattern{SearchMode::PlainText, L"DEBUG", false, false}, /*invertMatch=*/true},
+             SearchPattern{SearchMode::PlainText, L"ERROR", false, false}},
+            WordBoundaryConfig{});
+        check(list.FirstMatch(L"INFO started") == 0 && list.FirstMatch(L"DEBUG ERROR x") == 1 &&
+                  list.FirstMatch(L"DEBUG only") == -1,
+              L"an inverted expression matches lines without its pattern");
+    }
+
     wchar_t tempDirBuffer[4096];
     const DWORD tempDirLength = GetTempPathW(static_cast<DWORD>(std::size(tempDirBuffer)), tempDirBuffer);
     if (tempDirLength == 0 || tempDirLength >= std::size(tempDirBuffer)) {
@@ -270,7 +282,7 @@ bool RunLineFilterEngineSmokeTest(std::vector<std::wstring>& log) {
     encodingConfig.mode = EncodingConfig::Mode::Static;
     encodingConfig.staticEncoding = Encoding::Utf8;
 
-    const std::vector<SearchPattern> errorAndWarn{
+    const std::vector<FilterExpression> errorAndWarn{
         SearchPattern{SearchMode::PlainText, L"ERROR", false, true},
         SearchPattern{SearchMode::Regex, L"\\bwarn\\b", true, false},
     };
@@ -333,7 +345,7 @@ bool RunLineFilterEngineSmokeTest(std::vector<std::wstring>& log) {
         LineFilterEngine engine(manager);
         manager.Start();
 
-        const std::vector<SearchPattern> errorOnly{SearchPattern{SearchMode::PlainText, L"ERROR", false, false}};
+        const std::vector<FilterExpression> errorOnly{SearchPattern{SearchMode::PlainText, L"ERROR", false, false}};
         engine.Start(FilterMode::CurrentFileAndTail, errorOnly);
         std::vector<std::int64_t> expected = initial.errorOffsets;
         std::int64_t size = static_cast<std::int64_t>(initial.content.size());
