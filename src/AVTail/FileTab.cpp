@@ -9,6 +9,7 @@
 #include "FileLineScanner.h"
 #include "FilterLibrary.h"
 #include "FilterLineReader.h"
+#include "FilterLibraryRegistry.h"
 #include "FilterPanel.h"
 #include "ShellActions.h"
 #include "Strings.h"
@@ -535,7 +536,7 @@ void FileTab::StartFilter() {
         rolledOver_ = false;
         lastHitTotal_ = 0;
         if (library_) {
-            library_->history.Use(group);
+            UseInFilterHistory(*library_, group);
         }
         SetFilterViewVisible(true);
         panel_->OnRunStarted();  // neue Editiersitzung, Liste aktualisieren.
@@ -606,7 +607,7 @@ void FileTab::AddCurrentToFavorites() {
         UpdateFilterHeader();
         return;
     }
-    AddFavorite(library_->favorites, group);
+    AddToFilterFavorites(*library_, group);
     panel_->RefreshList();
     UpdateFilterHeader();
 }
