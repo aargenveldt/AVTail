@@ -1212,6 +1212,15 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 10):
 * Demotext: variable Zeilenhöhe - ein Eintrag ist so hoch wie sein Demotext. Die Berechnung der Mindesthöhe legt die Standardhöhe eines Eintrags zugrunde; bei kleinerer Schrift bleibt die Standardhöhe erhalten.
 * Enter in der Eingabezeile des Dialogs führt Apply aus (ohne aktuellen Eintrag Add). Hotkeys: Alt+R/T/C/W/I wie in der Suchansicht, Alt+M/H für match only/whole line, Alt+Y für Always; die Buttons und Checkboxen haben Mnemonics.
 
+Ergänzungen und Festlegungen (Prüfung der Phase 10):
+
+* Die Beschriftung der Farbauswahl ist linksbündig, wenn sie oberhalb der Combobox steht.
+* "match only" und "whole line" teilen sich eine Position: ein Button, der bei jedem Klick umschaltet (Symbol und Text zeigen den Zustand).
+* Bei "Font" und "Size" steht die Checkbox direkt vor der Combobox (zwischen Beschriftung und Combobox) - nur das Kästchen, ohne Text. Dessen Größe gibt Windows vor.
+* Die Schriftgröße kann auch eingetippt werden (im Control und im Dialog für die Schriftoptionen): Punktgrößen von 4 bis 99 sowie +10%, +20%, +30%, -10%, -20%, -30%. Eine ungültige Eingabe wird bei Apply/Add bzw. OK gemeldet.
+* Beim Ändern der Größe dürfen keine Reste der Steuerelemente stehen bleiben.
+* Konfigurationsoption für die Anfangsgröße des Dialogs: "Minimal" (Mindestgröße, Standard) oder "Optimiert" (etwas größer).
+
 ## Phase Z - Umbauten...
 
 ### Symbolleiste

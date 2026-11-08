@@ -366,9 +366,11 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   (`HighlightRules\[default]`, `HighlightHistory`,
   `src/AVTail/HighlightRulesRegistry.cpp`) – zieht mit der
   Konfigurationsschicht in den jeweiligen Konfigurationssatz um.
-- **Standardgröße des Dialogs:** Mindestgröße plus `kExtraWidth`/
-  `kExtraHeight` (160 × 60 px bei 96 dpi, `HighlightRulesDialog.cpp`),
-  bewusst nicht gespeichert ([12]).
+- **Anfangsgröße des Dialogs:** "Minimal" (Mindestgröße, Standard) oder
+  "Optimiert" (Mindestgröße plus `kExtraWidth`/`kExtraHeight`, 160 × 60 px
+  bei 96 dpi) – `kInitialSize` (`HighlightRulesDialog.cpp`), vom
+  Projektverantwortlichen als Konfigurationsoption gewünscht. Die Größe
+  selbst wird bewusst nicht gespeichert ([12]).
 - **Demotext der Regelliste:** "Lorem ipsum dolor" (`kDemoWords`,
   `HighlightRuleListView.cpp`), Grundgröße
   `TextViewBase::kDefaultFontPointSize` – niedrige Priorität.
@@ -377,8 +379,8 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   (`kFontComboWidth`/`kSizeComboWidth`, `HighlightRulesEditor.cpp`) –
   niedrige Priorität.
 - **Werte der Schriftgrößen-Auswahl:** `FontSizeChoices()`
-  (`HighlightRuleList.cpp`) – heute eine reine Liste, Eintippen anderer
-  Größen wäre eine Erweiterung.
+  (`HighlightRuleList.cpp`); eingetippt werden können 4–99 Punkt und die
+  Prozentstufen – niedrige Priorität.
 
 ### Leistung
 
@@ -430,10 +432,12 @@ Bibliotheken oder Ressourcen gibt es nicht.
 
 ## Offene Prüfungen
 
-- **Highlighting-Dialog von Hand** (GUI-Phase 10, Abschnitt 34): Bedienung
-  mit Maus und Tastatur, Live-Vorschau, OK/Cancel samt Rückfragen,
-  Größenänderung, Farbdialog, Schriftoptionen, Verlauf der Eingabezeile;
-  Filteransicht nach dem Herauslösen der Eingabezeile.
+- **Highlighting-Dialog von Hand** (GUI-Phase 10, Abschnitt 34): bis auf
+  die Größenänderung geprüft. Offen (Nachtrag 1): keine Reste mehr beim
+  Größenändern, Anfangsgröße "Minimal", Beschriftung der Farben
+  linksbündig darüber, ein Umschalt-Button match only/whole line,
+  Checkbox zwischen Beschriftung und Combobox bei Schrift/Größe,
+  eingetippte Größen (auch im Schriftoptionen-Dialog).
 
 - **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender

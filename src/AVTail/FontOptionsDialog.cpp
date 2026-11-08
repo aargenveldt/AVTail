@@ -2,6 +2,8 @@
 
 #include <commctrl.h>
 
+#include <iterator>
+
 #include "FontList.h"
 #include "HighlightRuleList.h"
 #include "Strings.h"
@@ -41,19 +43,20 @@ void Show(HWND dialog, const FontOptions& options) {
     }
     SendMessageW(face, CB_SETCURSEL, faceIndex, 0);
     HWND size = GetDlgItem(dialog, IDC_FO_SIZE);
-    int sizeIndex = 0;
-    if (options.size) {
-        const std::wstring text = FontSizeText(*options.size);
-        const LRESULT found =
-            SendMessageW(size, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(text.c_str()));
-        sizeIndex = found == CB_ERR
-                        ? static_cast<int>(SendMessageW(size, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str())))
-                        : static_cast<int>(found);
+    if (!options.size) {
+        SendMessageW(size, CB_SETCURSEL, 0, 0);  // "(Default)".
+        return;
     }
-    SendMessageW(size, CB_SETCURSEL, sizeIndex, 0);
+    // Eingabe erlaubt - eine Groesse ausserhalb der Liste steht nur im Feld.
+    const std::wstring text = FontSizeText(*options.size);
+    const LRESULT found =
+        SendMessageW(size, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(text.c_str()));
+    SendMessageW(size, CB_SETCURSEL, found == CB_ERR ? static_cast<WPARAM>(-1) : static_cast<WPARAM>(found), 0);
+    SetWindowTextW(size, text.c_str());
 }
 
-void Read(HWND dialog, const DialogState& state, FontOptions& options) {
+// false bei ungueltiger Groesse (dann mit Meldung, Fokus auf dem Feld).
+bool Read(HWND dialog, const DialogState& state, FontOptions& options) {
     options.decoration = Decoration::None;
     for (int i = 0; i < 4; ++i) {
         if (IsDlgButtonChecked(dialog, kExtraIds[i]) == BST_CHECKED) {
@@ -67,11 +70,22 @@ void Read(HWND dialog, const DialogState& state, FontOptions& options) {
         options.face = ComboItemText(face, faceIndex);
     }
     HWND size = GetDlgItem(dialog, IDC_FO_SIZE);
-    const int sizeIndex = static_cast<int>(SendMessageW(size, CB_GETCURSEL, 0, 0));
+    wchar_t buffer[64]{};
+    GetWindowTextW(size, buffer, static_cast<int>(std::size(buffer)));
+    const std::wstring text = buffer;
     options.size.reset();
-    if (sizeIndex > 0) {
-        options.size = ParseFontSizeText(ComboItemText(size, sizeIndex));
+    if (text.empty() || text == LoadStr(IDS_HL_DEFAULT_ENTRY)) {
+        return true;
     }
+    options.size = ParseFontSizeText(text);
+    if (!options.size) {
+        MessageBoxW(dialog, FormatStr(IDS_HL_INVALID_SIZE, text).c_str(), LoadStr(IDS_HL_TITLE).c_str(),
+                    MB_OK | MB_ICONWARNING);
+        SetFocus(size);
+        SendMessageW(size, CB_SETEDITSEL, 0, MAKELPARAM(0, -1));
+        return false;
+    }
+    return true;
 }
 
 INT_PTR CALLBACK DialogProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -125,8 +139,9 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM lParam)
                     }
                     return TRUE;
                 case IDOK:
-                    Read(dialog, *state, *state->options);
-                    EndDialog(dialog, IDOK);
+                    if (Read(dialog, *state, *state->options)) {
+                        EndDialog(dialog, IDOK);
+                    }
                     return TRUE;
                 case IDCANCEL:
                     EndDialog(dialog, IDCANCEL);

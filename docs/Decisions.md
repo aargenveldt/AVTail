@@ -3435,3 +3435,44 @@ geprüft; nach Neustart dieselbe Liste. Mindestgröße, breites Layout
 (Beschriftungen links, Optionen neben der Eingabe), Farbliste und
 Schriftoptionen-Dialog per Screenshot. Filteransicht nach dem Herauslösen
 von `SearchInput` unverändert (Eingabe, Enter, Optionen, Liste).
+
+**Von Hand geprüft** durch den Projektverantwortlichen, in Ordnung:
+Bedienung, Live-Vorschau, OK/Cancel samt Rückfragen, Farbdialog,
+Schriftoptionen, Verlauf, Filteransicht nach dem Umbau – außer der
+Größenänderung.
+
+**Nachtrag 1 – Rückmeldung zur Prüfung** (in [12] nachgeführt):
+
+- *Beschriftung der Farbauswahl:* über der Combobox linksbündig, links
+  daneben weiter rechtsbündig (`SS_LEFT`/`SS_RIGHT` je nach Layout).
+- *match only / whole line* teilen sich einen Button (`kCmdScope`), jeder
+  Klick schaltet um; Symbol und Text zeigen den Zustand
+  (`ShowScope()`). Der Button behält die Breite der längeren Beschriftung
+  (eigener `TB_SETBUTTONINFO` mit `cx` nach dem Text, wie in der
+  Filteransicht). Alt+M/Alt+H setzen den Zustand direkt.
+- *Schrift und Größe:* Beschriftung (Static mit Mnemonic, führt zur
+  Checkbox), dann die Checkbox ohne Text, dann die Combobox. Kleiner als
+  das Kästchen geht die Checkbox nicht – dessen Größe gibt das System vor
+  (`SM_CXMENUCHECK`); das Fenster ist jetzt nur so breit wie das Kästchen.
+  Eine ohne Text gezeichnete Checkbox zeigt keinen Fokusrahmen.
+- *Größe eintippen:* Die Größenauswahl ist eine editierbare Combobox (im
+  Control und im Schriftoptionen-Dialog). Gültig sind 4–99 Punkt (halbe
+  Punkte) und ±10/20/30 % (`ParseFontSizeText()`); eine ungültige Eingabe
+  meldet Apply/Add bzw. OK des Schriftoptionen-Dialogs und setzt den Fokus
+  auf das Feld. Beim Verlassen wird eine gültige Eingabe vereinheitlicht
+  ("+20 %" → "+20%").
+- *Reste beim Größenändern:* Die flachen Toolbars und das Eingabe-Control
+  zeichnen keinen eigenen Hintergrund; beim Verschieben blieben Reste
+  alter Rahmen stehen. `HighlightRulesDialog::Layout()` zeichnet jetzt
+  alles samt Kind-Fenstern neu (`RedrawWindow(… RDW_ALLCHILDREN)`), die
+  Fensterklasse hat `CS_HREDRAW | CS_VREDRAW`.
+- *Anfangsgröße:* Konfigurationsoption `kInitialSize`
+  (`HighlightRulesDialog.cpp`): "Minimal" (Mindestgröße des Controls,
+  Standard) oder "Optimiert" (bisheriges Verhalten: Mindestgröße plus
+  160 × 60 px).
+
+Verifiziert (Win7-x86-Build): Anfangsgröße minimal, Beschriftungen
+linksbündig darüber, Umschalten match only ↔ whole line per Alt+H/Alt+M,
+"15%" mit Meldung abgelehnt, "17" übernommen (Demotext größer, im
+Schriftoptionen-Dialog vorbelegt), nach mehrfacher Größenänderung keine
+Reste.
