@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "EncodingChoice.h"
+#include "FontList.h"
 
 namespace avtail {
 
@@ -101,7 +102,6 @@ private:
 
     void CreateToolbar();
     void CreateControls();
-    void FillFontList();
     void Layout();
     void PositionOverPlaceholder(HWND control, int buttonIndex, int width);
 
@@ -115,9 +115,6 @@ private:
     void ShowFont();
     void ShowSize();
     void Fire(const Event& event);
-    void MeasureFontItem(MEASUREITEMSTRUCT& item);
-    void DrawFontItem(const DRAWITEMSTRUCT& item);
-    HFONT PreviewFont(const std::wstring& face);
 
     HINSTANCE instance_ = nullptr;
     HWND host_ = nullptr;
@@ -138,9 +135,7 @@ private:
     std::vector<std::wstring> buttonTexts_;  // muessen fuer das Toolbar-Control bestehen bleiben.
     std::size_t lastFontTextLength_ = 0;
 
-    // Index in der Schriftliste, der die Trennzeile ist (-1: keine).
-    int fontSeparatorIndex_ = -1;
-    std::map<std::wstring, HFONT> previewFonts_;
+    FontComboSupport fontList_;
 };
 
 }  // namespace avtail

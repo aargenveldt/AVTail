@@ -28,6 +28,16 @@ add_executable(AVTail WIN32
     FilterPanel.cpp
     FilterDropDown.h
     SearchInput.h
+    FontList.h
+    FontOptionsDialog.h
+    FontOptionsDialog.cpp
+    HighlightRuleListView.h
+    HighlightRuleListView.cpp
+    HighlightRulesEditor.h
+    HighlightRulesEditor.cpp
+    HighlightRulesDialog.h
+    HighlightRulesDialog.cpp
+    FontList.cpp
     SearchInput.cpp
     FilterDropDown.cpp
     FilterLibrary.h

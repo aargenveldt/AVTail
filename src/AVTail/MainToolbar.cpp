@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "FontList.h"
 #include "Strings.h"
 #include "TextViewBase.h"
 #include "resource.h"
@@ -64,17 +65,6 @@ std::wstring WindowText(HWND hwnd) {
     return text;
 }
 
-std::wstring ComboItemText(HWND combo, int index) {
-    const LRESULT length = SendMessageW(combo, CB_GETLBTEXTLEN, index, 0);
-    if (length == CB_ERR) {
-        return std::wstring();
-    }
-    std::wstring text(static_cast<std::size_t>(length) + 1, L'\0');
-    SendMessageW(combo, CB_GETLBTEXT, index, reinterpret_cast<LPARAM>(text.data()));
-    text.resize(static_cast<std::size_t>(length));
-    return text;
-}
-
 bool EqualsIgnoreCase(const std::wstring& a, const std::wstring& b) {
     return CompareStringOrdinal(a.c_str(), static_cast<int>(a.size()), b.c_str(), static_cast<int>(b.size()),
                                 TRUE) == CSTR_EQUAL;
@@ -91,26 +81,9 @@ int TextWidth(HWND hwnd, HFONT font, const std::wstring& text) {
     return static_cast<int>(size.cx);
 }
 
-// Schriften fuer die Schriftliste ([12]-Rueckfrage 5 zu Phase 4): alle
-// installierten ausser den vertikalen "@"-Varianten und reinen
-// Symbolschriften (die nur im SYMBOL_CHARSET vorkommen).
-int CALLBACK CollectFontFace(const LOGFONTW* logFont, const TEXTMETRICW*, DWORD, LPARAM lParam) {
-    auto* faces = reinterpret_cast<std::map<std::wstring, bool>*>(lParam);
-    const std::wstring face = logFont->lfFaceName;
-    if (face.empty() || face[0] == L'@') {
-        return 1;
-    }
-    bool& usable = (*faces)[face];
-    usable = usable || logFont->lfCharSet != SYMBOL_CHARSET;
-    return 1;
-}
-
 }  // namespace
 
 MainToolbar::~MainToolbar() {
-    for (auto& [face, font] : previewFonts_) {
-        DeleteObject(font);
-    }
     if (images_) {
         ImageList_Destroy(images_);
     }
@@ -168,7 +141,7 @@ LRESULT MainToolbar::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_MEASUREITEM: {
             auto* item = reinterpret_cast<MEASUREITEMSTRUCT*>(lParam);
             if (item->CtlType == ODT_COMBOBOX && item->CtlID == kIdFont) {
-                MeasureFontItem(*item);
+                fontList_.Measure(*item, fontCombo_);
                 return TRUE;
             }
             return FALSE;
@@ -176,7 +149,7 @@ LRESULT MainToolbar::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_DRAWITEM: {
             const auto* item = reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
             if (item->CtlType == ODT_COMBOBOX && item->CtlID == kIdFont) {
-                DrawFontItem(*item);
+                fontList_.Draw(*item);
                 return TRUE;
             }
             return FALSE;
@@ -299,7 +272,7 @@ void MainToolbar::CreateControls() {
     }
     fontCombo_ = create(WC_COMBOBOXW, L"", comboStyle | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS, 0, kIdFont);
     SendMessageW(fontCombo_, CB_SETMINVISIBLE, 20, 0);
-    FillFontList();
+    fontList_.Fill(fontCombo_, uiFont_);
     sizeCombo_ = create(WC_COMBOBOXW, L"", comboStyle, 0, kIdSize);
     for (int size : kFontSizes) {
         SendMessageW(sizeCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(std::to_wstring(size).c_str()));
@@ -347,46 +320,6 @@ LRESULT CALLBACK MainToolbar::ComboEditSubclassProc(HWND hwnd, UINT msg, WPARAM 
         return 0;  // kein Warnton fuer Enter/Escape.
     }
     return DefSubclassProc(hwnd, msg, wParam, lParam);
-}
-
-void MainToolbar::FillFontList() {
-    std::map<std::wstring, bool> faces;
-    HDC dc = GetDC(host_);
-    LOGFONTW query{};
-    query.lfCharSet = DEFAULT_CHARSET;
-    EnumFontFamiliesExW(dc, &query, &CollectFontFace, reinterpret_cast<LPARAM>(&faces), 0);
-    ReleaseDC(host_, dc);
-
-    // [12]: zuoberst die Standardschrift, dann Consolas (sofern nicht selbst
-    // Standard), eine Trennzeile, dann die uebrigen alphabetisch.
-    std::vector<std::wstring> top;
-    const std::wstring& standard = TextViewBase::DefaultFontFace();
-    if (!standard.empty()) {
-        top.push_back(standard);
-    }
-    if (!EqualsIgnoreCase(standard, L"Consolas") && faces.count(L"Consolas") && faces[L"Consolas"]) {
-        top.push_back(L"Consolas");
-    }
-    std::vector<std::wstring> rest;
-    for (const auto& [face, usable] : faces) {
-        const bool isTop = std::any_of(top.begin(), top.end(),
-                                       [&face](const std::wstring& t) { return EqualsIgnoreCase(t, face); });
-        if (usable && !isTop) {
-            rest.push_back(face);
-        }
-    }
-    std::sort(rest.begin(), rest.end(), [](const std::wstring& a, const std::wstring& b) {
-        return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
-    });
-    for (const std::wstring& face : top) {
-        SendMessageW(fontCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(face.c_str()));
-    }
-    if (!top.empty()) {
-        fontSeparatorIndex_ = static_cast<int>(SendMessageW(fontCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"")));
-    }
-    for (const std::wstring& face : rest) {
-        SendMessageW(fontCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(face.c_str()));
-    }
 }
 
 void MainToolbar::SetBounds(int x, int y, int width) {
@@ -492,7 +425,7 @@ void MainToolbar::OnCommand(int id, int code, HWND control) {
                     Fire(event);
                 }
             } else if (control == fontCombo_) {
-                if (index == fontSeparatorIndex_) {
+                if (index == fontList_.SeparatorIndex()) {
                     ShowFont();  // Trennzeile ist nicht waehlbar.
                     return;
                 }
@@ -563,7 +496,7 @@ void MainToolbar::CommitFontText() {
     const std::wstring text = WindowText(fontCombo_);
     const int index = static_cast<int>(
         SendMessageW(fontCombo_, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(text.c_str())));
-    if (text.empty() || index == CB_ERR || index == fontSeparatorIndex_) {
+    if (text.empty() || index == CB_ERR || index == fontList_.SeparatorIndex()) {
         MessageBeep(MB_ICONWARNING);
         ShowFont();
         return;
@@ -617,7 +550,7 @@ void MainToolbar::AutoCompleteFont() {
     }
     const int index = static_cast<int>(
         SendMessageW(fontCombo_, CB_FINDSTRING, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(text.c_str())));
-    if (index == CB_ERR || index == fontSeparatorIndex_) {
+    if (index == CB_ERR || index == fontList_.SeparatorIndex()) {
         return;
     }
     const std::wstring match = ComboItemText(fontCombo_, index);
@@ -701,7 +634,8 @@ void MainToolbar::Update(const State& state) {
     SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdClose, MAKELPARAM(tab, 0));
     SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdFilter, MAKELPARAM(tab, 0));
     SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdWordWrap, MAKELPARAM(tab, 0));
-    SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdHighlighting, MAKELPARAM(tab, 0));
+    // Die Highlighting-Regeln gelten fuer alle Tabs - auch ohne Tab bearbeitbar.
+    SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdHighlighting, MAKELPARAM(TRUE, 0));
     SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdFontBigger, MAKELPARAM(tab && state.canFontBigger, 0));
     SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdFontSmaller, MAKELPARAM(tab && state.canFontSmaller, 0));
     SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdSpacingBigger, MAKELPARAM(tab && state.canSpacingBigger, 0));
@@ -742,58 +676,6 @@ void MainToolbar::Fire(const Event& event) {
     if (eventCallback_) {
         eventCallback_(event);
     }
-}
-
-// --- Schriftliste: jeder Eintrag in seiner eigenen Schrift ([12]) ---------
-
-void MainToolbar::MeasureFontItem(MEASUREITEMSTRUCT& item) {
-    TEXTMETRICW metrics{};
-    HDC dc = GetDC(host_);
-    HGDIOBJ old = SelectObject(dc, uiFont_);
-    GetTextMetricsW(dc, &metrics);
-    SelectObject(dc, old);
-    ReleaseDC(host_, dc);
-    // Eintraege etwas hoeher als die UI-Schrift, damit Vorschauen mit grossen
-    // Ober-/Unterlaengen Luft haben; das Auswahlfeld (itemID -1) normal.
-    item.itemHeight = static_cast<UINT>(metrics.tmHeight + (item.itemID == static_cast<UINT>(-1) ? 2 : 6));
-}
-
-HFONT MainToolbar::PreviewFont(const std::wstring& face) {
-    if (auto it = previewFonts_.find(face); it != previewFonts_.end()) {
-        return it->second;
-    }
-    LOGFONTW logFont{};
-    GetObjectW(uiFont_, sizeof(logFont), &logFont);
-    wcsncpy_s(logFont.lfFaceName, face.c_str(), LF_FACESIZE - 1);
-    logFont.lfCharSet = DEFAULT_CHARSET;
-    HFONT font = CreateFontIndirectW(&logFont);
-    previewFonts_[face] = font;
-    return font;
-}
-
-void MainToolbar::DrawFontItem(const DRAWITEMSTRUCT& item) {
-    if (item.itemID == static_cast<UINT>(-1)) {
-        return;
-    }
-    HDC dc = item.hDC;
-    RECT rect = item.rcItem;
-    const int index = static_cast<int>(item.itemID);
-    if (index == fontSeparatorIndex_) {
-        FillRect(dc, &rect, GetSysColorBrush(COLOR_WINDOW));
-        const int y = (rect.top + rect.bottom) / 2;
-        RECT line{rect.left + 2, y, rect.right - 2, y + 1};
-        FillRect(dc, &line, GetSysColorBrush(COLOR_GRAYTEXT));
-        return;
-    }
-    const bool selected = (item.itemState & ODS_SELECTED) != 0;
-    FillRect(dc, &rect, GetSysColorBrush(selected ? COLOR_HIGHLIGHT : COLOR_WINDOW));
-    SetTextColor(dc, GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT));
-    SetBkMode(dc, TRANSPARENT);
-    const std::wstring face = ComboItemText(item.hwndItem, index);
-    HGDIOBJ old = SelectObject(dc, PreviewFont(face));
-    rect.left += 3;
-    DrawTextW(dc, face.c_str(), -1, &rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-    SelectObject(dc, old);
 }
 
 }  // namespace avtail

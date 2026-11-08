@@ -34,6 +34,10 @@ void DrawGlyphText(HDC dc, int size, const wchar_t* text, int top = 0, int botto
 void DrawGlyphTriangle(HDC dc, int size, bool up, int inset);
 // "Whole word": "ab" mit darunterliegender eckiger Klammer.
 void DrawGlyphWholeWord(HDC dc, int size);
+// Highlighting ([12] Phase 10): "match only" ("_[]_": Strich, Kaestchen,
+// Strich) und "whole line" (liegendes Rechteck so breit wie "match only").
+void DrawGlyphMatchOnly(HDC dc, int size);
+void DrawGlyphWholeLine(HDC dc, int size);
 
 // Farbe des Follow-Symbols.
 constexpr COLORREF kFollowGlyphColor = RGB(30, 110, 220);

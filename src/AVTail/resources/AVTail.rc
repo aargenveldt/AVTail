@@ -105,7 +105,6 @@ BEGIN
     IDS_TB_SPACING_BIGGER "Increase line spacing"
     IDS_TB_SPACING_SMALLER "Decrease line spacing"
     IDS_TB_RESET "Reset encoding, font, font size and line spacing to the defaults"
-    IDS_HIGHLIGHTING_LATER "The dialog for defining the highlighting rules will be available in a later version."
     IDS_TB_WORD_WRAP "Word Wrap"
     IDS_COPY_CONFIRM_LARGE "The marked lines contain more than %ls of text.\n\nCopy them to the clipboard anyway?"
     IDS_COPY_FAILED "The marked lines could not be copied to the clipboard."
@@ -161,6 +160,41 @@ BEGIN
     IDS_FP_MENU_DELETE "&Delete\tDel"
     IDS_FP_MENU_SELECT_ALL "Select &All\tCtrl+A"
     IDS_COPY_HTML_TOO_LARGE "The marked lines contain more than %ls of text - they were copied as plain text only, without highlighting."
+    IDS_HL_TITLE "Highlighting Rules"
+    IDS_HL_EMPTY_LIST "No highlighting rules yet - enter a search text or regular expression below and press Add."
+    IDS_HL_ADD "&Add"
+    IDS_HL_APPLY "A&pply"
+    IDS_HL_DELETE "&Delete"
+    IDS_HL_CLEAR "Cl&ear"
+    IDS_HL_MOVE_UP "Move &up"
+    IDS_HL_MOVE_DOWN "Move dow&n"
+    IDS_HL_FOREGROUND "Fore&ground Color"
+    IDS_HL_BACKGROUND "Bac&kground Color"
+    IDS_HL_COLOR_DEFAULT "Default"
+    IDS_HL_COLOR_CUSTOM "Custom"
+    IDS_HL_PICK_COLOR_TIP "Choose a color..."
+    IDS_HL_MATCH_ONLY "Match only"
+    IDS_HL_MATCH_ONLY_TIP "Match only - format only the matches within a line (Alt+M)"
+    IDS_HL_WHOLE_LINE "Whole line"
+    IDS_HL_WHOLE_LINE_TIP "Whole line - format the whole line containing a match (Alt+H)"
+    IDS_HL_ALWAYS "Always"
+    IDS_HL_ALWAYS_TIP "Highlight always - also on lines that a higher-priority whole-line rule already formats (Alt+Y)"
+    IDS_HL_BOLD "&Bold"
+    IDS_HL_ITALIC "Ita&lic"
+    IDS_HL_FONT "&Font"
+    IDS_HL_SIZE "Si&ze"
+    IDS_HL_FONT_OPTIONS_TIP "Font options - underline, strikethrough, letter spacing, font and size (Alt+O)"
+    IDS_HL_INPUT_TIP "Search text or regular expression of the rule - Enter applies it to the selected rule (or adds a rule)"
+    IDS_HL_HISTORY_TIP "Recently used search texts and expressions (Alt+Down)"
+    IDS_HL_CLEAR_CONFIRM "Delete all highlighting rules from the list?"
+    IDS_HL_CANCEL_CONFIRM "%d highlighting rules were changed, added or deleted.\n\nDiscard these changes?"
+    IDS_HL_UNAPPLIED "The settings of the selected rule were changed but not applied.\n\nApply them before closing?"
+    IDS_HL_UNADDED "A search text was entered but not added as a rule.\n\nAdd it before closing?"
+    IDS_HL_INVALID_REGEX "The regular expression is invalid:\n%ls"
+    IDS_HL_DEFAULT_ENTRY "(Default)"
+    IDS_HL_OK "OK"
+    IDS_HL_CANCEL "Cancel"
+    IDS_HL_FONT_OPTIONS "Font &options..."
 END
 
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled
@@ -208,6 +242,8 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "&Word Wrap\tAlt+Z", ID_VIEW_WORD_WRAP
         MENUITEM "Word Wrap in &Filter Results", ID_VIEW_FILTER_WORD_WRAP
+        MENUITEM SEPARATOR
+        MENUITEM "&Highlighting Rules...\tCtrl+H", ID_VIEW_HIGHLIGHTING
     END
     POPUP "&Help"
     BEGIN
@@ -284,6 +320,28 @@ BEGIN
     PUSHBUTTON "Cancel", IDCANCEL, 163, 59, 50, 14
 END
 
+// [12] GUI, Phase 10: font options of a highlighting rule (underline,
+// strikethrough, letter spacing, font, size). The font list is filled at
+// runtime (FontOptionsDialog.cpp).
+IDD_FONT_OPTIONS DIALOGEX 0, 0, 220, 128
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Font Options"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    AUTOCHECKBOX "&Underline", IDC_FO_UNDERLINE, 7, 7, 100, 10
+    AUTOCHECKBOX "&Strikethrough", IDC_FO_STRIKE, 7, 21, 100, 10
+    AUTOCHECKBOX "&Double strikethrough", IDC_FO_DOUBLE_STRIKE, 113, 21, 100, 10
+    AUTOCHECKBOX "&Letter-spaced", IDC_FO_SPACED, 113, 7, 100, 10
+    LTEXT "&Font:", IDC_FO_FACE_LABEL, 7, 41, 40, 10
+    COMBOBOX IDC_FO_FACE, 50, 39, 163, 200, CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Si&ze:", IDC_FO_SIZE_LABEL, 7, 60, 40, 10
+    COMBOBOX IDC_FO_SIZE, 50, 58, 60, 200, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Unchecked options and ""(Default)"" use the settings of the display.", -1, 7, 79, 206, 10
+    PUSHBUTTON "De&faults", IDC_FO_DEFAULTS, 7, 107, 50, 14
+    DEFPUSHBUTTON "OK", IDOK, 109, 107, 50, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 163, 107, 50, 14
+END
+
 IDR_ACCELERATORS ACCELERATORS
 BEGIN
     "O", ID_FILE_OPEN, VIRTKEY, CONTROL
@@ -296,4 +354,5 @@ BEGIN
     "C", ID_EDIT_COPY_HIGHLIGHTING, VIRTKEY, CONTROL, SHIFT
     VK_INSERT, ID_EDIT_COPY, VIRTKEY, CONTROL
     "G", ID_EDIT_GOTO_LINE, VIRTKEY, CONTROL
+    "H", ID_VIEW_HIGHLIGHTING, VIRTKEY, CONTROL
 END

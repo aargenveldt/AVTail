@@ -11,6 +11,7 @@
 #include "OpenFileDialog.h"
 #include "FilterLibraryRegistry.h"
 #include "HighlightRulesRegistry.h"
+#include "HighlightRulesDialog.h"
 #include "RecentFilesRegistry.h"
 #include "Settings.h"
 #include "ShellActions.h"
@@ -113,6 +114,29 @@ std::wstring EscapeMenuText(const std::wstring& text) {
 MainWindow::MainWindow()
     : recentFiles_(kRecentFilesCapacity),
       highlightRules_(std::make_shared<CompiledHighlightRules>(std::vector<HighlightRule>{}, WordBoundaryConfig{})) {}
+
+void MainWindow::ShowHighlightDialog() {
+    // [12] Phase 10: bestueckt mit den Regeln von "[default]"; jede Aenderung
+    // sofort als Vorschau in allen Tabs, endgueltig erst mit OK.
+    highlightHistory_.history.SetEntries(LoadHighlightHistory());
+    HighlightRulesDialog::Callbacks callbacks;
+    callbacks.preview = [this](const std::vector<HighlightRule>& rules) { ApplyHighlightRules(rules); };
+    callbacks.commit = [this](const std::vector<HighlightRuleEntry>& entries) {
+        highlightEntries_ = entries;
+        SaveHighlightRules(highlightEntries_);
+        HighlightRuleList list;
+        list.Reset(highlightEntries_);
+        ApplyHighlightRules(list.Rules());
+    };
+    callbacks.revert = [this]() {
+        HighlightRuleList list;
+        list.Reset(highlightEntries_);
+        ApplyHighlightRules(list.Rules());
+    };
+    HFONT uiFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    highlightDialog_.Show(instance_, hwnd_, uiFont, filterInputFont_ ? filterInputFont_ : uiFont, &highlightHistory_,
+                          highlightEntries_, std::move(callbacks));
+}
 
 void MainWindow::ApplyHighlightRules(const std::vector<HighlightRule>& rules) {
     highlightRules_ = std::make_shared<CompiledHighlightRules>(rules, WordBoundaryConfig{});
@@ -223,6 +247,12 @@ FileTab* MainWindow::ActiveTab() const {
 }
 
 bool MainWindow::PreTranslateMessage(MSG& msg) {
+    // Der Highlighting-Dialog (Phase 10) bekommt seine Tastatur selbst -
+    // weder Beschleuniger noch Hotkeys des Hauptfensters.
+    if (highlightDialog_.IsOpen() &&
+        (msg.hwnd == highlightDialog_.Handle() || IsChild(highlightDialog_.Handle(), msg.hwnd))) {
+        return highlightDialog_.PreTranslateMessage(msg);
+    }
     // Strg+C/Strg+Einfg in einem Eingabefeld (Comboboxen und Pfadfeld der
     // Symbolleiste) kopieren dessen Text - nicht die markierten Zeilen.
     if (msg.message == WM_KEYDOWN && (msg.wParam == 'C' || msg.wParam == VK_INSERT) &&
@@ -519,6 +549,9 @@ void MainWindow::OnCommand(int id) {
             if (FileTab* tab = ActiveTab()) {
                 tab->SetFilterViewWordWrap(!tab->IsFilterViewWordWrap());
             }
+            break;
+        case ID_VIEW_HIGHLIGHTING:
+            ShowHighlightDialog();
             break;
         case ID_TAB_NEXT:
         case ID_TAB_PREVIOUS:
@@ -963,6 +996,10 @@ void MainWindow::OnToolbarEvent(const MainToolbar::Event& event) {
         ShowOpenDialog();
         return;
     }
+    if (event.kind == Kind::Highlighting) {
+        ShowHighlightDialog();
+        return;
+    }
     FileTab* tab = ActiveTab();
     if (!tab) {
         return;
@@ -988,10 +1025,7 @@ void MainWindow::OnToolbarEvent(const MainToolbar::Event& event) {
             tab->SetWordWrap(event.flag);
             break;
         case Kind::Highlighting:
-            // Der Dialog folgt in einer spaeteren Phase ([12]).
-            MessageBoxW(hwnd_, LoadStr(IDS_HIGHLIGHTING_LATER).c_str(), LoadStr(IDS_APP_NAME).c_str(),
-                        MB_OK | MB_ICONINFORMATION);
-            break;
+            break;  // oben behandelt.
         case Kind::Encoding:
             tab->SetEncodingChoice(event.encoding);
             refocus = false;
