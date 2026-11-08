@@ -45,6 +45,7 @@ enum : int {
     kCmdInvert,
     kIdTail = 3101,
     kIdEdit,
+    kIdFollow,
 };
 
 // Indizes in der Image-Liste.
@@ -69,6 +70,10 @@ enum : int {
     kImgDropDown,
     kImgGroup,     // "{" + Liste: Gruppe mit mehreren Eintraegen.
 };
+
+// Abstand zwischen Regex|Textsearch und den uebrigen Optionen (Pixel bei
+// 96 dpi).
+constexpr int kOptionsGapPx = 8;
 
 // 3x ESC innerhalb dieser Zeit stellt den Zustand zu Sitzungsbeginn wieder
 // her ([12] Rueckfrage 8).
@@ -218,6 +223,9 @@ FilterPanel::~FilterPanel() {
     if (images_) {
         ImageList_Destroy(images_);
     }
+    if (disabledImages_) {
+        ImageList_Destroy(disabledImages_);
+    }
 }
 
 bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT inputFont) {
@@ -271,6 +279,12 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
                                  WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 0, 0, hwnd_,
                                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdTail)), instance_, nullptr);
     SendMessageW(tailCheck_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
+    followCheck_ = CreateWindowExW(0, WC_BUTTONW, LoadStr(IDS_FP_FOLLOW).c_str(),
+                                   WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTO3STATE, 0, 0, 0, 0, hwnd_,
+                                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdFollow)), instance_, nullptr);
+    SendMessageW(followCheck_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
+    // Standard: grau = Verhalten wie bisher (Rueckmeldung zur Pruefung).
+    SendMessageW(followCheck_, BM_SETCHECK, BST_INDETERMINATE, 0);
     // Die Dreiecke sind reine Symbole ([12]: nie mit Text).
     collapseBar_ = CreateToolbar({button(kImgExpand, kCmdCollapse, 0, texts_[4], true)});
 
@@ -291,13 +305,18 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
     SendMessageW(star_, STM_SETICON, reinterpret_cast<WPARAM>(starIcon_), 0);
     inputButtons_ = CreateToolbar({button(kImgEditGroup, kCmdEditGroup, 0, texts_[7], true),
                                    button(kImgDropDown, kCmdDropDown, 0, texts_[8], true)});
-    optionsBar_ = CreateToolbar({button(kImgRegex, kCmdRegex, BTNS_CHECKGROUP, texts_[9]),
-                                 button(kImgText, kCmdText, BTNS_CHECKGROUP, texts_[10]),
-                                 button(kImgIgnoreCase, kCmdIgnoreCase, BTNS_CHECK, texts_[11]),
+    // Regex|Textsearch in einer eigenen Toolbar - so entsteht der Abstand zu
+    // den uebrigen Optionen ohne Trennlinie (ein Trenner zeichnet in einer
+    // flachen Toolbar eine).
+    modeBar_ = CreateToolbar({button(kImgRegex, kCmdRegex, BTNS_CHECKGROUP, texts_[9]),
+                              button(kImgText, kCmdText, BTNS_CHECKGROUP, texts_[10])});
+    optionsBar_ = CreateToolbar({button(kImgIgnoreCase, kCmdIgnoreCase, BTNS_CHECK, texts_[11]),
                                  button(kImgWholeWord, kCmdWholeWord, BTNS_CHECK, texts_[12]),
                                  button(kImgInvert, kCmdInvert, BTNS_CHECK, texts_[13])});
+    SendMessageW(optionsBar_, TB_SETDISABLEDIMAGELIST, 0, reinterpret_cast<LPARAM>(disabledImages_));
+    SendMessageW(modeBar_, TB_SETDISABLEDIMAGELIST, 0, reinterpret_cast<LPARAM>(disabledImages_));
     // [12]: Standard "Regex", die uebrigen Optionen aus.
-    SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdRegex, MAKELPARAM(TRUE, 0));
+    SendMessageW(OptionBar(kCmdRegex), TB_CHECKBUTTON, kCmdRegex, MAKELPARAM(TRUE, 0));
     UpdateOptionStates();
 
     // Tooltips fuer die gezeichneten Teile der Kopfzeile.
@@ -323,6 +342,8 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
     editTool.lpszText = LPSTR_TEXTCALLBACKW;
     SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&editTool));
     editTool.uId = reinterpret_cast<UINT_PTR>(tailCheck_);
+    SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&editTool));
+    editTool.uId = reinterpret_cast<UINT_PTR>(followCheck_);
     SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&editTool));
 
     // Hoehen: die der Buttons plus etwas Rand.
@@ -366,18 +387,22 @@ void FilterPanel::CreateImages() {
     const int dpi = GetDeviceCaps(dc, LOGPIXELSY);
     ReleaseDC(hwnd_, dc);
     iconSize_ = dpi <= 108 ? 16 : dpi <= 132 ? 20 : dpi <= 168 ? 24 : 32;
-    images_ = ImageList_Create(iconSize_, iconSize_, ILC_COLOR32, 16, 0);
+    images_ = BuildImageList(RGB(30, 30, 30));
+    disabledImages_ = BuildImageList(GetSysColor(COLOR_GRAYTEXT));
+}
+
+HIMAGELIST FilterPanel::BuildImageList(COLORREF glyph) const {
+    HIMAGELIST images = ImageList_Create(iconSize_, iconSize_, ILC_COLOR32, 16, 0);
     for (int id : {IDI_TB_FILTER_START, IDI_TB_FILTER_PAUSE, IDI_TB_FILTER_STOP, IDI_TB_FILTER_RESTART,
                    IDI_TB_FILTER_CLEAR, IDI_TB_FAVORITES, IDI_TB_FAVORITE_ADD, IDI_TB_EDIT_GROUP,
                    IDI_TB_FAVORITE_MARK}) {
         HICON icon = static_cast<HICON>(
             LoadImageW(instance_, MAKEINTRESOURCEW(id), IMAGE_ICON, iconSize_, iconSize_, LR_DEFAULTCOLOR));
-        ImageList_AddIcon(images_, icon);
+        ImageList_AddIcon(images, icon);
         DestroyIcon(icon);
     }
-    const COLORREF glyph = RGB(30, 30, 30);
-    auto add = [this](HBITMAP bitmap) {
-        ImageList_Add(images_, bitmap, nullptr);
+    auto add = [images](HBITMAP bitmap) {
+        ImageList_Add(images, bitmap, nullptr);
         DeleteObject(bitmap);
     };
     add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L".*"); }));
@@ -396,10 +421,17 @@ void FilterPanel::CreateImages() {
         }
     }));
     add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L"!"); }));
-    add(RenderGlyph(iconSize_, RGB(0, 0, 0), [](HDC dc, int size) { DrawGlyphTriangle(dc, size, false, size / 5); }));
-    add(RenderGlyph(iconSize_, RGB(0, 0, 0), [](HDC dc, int size) { DrawGlyphTriangle(dc, size, true, size / 5); }));
-    add(RenderGlyph(iconSize_, RGB(0, 0, 0), [](HDC dc, int size) { DrawGlyphTriangle(dc, size, false, size / 3); }));
+    // Die Dreiecke sind schwarz (ausgegraut: wie die Glyphen).
+    const COLORREF triangle = glyph == RGB(30, 30, 30) ? RGB(0, 0, 0) : glyph;
+    add(RenderGlyph(iconSize_, triangle, [](HDC dc, int size) { DrawGlyphTriangle(dc, size, false, size / 5); }));
+    add(RenderGlyph(iconSize_, triangle, [](HDC dc, int size) { DrawGlyphTriangle(dc, size, true, size / 5); }));
+    add(RenderGlyph(iconSize_, triangle, [](HDC dc, int size) { DrawGlyphTriangle(dc, size, false, size / 3); }));
     add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L"{\x2261"); }));
+    return images;
+}
+
+HWND FilterPanel::OptionBar(int command) const {
+    return command == kCmdRegex || command == kCmdText ? modeBar_ : optionsBar_;
 }
 
 HWND FilterPanel::CreateToolbar(const std::vector<TBBUTTON>& buttons) {
@@ -483,7 +515,12 @@ void FilterPanel::Layout() {
     const int checkWidth = GetSystemMetrics(SM_CXMENUCHECK) + 8 + TextWidth(hwnd_, uiFont_, LoadStr(IDS_FP_TAIL));
     SetWindowPos(tailCheck_, nullptr, x, (headerHeight_ - fontHeight - 6) / 2, checkWidth, fontHeight + 6,
                  SWP_NOZORDER | SWP_NOACTIVATE);
-    x += checkWidth + 10;
+    x += checkWidth + 6;
+    const int followWidth =
+        GetSystemMetrics(SM_CXMENUCHECK) + 8 + TextWidth(hwnd_, uiFont_, LoadStr(IDS_FP_FOLLOW));
+    SetWindowPos(followCheck_, nullptr, x, (headerHeight_ - fontHeight - 6) / 2, followWidth, fontHeight + 6,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+    x += followWidth + 10;
     const IntSize collapseSize = ToolbarSize(collapseBar_);
     const int collapseX = std::max(x, width - collapseSize.cx - 4);
     SetWindowPos(collapseBar_, nullptr, collapseX, (headerHeight_ - collapseSize.cy) / 2, collapseSize.cx,
@@ -497,6 +534,8 @@ void FilterPanel::Layout() {
     const IntSize favoritesSize = ToolbarSize(favoritesBar_);
     const IntSize inputButtonsSize = ToolbarSize(inputButtons_);
     const IntSize optionsSize = ToolbarSize(optionsBar_);
+    const IntSize modeSize = ToolbarSize(modeBar_);
+    const int optionsGap = MulDiv(kOptionsGapPx, iconSize_, 16);
     int left = 4;
     SetWindowPos(favoritesBar_, nullptr, left, rowTop + (inputHeight_ - favoritesSize.cy) / 2, favoritesSize.cx,
                  favoritesSize.cy, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -504,13 +543,16 @@ void FilterPanel::Layout() {
     const int optionsX = std::max(left, width - optionsSize.cx - 4);
     SetWindowPos(optionsBar_, nullptr, optionsX, rowTop + (inputHeight_ - optionsSize.cy) / 2, optionsSize.cx,
                  optionsSize.cy, SWP_NOZORDER | SWP_NOACTIVATE);
-    const int inputButtonsX = std::max(left, optionsX - 8 - inputButtonsSize.cx);
+    const int modeX = std::max(left, optionsX - optionsGap - modeSize.cx);
+    SetWindowPos(modeBar_, nullptr, modeX, rowTop + (inputHeight_ - modeSize.cy) / 2, modeSize.cx, modeSize.cy,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+    const int inputButtonsX = std::max(left, modeX - 8 - inputButtonsSize.cx);
     SetWindowPos(inputButtons_, nullptr, inputButtonsX, rowTop + (inputHeight_ - inputButtonsSize.cy) / 2,
                  inputButtonsSize.cx, inputButtonsSize.cy, SWP_NOZORDER | SWP_NOACTIVATE);
     const int editHeight = inputHeight_ - 4;
     SetWindowPos(edit_, nullptr, left, rowTop + 2, std::max(20, inputButtonsX - 1 - left), editHeight,
                  SWP_NOZORDER | SWP_NOACTIVATE);
-    for (HWND control : {favoritesBar_, edit_, inputButtons_, optionsBar_}) {
+    for (HWND control : {favoritesBar_, edit_, inputButtons_, modeBar_, optionsBar_}) {
         ShowWindow(control, withInput_ ? SW_SHOWNA : SW_HIDE);
     }
 
@@ -596,7 +638,9 @@ FilterEntry FilterPanel::Entry() const {
     const int length = GetWindowTextLengthW(edit_);
     entry.text.resize(static_cast<std::size_t>(length) + 1);
     entry.text.resize(static_cast<std::size_t>(GetWindowTextW(edit_, entry.text.data(), length + 1)));
-    auto checked = [this](int command) { return SendMessageW(optionsBar_, TB_ISBUTTONCHECKED, command, 0) != 0; };
+    auto checked = [this](int command) {
+        return SendMessageW(OptionBar(command), TB_ISBUTTONCHECKED, command, 0) != 0;
+    };
     entry.mode = checked(kCmdText) ? SearchMode::PlainText : SearchMode::Regex;
     entry.caseInsensitive = checked(kCmdIgnoreCase);
     entry.wholeWord = checked(kCmdWholeWord);
@@ -607,17 +651,37 @@ FilterEntry FilterPanel::Entry() const {
 void FilterPanel::SetEntry(const FilterEntry& entry) {
     updating_ = true;
     SetWindowTextW(edit_, entry.text.c_str());
-    SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdRegex, MAKELPARAM(entry.mode == SearchMode::Regex, 0));
-    SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdText, MAKELPARAM(entry.mode == SearchMode::PlainText, 0));
+    SendMessageW(modeBar_, TB_CHECKBUTTON, kCmdRegex, MAKELPARAM(entry.mode == SearchMode::Regex, 0));
+    SendMessageW(modeBar_, TB_CHECKBUTTON, kCmdText, MAKELPARAM(entry.mode == SearchMode::PlainText, 0));
     SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdIgnoreCase, MAKELPARAM(entry.caseInsensitive, 0));
     SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdWholeWord, MAKELPARAM(entry.wholeWord, 0));
     SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdInvert, MAKELPARAM(entry.invert, 0));
+    wholeWordKept_ = false;
     UpdateOptionStates();
     updating_ = false;
 }
 
 bool FilterPanel::IsTailChecked() const {
     return SendMessageW(tailCheck_, BM_GETCHECK, 0, 0) == BST_CHECKED;
+}
+
+FilterPanel::Follow FilterPanel::FollowMode() const {
+    switch (SendMessageW(followCheck_, BM_GETCHECK, 0, 0)) {
+        case BST_CHECKED: return Follow::Always;
+        case BST_UNCHECKED: return Follow::Never;
+        default: return Follow::Auto;
+    }
+}
+
+void FilterPanel::CycleFollow() {
+    // Wie ein Klick auf BS_AUTO3STATE: abgewaehlt -> angewaehlt -> grau.
+    const LRESULT current = SendMessageW(followCheck_, BM_GETCHECK, 0, 0);
+    const WPARAM next = current == BST_UNCHECKED ? BST_CHECKED
+                        : current == BST_CHECKED ? BST_INDETERMINATE
+                                                 : BST_UNCHECKED;
+    updating_ = true;
+    SendMessageW(followCheck_, BM_SETCHECK, next, 0);
+    updating_ = false;
 }
 
 void FilterPanel::SetTailChecked(bool checked) {
@@ -628,7 +692,18 @@ void FilterPanel::SetTailChecked(bool checked) {
 
 void FilterPanel::UpdateOptionStates() {
     // "Whole word" nur bei Textsuche ([12]).
-    const bool text = SendMessageW(optionsBar_, TB_ISBUTTONCHECKED, kCmdText, 0) != 0;
+    const bool text = SendMessageW(modeBar_, TB_ISBUTTONCHECKED, kCmdText, 0) != 0;
+    // Ein deaktivierter, aber angehakter Toolbar-Button wird nicht grau
+    // gezeichnet - bei Regex deshalb den Haken abnehmen und merken, zurueck
+    // bei der Textsuche wiederherstellen (wirksam ist er ohnehin nur dort).
+    const bool checked = SendMessageW(optionsBar_, TB_ISBUTTONCHECKED, kCmdWholeWord, 0) != 0;
+    if (!text && checked) {
+        wholeWordKept_ = true;
+        SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdWholeWord, MAKELPARAM(FALSE, 0));
+    } else if (text && wholeWordKept_) {
+        wholeWordKept_ = false;
+        SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdWholeWord, MAKELPARAM(TRUE, 0));
+    }
     SendMessageW(optionsBar_, TB_ENABLEBUTTON, kCmdWholeWord, MAKELPARAM(text, 0));
 }
 
@@ -636,9 +711,9 @@ void FilterPanel::ToggleOption(Option option) {
     switch (option) {
         case Option::Regex:
         case Option::Text:
-            SendMessageW(optionsBar_, TB_CHECKBUTTON, option == Option::Regex ? kCmdRegex : kCmdText,
+            SendMessageW(modeBar_, TB_CHECKBUTTON, option == Option::Regex ? kCmdRegex : kCmdText,
                          MAKELPARAM(TRUE, 0));
-            SendMessageW(optionsBar_, TB_CHECKBUTTON, option == Option::Regex ? kCmdText : kCmdRegex,
+            SendMessageW(modeBar_, TB_CHECKBUTTON, option == Option::Regex ? kCmdText : kCmdRegex,
                          MAKELPARAM(FALSE, 0));
             break;
         case Option::IgnoreCase:
@@ -647,12 +722,12 @@ void FilterPanel::ToggleOption(Option option) {
             const int command = option == Option::IgnoreCase ? kCmdIgnoreCase
                                 : option == Option::WholeWord ? kCmdWholeWord
                                                               : kCmdInvert;
-            if (!SendMessageW(optionsBar_, TB_ISBUTTONENABLED, command, 0)) {
+            if (!SendMessageW(OptionBar(command), TB_ISBUTTONENABLED, command, 0)) {
                 MessageBeep(MB_OK);
                 return;
             }
-            const bool checked = SendMessageW(optionsBar_, TB_ISBUTTONCHECKED, command, 0) != 0;
-            SendMessageW(optionsBar_, TB_CHECKBUTTON, command, MAKELPARAM(!checked, 0));
+            const bool checked = SendMessageW(OptionBar(command), TB_ISBUTTONCHECKED, command, 0) != 0;
+            SendMessageW(OptionBar(command), TB_CHECKBUTTON, command, MAKELPARAM(!checked, 0));
             break;
         }
     }
@@ -727,6 +802,11 @@ void FilterPanel::OnCommand(int id, int code) {
         case kIdTail:
             if (code == BN_CLICKED) {
                 Fire(Command::TailToggled);
+            }
+            return;
+        case kIdFollow:
+            if (code == BN_CLICKED) {
+                Fire(Command::FollowChanged);
             }
             return;
         case kIdEdit:
@@ -859,6 +939,8 @@ LRESULT FilterPanel::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                     text = LoadStr(IDS_FP_INPUT_TIP);
                 } else if (reinterpret_cast<HWND>(id) == tailCheck_) {
                     text = LoadStr(IDS_FP_TAIL_TIP);
+                } else if (reinterpret_cast<HWND>(id) == followCheck_) {
+                    text = LoadStr(IDS_FP_FOLLOW_TIP);
                 }
                 info->lpszText = text.data();
                 return 0;
@@ -990,12 +1072,12 @@ void FilterPanel::LeaveReadOnly() {
 
 void FilterPanel::EnableOptions(bool enabled) {
     for (int command : {kCmdRegex, kCmdText, kCmdIgnoreCase, kCmdInvert}) {
-        SendMessageW(optionsBar_, TB_ENABLEBUTTON, command, MAKELPARAM(enabled, 0));
+        SendMessageW(OptionBar(command), TB_ENABLEBUTTON, command, MAKELPARAM(enabled, 0));
     }
     if (enabled) {
         UpdateOptionStates();
     } else {
-        SendMessageW(optionsBar_, TB_ENABLEBUTTON, kCmdWholeWord, MAKELPARAM(FALSE, 0));
+        SendMessageW(OptionBar(kCmdWholeWord), TB_ENABLEBUTTON, kCmdWholeWord, MAKELPARAM(FALSE, 0));
     }
 }
 

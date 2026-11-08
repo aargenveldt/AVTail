@@ -991,6 +991,7 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 9):
   | Ctrl+F9 | Pause / Fortsetzen |
   | Shift+F9 | Stopp |
   | F7 | "Filter Tail" umschalten |
+  | Shift+F7 | "Follow Filter Tail" durchschalten (grau -> abgewählt -> angewählt -> grau) |
   | Ctrl+F8 | Clear (bewusst nicht F8 allein - "zu gefährlich") |
   | Alt+R / Alt+T | Regex / Textsearch - auch während der Eingabe, ohne die Eingabezeile zu verlassen |
   | Alt+C / Alt+W / Alt+I | Ignore Case / Whole word / Invert match - ebenso |
@@ -1011,7 +1012,13 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 9):
 
 * Statusanzeige: Statussymbol und Aktivitätsanzeige stehen in einem gemeinsamen Rahmen mit gerundeten Ecken (nach der Prüfung).
 
-* Trefferansicht: Ohne Tail-Filterung bleibt sie am Beginn der Suchergebnisse stehen und folgt nicht. Mit Tail folgt sie dem Ende wie die Hauptansicht (nach oben rollen verlässt das Folgen, das Erreichen des Endes nimmt es wieder auf).
+* Trefferansicht: Ohne Tail-Filterung bleibt sie am Beginn der Suchergebnisse stehen und folgt nicht. Mit Tail bestimmt die Checkbox "Follow Filter Tail" (rechts neben "Filter Tail", Tristate, Hotkey Shift+F7) das Folgen:
+
+  * angewählt: Ist "Filter Tail" aktiv, springt die Anzeige an das Ende (falls es nicht schon sichtbar ist) und folgt - neue Treffer holen sie immer wieder ans Ende.
+  * abgewählt: Die Anzeige folgt nie, auch nicht, wenn der Benutzer zum Ende rollt.
+  * grau (Standard): wie die Hauptansicht - Rollen zum Ende nimmt das Folgen auf, Rollen von dort nach oben oder der Edit-Modus beenden es. Aktiviert der Benutzer "Filter Tail", springt die Anzeige an das Ende und folgt.
+
+* "Whole word" ist ausgegraut, solange nicht die Textsuche gewählt ist (ein gesetzter Haken wird dabei abgenommen und bei der Rückkehr zur Textsuche wiederhergestellt). Zwischen Regex|Textsearch und den übrigen Options-Buttons steht ein kleiner Abstand.
 
 * Editiersitzung der Eingabezeile (Bezug für Rückgängig und 3x ESC): beginnt, wenn die Eingabezeile den Fokus erhält; endet mit Fokusverlust oder dem Start einer Filterung. 3x ESC gilt innerhalb von 1,5 s ohne andere Taste dazwischen.
 

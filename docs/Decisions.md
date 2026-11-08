@@ -3248,3 +3248,38 @@ wird – Suche ohne Tail mit farbiger Durchsatzanzeige, Ansicht am Anfang;
 F7 schaltet das Tail während der Suche zu (Symbol CF+T) und wieder ab;
 kleine Datei: nach Ende der Suche F7 – Tail-Symbol, die inzwischen
 angehängten Zeilen kommen nach.
+
+**Nachtrag 2 – "Follow Filter Tail", Optionen-Leiste:** Die Prüfpunkte des
+ersten Nachtrags sind in Ordnung. "Filter Tail" (was gefiltert wird) und
+das Folgen der Anzeige sind jetzt getrennt (in [12] nachgeführt):
+
+- *"Follow Filter Tail"* – Tristate-Checkbox rechts neben "Filter Tail"
+  (`BS_AUTO3STATE`, Standard grau), Shift+F7 schaltet wie ein Klick durch.
+  `FilterResultView::FollowPolicy` ersetzt `SetAutoFollow()`: `Never`
+  (folgt nie, beim Start am Anfang der Ergebnisse), `Auto` (wie die
+  Hauptansicht; zusätzlich beendet der Edit-Modus das Folgen –
+  `OnSelectionStarted()`), `Always` (springt beim Umschalten ans Ende;
+  jede Änderung der Liste holt die Ansicht wieder ans Ende).
+  `FileTab::ApplyFollowPolicy()` leitet die Policy aus der Checkbox ab –
+  ohne aktives Tail immer `Never` – und läuft bei jedem Start, bei
+  "Filter Tail" und im Takt der Kopfzeile. Schaltet der Benutzer "Filter
+  Tail" zu und steht die Checkbox auf grau, springt die Anzeige ans Ende
+  (`FilterResultView::ShowEnd()`).
+- *"Whole word" ausgegraut:* Die gezeichneten Glyphen sind fast schwarz –
+  die automatische Graudarstellung deaktivierter Toolbar-Buttons ließ sie
+  unverändert. Die Optionen-Leisten haben deshalb eine eigene
+  ausgegraute Bildliste (`disabledImages_`, Glyphen in
+  `COLOR_GRAYTEXT`). Ein deaktivierter, aber angehakter Button wird auch
+  damit nicht grau gezeichnet: Bei Regex wird der Haken abgenommen und
+  gemerkt (`wholeWordKept_`), bei der Textsuche wiederhergestellt – wirksam
+  ist die Option ohnehin nur dort.
+- *Abstand nach Regex|Textsearch:* Die beiden Buttons stehen in einer
+  eigenen Toolbar (`modeBar_`), `kOptionsGapPx` (8 px bei 96 dpi) davor –
+  ein Trenner zeichnet in einer flachen Toolbar eine Linie, ein leerer
+  Platzhalter-Button erhielt die Einheitsbreite der Toolbar.
+
+Verifiziert mit echten Tasten bei laufend wachsender Datei: grau – F7
+springt ans Ende und folgt, Mausrad nach oben beendet das Folgen;
+abgewählt – nach Rollen ans Ende kein Folgen; angewählt – springt ans
+Ende und folgt. "Whole word" grau bei Regex, aktiv bei Textsuche, nach
+Rückkehr zu Regex wieder grau.

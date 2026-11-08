@@ -38,15 +38,27 @@ void FilterResultView::SetSource(Source* source) {
     evictedAtStart_ = false;
     missingAtEnd_ = false;
     SetTopPos({});
-    following_ = autoFollow_;
+    following_ = followPolicy_ != FollowPolicy::Never;
     if (hwnd_) {
         OnResultsChanged(/*listReset=*/true);
     }
 }
 
-void FilterResultView::SetAutoFollow(bool enabled) {
-    autoFollow_ = enabled;
-    if (!enabled) {
+void FilterResultView::SetFollowPolicy(FollowPolicy policy) {
+    if (policy == followPolicy_) {
+        return;
+    }
+    followPolicy_ = policy;
+    if (policy == FollowPolicy::Never) {
+        following_ = false;
+    } else if (policy == FollowPolicy::Always && source_ && hwnd_) {
+        JumpToEnd();  // ans Ende springen, falls noch nicht sichtbar, und folgen.
+    }
+}
+
+void FilterResultView::OnSelectionStarted() {
+    // Auto: der Edit-Modus beendet das Folgen (wie Rollen nach oben).
+    if (IsEditing() && followPolicy_ == FollowPolicy::Auto) {
         following_ = false;
     }
 }
@@ -233,8 +245,11 @@ void FilterResultView::OnResultsChanged(bool listReset) {
     if (!source_) {
         return;
     }
+    if (followPolicy_ == FollowPolicy::Always) {
+        following_ = true;  // neue Treffer holen die Ansicht ans Ende.
+    }
     if (listReset) {
-        following_ = autoFollow_;
+        following_ = followPolicy_ != FollowPolicy::Never;
         // Neue Liste - die markierten Treffer gehoeren zur alten ([12]
         // Phase 7, Rueckfrage 11).
         ClearSelection();
@@ -248,7 +263,7 @@ void FilterResultView::OnResultsChanged(bool listReset) {
 
     // Manuelle Navigation: sichtbare Position ueber den Datei-Offset halten.
     if (windowHits_.empty()) {
-        if (!autoFollow_) {
+        if (followPolicy_ == FollowPolicy::Never) {
             // Ohne Folgen: die Ergebnisse von Anfang an zeigen.
             LoadHits(0, kWindowHits, 0);
             ApplyTop({}, CurrentListPos());
@@ -315,7 +330,7 @@ void FilterResultView::ApplyTop(ScrollPos newTop, ListPos previous) {
     if (CurrentListPos() < previous) {
         following_ = false;
     }
-    if (autoFollow_ && TopPos() >= MaxTopPos() && WindowReachesEnd()) {
+    if (followPolicy_ != FollowPolicy::Never && TopPos() >= MaxTopPos() && WindowReachesEnd()) {
         following_ = true;
     }
     UpdateVerticalScrollBar();
@@ -377,7 +392,7 @@ void FilterResultView::JumpToStart() {
 }
 
 void FilterResultView::JumpToEnd() {
-    following_ = autoFollow_;
+    following_ = followPolicy_ != FollowPolicy::Never;
     LoadEndWindow();
     ApplyTop(MaxTopPos(), CurrentListPos());
 }

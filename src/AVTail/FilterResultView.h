@@ -116,11 +116,20 @@ public:
 
     bool IsFollowing() const { return following_; }
 
-    // Ob die Ansicht dem Ende der Liste folgen darf ([12] Phase 9,
-    // Rueckmeldung zur Pruefung): ohne Tail-Filterung bleibt sie am Anfang
-    // der Ergebnisse stehen - auch beim Start und wenn das Ende erreicht
-    // wird. Mit Tail (Standard) wie in der Hauptansicht.
-    void SetAutoFollow(bool enabled);
+    // Ob und wie die Ansicht dem Ende der Liste folgt ([12] Phase 9,
+    // "Follow Filter Tail"):
+    // - Never: nie - beim Start bleibt sie am Anfang der Ergebnisse, auch
+    //   Rollen ans Ende nimmt das Folgen nicht auf (ohne Tail-Filterung immer
+    //   so).
+    // - Auto: wie in der Hauptansicht - das Erreichen des Endes nimmt das
+    //   Folgen auf, Rollen nach oben und der Edit-Modus beenden es.
+    // - Always: springt ans Ende und folgt; neue Treffer holen die Ansicht
+    //   immer wieder ans Ende.
+    enum class FollowPolicy { Never, Auto, Always };
+    void SetFollowPolicy(FollowPolicy policy);
+    // Ans Ende springen und (ausser bei Never) folgen - fuer ein vom
+    // Benutzer zugeschaltetes Tail.
+    void ShowEnd() { JumpToEnd(); }
 
     // "Goto Line" ([12] Phase 7): den Treffer mit dem Listenindex `hitIndex`
     // anzeigen - liegt er nicht schon ganz im sichtbaren Bereich, moeglichst
@@ -129,6 +138,7 @@ public:
 
 protected:
     const std::vector<DisplayLine>& ActiveLines() const override { return lines_; }
+    void OnSelectionStarted() override;
     void ScrollVerticalTo(ScrollPos target) override;
     void UpdateVerticalScrollBar() override;
     void JumpToStart() override;
@@ -180,7 +190,7 @@ private:
     bool missingAtEnd_ = false;
 
     bool following_ = true;
-    bool autoFollow_ = true;
+    FollowPolicy followPolicy_ = FollowPolicy::Auto;
     // SCROLLINFO-Felder sind int - bei (nur theoretisch, mit sehr grosser
     // konfigurierter Listen-Maximalgroesse) mehr als kMaxScrollRange Zeilen
     // wird skaliert.
