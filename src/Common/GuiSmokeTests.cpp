@@ -551,6 +551,39 @@ bool RunFilterInputModelSmokeTest(std::vector<std::wstring>& log) {
     expect(L"undo returns the last state", last ? std::to_wstring(last->text.size()) : L"-", L"60");
     expect(L"initial state kept", std::to_wstring(undo.Initial().text.size()), L"0");
 
+    // Statuszeile ([12] Phase 9).
+    FilterStatusLine line;
+    expect(L"status: nothing", FilterStatusText(line), L"");
+    line.status.currentFile = FilterPhaseState::Running;
+    line.status.currentFilePercent = 42.7;
+    line.status.hitCount = 7;
+    expect(L"status: CF running", FilterStatusText(line), L"[42%] Found 7 matching lines...");
+    line.status.tail = FilterPhaseState::Running;
+    expect(L"status: CF + tail", FilterStatusText(line), L"[42%] Found 7 matching lines so far...");
+    line.status.currentFile = FilterPhaseState::Finished;
+    line.status.evictedHitCount = 3;
+    expect(L"status: tail only, evicted, true total", FilterStatusText(line),
+           L"Found 10 matching lines so far... (Search results were evicted)");
+    line.status.tail = FilterPhaseState::Inactive;
+    line.status.evictedHitCount = 0;
+    line.status.hitCount = 1;
+    expect(L"status: finished", FilterStatusText(line), L"Found 1 matching line");
+    line.status.currentFile = FilterPhaseState::Paused;
+    line.paused = true;
+    expect(L"status: paused", FilterStatusText(line), L"[42%] Found 1 matching line... (paused)");
+    line.status.currentFile = FilterPhaseState::Stopped;
+    line.paused = false;
+    line.stopped = true;
+    expect(L"status: stopped", FilterStatusText(line), L"Found 1 matching line (stopped)");
+    FilterStatusLine rolled;
+    rolled.rolledOver = true;
+    rolled.status.tail = FilterPhaseState::Running;
+    expect(L"status: rolled over, nothing yet", FilterStatusText(rolled),
+           L"File rolled over or is deleted - filter results are discarded");
+    rolled.status.hitCount = 2;
+    expect(L"status: rolled over, new hits", FilterStatusText(rolled),
+           L"Found 2 matching lines so far... (rolled over or deleted)");
+
     log.push_back(ok ? L"  FilterInputModel OK" : L"  FilterInputModel FAILED");
     return ok;
 }

@@ -20,6 +20,11 @@ add_executable(AVTail WIN32
     MainToolbar.cpp
     TabStrip.h
     TabStrip.cpp
+    IndicatorDrawing.h
+    IndicatorDrawing.cpp
+    FilterPanel.h
+    FilterPanel.cpp
+    FilterLibrary.h
     Settings.h
     Settings.cpp
     TextViewBase.h
@@ -66,4 +71,5 @@ endif()
 # PCRE2::16BIT comes in transitively via AVTailCommon (PUBLIC link there,
 # see src/Common/CMakeLists.txt) - AboutDialog.cpp includes pcre2.h itself
 # (version macros), hence PUBLIC there rather than PRIVATE.
-target_link_libraries(AVTail PRIVATE AVTailCommon comctl32)
+# msimg32: AlphaBlend (halbtransparenter Anfasser der Filteransicht).
+target_link_libraries(AVTail PRIVATE AVTailCommon comctl32 msimg32)

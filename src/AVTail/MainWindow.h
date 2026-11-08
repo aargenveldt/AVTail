@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "FileTab.h"
+#include "FilterLibrary.h"
 #include "Highlighting.h"
 #include "MainToolbar.h"
 #include "RecentFileList.h"
@@ -95,6 +96,11 @@ private:
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
     HFONT uiFont_ = nullptr;
+    // Eingabezeile der Filteransicht: Monospace wie die Textansichten, in der
+    // Groesse der Bedienelemente ([12] Phase 9).
+    HFONT filterInputFont_ = nullptr;
+    // Verlauf und Favoriten der Filter-Eingabe, fuer alle Tabs (Phase 9).
+    FilterLibrary filterLibrary_;
     HFONT uiBoldFont_ = nullptr;  // aktiver Reiter.
     HACCEL accelerators_ = nullptr;
     // Letzte Eingabe im "Goto Line"-Dialog ([12] Phase 7).

@@ -206,6 +206,14 @@ public:
     // Wartecursor ueber der Ansicht (lange "Goto Line"-Spruenge, Kopieren).
     void SetBusy(bool busy);
 
+    // Halbtransparenter Anfasser unten mittig ([12] Phase 9, Variante "Kopf-
+    // bereich eingeklappt ausgeblendet"): Ziehen nach oben bzw. Klicken klappt
+    // die Filteransicht wieder aus. Der Callback bekommt die y-Position
+    // (Client) beim Loslassen.
+    using GripCallback = std::function<void(int releaseY)>;
+    void SetGripCallback(GripCallback callback) { gripCallback_ = std::move(callback); }
+    void SetGripVisible(bool visible);
+
     // --- Edit-Modus einer Zeile ([12] GUI, Phase 8; docs/Decisions.md #32) ---
     // Doppelklick (auch "langsam": zweiter Klick auf die bereits als einzige
     // markierte Zeile) oder F2; ESC, ein Klick auf eine andere Zeile oder
@@ -504,6 +512,11 @@ private:
     bool dragging_ = false;
     int dragY_ = 0;           // letzte Mausposition beim Ziehen (Client-y).
     bool busy_ = false;
+    GripCallback gripCallback_;
+    bool gripVisible_ = false;
+    bool gripDragging_ = false;
+    RECT GripRect() const;
+    void PaintGrip(HDC dc) const;
     // Zeitpunkt (GetTickCount64) der letzten ESC-Taste, 0 nach jeder anderen
     // Taste - fuer "2x ESC verwirft die Markierung".
     ULONGLONG lastEscapeMs_ = 0;

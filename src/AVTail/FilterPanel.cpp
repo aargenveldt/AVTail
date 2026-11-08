@@ -1,0 +1,792 @@
+#include "FilterPanel.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <functional>
+
+#include "IndicatorDrawing.h"
+#include "ShellActions.h"
+#include "Strings.h"
+#include "resource.h"
+
+namespace avtail {
+
+namespace {
+
+constexpr wchar_t kClassName[] = L"AVTailFilterPanel";
+
+// Beschriftung der Buttons ([12] Phase 9): Konfigurationsoption, Standard
+// nur Symbol (docs/ToDo.md).
+constexpr FilterPanel::Labels kLabels = FilterPanel::Labels::Icon;
+
+// Symbol und Aktivitaetsanzeige 30 % groesser als im Reiter ([12]).
+constexpr double kIndicatorScale = 1.3;
+
+enum : int {
+    kCmdStart = 3001,
+    kCmdPause,
+    kCmdStop,
+    kCmdClear,
+    kCmdCollapse,
+    kCmdFavorites,
+    kCmdAdd,
+    kCmdEditGroup,
+    kCmdDropDown,
+    kCmdRegex,
+    kCmdText,
+    kCmdIgnoreCase,
+    kCmdWholeWord,
+    kCmdInvert,
+    kIdTail = 3101,
+    kIdEdit,
+};
+
+// Indizes in der Image-Liste.
+enum : int {
+    kImgStart,
+    kImgPause,
+    kImgStop,
+    kImgRestart,
+    kImgClear,
+    kImgFavorites,
+    kImgAdd,
+    kImgEditGroup,
+    kImgRegex,
+    kImgText,
+    kImgIgnoreCase,
+    kImgWholeWord,
+    kImgInvert,
+    kImgCollapse,  // Dreieck nach unten: ausgeklappt, Klick klappt ein.
+    kImgExpand,    // Dreieck nach oben: eingeklappt, Klick klappt aus.
+    kImgDropDown,
+};
+
+constexpr UINT_PTR kFlashTimerId = 1;
+constexpr UINT kFlashTimerMs = 120;
+constexpr COLORREF kFlashColor = RGB(255, 190, 190);
+constexpr COLORREF kErrorColor = RGB(200, 0, 0);
+constexpr UINT_PTR kToolSymbol = 1;
+constexpr UINT_PTR kToolMeter = 2;
+constexpr UINT_PTR kToolStatus = 3;
+
+// Ein von der Anwendung gezeichnetes Symbol ([12] Rueckfrage 10: Text-
+// Symbole und Dreiecke): schwarz auf weiss gezeichnet (Schrift mit
+// Graustufen-Glaettung), daraus ein vormultiplizierter Alphakanal - so
+// erscheint es auf jedem Hintergrund sauber.
+HBITMAP RenderGlyph(int size, COLORREF color, const std::function<void(HDC dc, int size)>& draw) {
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = size;
+    info.bmiHeader.biHeight = -size;  // von oben nach unten.
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HDC screen = GetDC(nullptr);
+    HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HDC dc = CreateCompatibleDC(screen);
+    ReleaseDC(nullptr, screen);
+    if (!bitmap || !dc) {
+        if (dc) {
+            DeleteDC(dc);
+        }
+        return bitmap;
+    }
+    HGDIOBJ old = SelectObject(dc, bitmap);
+    const RECT all{0, 0, size, size};
+    FillRect(dc, &all, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(0, 0, 0));
+    draw(dc, size);
+    GdiFlush();
+    auto* pixels = static_cast<std::uint8_t*>(bits);
+    for (int i = 0; i < size * size; ++i) {
+        std::uint8_t* p = pixels + i * 4;
+        const int luminance = (p[0] + p[1] + p[2]) / 3;
+        const int alpha = 255 - luminance;
+        p[0] = static_cast<std::uint8_t>(GetBValue(color) * alpha / 255);
+        p[1] = static_cast<std::uint8_t>(GetGValue(color) * alpha / 255);
+        p[2] = static_cast<std::uint8_t>(GetRValue(color) * alpha / 255);
+        p[3] = static_cast<std::uint8_t>(alpha);
+    }
+    SelectObject(dc, old);
+    DeleteDC(dc);
+    return bitmap;
+}
+
+// Text so gross wie moeglich in die Symbolflaeche (fett), mittig.
+void DrawGlyphText(HDC dc, int size, const wchar_t* text, int top = 0, int bottom = -1) {
+    if (bottom < 0) {
+        bottom = size;
+    }
+    int height = bottom - top;
+    HFONT font = nullptr;
+    SIZE extent{};
+    for (; height > 4; --height) {
+        font = CreateFontW(-height, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
+                           CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        HGDIOBJ old = SelectObject(dc, font);
+        GetTextExtentPoint32W(dc, text, static_cast<int>(wcslen(text)), &extent);
+        SelectObject(dc, old);
+        if (extent.cx <= size) {
+            break;
+        }
+        DeleteObject(font);
+        font = nullptr;
+    }
+    if (!font) {
+        return;
+    }
+    HGDIOBJ old = SelectObject(dc, font);
+    RECT box{0, top, size, bottom};
+    DrawTextW(dc, text, -1, &box, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    SelectObject(dc, old);
+    DeleteObject(font);
+}
+
+void DrawGlyphTriangle(HDC dc, int size, bool up, int inset) {
+    const int left = inset;
+    const int right = size - inset;
+    const int height = (right - left) / 2 + 1;
+    const int top = (size - height) / 2;
+    POINT points[3];
+    if (up) {
+        points[0] = POINT{left, top + height};
+        points[1] = POINT{right, top + height};
+        points[2] = POINT{(left + right) / 2, top};
+    } else {
+        points[0] = POINT{left, top};
+        points[1] = POINT{right, top};
+        points[2] = POINT{(left + right) / 2, top + height};
+    }
+    HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(BLACK_BRUSH));
+    HGDIOBJ oldPen = SelectObject(dc, GetStockObject(BLACK_PEN));
+    Polygon(dc, points, 3);
+    SelectObject(dc, oldPen);
+    SelectObject(dc, oldBrush);
+}
+
+int TextWidth(HWND hwnd, HFONT font, const std::wstring& text) {
+    HDC dc = GetDC(hwnd);
+    HGDIOBJ old = SelectObject(dc, font);
+    SIZE size{};
+    GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &size);
+    SelectObject(dc, old);
+    ReleaseDC(hwnd, dc);
+    return static_cast<int>(size.cx);
+}
+
+struct IntSize {
+    int cx = 0;
+    int cy = 0;
+};
+
+IntSize ToolbarSize(HWND toolbar) {
+    SIZE size{};
+    SendMessageW(toolbar, TB_GETMAXSIZE, 0, reinterpret_cast<LPARAM>(&size));
+    return IntSize{static_cast<int>(size.cx), static_cast<int>(size.cy)};
+}
+
+}  // namespace
+
+FilterPanel::~FilterPanel() {
+    if (images_) {
+        ImageList_Destroy(images_);
+    }
+}
+
+bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT inputFont) {
+    instance_ = instance;
+    uiFont_ = uiFont;
+    inputFont_ = inputFont;
+    static bool registered = false;
+    if (!registered) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = &FilterPanel::StaticWndProc;
+        wc.hInstance = instance;
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+        wc.lpszClassName = kClassName;
+        RegisterClassExW(&wc);
+        registered = true;
+    }
+    CreateWindowExW(0, kClassName, L"", WS_CHILD | WS_CLIPCHILDREN, 0, 0, 0, 0, parent, nullptr, instance, this);
+    if (!hwnd_) {
+        return false;
+    }
+    CreateImages();
+
+    // Kopfzeile.
+    texts_ = {LoadStr(IDS_FP_START), LoadStr(IDS_FP_PAUSE), LoadStr(IDS_FP_STOP), LoadStr(IDS_FP_CLEAR),
+              L"",                   LoadStr(IDS_FP_FAVORITES), LoadStr(IDS_FP_ADD), L"", L"",
+              LoadStr(IDS_FP_REGEX), LoadStr(IDS_FP_TEXT), LoadStr(IDS_FP_IGNORE_CASE),
+              LoadStr(IDS_FP_WHOLE_WORD), LoadStr(IDS_FP_INVERT)};
+    auto button = [this](int image, int command, BYTE style, const std::wstring& text, bool alwaysIcon = false) {
+        TBBUTTON b{};
+        const bool icon = alwaysIcon || kLabels != Labels::Text;
+        const bool showText = !alwaysIcon && kLabels != Labels::Icon;
+        b.iBitmap = icon ? image : I_IMAGENONE;
+        b.idCommand = command;
+        b.fsState = TBSTATE_ENABLED;
+        b.fsStyle = static_cast<BYTE>(style | BTNS_AUTOSIZE | (showText ? BTNS_SHOWTEXT : 0));
+        b.iString = reinterpret_cast<INT_PTR>(text.c_str());
+        return b;
+    };
+    auto separator = []() {
+        TBBUTTON b{};
+        b.fsStyle = BTNS_SEP;
+        return b;
+    };
+    headerBar_ = CreateToolbar({button(kImgStart, kCmdStart, 0, texts_[0]),
+                                button(kImgPause, kCmdPause, BTNS_CHECK, texts_[1]),
+                                button(kImgStop, kCmdStop, 0, texts_[2]), separator(),
+                                button(kImgClear, kCmdClear, 0, texts_[3])});
+    tailCheck_ = CreateWindowExW(0, WC_BUTTONW, LoadStr(IDS_FP_TAIL).c_str(),
+                                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 0, 0, hwnd_,
+                                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdTail)), instance_, nullptr);
+    SendMessageW(tailCheck_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
+    // Die Dreiecke sind reine Symbole ([12]: nie mit Text).
+    collapseBar_ = CreateToolbar({button(kImgExpand, kCmdCollapse, 0, texts_[4], true)});
+
+    // Eingabezeile.
+    favoritesBar_ = CreateToolbar({button(kImgFavorites, kCmdFavorites, 0, texts_[5]),
+                                   button(kImgAdd, kCmdAdd, 0, texts_[6])});
+    edit_ = CreateWindowExW(WS_EX_CLIENTEDGE, WC_EDITW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+                            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdEdit)), instance_,
+                            nullptr);
+    SendMessageW(edit_, WM_SETFONT, reinterpret_cast<WPARAM>(inputFont_), FALSE);
+    SetWindowSubclass(edit_, &FilterPanel::EditSubclassProc, 1, reinterpret_cast<DWORD_PTR>(this));
+    inputButtons_ = CreateToolbar({button(kImgEditGroup, kCmdEditGroup, 0, texts_[7], true),
+                                   button(kImgDropDown, kCmdDropDown, 0, texts_[8], true)});
+    optionsBar_ = CreateToolbar({button(kImgRegex, kCmdRegex, BTNS_CHECKGROUP, texts_[9]),
+                                 button(kImgText, kCmdText, BTNS_CHECKGROUP, texts_[10]),
+                                 button(kImgIgnoreCase, kCmdIgnoreCase, BTNS_CHECK, texts_[11]),
+                                 button(kImgWholeWord, kCmdWholeWord, BTNS_CHECK, texts_[12]),
+                                 button(kImgInvert, kCmdInvert, BTNS_CHECK, texts_[13])});
+    // [12]: Standard "Regex", die uebrigen Optionen aus.
+    SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdRegex, MAKELPARAM(TRUE, 0));
+    UpdateOptionStates();
+
+    // Tooltips fuer die gezeichneten Teile der Kopfzeile.
+    tooltip_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP,
+                               CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, hwnd_, nullptr, instance_,
+                               nullptr);
+    SendMessageW(tooltip_, TTM_SETMAXTIPWIDTH, 0, GetSystemMetrics(SM_CXSCREEN) / 2);
+    for (UINT_PTR id : {kToolSymbol, kToolMeter, kToolStatus}) {
+        TOOLINFOW tool{};
+        tool.cbSize = sizeof(tool);
+        tool.uFlags = TTF_SUBCLASS;
+        tool.hwnd = hwnd_;
+        tool.uId = id;
+        tool.lpszText = LPSTR_TEXTCALLBACKW;
+        SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
+    }
+    // Tooltips der Eingabezeile.
+    TOOLINFOW editTool{};
+    editTool.cbSize = sizeof(editTool);
+    editTool.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
+    editTool.hwnd = hwnd_;
+    editTool.uId = reinterpret_cast<UINT_PTR>(edit_);
+    editTool.lpszText = LPSTR_TEXTCALLBACKW;
+    SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&editTool));
+    editTool.uId = reinterpret_cast<UINT_PTR>(tailCheck_);
+    SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&editTool));
+
+    // Hoehen: die der Buttons plus etwas Rand.
+    const DWORD buttonSize = static_cast<DWORD>(SendMessageW(headerBar_, TB_GETBUTTONSIZE, 0, 0));
+    const int buttonHeight = HIWORD(buttonSize);
+    headerHeight_ = buttonHeight + 6;
+    TEXTMETRICW metrics{};
+    HDC dc = GetDC(hwnd_);
+    HGDIOBJ old = SelectObject(dc, inputFont_);
+    GetTextMetricsW(dc, &metrics);
+    SelectObject(dc, old);
+    ReleaseDC(hwnd_, dc);
+    const int editHeight = metrics.tmHeight + 2 * GetSystemMetrics(SM_CYEDGE) + 4;
+    inputHeight_ = std::max(buttonHeight, editHeight) + 4;
+
+    Update(HeaderState{});
+    return true;
+}
+
+void FilterPanel::CreateImages() {
+    // Symbolgroesse nach System-DPI wie in der Symbolleiste (16/20/24/32).
+    HDC dc = GetDC(hwnd_);
+    const int dpi = GetDeviceCaps(dc, LOGPIXELSY);
+    ReleaseDC(hwnd_, dc);
+    iconSize_ = dpi <= 108 ? 16 : dpi <= 132 ? 20 : dpi <= 168 ? 24 : 32;
+    images_ = ImageList_Create(iconSize_, iconSize_, ILC_COLOR32, 16, 0);
+    for (int id : {IDI_TB_FILTER_START, IDI_TB_FILTER_PAUSE, IDI_TB_FILTER_STOP, IDI_TB_FILTER_RESTART,
+                   IDI_TB_FILTER_CLEAR, IDI_TB_FAVORITES, IDI_TB_FAVORITE_ADD, IDI_TB_EDIT_GROUP}) {
+        HICON icon = static_cast<HICON>(
+            LoadImageW(instance_, MAKEINTRESOURCEW(id), IMAGE_ICON, iconSize_, iconSize_, LR_DEFAULTCOLOR));
+        ImageList_AddIcon(images_, icon);
+        DestroyIcon(icon);
+    }
+    const COLORREF glyph = RGB(30, 30, 30);
+    auto add = [this](HBITMAP bitmap) {
+        ImageList_Add(images_, bitmap, nullptr);
+        DeleteObject(bitmap);
+    };
+    add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L".*"); }));
+    add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L"Aaa"); }));
+    add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L"Ab"); }));
+    add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) {
+        // "ab" mit darunterliegender eckiger Klammer ([12]).
+        const int bracket = std::max(2, size / 6);
+        DrawGlyphText(dc, size, L"ab", 0, size - bracket - 1);
+        const int line = std::max(1, size / 16);
+        const RECT bottom{1, size - line - 1, size - 1, size - 1};
+        const RECT left{1, size - bracket - 1, 1 + line, size - 1};
+        const RECT right{size - 1 - line, size - bracket - 1, size - 1, size - 1};
+        for (const RECT& r : {bottom, left, right}) {
+            FillRect(dc, &r, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        }
+    }));
+    add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L"!"); }));
+    add(RenderGlyph(iconSize_, RGB(0, 0, 0), [](HDC dc, int size) { DrawGlyphTriangle(dc, size, false, size / 5); }));
+    add(RenderGlyph(iconSize_, RGB(0, 0, 0), [](HDC dc, int size) { DrawGlyphTriangle(dc, size, true, size / 5); }));
+    add(RenderGlyph(iconSize_, RGB(0, 0, 0), [](HDC dc, int size) { DrawGlyphTriangle(dc, size, false, size / 3); }));
+}
+
+HWND FilterPanel::CreateToolbar(const std::vector<TBBUTTON>& buttons) {
+    HWND toolbar = CreateWindowExW(0, TOOLBARCLASSNAMEW, nullptr,
+                                   WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | TBSTYLE_FLAT | TBSTYLE_LIST |
+                                       TBSTYLE_TOOLTIPS | CCS_NODIVIDER | CCS_NORESIZE | CCS_NOPARENTALIGN,
+                                   0, 0, 0, 0, hwnd_, nullptr, instance_, nullptr);
+    SendMessageW(toolbar, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+    // MIXEDBUTTONS: Text nur bei BTNS_SHOWTEXT sichtbar, sonst als Tooltip.
+    SendMessageW(toolbar, TB_SETEXTENDEDSTYLE, 0, TBSTYLE_EX_MIXEDBUTTONS | TBSTYLE_EX_DOUBLEBUFFER);
+    SendMessageW(toolbar, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
+    SendMessageW(toolbar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images_));
+    SendMessageW(toolbar, TB_ADDBUTTONS, buttons.size(), reinterpret_cast<LPARAM>(buttons.data()));
+    return toolbar;
+}
+
+void FilterPanel::SetBounds(int x, int y, int width, bool withInput) {
+    withInput_ = withInput;
+    width_ = width;
+    SetWindowPos(hwnd_, nullptr, x, y, width, withInput ? FullHeight() : headerHeight_,
+                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    Layout();
+}
+
+void FilterPanel::Layout() {
+    if (!hwnd_) {
+        return;
+    }
+    const int width = width_;
+    // --- Kopfzeile, von links nach rechts.
+    HDC dc = GetDC(hwnd_);
+    HGDIOBJ old = SelectObject(dc, uiFont_);
+    TEXTMETRICW metrics{};
+    GetTextMetricsW(dc, &metrics);
+    SelectObject(dc, old);
+    ReleaseDC(hwnd_, dc);
+    const int fontHeight = metrics.tmHeight;
+    // Wie im Reiter (TabStrip::ComputeMetrics()), um 30 % vergroessert.
+    const int symbolWidth = static_cast<int>(std::lround(std::max(7, fontHeight * 2 / 3) * kIndicatorScale)) | 1;
+    const int meterWidth = static_cast<int>(std::lround(std::max(6, fontHeight / 2) * kIndicatorScale));
+    const int indicatorHeight = std::min(headerHeight_ - 6, static_cast<int>(std::lround(fontHeight * kIndicatorScale)));
+    const int top = (headerHeight_ - indicatorHeight) / 2;
+    int x = 6;
+    symbolRect_ = RECT{x, top, x + symbolWidth, top + indicatorHeight};
+    x += symbolWidth + 4;
+    meterRect_ = RECT{x, top, x + meterWidth, top + indicatorHeight};
+    x += meterWidth + 8;
+
+    const IntSize headerSize = ToolbarSize(headerBar_);
+    const int barTop = (headerHeight_ - headerSize.cy) / 2;
+    SetWindowPos(headerBar_, nullptr, x, barTop, headerSize.cx, headerSize.cy, SWP_NOZORDER | SWP_NOACTIVATE);
+    x += headerSize.cx + 8;
+    const int checkWidth = GetSystemMetrics(SM_CXMENUCHECK) + 8 + TextWidth(hwnd_, uiFont_, LoadStr(IDS_FP_TAIL));
+    SetWindowPos(tailCheck_, nullptr, x, (headerHeight_ - fontHeight - 6) / 2, checkWidth, fontHeight + 6,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+    x += checkWidth + 10;
+    const IntSize collapseSize = ToolbarSize(collapseBar_);
+    const int collapseX = std::max(x, width - collapseSize.cx - 4);
+    SetWindowPos(collapseBar_, nullptr, collapseX, (headerHeight_ - collapseSize.cy) / 2, collapseSize.cx,
+                 collapseSize.cy, SWP_NOZORDER | SWP_NOACTIVATE);
+    // Das Statuslabel fuellt den Rest ("Spring").
+    statusRect_ = RECT{x, 0, std::max(x, collapseX - 8), headerHeight_};
+
+    // --- Eingabezeile: Favorites/Add, Eingabezeile (fuellt den Rest) mit
+    // Stift und Liste, rechts die Optionen.
+    const int rowTop = headerHeight_;
+    const IntSize favoritesSize = ToolbarSize(favoritesBar_);
+    const IntSize inputButtonsSize = ToolbarSize(inputButtons_);
+    const IntSize optionsSize = ToolbarSize(optionsBar_);
+    int left = 4;
+    SetWindowPos(favoritesBar_, nullptr, left, rowTop + (inputHeight_ - favoritesSize.cy) / 2, favoritesSize.cx,
+                 favoritesSize.cy, SWP_NOZORDER | SWP_NOACTIVATE);
+    left += favoritesSize.cx + 4;
+    const int optionsX = std::max(left, width - optionsSize.cx - 4);
+    SetWindowPos(optionsBar_, nullptr, optionsX, rowTop + (inputHeight_ - optionsSize.cy) / 2, optionsSize.cx,
+                 optionsSize.cy, SWP_NOZORDER | SWP_NOACTIVATE);
+    const int inputButtonsX = std::max(left, optionsX - 8 - inputButtonsSize.cx);
+    SetWindowPos(inputButtons_, nullptr, inputButtonsX, rowTop + (inputHeight_ - inputButtonsSize.cy) / 2,
+                 inputButtonsSize.cx, inputButtonsSize.cy, SWP_NOZORDER | SWP_NOACTIVATE);
+    const int editHeight = inputHeight_ - 4;
+    SetWindowPos(edit_, nullptr, left, rowTop + 2, std::max(20, inputButtonsX - 1 - left), editHeight,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+    for (HWND control : {favoritesBar_, edit_, inputButtons_, optionsBar_}) {
+        ShowWindow(control, withInput_ ? SW_SHOWNA : SW_HIDE);
+    }
+
+    TOOLINFOW tool{};
+    tool.cbSize = sizeof(tool);
+    tool.hwnd = hwnd_;
+    for (const auto& [id, rect] : {std::pair<UINT_PTR, RECT>{kToolSymbol, symbolRect_}, {kToolMeter, meterRect_},
+                                    {kToolStatus, statusRect_}}) {
+        tool.uId = id;
+        tool.rect = rect;
+        SendMessageW(tooltip_, TTM_NEWTOOLRECTW, 0, reinterpret_cast<LPARAM>(&tool));
+    }
+    InvalidateRect(hwnd_, nullptr, TRUE);
+}
+
+void FilterPanel::SetButton(HWND toolbar, int command, int image, UINT textId) {
+    TBBUTTONINFOW info{};
+    info.cbSize = sizeof(info);
+    info.dwMask = TBIF_TEXT | (kLabels != Labels::Text ? TBIF_IMAGE : 0);
+    info.iImage = image;
+    std::wstring text = LoadStr(textId);
+    info.pszText = text.data();
+    SendMessageW(toolbar, TB_SETBUTTONINFOW, command, reinterpret_cast<LPARAM>(&info));
+}
+
+void FilterPanel::Update(const HeaderState& state) {
+    const bool first = !initialized_;
+    initialized_ = true;
+    const HeaderState previous = state_;
+    state_ = state;
+    updating_ = true;
+    // [12] Tabelle: Button 1 "Start" ohne Lauf, sonst "Neu starten" -
+    // Button 2 "Pause", pausiert "Fortsetzen" (gedrueckt); ohne Lauf aus.
+    if (first || previous.run != state.run) {
+        SetButton(headerBar_, kCmdStart, state.run == Run::Ready ? kImgStart : kImgRestart,
+                  state.run == Run::Ready ? IDS_FP_START : IDS_FP_RESTART);
+        SetButton(headerBar_, kCmdPause, state.run == Run::Paused ? kImgStart : kImgPause,
+                  state.run == Run::Paused ? IDS_FP_RESUME : IDS_FP_PAUSE);
+    }
+    SendMessageW(headerBar_, TB_CHECKBUTTON, kCmdPause, MAKELPARAM(state.run == Run::Paused, 0));
+    SendMessageW(headerBar_, TB_ENABLEBUTTON, kCmdPause,
+                 MAKELPARAM(state.run == Run::Running || (state.run == Run::Paused && state.resumeEnabled), 0));
+    SendMessageW(headerBar_, TB_MARKBUTTON, kCmdStart, MAKELPARAM(state.highlightRestart, 0));
+    SendMessageW(headerBar_, TB_ENABLEBUTTON, kCmdStop, MAKELPARAM(state.stopEnabled, 0));
+    SendMessageW(favoritesBar_, TB_ENABLEBUTTON, kCmdAdd, MAKELPARAM(state.addEnabled, 0));
+    if (first || previous.expanded != state.expanded) {
+        TBBUTTONINFOW info{};
+        info.cbSize = sizeof(info);
+        info.dwMask = TBIF_IMAGE;
+        info.iImage = state.expanded ? kImgCollapse : kImgExpand;
+        SendMessageW(collapseBar_, TB_SETBUTTONINFOW, kCmdCollapse, reinterpret_cast<LPARAM>(&info));
+    }
+    updating_ = false;
+    if (kLabels != Labels::Icon && (first || previous.run != state.run)) {
+        Layout();  // Beschriftungen aendern die Breite.
+    }
+    // Nur die gezeichneten Teile neu.
+    for (const RECT& rect : {symbolRect_, meterRect_, statusRect_}) {
+        InvalidateRect(hwnd_, &rect, TRUE);
+    }
+}
+
+FilterEntry FilterPanel::Entry() const {
+    FilterEntry entry;
+    const int length = GetWindowTextLengthW(edit_);
+    entry.text.resize(static_cast<std::size_t>(length) + 1);
+    entry.text.resize(static_cast<std::size_t>(GetWindowTextW(edit_, entry.text.data(), length + 1)));
+    auto checked = [this](int command) { return SendMessageW(optionsBar_, TB_ISBUTTONCHECKED, command, 0) != 0; };
+    entry.mode = checked(kCmdText) ? SearchMode::PlainText : SearchMode::Regex;
+    entry.caseInsensitive = checked(kCmdIgnoreCase);
+    entry.wholeWord = checked(kCmdWholeWord);
+    entry.invert = checked(kCmdInvert);
+    return entry;
+}
+
+void FilterPanel::SetEntry(const FilterEntry& entry) {
+    updating_ = true;
+    SetWindowTextW(edit_, entry.text.c_str());
+    SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdRegex, MAKELPARAM(entry.mode == SearchMode::Regex, 0));
+    SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdText, MAKELPARAM(entry.mode == SearchMode::PlainText, 0));
+    SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdIgnoreCase, MAKELPARAM(entry.caseInsensitive, 0));
+    SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdWholeWord, MAKELPARAM(entry.wholeWord, 0));
+    SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdInvert, MAKELPARAM(entry.invert, 0));
+    UpdateOptionStates();
+    updating_ = false;
+}
+
+bool FilterPanel::IsTailChecked() const {
+    return SendMessageW(tailCheck_, BM_GETCHECK, 0, 0) == BST_CHECKED;
+}
+
+void FilterPanel::SetTailChecked(bool checked) {
+    updating_ = true;
+    SendMessageW(tailCheck_, BM_SETCHECK, checked ? BST_CHECKED : BST_UNCHECKED, 0);
+    updating_ = false;
+}
+
+void FilterPanel::UpdateOptionStates() {
+    // "Whole word" nur bei Textsuche ([12]).
+    const bool text = SendMessageW(optionsBar_, TB_ISBUTTONCHECKED, kCmdText, 0) != 0;
+    SendMessageW(optionsBar_, TB_ENABLEBUTTON, kCmdWholeWord, MAKELPARAM(text, 0));
+}
+
+void FilterPanel::ToggleOption(Option option) {
+    switch (option) {
+        case Option::Regex:
+        case Option::Text:
+            SendMessageW(optionsBar_, TB_CHECKBUTTON, option == Option::Regex ? kCmdRegex : kCmdText,
+                         MAKELPARAM(TRUE, 0));
+            SendMessageW(optionsBar_, TB_CHECKBUTTON, option == Option::Regex ? kCmdText : kCmdRegex,
+                         MAKELPARAM(FALSE, 0));
+            break;
+        case Option::IgnoreCase:
+        case Option::WholeWord:
+        case Option::Invert: {
+            const int command = option == Option::IgnoreCase ? kCmdIgnoreCase
+                                : option == Option::WholeWord ? kCmdWholeWord
+                                                              : kCmdInvert;
+            if (!SendMessageW(optionsBar_, TB_ISBUTTONENABLED, command, 0)) {
+                MessageBeep(MB_OK);
+                return;
+            }
+            const bool checked = SendMessageW(optionsBar_, TB_ISBUTTONCHECKED, command, 0) != 0;
+            SendMessageW(optionsBar_, TB_CHECKBUTTON, command, MAKELPARAM(!checked, 0));
+            break;
+        }
+    }
+    UpdateOptionStates();
+    Fire(Command::InputChanged);
+}
+
+void FilterPanel::FocusInput() {
+    SetFocus(edit_);
+    SendMessageW(edit_, EM_SETSEL, 0, -1);
+}
+
+void FilterPanel::FlashInput() {
+    flashCount_ = 6;  // 3x an und aus.
+    SetTimer(hwnd_, kFlashTimerId, kFlashTimerMs, nullptr);
+    InvalidateRect(edit_, nullptr, TRUE);
+}
+
+void FilterPanel::Fire(Command command) {
+    if (!updating_ && callback_) {
+        callback_(command);
+    }
+}
+
+std::wstring FilterPanel::TooltipFor(int command) const {
+    switch (command) {
+        case kCmdStart:
+            return LoadStr(state_.run == Run::Ready         ? IDS_FP_START_TIP
+                           : state_.highlightRestart       ? IDS_FP_RESTART_CHANGED_TIP
+                                                            : IDS_FP_RESTART_TIP);
+        case kCmdPause: return LoadStr(state_.run == Run::Paused ? IDS_FP_RESUME_TIP : IDS_FP_PAUSE_TIP);
+        case kCmdStop: return LoadStr(IDS_FP_STOP_TIP);
+        case kCmdClear: return LoadStr(IDS_FP_CLEAR_TIP);
+        case kCmdCollapse: return LoadStr(state_.expanded ? IDS_FP_COLLAPSE_TIP : IDS_FP_EXPAND_TIP);
+        case kCmdFavorites: return LoadStr(IDS_FP_FAVORITES_TIP);
+        case kCmdAdd: return LoadStr(IDS_FP_ADD_TIP);
+        case kCmdEditGroup: return LoadStr(IDS_FP_EDIT_GROUP_TIP);
+        case kCmdDropDown: return LoadStr(IDS_FP_DROPDOWN_TIP);
+        case kCmdRegex: return LoadStr(IDS_FP_REGEX_TIP);
+        case kCmdText: return LoadStr(IDS_FP_TEXT_TIP);
+        case kCmdIgnoreCase: return LoadStr(IDS_FP_IGNORE_CASE_TIP);
+        case kCmdWholeWord: return LoadStr(IDS_FP_WHOLE_WORD_TIP);
+        case kCmdInvert: return LoadStr(IDS_FP_INVERT_TIP);
+        default: return {};
+    }
+}
+
+void FilterPanel::OnCommand(int id, int code) {
+    if (updating_) {
+        return;
+    }
+    switch (id) {
+        case kCmdStart: Fire(Command::Start); return;
+        case kCmdPause: Fire(Command::PauseResume); return;
+        case kCmdStop: Fire(Command::Stop); return;
+        case kCmdClear: Fire(Command::Clear); return;
+        case kCmdCollapse: Fire(Command::Collapse); return;
+        case kCmdFavorites: Fire(Command::Favorites); return;
+        case kCmdAdd: Fire(Command::AddFavorite); return;
+        case kCmdEditGroup: Fire(Command::EditGroup); return;
+        case kCmdDropDown: Fire(Command::DropDown); return;
+        case kCmdRegex:
+        case kCmdText:
+        case kCmdIgnoreCase:
+        case kCmdWholeWord:
+        case kCmdInvert:
+            UpdateOptionStates();
+            Fire(Command::InputChanged);
+            return;
+        case kIdTail:
+            if (code == BN_CLICKED) {
+                Fire(Command::TailToggled);
+            }
+            return;
+        case kIdEdit:
+            if (code == EN_CHANGE) {
+                Fire(Command::InputChanged);
+            }
+            return;
+        default:
+            return;
+    }
+}
+
+void FilterPanel::Paint(HDC dc) {
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    // Trennlinie oben und zwischen Kopf- und Eingabezeile.
+    FillSolid(dc, RECT{0, 0, client.right, 1}, GetSysColor(COLOR_3DSHADOW));
+    if (withInput_) {
+        FillSolid(dc, RECT{0, headerHeight_ - 1, client.right, headerHeight_}, GetSysColor(COLOR_3DLIGHT));
+    }
+    // Statussymbol: grauer Kreis ohne Filteroperation, pausiert grau.
+    if (state_.symbol == TabIndicators::Filter::None) {
+        DrawIdleCircle(dc, symbolRect_);
+    } else {
+        DrawFilterSymbol(dc, symbolRect_, state_.symbol, false,
+                         state_.symbolPaused ? std::optional<COLORREF>(kIndicatorIdleColor) : std::nullopt);
+    }
+    DrawActivityMeter(dc, meterRect_, state_.litBars);
+    // Statuslabel, Fehler in roter Schrift ([12]).
+    if (!state_.status.empty()) {
+        HGDIOBJ old = SelectObject(dc, uiFont_);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, state_.statusError ? kErrorColor : GetSysColor(COLOR_BTNTEXT));
+        RECT text = statusRect_;
+        DrawTextW(dc, state_.status.c_str(), static_cast<int>(state_.status.size()), &text,
+                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        SelectObject(dc, old);
+    }
+}
+
+LRESULT CALLBACK FilterPanel::StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == WM_NCCREATE) {
+        auto* self = static_cast<FilterPanel*>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams);
+        self->hwnd_ = hwnd;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    }
+    auto* self = reinterpret_cast<FilterPanel*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (!self) {
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+    if (msg == WM_NCDESTROY) {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        self->hwnd_ = nullptr;
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+    return self->WndProc(msg, wParam, lParam);
+}
+
+LRESULT FilterPanel::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};
+            HDC dc = BeginPaint(hwnd_, &ps);
+            Paint(dc);
+            EndPaint(hwnd_, &ps);
+            return 0;
+        }
+        case WM_COMMAND:
+            OnCommand(LOWORD(wParam), HIWORD(wParam));
+            return 0;
+        case WM_NOTIFY: {
+            const auto* header = reinterpret_cast<const NMHDR*>(lParam);
+            if (header->code == TBN_GETINFOTIPW) {
+                auto* info = reinterpret_cast<NMTBGETINFOTIPW*>(lParam);
+                const std::wstring tip = TooltipFor(info->iItem);
+                wcsncpy_s(info->pszText, static_cast<std::size_t>(info->cchTextMax), tip.c_str(), _TRUNCATE);
+                return 0;
+            }
+            if (header->code == TTN_GETDISPINFOW && header->hwndFrom == tooltip_) {
+                auto* info = reinterpret_cast<NMTTDISPINFOW*>(lParam);
+                static std::wstring text;  // muss bis zur Anzeige bestehen.
+                const UINT_PTR id = info->hdr.idFrom;
+                if (id == kToolSymbol) {
+                    text = LoadStr(IDS_FP_STATE_TIP);
+                } else if (id == kToolMeter) {
+                    text = LoadStr(IDS_FP_ACTIVITY_TIP);
+                } else if (id == kToolStatus) {
+                    // [12]: Tooltip mit dem aktuellen Text.
+                    text = state_.status.empty() ? LoadStr(IDS_FP_STATUS_TIP_EMPTY) : state_.status;
+                } else if (reinterpret_cast<HWND>(id) == edit_) {
+                    text = LoadStr(IDS_FP_INPUT_TIP);
+                } else if (reinterpret_cast<HWND>(id) == tailCheck_) {
+                    text = LoadStr(IDS_FP_TAIL_TIP);
+                }
+                info->lpszText = text.data();
+                return 0;
+            }
+            return 0;
+        }
+        case WM_CONTEXTMENU: {
+            // [12]: Kontextmenue des Statusfelds - Inhalt in die Zwischenablage.
+            POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+            POINT client = point;
+            ScreenToClient(hwnd_, &client);
+            if (reinterpret_cast<HWND>(wParam) == hwnd_ && PtInRect(&statusRect_, client)) {
+                HMENU menu = CreatePopupMenu();
+                AppendMenuW(menu, MF_STRING | (state_.status.empty() ? MF_GRAYED : 0), 1,
+                            LoadStr(IDS_FP_COPY).c_str());
+                const int command = static_cast<int>(
+                    TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr));
+                DestroyMenu(menu);
+                if (command == 1) {
+                    CopyTextToClipboard(hwnd_, state_.status);
+                }
+                return 0;
+            }
+            return DefWindowProcW(hwnd_, msg, wParam, lParam);
+        }
+        case WM_CTLCOLOREDIT:
+            if (reinterpret_cast<HWND>(lParam) == edit_ && flashCount_ > 0 && flashCount_ % 2 == 0) {
+                static HBRUSH flashBrush = CreateSolidBrush(kFlashColor);
+                SetBkColor(reinterpret_cast<HDC>(wParam), kFlashColor);
+                return reinterpret_cast<LRESULT>(flashBrush);
+            }
+            return DefWindowProcW(hwnd_, msg, wParam, lParam);
+        case WM_TIMER:
+            if (wParam == kFlashTimerId) {
+                if (--flashCount_ <= 0) {
+                    flashCount_ = 0;
+                    KillTimer(hwnd_, kFlashTimerId);
+                }
+                InvalidateRect(edit_, nullptr, TRUE);
+            }
+            return 0;
+        default:
+            return DefWindowProcW(hwnd_, msg, wParam, lParam);
+    }
+}
+
+LRESULT CALLBACK FilterPanel::EditSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR,
+                                               DWORD_PTR refData) {
+    auto* self = reinterpret_cast<FilterPanel*>(refData);
+    switch (msg) {
+        case WM_KEYDOWN:
+            if (wParam == VK_RETURN) {
+                // [12]: ENTER verwendet die Eingabe zur Filterung.
+                self->Fire(Command::Start);
+                return 0;
+            }
+            break;
+        case WM_CHAR:
+            if (wParam == L'\r' || wParam == L'\n') {
+                return 0;  // kein Warnton des Edit-Controls.
+            }
+            break;
+        default:
+            break;
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
+}  // namespace avtail

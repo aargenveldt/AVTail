@@ -47,6 +47,15 @@ ICONS = {
     "spacing-smaller": ("edit-line-spacing", "minus"),
     "reset": ("arrow-circle-225-left", None),
     "word-wrap": ("edit-alignment", ("arrow-return-180", 20)),
+    # Filter view header and input area (GUI phase 9).
+    "filter-start": ("control", None),
+    "filter-pause": ("control-pause", None),
+    "filter-stop": ("control-stop-square", None),
+    "filter-restart": ("arrow-circle", None),
+    "filter-clear": ("eraser", None),
+    "favorites": ("star", None),
+    "favorite-add": ("plus", None),
+    "edit-group": ("pencil", None),
 }
 
 

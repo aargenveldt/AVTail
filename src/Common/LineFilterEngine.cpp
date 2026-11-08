@@ -146,6 +146,18 @@ void LineFilterEngine::StopCurrentFile() {
     wakeCv_.notify_all();
 }
 
+void LineFilterEngine::StopTail() {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (tailState_ != FilterPhaseState::Running && tailState_ != FilterPhaseState::Paused) {
+            return;
+        }
+        tailState_ = FilterPhaseState::Inactive;
+        tailSkippedLines_ = 0;
+    }
+    wakeCv_.notify_all();
+}
+
 void LineFilterEngine::PauseTail() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
