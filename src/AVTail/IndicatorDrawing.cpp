@@ -83,14 +83,16 @@ void DrawFilterSymbol(HDC dc, const RECT& area, TabIndicators::Filter filter, bo
 }
 
 void DrawIdleCircle(HDC dc, const RECT& area) {
-    const int size = std::min(area.right - area.left, area.bottom - area.top) * 3 / 4;
-    const int left = area.left + (area.right - area.left - size) / 2;
-    const int top = area.top + (area.bottom - area.top - size) / 2;
+    // Um den Mittelpunkt symmetrisch: Ellipse() laesst den rechten/unteren
+    // Rand aus, daher + 1 - sonst sitzt der Kreis einen halben Pixel zu hoch.
+    const int radius = std::max(1, static_cast<int>(std::min(area.right - area.left, area.bottom - area.top)) * 3 / 8);
+    const int cx = area.left + (area.right - area.left) / 2;
+    const int cy = area.top + (area.bottom - area.top) / 2;
     HBRUSH brush = CreateSolidBrush(kIndicatorIdleColor);
     HPEN pen = CreatePen(PS_SOLID, 1, kIndicatorIdleColor);
     HGDIOBJ oldBrush = SelectObject(dc, brush);
     HGDIOBJ oldPen = SelectObject(dc, pen);
-    Ellipse(dc, left, top, left + size, top + size);
+    Ellipse(dc, cx - radius, cy - radius, cx + radius + 1, cy + radius + 1);
     SelectObject(dc, oldPen);
     SelectObject(dc, oldBrush);
     DeleteObject(pen);

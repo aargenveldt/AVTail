@@ -161,6 +161,16 @@ public:
     // Tail-Filtern endgueltig beenden ([12] Phase 9 "Stopp": "kann dann nicht
     // mehr fortgesetzt werden") - der Zustand wird wieder Inactive.
     void StopTail();
+    // Tail waehrend eines Laufs zuschalten ([12] Phase 9, Rueckmeldung zur
+    // Pruefung: der Haken "Filter Tail" wirkt sofort). Der Modus wird CF+T,
+    // die Liste bleibt. Laeuft CF noch (oder ist pausiert), teilt eine neue
+    // Nahtstelle die Datei wie bei einem CF+T-Start - auch wenn CF schon
+    // ueber sie hinaus gelesen hat, ohne Luecke und ohne doppelte Treffer.
+    // Ist CF regulaer fertig und lief noch nie T, setzt CF an seiner
+    // erreichten Position fort, bis zur Nahtstelle. Sonst (gestoppt,
+    // abgebrochen, Liste voll, T lief schon) false - dann wirkt der Haken
+    // erst beim naechsten Start.
+    bool EnableTail();
 
     // Ergebnisliste abloeschen ([11]) - laufende Teiloperationen laufen weiter.
     void ClearResults();
@@ -238,6 +248,13 @@ private:
     // gelieferten Zeilen (z.B. dem synthetischen Loaded nach einem
     // Kodierungswechsel, der das ganze Follow-Fenster neu liefert).
     std::int64_t tailNextOffset_ = 0;
+    // Bis wohin CF die Datei ausgewertet hat (Beginn der ersten noch nicht
+    // abgeschlossenen Zeile) - die Nahtstelle eines nachtraeglich
+    // zugeschalteten T liegt nie davor.
+    std::int64_t currentFileResumeOffset_ = 0;
+    // T lief in diesem Durchlauf schon einmal (dann darf CF nicht wieder
+    // aufgenommen werden - die Liste enthaelt T-Treffer).
+    bool tailUsed_ = false;
     std::uint64_t tailSkippedLines_ = 0;
 
     // Stand beim letzten Event - fuer die Aenderungserkennung.

@@ -975,7 +975,9 @@ Auch ein entsprechendes Kontextmenü bereitstellen.
 
 Ergänzungen und Festlegungen (Rückfragen zu Phase 9):
 
-* Start und "Filter Tail": Start (bzw. Neu starten) filtert über die gesamte Datei, bei gesetztem Haken "Filter Tail" zusätzlich das Tail. Wird der Haken während eines Laufs mit Tail umgeschaltet, dann wird das Tail-Filtern pausiert bzw. fortgesetzt; bei einem Lauf ohne Tail wirkt der Haken erst beim nächsten Start. Standard: kein Tail (Haken nicht gesetzt).
+* Start und "Filter Tail": Start (bzw. Neu starten) filtert über die gesamte Datei, bei gesetztem Haken "Filter Tail" zusätzlich das Tail. Standard: kein Tail (Haken nicht gesetzt).
+
+  Geändert nach der Prüfung: Der Haken wirkt sofort - auch während einer laufenden Suche über die Datei und nach deren Ende. Anwählen schaltet das Tail-Filtern zu (ohne Lücke und ohne doppelte Treffer; ist die Suche über die Datei schon fertig, werden die seitdem angehängten Zeilen nachgeholt), Abwählen beendet es; Statussymbol und Statustext folgen. Wird der Haken danach wieder angewählt, markiert die Liste die Lücke. Nach Stopp bzw. ohne Lauf wirkt der Haken erst beim nächsten Start.
 
 * Pause/Fortsetzen und Stopp wirken auf den gesamten Lauf (Suche über die Datei und Tail gemeinsam).
 
@@ -1005,7 +1007,11 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 9):
 
 * Statussymbol: pausiert erscheint das jeweilige Symbol in Grau; gestoppt bzw. fertig (ohne Tail) der graue Kreis.
 
-* Aktivitätsanzeige: grau nach 10 s ohne Änderung der Datei - und ebenso, solange keine Filteroperation läuft.
+* Aktivitätsanzeige: grau, solange keine Filteroperation läuft. Während der Suche über die Datei zeigt sie den Treffer-Durchsatz; filtert nur noch das Tail, ist sie grau nach 10 s ohne Änderung der Datei (geändert nach der Prüfung - bei der Suche über die Datei blieb sie grau).
+
+* Statusanzeige: Statussymbol und Aktivitätsanzeige stehen in einem gemeinsamen Rahmen mit gerundeten Ecken (nach der Prüfung).
+
+* Trefferansicht: Ohne Tail-Filterung bleibt sie am Beginn der Suchergebnisse stehen und folgt nicht. Mit Tail folgt sie dem Ende wie die Hauptansicht (nach oben rollen verlässt das Folgen, das Erreichen des Endes nimmt es wieder auf).
 
 * Editiersitzung der Eingabezeile (Bezug für Rückgängig und 3x ESC): beginnt, wenn die Eingabezeile den Fokus erhält; endet mit Fokusverlust oder dem Start einer Filterung. 3x ESC gilt innerhalb von 1,5 s ohne andere Taste dazwischen.
 
