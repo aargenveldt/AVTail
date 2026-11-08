@@ -24,6 +24,8 @@ add_executable(AVTail WIN32
     IndicatorDrawing.cpp
     FilterPanel.h
     FilterPanel.cpp
+    FilterDropDown.h
+    FilterDropDown.cpp
     FilterLibrary.h
     Settings.h
     Settings.cpp
