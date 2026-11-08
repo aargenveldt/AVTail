@@ -123,6 +123,14 @@ public:
     void CloseCurrentFile();
     bool IsCurrentFileOpen() const { return cfOpen_; }
 
+    // Tail waehrend eines Laufs zuschalten (LineFilterEngine::EnableTail()):
+    // ab jetzt gelten die Regeln von CF+T (eine Page mehr, verdraengen statt
+    // abweisen). Die Liste bleibt.
+    void SwitchToTailMode();
+    // Einen regulaer beendeten CF-Bereich wieder oeffnen - nur zulaessig,
+    // solange die Liste ausschliesslich CF-Treffer enthaelt (es lief nie T).
+    void ReopenCurrentFile();
+
     // Stopp-Marker ans Ende des CF-Bereichs setzen und den Bereich
     // schliessen. Passt der Marker nicht mehr (Liste im Modus CF voll), wird
     // stattdessen MissingAtEnd() gesetzt - gleiche Aussage fuer die Anzeige.

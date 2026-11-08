@@ -531,10 +531,13 @@ void FileTab::StartFilter() {
     }
     // [12] Rueckfrage 1: die ganze Datei, mit "Filter Tail" auch das Tail.
     const FilterMode mode = panel_->IsTailChecked() ? FilterMode::CurrentFileAndTail : FilterMode::CurrentFile;
+    // Ohne Tail bleibt die Trefferansicht am Anfang der Ergebnisse.
+    filterView_->SetAutoFollow(ModeHasTail(mode));
     if (lineFilter_->Start(mode, group.ToExpressions())) {
         runGroup_ = group;
         runExists_ = true;
         stoppedByUser_ = false;
+        runPaused_ = false;
         rolledOver_ = false;
         lastHitTotal_ = 0;
         if (library_) {
@@ -546,14 +549,23 @@ void FileTab::StartFilter() {
     UpdateFilterHeader();
 }
 
+FilterStatus FileTab::EffectiveFilterStatus() const {
+    FilterStatus status = lineFilter_->Status();
+    if (status.tail == FilterPhaseState::Paused && panel_ && !panel_->IsTailChecked()) {
+        status.tail = FilterPhaseState::Inactive;
+    }
+    return status;
+}
+
 void FileTab::PauseResumeFilter() {
     // Pause/Fortsetzen wirken auf den ganzen Lauf ([12] Rueckfrage 2).
-    const FilterStatus status = lineFilter_->Status();
+    const FilterStatus status = EffectiveFilterStatus();
     const bool running = status.currentFile == FilterPhaseState::Running || status.tail == FilterPhaseState::Running;
     const bool paused = status.currentFile == FilterPhaseState::Paused || status.tail == FilterPhaseState::Paused;
     if (running) {
         lineFilter_->PauseCurrentFile();
         lineFilter_->PauseTail();
+        runPaused_ = true;
     } else if (paused) {
         const bool changed = !CurrentInputGroup().SameContent(runGroup_);
         if (changed && !kChangedWhilePausedHighlightsRestart) {
@@ -564,6 +576,7 @@ void FileTab::PauseResumeFilter() {
         if (panel_->IsTailChecked()) {
             lineFilter_->ResumeTail();
         }
+        runPaused_ = false;
     }
     UpdateFilterHeader();
 }
@@ -580,18 +593,30 @@ void FileTab::StopFilter() {
     lineFilter_->StopCurrentFile();
     lineFilter_->StopTail();
     stoppedByUser_ = true;
+    runPaused_ = false;
     UpdateFilterHeader();
 }
 
 void FileTab::ToggleTail() {
-    // Waehrend eines Laufs mit Tail: Tail pausieren bzw. fortsetzen; ohne
-    // Tail wirkt der Haken erst beim naechsten Start ([12] Rueckfrage 1).
+    // Der Haken wirkt sofort ([12] Phase 9, Rueckmeldung zur Pruefung):
+    // - abwaehlen: das Tail-Filtern endet (in der Engine pausiert, damit ein
+    //   Wiederanwaehlen die Luecke markieren kann),
+    // - anwaehlen: ein so pausiertes Tail laeuft weiter; in einem Lauf ohne
+    //   Tail wird es zugeschaltet (LineFilterEngine::EnableTail()).
+    // Nach Stopp bzw. ohne Lauf wirkt er erst beim naechsten Start.
     const FilterStatus status = lineFilter_->Status();
-    if (status.tail == FilterPhaseState::Running && !panel_->IsTailChecked()) {
-        lineFilter_->PauseTail();
-    } else if (status.tail == FilterPhaseState::Paused && panel_->IsTailChecked() &&
-               status.currentFile != FilterPhaseState::Paused) {
-        lineFilter_->ResumeTail();
+    if (!panel_->IsTailChecked()) {
+        if (status.tail == FilterPhaseState::Running) {
+            lineFilter_->PauseTail();
+        }
+    } else if (status.tail == FilterPhaseState::Paused) {
+        if (!runPaused_) {
+            lineFilter_->ResumeTail();
+        }
+    } else if (status.tail == FilterPhaseState::Inactive && runExists_ && !stoppedByUser_) {
+        if (lineFilter_->EnableTail()) {
+            filterView_->SetAutoFollow(true);
+        }
     }
     UpdateFilterHeader();
 }
@@ -618,7 +643,7 @@ void FileTab::UpdateFilterHeader() {
     if (!panel_ || !lineFilter_) {
         return;
     }
-    const FilterStatus status = lineFilter_->Status();
+    const FilterStatus status = EffectiveFilterStatus();
     const std::int64_t now = static_cast<std::int64_t>(GetTickCount64());
     auto active = [](FilterPhaseState state) {
         return state == FilterPhaseState::Running || state == FilterPhaseState::Paused;
@@ -643,9 +668,13 @@ void FileTab::UpdateFilterHeader() {
         state.symbol = TabIndicators::Filter::Tail;
     }
     state.symbolPaused = paused;  // Rueckfrage 6: pausiert grau.
-    // Rueckfrage 7: grau ohne laufende Filteroperation und nach 10 s ohne
-    // Aenderung der Datei; sonst der Treffer-Durchsatz (ohne Treffer dunkel).
-    if (!running || activity_.IsIdle(now)) {
+    // Rueckfrage 7: grau ohne laufende Filteroperation; sonst der
+    // Treffer-Durchsatz (ohne Treffer dunkel). "Grau nach 10 s ohne Aenderung
+    // der Datei" gilt nur, solange allein das Tail filtert - die Suche ueber
+    // die Datei aendert sie nicht, liefert aber Treffer (Rueckmeldung zur
+    // Pruefung: blieb dabei grau).
+    const bool onlyTail = status.currentFile != FilterPhaseState::Running;
+    if (!running || (onlyTail && activity_.IsIdle(now))) {
         state.litBars = ActivityMeter::kIdle;
     } else {
         state.litBars = std::max(0, filterActivity_.LitBars(now));

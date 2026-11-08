@@ -104,6 +104,53 @@ bool LineFilterEngine::Start(FilterMode mode, std::vector<FilterExpression> filt
         seam_ = 0;
         tailNextOffset_ = 0;
         tailSkippedLines_ = 0;
+        currentFileResumeOffset_ = 0;
+        tailUsed_ = ModeHasTail(mode);
+    }
+    wakeCv_.notify_all();
+    return true;
+}
+
+bool LineFilterEngine::EnableTail() {
+    std::vector<FilterExpression> filters;
+    std::uint64_t generation = 0;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (tailState_ != FilterPhaseState::Inactive || filters_.empty()) {
+            return false;
+        }
+        filters = filters_;
+        generation = generation_;
+    }
+    // Kompilieren ausserhalb des Locks.
+    auto tailFilters = std::make_shared<CompiledFilterList>(filters, wordBoundaries_);
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (generation != generation_ || tailState_ != FilterPhaseState::Inactive) {
+            return false;  // inzwischen neu gestartet bzw. zugeschaltet.
+        }
+        const bool revive =
+            currentFileState_ == FilterPhaseState::Finished && !tailUsed_ && !store_.MissingAtEnd();
+        if (!IsCurrentFileActive(currentFileState_) && !revive) {
+            return false;
+        }
+        if (revive) {
+            // CF setzt an seiner Position fort - bis zur neuen Nahtstelle.
+            currentFileState_ = FilterPhaseState::Running;
+            store_.ReopenCurrentFile();
+        }
+        mode_ = FilterMode::CurrentFileAndTail;
+        store_.SwitchToTailMode();
+        tailFilters_ = std::move(tailFilters);
+        // Ein pausierter Lauf bleibt pausiert - "Fortsetzen" nimmt dann
+        // beide Teile auf.
+        tailState_ = currentFileState_ == FilterPhaseState::Paused ? FilterPhaseState::Paused
+                                                                   : FilterPhaseState::Running;
+        seamKnown_ = false;
+        seam_ = 0;
+        tailNextOffset_ = 0;
+        tailSkippedLines_ = 0;
+        tailUsed_ = true;
     }
     wakeCv_.notify_all();
     return true;
@@ -285,6 +332,7 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
             store_.CloseCurrentFile();
         }
         stopMarkerPending_ = false;
+        currentFileResumeOffset_ = 0;
         if (tailState_ != FilterPhaseState::Inactive) {
             seamKnown_ = false;
             tailNextOffset_ = 0;
@@ -307,6 +355,13 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
         seam_ = !event.newLines.empty()      ? event.newLines.front().fileOffset
                 : event.pendingLeftover     ? event.pendingLeftover->fileOffset
                                             : event.fileSize;
+        // Ein nachtraeglich zugeschaltetes T (EnableTail()): CF kann bereits
+        // ueber diese Stelle hinaus ausgewertet haben - dann beginnt T erst
+        // dort, wo CF aufgehoert hat (keine doppelten Treffer). Die Zeilen ab
+        // dort stehen alle in diesem Event (es reicht bis zum Dateiende).
+        if (ModeHasCurrentFile(mode_) && currentFileResumeOffset_ > seam_) {
+            seam_ = currentFileResumeOffset_;
+        }
         seamKnown_ = true;
         tailNextOffset_ = seam_;
         if (ModeHasCurrentFile(mode_)) {
@@ -421,6 +476,7 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
         if (generation == generation_) {
             scan.generation = generation;
             currentFilePosition_ = scan.position;
+            currentFileResumeOffset_ = scan.resumeOffset;
         }
         return true;
     }
@@ -478,8 +534,16 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
     if (ioProblem) {
         return false;  // kurz warten, dann erneut (z.B. Datei gerade nicht lesbar).
     }
+    if (!hasTail && ModeHasTail(mode_) && seamKnown_) {
+        // T wurde waehrend dieses Blocks zugeschaltet und hat seine
+        // Nahtstelle schon: was ab ihr liegt, wertet T aus.
+        hits.erase(std::remove_if(hits.begin(), hits.end(),
+                                  [this](const FilterHit& hit) { return hit.fileOffset >= seam_; }),
+                   hits.end());
+    }
     currentFileTarget_ = target;
     currentFilePosition_ = scan.position;
+    currentFileResumeOffset_ = scan.resumeOffset;
     if (reachedEnd) {
         if (currentFileState_ == FilterPhaseState::Running) {
             currentFileState_ = FilterPhaseState::Finished;

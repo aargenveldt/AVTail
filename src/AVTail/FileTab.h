@@ -212,6 +212,10 @@ private:
     void PauseResumeFilter();
     void StopFilter();
     void ToggleTail();
+    // Status fuer Anzeige und Steuerung: ein per Haken abgewaehltes Tail ist
+    // in der Engine nur pausiert (die Luecke wird beim Wiederanwaehlen
+    // markiert), gilt hier aber als aus.
+    FilterStatus EffectiveFilterStatus() const;
     void AddCurrentToFavorites();
     void UpdateFilterHeader();
     FilterGroup CurrentInputGroup() const;
@@ -286,6 +290,7 @@ private:
     FilterGroup runGroup_;           // womit der aktuelle Lauf gestartet wurde.
     bool runExists_ = false;
     bool stoppedByUser_ = false;
+    bool runPaused_ = false;  // Pause per Button/Ctrl+F9 (nicht per Haken).
     bool rolledOver_ = false;        // Rotation/Loeschen seit dem Start.
     std::optional<std::wstring> expressionError_;  // Fehleranzeige im Statuslabel.
     ActivityMeter filterActivity_;   // Durchsatz der Treffer (eigene Grenzwerte).

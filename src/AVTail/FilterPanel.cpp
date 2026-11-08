@@ -22,6 +22,11 @@ constexpr FilterPanel::Labels kLabels = FilterPanel::Labels::Icon;
 
 // Symbol und Aktivitaetsanzeige 30 % groesser als im Reiter ([12]).
 constexpr double kIndicatorScale = 1.3;
+// Rahmen um Statussymbol und Aktivitaetsanzeige: Abstand zur Zeile, Abstand
+// innen zu den Anzeigen, Durchmesser der Eckenrundung.
+constexpr int kIndicatorFrameMargin = 2;
+constexpr int kIndicatorPadding = 3;
+constexpr int kIndicatorFrameRadius = 7;
 
 enum : int {
     kCmdStart = 3001,
@@ -412,6 +417,15 @@ HWND FilterPanel::CreateToolbar(const std::vector<TBBUTTON>& buttons) {
 }
 
 void FilterPanel::SetBounds(int x, int y, int width, bool withInput) {
+    // Unveraendert: nichts tun - ein erneutes Layout() liesse alles neu
+    // zeichnen (Flackern bei jeder Groessenmeldung des Tabs).
+    if (layoutDone_ && IsWindowVisible(hwnd_) && withInput == withInput_ && width == width_ && x == boundsX_ &&
+        y == boundsY_) {
+        return;
+    }
+    layoutDone_ = true;
+    boundsX_ = x;
+    boundsY_ = y;
     withInput_ = withInput;
     width_ = width;
     SetWindowPos(hwnd_, nullptr, x, y, width, withInput ? FullHeight() : headerHeight_,
@@ -435,13 +449,32 @@ void FilterPanel::Layout() {
     // Wie im Reiter (TabStrip::ComputeMetrics()), um 30 % vergroessert.
     const int symbolWidth = static_cast<int>(std::lround(std::max(7, fontHeight * 2 / 3) * kIndicatorScale)) | 1;
     const int meterWidth = static_cast<int>(std::lround(std::max(6, fontHeight / 2) * kIndicatorScale));
-    const int indicatorHeight = std::min(headerHeight_ - 6, static_cast<int>(std::lround(fontHeight * kIndicatorScale)));
-    const int top = (headerHeight_ - indicatorHeight) / 2;
-    int x = 6;
+    // Sichtbarer Bereich der Kopfzeile: zwischen der Trennlinie oben (y = 0)
+    // und der unten (y = headerHeight_ - 1; eingeklappt bleibt die Zeile
+    // gleich hoch, damit nichts springt).
+    const int contentTop = 1;
+    const int contentHeight = headerHeight_ - 2;
+    // Gemeinsamer Rahmen mit gerundeten Ecken um Statussymbol und
+    // Aktivitaetsanzeige (Rueckmeldung zu Phase 9).
+    const int frameHeight = std::max(8, contentHeight - 2 * kIndicatorFrameMargin);
+    // Die Hoehe so, dass die fuenf Balken der Aktivitaetsanzeige sie ohne
+    // Rest fuellen (Balken + 4 Luecken) - dann liegen Kreis/Symbol und
+    // Balken auf derselben Mitte.
+    const int maxIndicatorHeight =
+        std::min(frameHeight - 2 * kIndicatorPadding, static_cast<int>(std::lround(fontHeight * kIndicatorScale)));
+    const int barHeight = std::max(1, (maxIndicatorHeight - (ActivityMeter::kBars - 1)) / ActivityMeter::kBars);
+    const int indicatorHeight = barHeight * ActivityMeter::kBars + (ActivityMeter::kBars - 1);
+    const int frameTop = contentTop + (contentHeight - frameHeight) / 2;
+    const int top = frameTop + (frameHeight - indicatorHeight) / 2;
+    int x = 4;
+    const int frameLeft = x;
+    x += kIndicatorPadding + 2;
     symbolRect_ = RECT{x, top, x + symbolWidth, top + indicatorHeight};
     x += symbolWidth + 4;
     meterRect_ = RECT{x, top, x + meterWidth, top + indicatorHeight};
-    x += meterWidth + 8;
+    x += meterWidth + kIndicatorPadding + 2;
+    indicatorFrame_ = RECT{frameLeft, frameTop, x, frameTop + frameHeight};
+    x += 8;
 
     const IntSize headerSize = ToolbarSize(headerBar_);
     const int barTop = (headerHeight_ - headerSize.cy) / 2;
@@ -490,7 +523,7 @@ void FilterPanel::Layout() {
         tool.rect = rect;
         SendMessageW(tooltip_, TTM_NEWTOOLRECTW, 0, reinterpret_cast<LPARAM>(&tool));
     }
-    InvalidateRect(hwnd_, nullptr, TRUE);
+    InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void FilterPanel::SetButton(HWND toolbar, int command, int image, UINT textId) {
@@ -517,12 +550,26 @@ void FilterPanel::Update(const HeaderState& state) {
         SetButton(headerBar_, kCmdPause, state.run == Run::Paused ? kImgStart : kImgPause,
                   state.run == Run::Paused ? IDS_FP_RESUME : IDS_FP_PAUSE);
     }
-    SendMessageW(headerBar_, TB_CHECKBUTTON, kCmdPause, MAKELPARAM(state.run == Run::Paused, 0));
-    SendMessageW(headerBar_, TB_ENABLEBUTTON, kCmdPause,
-                 MAKELPARAM(state.run == Run::Running || (state.run == Run::Paused && state.resumeEnabled), 0));
-    SendMessageW(headerBar_, TB_MARKBUTTON, kCmdStart, MAKELPARAM(state.highlightRestart, 0));
-    SendMessageW(headerBar_, TB_ENABLEBUTTON, kCmdStop, MAKELPARAM(state.stopEnabled, 0));
-    SendMessageW(favoritesBar_, TB_ENABLEBUTTON, kCmdAdd, MAKELPARAM(state.addEnabled, 0));
+    // Steuerelemente nur bei einer Aenderung anfassen - jede Nachricht laesst
+    // die Toolbar neu zeichnen, und Update() laeuft im Takt.
+    const bool pauseEnabled = state.run == Run::Running || (state.run == Run::Paused && state.resumeEnabled);
+    const bool previousPauseEnabled =
+        previous.run == Run::Running || (previous.run == Run::Paused && previous.resumeEnabled);
+    if (first || previous.run != state.run) {
+        SendMessageW(headerBar_, TB_CHECKBUTTON, kCmdPause, MAKELPARAM(state.run == Run::Paused, 0));
+    }
+    if (first || pauseEnabled != previousPauseEnabled) {
+        SendMessageW(headerBar_, TB_ENABLEBUTTON, kCmdPause, MAKELPARAM(pauseEnabled, 0));
+    }
+    if (first || previous.highlightRestart != state.highlightRestart) {
+        SendMessageW(headerBar_, TB_MARKBUTTON, kCmdStart, MAKELPARAM(state.highlightRestart, 0));
+    }
+    if (first || previous.stopEnabled != state.stopEnabled) {
+        SendMessageW(headerBar_, TB_ENABLEBUTTON, kCmdStop, MAKELPARAM(state.stopEnabled, 0));
+    }
+    if (first || previous.addEnabled != state.addEnabled) {
+        SendMessageW(favoritesBar_, TB_ENABLEBUTTON, kCmdAdd, MAKELPARAM(state.addEnabled, 0));
+    }
     if (first || previous.expanded != state.expanded) {
         TBBUTTONINFOW info{};
         info.cbSize = sizeof(info);
@@ -534,9 +581,13 @@ void FilterPanel::Update(const HeaderState& state) {
     if (kLabels != Labels::Icon && (first || previous.run != state.run)) {
         Layout();  // Beschriftungen aendern die Breite.
     }
-    // Nur die gezeichneten Teile neu.
-    for (const RECT& rect : {symbolRect_, meterRect_, statusRect_}) {
-        InvalidateRect(hwnd_, &rect, TRUE);
+    // Nur die gezeichneten Teile neu, und nur wenn sie sich geaendert haben.
+    if (first || previous.symbol != state.symbol || previous.symbolPaused != state.symbolPaused ||
+        previous.litBars != state.litBars) {
+        InvalidateRect(hwnd_, &indicatorFrame_, FALSE);
+    }
+    if (first || previous.status != state.status || previous.statusError != state.statusError) {
+        InvalidateRect(hwnd_, &statusRect_, FALSE);
     }
 }
 
@@ -699,10 +750,27 @@ void FilterPanel::OnCommand(int id, int code) {
 void FilterPanel::Paint(HDC dc) {
     RECT client{};
     GetClientRect(hwnd_, &client);
+    // Doppelt gepuffert (WM_PAINT): der Hintergrund kommt von hier,
+    // WM_ERASEBKGND loescht nichts - sonst flackert die Kopfzeile bei jeder
+    // Aktualisierung.
+    FillSolid(dc, client, GetSysColor(COLOR_BTNFACE));
     // Trennlinie oben und zwischen Kopf- und Eingabezeile.
     FillSolid(dc, RECT{0, 0, client.right, 1}, GetSysColor(COLOR_3DSHADOW));
     if (withInput_) {
         FillSolid(dc, RECT{0, headerHeight_ - 1, client.right, headerHeight_}, GetSysColor(COLOR_3DLIGHT));
+    }
+    // Rahmen um Statussymbol und Aktivitaetsanzeige.
+    {
+        HPEN pen = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_3DSHADOW));
+        HBRUSH brush = CreateSolidBrush(GetSysColor(COLOR_WINDOW));
+        HGDIOBJ oldPen = SelectObject(dc, pen);
+        HGDIOBJ oldBrush = SelectObject(dc, brush);
+        RoundRect(dc, indicatorFrame_.left, indicatorFrame_.top, indicatorFrame_.right, indicatorFrame_.bottom,
+                  kIndicatorFrameRadius, kIndicatorFrameRadius);
+        SelectObject(dc, oldBrush);
+        SelectObject(dc, oldPen);
+        DeleteObject(brush);
+        DeleteObject(pen);
     }
     // Statussymbol: grauer Kreis ohne Filteroperation, pausiert grau.
     if (state_.symbol == TabIndicators::Filter::None) {
@@ -747,10 +815,24 @@ LRESULT FilterPanel::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_PAINT: {
             PAINTSTRUCT ps{};
             HDC dc = BeginPaint(hwnd_, &ps);
-            Paint(dc);
+            RECT client{};
+            GetClientRect(hwnd_, &client);
+            const int width = std::max(1, static_cast<int>(client.right));
+            const int height = std::max(1, static_cast<int>(client.bottom));
+            HDC memory = CreateCompatibleDC(dc);
+            HBITMAP bitmap = CreateCompatibleBitmap(dc, width, height);
+            HGDIOBJ old = SelectObject(memory, bitmap);
+            Paint(memory);
+            BitBlt(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right - ps.rcPaint.left,
+                   ps.rcPaint.bottom - ps.rcPaint.top, memory, ps.rcPaint.left, ps.rcPaint.top, SRCCOPY);
+            SelectObject(memory, old);
+            DeleteObject(bitmap);
+            DeleteDC(memory);
             EndPaint(hwnd_, &ps);
             return 0;
         }
+        case WM_ERASEBKGND:
+            return 1;  // Paint() zeichnet den Hintergrund selbst.
         case WM_COMMAND:
             OnCommand(LOWORD(wParam), HIWORD(wParam));
             return 0;

@@ -123,6 +123,20 @@ void FilterResultStore::CloseCurrentFile() {
     ++changeSerial_;
 }
 
+void FilterResultStore::SwitchToTailMode() {
+    mode_ = FilterMode::CurrentFileAndTail;
+    ++changeSerial_;
+}
+
+void FilterResultStore::ReopenCurrentFile() {
+    if (cfOpen_) {
+        return;
+    }
+    cfOpen_ = true;
+    cfPageCount_ = pages_.size();
+    ++changeSerial_;
+}
+
 void FilterResultStore::MarkCurrentFileStopped(std::int64_t atOffset) {
     if (!cfOpen_) {
         return;

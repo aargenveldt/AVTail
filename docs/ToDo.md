@@ -370,12 +370,12 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 
 ## Offene Prüfungen
 
-- **Filteransicht von Hand** (GUI-Phase 9, Abschnitt 33): Bedienung mit
-  echter Maus (Liste: Klick, Größen-Anfasser, Favoritenbereich
-  ein-/ausklappen; Dreifachklick in der Eingabezeile; Tooltips),
-  Anmutung der gezeichneten Symbole und der 30 % größeren Statusanzeige,
-  Wirkung bei laufend wachsender Datei mit "Filter Tail", zwei parallele
-  AVTail-Instanzen mit gemeinsamem Verlauf.
+- **Filteransicht von Hand** (GUI-Phase 9, Abschnitt 33): Liste mit der
+  Maus und die gezeichneten Symbole sind geprüft. Offen: Statusanzeige im
+  Rahmen, Kopfzeile ohne Flackern, "Filter Tail" sofort wirksam (auch
+  während/nach der Suche über die Datei), Trefferansicht ohne Tail bleibt
+  am Anfang, Durchsatzanzeige bei der Suche über die Datei (Nachtrag in
+  Abschnitt 33); zwei parallele AVTail-Instanzen mit gemeinsamem Verlauf.
 
 - **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender

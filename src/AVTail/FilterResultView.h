@@ -116,6 +116,12 @@ public:
 
     bool IsFollowing() const { return following_; }
 
+    // Ob die Ansicht dem Ende der Liste folgen darf ([12] Phase 9,
+    // Rueckmeldung zur Pruefung): ohne Tail-Filterung bleibt sie am Anfang
+    // der Ergebnisse stehen - auch beim Start und wenn das Ende erreicht
+    // wird. Mit Tail (Standard) wie in der Hauptansicht.
+    void SetAutoFollow(bool enabled);
+
     // "Goto Line" ([12] Phase 7): den Treffer mit dem Listenindex `hitIndex`
     // anzeigen - liegt er nicht schon ganz im sichtbaren Bereich, moeglichst
     // senkrecht mittig.
@@ -174,6 +180,7 @@ private:
     bool missingAtEnd_ = false;
 
     bool following_ = true;
+    bool autoFollow_ = true;
     // SCROLLINFO-Felder sind int - bei (nur theoretisch, mit sehr grosser
     // konfigurierter Listen-Maximalgroesse) mehr als kMaxScrollRange Zeilen
     // wird skaliert.

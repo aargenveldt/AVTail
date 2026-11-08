@@ -169,6 +169,10 @@ private:
     int inputHeight_ = 0;
     int width_ = 0;
     bool withInput_ = false;
+    int boundsX_ = 0;
+    int boundsY_ = 0;
+    bool layoutDone_ = false;
+    RECT indicatorFrame_{};  // gerundeter Rahmen um Symbol und Aktivitaetsanzeige.
     RECT symbolRect_{};
     RECT meterRect_{};
     RECT statusRect_{};

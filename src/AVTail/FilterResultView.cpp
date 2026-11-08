@@ -38,9 +38,16 @@ void FilterResultView::SetSource(Source* source) {
     evictedAtStart_ = false;
     missingAtEnd_ = false;
     SetTopPos({});
-    following_ = true;
+    following_ = autoFollow_;
     if (hwnd_) {
         OnResultsChanged(/*listReset=*/true);
+    }
+}
+
+void FilterResultView::SetAutoFollow(bool enabled) {
+    autoFollow_ = enabled;
+    if (!enabled) {
+        following_ = false;
     }
 }
 
@@ -227,7 +234,7 @@ void FilterResultView::OnResultsChanged(bool listReset) {
         return;
     }
     if (listReset) {
-        following_ = true;
+        following_ = autoFollow_;
         // Neue Liste - die markierten Treffer gehoeren zur alten ([12]
         // Phase 7, Rueckfrage 11).
         ClearSelection();
@@ -241,6 +248,12 @@ void FilterResultView::OnResultsChanged(bool listReset) {
 
     // Manuelle Navigation: sichtbare Position ueber den Datei-Offset halten.
     if (windowHits_.empty()) {
+        if (!autoFollow_) {
+            // Ohne Folgen: die Ergebnisse von Anfang an zeigen.
+            LoadHits(0, kWindowHits, 0);
+            ApplyTop({}, CurrentListPos());
+            return;
+        }
         LoadEndWindow();
         ApplyTop(TopPos(), CurrentListPos());
         return;
@@ -251,6 +264,11 @@ void FilterResultView::OnResultsChanged(bool listReset) {
     const std::size_t newFirst = source_->LowerBound(windowHits_.front().fileOffset);
     const Source::Window window = source_->CopyWindow(newFirst, windowHits_.size());
     bool unchanged = window.first == newFirst && window.hits.size() == windowHits_.size();
+    // Ein noch nicht volles Fenster muss neu hinzugekommene Treffer hinter
+    // sich aufnehmen - sonst erschienen sie ohne Folgen nicht.
+    if (windowHits_.size() < kWindowHits && newFirst + windowHits_.size() < window.totalCount) {
+        unchanged = false;
+    }
     for (std::size_t i = 0; unchanged && i < window.hits.size(); ++i) {
         unchanged = window.hits[i].fileOffset == windowHits_[i].fileOffset &&
                     window.hits[i].filterIndex == windowHits_[i].filterIndex;
@@ -297,7 +315,7 @@ void FilterResultView::ApplyTop(ScrollPos newTop, ListPos previous) {
     if (CurrentListPos() < previous) {
         following_ = false;
     }
-    if (TopPos() >= MaxTopPos() && WindowReachesEnd()) {
+    if (autoFollow_ && TopPos() >= MaxTopPos() && WindowReachesEnd()) {
         following_ = true;
     }
     UpdateVerticalScrollBar();
@@ -359,7 +377,7 @@ void FilterResultView::JumpToStart() {
 }
 
 void FilterResultView::JumpToEnd() {
-    following_ = true;
+    following_ = autoFollow_;
     LoadEndWindow();
     ApplyTop(MaxTopPos(), CurrentListPos());
 }

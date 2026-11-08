@@ -3205,3 +3205,46 @@ Klick klappt aus, F4 klappt wieder ein. Dabei gefunden und behoben: beim
 Start fehlte der Anfasser, bis die Ansicht einmal aus- und eingeklappt
 war (`FileTab::Open()` setzt ihn jetzt gleich mit dem Callback).
 Smoke-Suite grün auf x86-win7 und x64, jeweils Debug und Release.
+
+**Nachtrag – Rückmeldungen zur Prüfung:** Liste mit der Maus und die
+gezeichneten Symbole vom Projektverantwortlichen geprüft, in Ordnung.
+Geändert (in [12] nachgeführt):
+
+- *Statusanzeige:* Statussymbol und Aktivitätsanzeige stehen in einem
+  gemeinsamen Rahmen mit gerundeten Ecken (`indicatorFrame_`). Die Höhe der
+  Anzeigen ist so gewählt, dass die fünf Balken sie ohne Rest füllen; der
+  graue Kreis wird symmetrisch um die Mitte gezeichnet (`Ellipse()` lässt
+  den rechten/unteren Rand aus – er saß einen halben Pixel zu hoch).
+- *Flackern der Kopfzeile:* Das Panel zeichnet doppelt gepuffert und löscht
+  den Hintergrund nicht mehr gesondert (`WM_ERASEBKGND`); `Update()` fasst
+  Toolbar-Buttons und gezeichnete Bereiche nur noch bei einer Änderung an,
+  `SetBounds()` ohne Änderung tut nichts.
+- *"Filter Tail" wirkt sofort:* Neu `LineFilterEngine::EnableTail()` –
+  schaltet in einem Lauf ohne Tail das Tail zu (Modus wird CF+T, die Liste
+  bleibt, `FilterResultStore::SwitchToTailMode()`). Läuft CF noch, teilt
+  eine neue Nahtstelle die Datei wie beim CF+T-Start; da CF im Modus CF
+  schon über sie hinaus gelesen haben kann, liegt sie nie vor der von CF
+  erreichten Position (`currentFileResumeOffset_`), und CF-Treffer eines
+  Blocks, während dessen T zugeschaltet wurde, ab der Nahtstelle entfallen.
+  Ist CF regulär fertig und lief noch nie T, setzt CF an seiner Position
+  fort (`FilterResultStore::ReopenCurrentFile()`) – so werden die Zeilen
+  nachgeholt, die seit dem Ende angehängt wurden. Abwählen pausiert T in
+  der Engine; `FileTab::EffectiveFilterStatus()` behandelt ein so
+  pausiertes T als aus (Symbol, Statustext, Pause/Fortsetzen), ein
+  erneutes Anwählen setzt fort und markiert die Lücke. Eine Pause per
+  Button/Ctrl+F9 (`runPaused_`) bleibt davon unberührt. Smoke-Tests:
+  Zuschalten während CF und nach CF – jeder Treffer genau einmal; nach
+  Stopp nicht möglich.
+- *Trefferansicht ohne Tail:* `FilterResultView::SetAutoFollow(false)` –
+  bleibt am Anfang der Ergebnisse, auch wenn das Ende erreicht wird; ein
+  noch nicht volles Fenster nimmt neue Treffer hinter sich auf. Mit Tail
+  (auch nachträglich zugeschaltet) folgt sie wie bisher.
+- *Aktivitätsanzeige:* "grau nach 10 s ohne Änderung der Datei" gilt nur
+  noch, solange allein das Tail filtert – bei der Suche über die Datei
+  ändert sich die Datei nicht, die Anzeige blieb deshalb grau.
+
+Verifiziert mit echten Tasten: 144-MiB-Datei, in die laufend geschrieben
+wird – Suche ohne Tail mit farbiger Durchsatzanzeige, Ansicht am Anfang;
+F7 schaltet das Tail während der Suche zu (Symbol CF+T) und wieder ab;
+kleine Datei: nach Ende der Suche F7 – Tail-Symbol, die inzwischen
+angehängten Zeilen kommen nach.

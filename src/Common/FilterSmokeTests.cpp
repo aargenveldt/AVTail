@@ -459,6 +459,93 @@ bool RunLineFilterEngineSmokeTest(std::vector<std::wstring>& log) {
         manager.Stop();
     }
 
+    // --- 9. T waehrend eines laufenden CF zuschalten ([12] Phase 9,
+    // Rueckmeldung zur Pruefung): jeder Treffer genau einmal ---
+    WriteWholeFile(path, initial.content);
+    {
+        FileViewManager manager(path, encodingConfig, LineEndingMode::Lf, kPollInterval, 4096);
+        LineFilterEngine engine(manager);
+        manager.Start();
+        const std::vector<FilterExpression> errorOnly{SearchPattern{SearchMode::PlainText, L"ERROR", false, false}};
+        engine.Start(FilterMode::CurrentFile, errorOnly);
+        std::vector<std::int64_t> expected = initial.errorOffsets;
+        std::int64_t size = static_cast<std::int64_t>(initial.content.size());
+        auto append = [&](int first, int count) {
+            GeneratedLines more = GenerateLines(first, count, 5, 0, size);
+            AppendText(path, more.content);
+            size += static_cast<std::int64_t>(more.content.size());
+            expected.insert(expected.end(), more.errorOffsets.begin(), more.errorOffsets.end());
+        };
+        append(80000, 50);  // vor dem Zuschalten - noch Sache von CF.
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        const bool enabled = engine.EnableTail();
+        for (int round = 0; round < 10; ++round) {
+            append(80100 + round * 50, 50);
+            std::this_thread::sleep_for(std::chrono::milliseconds(7));
+        }
+        const bool settled = WaitUntil(
+            [&] {
+                const FilterStatus s = engine.Status();
+                return s.currentFile == FilterPhaseState::Finished && s.hitCount >= expected.size();
+            },
+            kTimeout);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const FilterStatus status = engine.Status();
+        const auto hits = engine.CopyHits(0, status.hitCount);
+        check(enabled && settled && OffsetsOf(hits, /*includeMarkers=*/true) == expected &&
+                  status.tail == FilterPhaseState::Running && status.mode == FilterMode::CurrentFileAndTail,
+              L"enabling T while CF runs yields every hit exactly once (" + std::to_wstring(hits.size()) +
+                  L" hits)");
+        check(!engine.EnableTail(), L"enabling T twice has no effect");
+        manager.Stop();
+    }
+
+    // --- 10. T nach regulaer beendetem CF zuschalten: CF holt die
+    // inzwischen angehaengten Zeilen nach, T uebernimmt nahtlos ---
+    WriteWholeFile(path, initial.content);
+    {
+        FileViewManager manager(path, encodingConfig, LineEndingMode::Lf, kPollInterval, 4096);
+        LineFilterEngine engine(manager);
+        manager.Start();
+        const std::vector<FilterExpression> errorOnly{SearchPattern{SearchMode::PlainText, L"ERROR", false, false}};
+        engine.Start(FilterMode::CurrentFile, errorOnly);
+        const bool finished =
+            WaitUntil([&] { return engine.Status().currentFile == FilterPhaseState::Finished; }, kTimeout);
+        std::vector<std::int64_t> expected = initial.errorOffsets;
+        std::int64_t size = static_cast<std::int64_t>(initial.content.size());
+        GeneratedLines between = GenerateLines(85000, 40, 4, 0, size);
+        AppendText(path, between.content);
+        size += static_cast<std::int64_t>(between.content.size());
+        expected.insert(expected.end(), between.errorOffsets.begin(), between.errorOffsets.end());
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));  // ein Event ohne T vergehen lassen.
+        const bool enabled = engine.EnableTail();
+        GeneratedLines after = GenerateLines(86000, 40, 4, 0, size);
+        AppendText(path, after.content);
+        size += static_cast<std::int64_t>(after.content.size());
+        expected.insert(expected.end(), after.errorOffsets.begin(), after.errorOffsets.end());
+        const bool settled = WaitUntil([&] { return engine.Status().hitCount >= expected.size(); }, kTimeout);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const FilterStatus status = engine.Status();
+        const auto hits = engine.CopyHits(0, status.hitCount);
+        check(finished && enabled && settled && OffsetsOf(hits, /*includeMarkers=*/true) == expected &&
+                  status.currentFile == FilterPhaseState::Finished && status.tail == FilterPhaseState::Running,
+              L"enabling T after CF finished catches up on the lines appended in between, no gap, no duplicate");
+        manager.Stop();
+    }
+
+    // --- 11. Nach Stopp laesst sich T nicht zuschalten ---
+    {
+        FileViewManager manager(path, encodingConfig, LineEndingMode::Lf, kPollInterval, 4096);
+        LineFilterEngine engine(manager);
+        manager.Start();
+        engine.Start(FilterMode::CurrentFile, errorAndWarn);
+        engine.StopCurrentFile();
+        WaitUntil([&] { return engine.Status().currentFile == FilterPhaseState::Stopped; }, kTimeout);
+        check(!engine.EnableTail() && engine.Status().tail == FilterPhaseState::Inactive,
+              L"T cannot be enabled after CF was stopped");
+        manager.Stop();
+    }
+
     // --- 8. Leere Filterliste: keine Filterung ---
     {
         FileViewManager manager(path, encodingConfig, LineEndingMode::Lf, kPollInterval, 4096);
