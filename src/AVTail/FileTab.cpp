@@ -427,6 +427,15 @@ bool FileTab::HandleFilterHotkey(const MSG& msg) {
             }
             return true;
         case VK_F7:
+            if (ctrl) {
+                return false;
+            }
+            if (shift) {
+                // "Follow Filter Tail" durchschalten.
+                panel_->CycleFollow();
+                UpdateFilterHeader();
+                return true;
+            }
             panel_->SetTailChecked(!panel_->IsTailChecked());
             ToggleTail();
             return true;
@@ -486,6 +495,8 @@ void FileTab::OnPanelCommand(int command) {
         case FilterPanel::Command::TailToggled:
             ToggleTail();
             break;
+        case FilterPanel::Command::FollowChanged:
+            break;  // UpdateFilterHeader() unten wendet es an.
         case FilterPanel::Command::Collapse:
             SetFilterViewVisible(!filterViewVisible_);
             break;
@@ -532,7 +543,7 @@ void FileTab::StartFilter() {
     // [12] Rueckfrage 1: die ganze Datei, mit "Filter Tail" auch das Tail.
     const FilterMode mode = panel_->IsTailChecked() ? FilterMode::CurrentFileAndTail : FilterMode::CurrentFile;
     // Ohne Tail bleibt die Trefferansicht am Anfang der Ergebnisse.
-    filterView_->SetAutoFollow(ModeHasTail(mode));
+    ApplyFollowPolicy(ModeHasTail(mode));
     if (lineFilter_->Start(mode, group.ToExpressions())) {
         runGroup_ = group;
         runExists_ = true;
@@ -605,6 +616,7 @@ void FileTab::ToggleTail() {
     //   Tail wird es zugeschaltet (LineFilterEngine::EnableTail()).
     // Nach Stopp bzw. ohne Lauf wirkt er erst beim naechsten Start.
     const FilterStatus status = lineFilter_->Status();
+    bool activated = false;
     if (!panel_->IsTailChecked()) {
         if (status.tail == FilterPhaseState::Running) {
             lineFilter_->PauseTail();
@@ -613,12 +625,33 @@ void FileTab::ToggleTail() {
         if (!runPaused_) {
             lineFilter_->ResumeTail();
         }
+        activated = true;
     } else if (status.tail == FilterPhaseState::Inactive && runExists_ && !stoppedByUser_) {
-        if (lineFilter_->EnableTail()) {
-            filterView_->SetAutoFollow(true);
-        }
+        activated = lineFilter_->EnableTail();
+    }
+    const FilterPhaseState tail = EffectiveFilterStatus().tail;
+    ApplyFollowPolicy(tail == FilterPhaseState::Running || tail == FilterPhaseState::Paused);
+    if (activated && panel_->FollowMode() == FilterPanel::Follow::Auto) {
+        // "Follow Filter Tail" grau: vom Benutzer zugeschaltetes Tail springt
+        // ans Ende und folgt.
+        filterView_->ShowEnd();
     }
     UpdateFilterHeader();
+}
+
+void FileTab::ApplyFollowPolicy(bool tailActive) {
+    if (!filterView_ || !panel_) {
+        return;
+    }
+    FilterResultView::FollowPolicy policy = FilterResultView::FollowPolicy::Never;
+    if (tailActive) {
+        switch (panel_->FollowMode()) {
+            case FilterPanel::Follow::Auto: policy = FilterResultView::FollowPolicy::Auto; break;
+            case FilterPanel::Follow::Always: policy = FilterResultView::FollowPolicy::Always; break;
+            case FilterPanel::Follow::Never: policy = FilterResultView::FollowPolicy::Never; break;
+        }
+    }
+    filterView_->SetFollowPolicy(policy);
 }
 
 void FileTab::AddCurrentToFavorites() {
@@ -668,6 +701,7 @@ void FileTab::UpdateFilterHeader() {
         state.symbol = TabIndicators::Filter::Tail;
     }
     state.symbolPaused = paused;  // Rueckfrage 6: pausiert grau.
+    ApplyFollowPolicy(active(status.tail));
     // Rueckfrage 7: grau ohne laufende Filteroperation; sonst der
     // Treffer-Durchsatz (ohne Treffer dunkel). "Grau nach 10 s ohne Aenderung
     // der Datei" gilt nur, solange allein das Tail filtert - die Suche ueber

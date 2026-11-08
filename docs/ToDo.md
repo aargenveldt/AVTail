@@ -341,6 +341,11 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - **Takt der Kopfzeile / Blinken bei fehlerhaftem Add:** `kHeaderRefreshMs`
   (500 ms, `FileTab.cpp`), `kFlashTimerMs`/`kFlashColor` (`FilterPanel.cpp`)
   – niedrige Priorität.
+- **Standardzustand von "Follow Filter Tail":** grau (Verhalten wie die
+  Hauptansicht), je Tab, nicht gespeichert (`FilterPanel::Create()`) –
+  Kandidat für eine Benutzereinstellung.
+- **Abstand nach Regex|Textsearch:** `kOptionsGapPx` (8 px bei 96 dpi,
+  `FilterPanel.cpp`) – niedrige Priorität.
 - **Taste F5:** reserviert für die manuelle Aktualisierung der aktuellen
   Ansicht (spätere Phase, [12] Rückfragen zu Phase 9) – nicht anderweitig
   belegen.
@@ -370,12 +375,11 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 
 ## Offene Prüfungen
 
-- **Filteransicht von Hand** (GUI-Phase 9, Abschnitt 33): Liste mit der
-  Maus und die gezeichneten Symbole sind geprüft. Offen: Statusanzeige im
-  Rahmen, Kopfzeile ohne Flackern, "Filter Tail" sofort wirksam (auch
-  während/nach der Suche über die Datei), Trefferansicht ohne Tail bleibt
-  am Anfang, Durchsatzanzeige bei der Suche über die Datei (Nachtrag in
-  Abschnitt 33); zwei parallele AVTail-Instanzen mit gemeinsamem Verlauf.
+- **Filteransicht von Hand** (GUI-Phase 9, Abschnitt 33): Liste,
+  Symbole, Statusanzeige, Flackern, "Filter Tail", Ansicht ohne Tail,
+  Durchsatz und parallele Instanzen sind geprüft. Offen: "Follow Filter
+  Tail" in allen drei Zuständen (auch mit Edit-Modus und Shift+F7),
+  ausgegrautes "Whole word", Abstand nach Regex|Textsearch (Nachtrag 2).
 
 - **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender

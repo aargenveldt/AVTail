@@ -40,6 +40,7 @@ public:
         Stop,
         Clear,
         TailToggled,
+        FollowChanged,   // "Follow Filter Tail" umgeschaltet.
         Collapse,
         Favorites,
         AddFavorite,
@@ -64,6 +65,10 @@ public:
         bool expanded = false;
         bool addEnabled = false;
     };
+
+    // "Follow Filter Tail" (Tristate-Checkbox): Auto = grau (Standard),
+    // Always = angewaehlt, Never = abgewaehlt.
+    enum class Follow { Auto, Always, Never };
 
     // Optionen der Eingabe - auch fuer die Hotkeys Alt+R/T/C/W/I.
     enum class Option { Regex, Text, IgnoreCase, WholeWord, Invert };
@@ -98,6 +103,10 @@ public:
     bool IsTailChecked() const;
     void SetTailChecked(bool checked);
     void ToggleOption(Option option);
+    Follow FollowMode() const;
+    // Naechster Zustand wie per Klick (Hotkey Shift+F7): grau -> abgewaehlt
+    // -> angewaehlt -> grau.
+    void CycleFollow();
     void FocusInput();
     // Die Eingabezeile blinkt 3x auf (Add mit fehlerhaftem Ausdruck).
     void FlashInput();
@@ -121,6 +130,9 @@ private:
                                              DWORD_PTR refData);
 
     void CreateImages();
+    HIMAGELIST BuildImageList(COLORREF glyphColor) const;
+    // Die Toolbar eines Options-Buttons (Regex/Text liegen in modeBar_).
+    HWND OptionBar(int command) const;
     HWND CreateToolbar(const std::vector<TBBUTTON>& buttons);
     void Layout();
     void Paint(HDC dc);
@@ -150,11 +162,16 @@ private:
     HFONT uiFont_ = nullptr;
     HFONT inputFont_ = nullptr;
     HIMAGELIST images_ = nullptr;
+    // Ausgegraute Fassung fuer die Optionen-Leiste: die gezeichneten Glyphen
+    // sind fast schwarz, die automatische Graudarstellung der Toolbar laesst
+    // sie unveraendert.
+    HIMAGELIST disabledImages_ = nullptr;
     int iconSize_ = 16;
 
     // Kopfzeile.
     HWND headerBar_ = nullptr;    // Start, Pause, Stopp, Clear.
     HWND tailCheck_ = nullptr;
+    HWND followCheck_ = nullptr;  // "Follow Filter Tail", Tristate.
     HWND collapseBar_ = nullptr;  // Ein-/Ausklappen.
     // Eingabezeile.
     HWND favoritesBar_ = nullptr; // Favorites..., Add.
@@ -162,6 +179,7 @@ private:
     HWND star_ = nullptr;          // gelber Stern im Rand der Eingabezeile (Kind des Edit-Controls).
     HICON starIcon_ = nullptr;
     HWND inputButtons_ = nullptr; // Stift, Liste.
+    HWND modeBar_ = nullptr;      // Regex|Textsearch.
     HWND optionsBar_ = nullptr;   // Regex|Textsearch, Ignore Case, Whole word, Invert.
     HWND tooltip_ = nullptr;      // Statussymbol, Aktivitaet, Statuslabel.
 
@@ -179,7 +197,8 @@ private:
 
     HeaderState state_;
     bool initialized_ = false;
-    bool updating_ = false;  // Update()/SetEntry() setzen Steuerelemente - keine Commands.
+    bool updating_ = false;
+    bool wholeWordKept_ = false;  // "Whole word" bei Regex abgehakt, bei Textsuche wieder an.  // Update()/SetEntry() setzen Steuerelemente - keine Commands.
     int flashCount_ = 0;
     std::vector<std::wstring> texts_;  // muessen fuer die Toolbar-Controls bestehen bleiben.
     CommandCallback callback_;

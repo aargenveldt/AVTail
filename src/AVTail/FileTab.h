@@ -216,6 +216,9 @@ private:
     // in der Engine nur pausiert (die Luecke wird beim Wiederanwaehlen
     // markiert), gilt hier aber als aus.
     FilterStatus EffectiveFilterStatus() const;
+    // Folge-Verhalten der Trefferansicht aus "Follow Filter Tail" und ob
+    // gerade Tail gefiltert wird (ohne Tail: nie folgen).
+    void ApplyFollowPolicy(bool tailActive);
     void AddCurrentToFavorites();
     void UpdateFilterHeader();
     FilterGroup CurrentInputGroup() const;
