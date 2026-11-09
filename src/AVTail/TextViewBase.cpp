@@ -14,6 +14,29 @@ constexpr wchar_t kWindowClassName[] = L"AVTailTextView";
 constexpr COLORREF kTextColor = RGB(0, 0, 0);
 constexpr COLORREF kBackgroundColor = RGB(255, 255, 255);
 
+// Markierung ohne Fokus ([12] Phase 7; docs/Decisions.md #31/#35): frueher
+// COLOR_BTNFACE - auf weissem Grund kaum zu sehen. Jetzt die Markierungs-
+// farbe des Systems, zu kInactiveSelectionPercent auf den Hintergrund
+// gemischt, mit normaler Textfarbe - deutlich sichtbar und trotzdem klar
+// von der Markierung mit Fokus (volle Farbe, weisse Schrift) zu
+// unterscheiden. Konfigurationskandidat (docs/ToDo.md).
+constexpr int kInactiveSelectionPercent = 45;
+
+COLORREF MixColor(COLORREF color, COLORREF base, int percent) {
+    auto channel = [percent](int c, int b) { return (c * percent + b * (100 - percent) + 50) / 100; };
+    return RGB(channel(GetRValue(color), GetRValue(base)), channel(GetGValue(color), GetGValue(base)),
+               channel(GetBValue(color), GetBValue(base)));
+}
+
+// Hinter- und Vordergrund markierter Zeilen bzw. Zeichen.
+COLORREF SelectionBackground(bool focused) {
+    return focused ? GetSysColor(COLOR_HIGHLIGHT)
+                   : MixColor(GetSysColor(COLOR_HIGHLIGHT), kBackgroundColor, kInactiveSelectionPercent);
+}
+COLORREF SelectionForeground(bool focused) {
+    return focused ? GetSysColor(COLOR_HIGHLIGHTTEXT) : kTextColor;
+}
+
 // Linke Leiste mit den Zeilenanfangs-Markierungen ([12] GUI, Phase 6;
 // docs/Decisions.md #29). Werte aus [12], spaeter konfigurierbar
 // (docs/ToDo.md). "Dunkelgrau" bewusst nicht zu dunkel, damit der schwarze
@@ -1008,6 +1031,18 @@ void TextViewBase::OnKeyDown(WPARAM key) {
             default: break;
         }
     }
+    if (!shift && !ctrl && !IsEditing()) {
+        // Cursor/Seite ohne Modifier bewegen die aktuelle Zeile, Shift
+        // markiert (oben), Ctrl rollt nur (unten) - docs/Decisions.md #35.
+        const int page = std::max(1, VisibleLineCount() - 1);
+        switch (key) {
+            case VK_UP: MoveCurrentLineBy(-1); return;
+            case VK_DOWN: MoveCurrentLineBy(1); return;
+            case VK_PRIOR: MoveCurrentLineBy(-page); return;
+            case VK_NEXT: MoveCurrentLineBy(page); return;
+            default: break;
+        }
+    }
     const int horizontalStep = std::max(1, charWidthPx_);
     switch (key) {
         case VK_UP:
@@ -1657,6 +1692,44 @@ void TextViewBase::ExtendSelectionBy(int delta, bool keepOthers) {
     NotifySelectionChanged();
 }
 
+void TextViewBase::MoveCurrentLineBy(int delta) {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (active.empty()) {
+        return;
+    }
+    const auto current = selection_.Current();
+    int index = -1;
+    if (current) {
+        index = FindLineIndexForOffset(active, current->start);
+        if (active[index].fileOffset != current->start) {
+            index = -1;  // nicht (mehr) geladen - wie ohne aktuelle Zeile.
+        }
+    }
+    if (index < 0) {
+        // Ohne (geladene) aktuelle Zeile: die oberste sichtbare - der erste
+        // Tastendruck markiert sie nur.
+        const int top = std::clamp(topLineIndex_, 0, static_cast<int>(active.size()) - 1);
+        index = SelectableIndexFrom(top, 1) >= 0 ? SelectableIndexFrom(top, 1) : SelectableIndexFrom(top, -1);
+        delta = 0;
+        if (index < 0) {
+            return;
+        }
+    }
+    const int step = delta > 0 ? 1 : -1;
+    for (int moved = 0; moved != delta;) {
+        const int next = SelectableIndexFrom(index + step, step);
+        if (next < 0) {
+            break;
+        }
+        index = next;
+        moved += step;
+    }
+    OnSelectionStarted();
+    selection_.Select(LineRangeAt(index));
+    EnsureLineVisible(index);
+    NotifySelectionChanged();
+}
+
 // ---------------------------------------------------------------------------
 // Edit-Modus einer Zeile ([12] GUI, Phase 8; docs/Decisions.md #32)
 // ---------------------------------------------------------------------------
@@ -1949,9 +2022,9 @@ void TextViewBase::PaintEditOverlay(HDC dc, int lineY, const DisplayLine& line, 
     const std::vector<StyledSegment>& segments = SegmentsOf(line);
 
     // Markierte Zeichen: je dargestellte Zeile und Bereich die betroffenen
-    // Laeufe in ihrer Schrift, in den Markierungsfarben (ohne Fokus grau).
-    const COLORREF background = GetSysColor(focused ? COLOR_HIGHLIGHT : COLOR_BTNFACE);
-    const COLORREF foreground = GetSysColor(focused ? COLOR_HIGHLIGHTTEXT : COLOR_BTNTEXT);
+    // Laeufe in ihrer Schrift, in den Markierungsfarben (ohne Fokus heller).
+    const COLORREF background = SelectionBackground(focused);
+    const COLORREF foreground = SelectionForeground(focused);
     const int baselineOffset = LineBaselineOffsetPx(line, dc);
     for (int row = 0; row < rows; ++row) {
         const int rowY = lineY + row * rowHeight;
@@ -2046,6 +2119,52 @@ void TextViewBase::ShowIndexCentered(int index) {
         return;
     }
     ScrollVerticalTo(CenteredTopPos(index));
+}
+
+TextViewBase::ScrollPos TextViewBase::ContextTopPos(int index, int contextLines) const {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (index < 0 || index >= static_cast<int>(active.size())) {
+        return ScrollPos{std::max(index, 0), 0};
+    }
+    // Platz oberhalb: was neben der GANZEN Zeile bleibt (eine umbrochene
+    // Zeile soll moeglichst vollstaendig sichtbar sein); passt sie selbst
+    // nicht, steht sie oben. Teilzeilenweise zurueck, hoechstens bis zum
+    // Anfang der `contextLines`-ten Zeile darueber - von der obersten
+    // Kontextzeile sind ggf. nur ihre unteren Teilzeilen zu sehen.
+    const int budget = clientHeightPx_ - LineTotalHeightPx(active[index]);
+    const int firstContextLine = index - std::max(contextLines, 0);
+    ScrollPos pos{index, 0};
+    int above = 0;
+    while (true) {
+        const ScrollPos previous = StepRows(pos, -1);
+        if (previous.line < 0 || previous.line < firstContextLine) {
+            break;
+        }
+        const int height = LineHeightPx(active[previous.line]);
+        if (above + height > budget) {
+            break;
+        }
+        above += height;
+        pos = previous;
+    }
+    return pos;
+}
+
+bool TextViewBase::IsLineStartVisible(int index) const {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (index < 0 || index >= static_cast<int>(active.size())) {
+        return false;
+    }
+    const int top = LineTopY(index);
+    return top >= 0 && top + LineHeightPx(active[index]) <= clientHeightPx_;
+}
+
+void TextViewBase::ShowIndexWithContext(int index, int contextLines) {
+    if (IsLineStartVisible(index)) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return;
+    }
+    ScrollVerticalTo(ContextTopPos(index, contextLines));
 }
 
 void TextViewBase::EnsureLineVisible(int index) {
@@ -2169,13 +2288,14 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
     }
     if (selected) {
         // Markierte Zeile ([12] Phase 7, Rueckfrage 5): Systemfarben ueber die
-        // volle Zeile, das Highlighting tritt zurueck - ohne Fokus grau.
+        // volle Zeile, das Highlighting tritt zurueck - ohne Fokus heller
+        // (SelectionBackground()).
         // In der Grundschrift, auf deren Grundlinie innerhalb der (ggf. durch
         // Hervorhebungs-Schriften hoeheren) Zeile.
         const bool focused = GetFocus() == hwnd_;
         const RECT rowRect{textLeft, y, width, y + rowHeight};
-        SetBkColor(dc, GetSysColor(focused ? COLOR_HIGHLIGHT : COLOR_BTNFACE));
-        SetTextColor(dc, GetSysColor(focused ? COLOR_HIGHLIGHTTEXT : COLOR_BTNTEXT));
+        SetBkColor(dc, SelectionBackground(focused));
+        SetTextColor(dc, SelectionForeground(focused));
         const int baselineY = verticalAlignment_ == VerticalAlignment::SharedBaseline
                                   ? y + LineBaselineOffsetPx(line, dc) - fontAscentPx_
                                   : y + (rowHeight - extraLineSpacingPx_ - fontLineHeightPx_) / 2;

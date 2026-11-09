@@ -250,6 +250,9 @@ private:
     std::vector<std::wstring> CollectEditSelection(View view, std::wstring& lineText);
     TextViewBase& ViewOf(View view) const;
     void GotoLineInFilterView(const GotoLineRequest& request);
+    // Die aktuelle Zeile der Trefferansicht in der Hauptansicht markieren und
+    // anzeigen (docs/Decisions.md #35).
+    void SyncMainViewToFilterLine();
     void OnGotoDone(bool ok);
     void StopGotoThread();
 

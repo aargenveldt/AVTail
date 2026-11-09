@@ -59,6 +59,18 @@ constexpr std::int64_t kCopyConfirmBytes = std::int64_t{100} << 20;  // 100 MB.
 // Highlighting"). In Zeichen; spaeter konfigurierbar.
 constexpr std::size_t kCopyHtmlMaxChars = std::size_t{10} << 20;  // ~10 MB Text.
 
+// Mitfuehren der Hauptansicht mit der aktuellen Zeile der Trefferansicht
+// (docs/Decisions.md #35): Konfigurationsoption (docs/ToDo.md), wie viele
+// Zeilen ueber der Zeile sichtbar sein sollen, wenn die Hauptansicht dafuer
+// verschoben wird - 0 (die Zeile steht oben) bis 20; weniger, wenn neben
+// der Zeile nicht genug Platz bleibt.
+constexpr int kMinFilterSyncContextLines = 0;
+constexpr int kMaxFilterSyncContextLines = 20;
+constexpr int kFilterSyncContextLines = 3;
+static_assert(kFilterSyncContextLines >= kMinFilterSyncContextLines &&
+                  kFilterSyncContextLines <= kMaxFilterSyncContextLines,
+              "kFilterSyncContextLines: erlaubt sind 0 bis 20");
+
 void LogFilterStatus(const wchar_t* prefix, const FilterStatus& status) {
     wchar_t buffer[512];
     swprintf_s(buffer,
@@ -231,6 +243,7 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     });
     filterView_->SetSelectionChangedCallback([this]() {
         selectionView_ = View::Filter;
+        SyncMainViewToFilterLine();
         NotifyChanged();
     });
     textView_->SetContextMenuCallback([this](POINT screen) {
@@ -1173,6 +1186,26 @@ void FileTab::StopGotoThread() {
         gotoCancel_ = true;
         gotoThread_.join();
     }
+}
+
+void FileTab::SyncMainViewToFilterLine() {
+    // Die aktuelle Zeile der Trefferansicht (angeklickt bzw. per Shift+Cursor/
+    // Seite bewegt) wird auch in der Hauptansicht die aktuelle - und einzige
+    // markierte - Zeile. Wie beim Markieren dort endet ein Folgen ([12]
+    // Rueckfrage 4); die Zeile wird nur bewegt, wenn ihr Anfang nicht schon
+    // sichtbar ist. Der Treffer-Schluessel ist der Datei-Offset des
+    // Zeilenanfangs - derselbe Schluessel wie in der Hauptansicht.
+    if (!textView_ || !filterView_) {
+        return;
+    }
+    const auto current = filterView_->Selection().Current();
+    if (!current) {
+        return;  // Markierung verworfen (2x ESC) - die Hauptansicht bleibt.
+    }
+    const std::int64_t lineStart = current->start;
+    textView_->SetAutoScroll(false);
+    textView_->SelectLineByKey(lineStart, false);
+    textView_->ShowLineWithContext(lineStart, kFilterSyncContextLines);
 }
 
 void FileTab::GotoLineInFilterView(const GotoLineRequest& request) {
