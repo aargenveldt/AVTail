@@ -1,0 +1,201 @@
+# AVTail – Tastenbelegung und Maus
+
+Durchgängige Übersicht aller Tastenfunktionen, Hotkeys, Shortcuts und
+Mausaktionen der Oberfläche.
+
+> **Pflegeregel:** Dieses Dokument wird **kontinuierlich auf dem aktuellen
+> Stand gehalten**. Jede Änderung, die eine Taste, ein Tastenkürzel oder
+> eine Mausaktion hinzufügt, entfernt oder in ihrer Wirkung ändert, ergänzt
+> im selben Commit auch dieses Dokument. Maßgeblich ist der Code; das *Warum*
+> steht in `docs/Decisions.md` (Verweise als `#NN`), die Vorgaben in
+> `requirements/[12] GUI (in Phasen).md`.
+>
+> Stand: 2026-11-09 (Commit nach `fb30447`).
+
+**Begriffe:** *Cursortasten* schließt Bild auf/ab (Page Up/Down) ein.
+*Aktuelle Zeile* = die zuletzt angeklickte bzw. bewegte markierte Zeile;
+ohne Markierung die letzte Zeile der Ansicht (#31). *Hauptansicht* = obere
+Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
+
+**Wo eingehängt (für die Pflege):** Beschleuniger-Tabelle
+`IDR_ACCELERATORS` und Menütexte in `src/AVTail/resources/AVTail.rc`;
+`MainWindow::PreTranslateMessage()`; `FileTab::HandleFilterHotkey()`;
+`TextViewBase::OnKeyDown()`/`OnEditKey()`/`OnMouseDown()`;
+`SearchInput::OnEditKeyDown()`; `FilterDropDown::HandleNavigationKey()`;
+`HighlightRulesEditor::HandleKey()`; `HighlightRuleListView`; `TabStrip`;
+`MainToolbar` (Comboboxen).
+
+---
+
+## 1. Programmweit (Hauptfenster)
+
+| Taste | Funktion |
+|---|---|
+| Ctrl+O | File → Open... |
+| Ctrl+W, Ctrl+F4 | aktuellen Tab schließen |
+| Alt+F4 | Programm beenden |
+| Ctrl+Tab / Ctrl+Shift+Tab | nächster / vorheriger Tab |
+| Ctrl+C, Ctrl+Einfg | Copy – markierte Zeilen der Zielansicht (im Edit-Modus: markierte Zeichen). In einem Eingabefeld kopiert es dessen Text. |
+| Ctrl+Shift+C | Copy with Highlighting (Text + HTML) |
+| Ctrl+G | Goto Line... (Abschnitt 6) |
+| Alt+Z | Zeilenumbruch der Hauptansicht ein/aus |
+| Ctrl+H | Highlighting-Dialog öffnen bzw. nach vorn holen |
+| ESC | bricht ein laufendes "Goto Line" der Hauptansicht ab (Wartecursor) |
+| Alt+Buchstabe | Menüs per Mnemonic (File, Edit, View, Help) |
+| File → Open Recent Files: 0–9 | Eintrag direkt wählen (auch Ziffernblock) |
+
+*Zielansicht* von Copy und Goto Line: die Ansicht mit dem Fokus, sonst die,
+in der zuletzt markiert wurde, anfangs die Hauptansicht (#31).
+
+## 2. Haupt- und Trefferansicht (Navigation und Markieren)
+
+Gilt für beide Ansichten gleich (#31, #35).
+
+| Taste | Funktion |
+|---|---|
+| Cursor hoch/runter | aktuelle Zeile um eine Zeile bewegen (einzige markierte, bleibt sichtbar). Ohne aktuelle Zeile markiert der erste Druck die oberste sichtbare. |
+| Bild auf/ab | aktuelle Zeile um eine Seite bewegen |
+| Shift+Cursor / Shift+Bild auf/ab | Markierung vom Anker bis zur bewegten aktuellen Zeile erweitern |
+| Ctrl+Shift+Cursor / Bild | dasselbe, weitere markierte Bereiche bleiben erhalten |
+| Ctrl+Cursor hoch/runter | nur rollen (zeilen- bzw. teilzeilenweise) |
+| Ctrl+Bild auf/ab | nur seitenweise rollen |
+| Ctrl+Pos1 | an den Dateianfang bzw. den Anfang der Trefferliste |
+| Ctrl+Ende | ans Ende; nimmt das Folgen wieder auf ("Follow Tail" bzw. "Follow Filter Tail" in Automatik) |
+| Pos1 / Ende | ganz nach links / rechts rollen (ohne Zeilenumbruch) |
+| Cursor links/rechts | waagerecht rollen |
+| F2 | Edit-Modus für die aktuelle Zeile (Abschnitt 3) |
+| 2x ESC (kurz hintereinander) | Markierung verwerfen |
+| Shift+F10, Kontextmenü-Taste | Kontextmenü (Copy, Copy with Highlighting, Goto Line) |
+
+| Maus | Funktion |
+|---|---|
+| Linksklick | nur diese Zeile markieren (aktuelle Zeile) |
+| Shift+Linksklick | Bereich vom Anker bis hierher |
+| Ctrl+Linksklick | Zeile zusätzlich markieren bzw. bei markierter Zeile abwählen |
+| Ziehen | Bereich markieren, am Fensterrand automatisch rollen |
+| Doppelklick, "langsamer" Doppelklick (zweiter Klick auf die einzige markierte Zeile) | Edit-Modus, Caret an der Klickstelle |
+| Rechtsklick | Kontextmenü |
+| Mausrad, Rollbalken | nur rollen; die Markierung bleibt |
+
+**Kopplung (#35):**
+
+- Markieren in der Hauptansicht (Klick, Tasten, Edit-Modus) beendet
+  "Follow Tail".
+- Wird in der Trefferansicht eine Zeile zur aktuellen (Klick, Cursortasten
+  mit/ohne Shift, Ziehen), wird dieselbe Zeile in der Hauptansicht die
+  aktuelle und einzige markierte; "Follow Tail" endet, die Hauptansicht
+  rückt die Zeile ggf. mit bis zu `kFilterSyncContextLines` Zeilen darüber
+  ins Bild. Umgekehrt (Haupt- → Trefferansicht) gibt es keine Kopplung.
+
+## 3. Edit-Modus einer Zeile (#32)
+
+Eine Zeile wird nicht verändert, nur mit einem Caret durchsucht/markiert.
+
+| Taste | Funktion |
+|---|---|
+| F2, Doppelklick | Edit-Modus beginnen |
+| ESC | Edit-Modus beenden (Zeile bleibt markiert; danach 2x ESC verwirft) |
+| Cursor links/rechts | ein Zeichen |
+| Ctrl+Cursor links/rechts | wortweise (Trennzeichen wie "Whole word") |
+| Cursor hoch/runter | nur bei Umbruch: dargestellte Zeile darüber/darunter; die Zeile wird nie verlassen |
+| Pos1 / Ende | Anfang/Ende der (bei Umbruch: dargestellten) Zeile |
+| Ctrl+Pos1 / Ctrl+Ende | Anfang/Ende der ganzen Zeile |
+| Shift + obige Tasten | Zeichen markieren |
+| Ctrl+A | ganze Zeile markieren |
+| Bild auf/ab, Mausrad, Rollbalken | rollen; der Edit-Modus bleibt |
+| Ctrl+C / Ctrl+Shift+C | markierte Zeichen kopieren (mehrere Bereiche je als eigene Zeile) |
+
+| Maus | Funktion |
+|---|---|
+| Klick | Caret setzen, Markierung verwerfen |
+| Shift+Klick | vom Anker bis hierher markieren |
+| Ziehen | Bereich markieren |
+| Ctrl+Ziehen | weiteren unabhängigen Bereich hinzufügen |
+| Klick auf eine andere Zeile | Edit-Modus beenden, wirkt wie in Abschnitt 2 |
+
+## 4. Filteransicht (Kopf- und Eingabebereich, #33)
+
+Diese Hotkeys gelten im aktiven Tab, egal welches Kind-Fenster den Fokus hat.
+
+| Taste | Funktion |
+|---|---|
+| F4 | Filteransicht ein-/ausklappen (wie Symbolleiste "Filter") |
+| F6 | Eingabezeile aktivieren (klappt bei Bedarf aus) |
+| F9, ENTER in der Eingabezeile | Start / Neu starten |
+| Ctrl+F9 | Pause / Fortsetzen |
+| Shift+F9 | Stopp |
+| F7 | "Filter Tail" umschalten |
+| Shift+F7 | "Follow Filter Tail" durchschalten (Automatik → immer → nie) |
+| Ctrl+F8 | Clear (F8 allein bewusst nicht belegt) |
+| Ctrl+D | aktuellen Suchtext den Favoriten hinzufügen |
+| Ctrl+Shift+D | Favoriten-Dialog |
+| Ctrl+E | Gruppe bearbeiten (Stift) |
+| Alt+R / Alt+T | Regex / Textsearch – auch während der Eingabe |
+| Alt+C / Alt+W / Alt+I | Ignore Case / Whole word / Invert match |
+| Alt+Cursor runter | Liste ein-/ausklappen (Fokus in der Eingabezeile) |
+| F5 | reserviert für manuelle Aktualisierung (spätere Phase) – nicht belegen |
+
+**Eingabezeile:**
+
+| Taste | Funktion |
+|---|---|
+| ENTER | in offener Liste: markierten Eintrag übernehmen; sonst Start (eine angezeigte Vervollständigung wird übernommen) |
+| Cursor hoch/runter, Bild auf/ab | in der offenen Liste navigieren |
+| Ctrl+Leertaste | in offener Liste: Favoritenbereich ein-/ausklappen |
+| Ctrl+Z | Rückgängig (eigener Verlauf der Eingabe) |
+| Ctrl+A | alles markieren |
+| Ctrl+X / Ctrl+C / Ctrl+V / Entf | Ausschneiden / Kopieren / Einfügen / Löschen (auch Kontextmenü) |
+| ESC | gewählte Mehrfach-Gruppe verlassen (Schreibschutz aufheben) |
+| 3x ESC (innerhalb 1,5 s) | Eingabe auf den Stand zu Beginn der Editiersitzung zurücksetzen |
+
+| Maus | Funktion |
+|---|---|
+| Trenner zwischen den Ansichten ziehen | Höhenverteilung ändern |
+| Anfasser unten in der Hauptansicht ziehen/klicken (nur Variante "eingeklappt ohne Kopfzeile") | Filteransicht ausklappen |
+
+## 5. Reiterleiste (Tabs)
+
+| Eingabe | Funktion |
+|---|---|
+| Linksklick | Tab aktivieren |
+| Mittelklick | Tab schließen |
+| Rechtsklick | Kontextmenü des Tabs |
+| Ziehen | Tab verschieben; ESC bricht das Ziehen ab |
+| Mausrad | Reiter rollen (wenn nicht alle hineinpassen) |
+| Ctrl+Tab / Ctrl+Shift+Tab | nächster / vorheriger Tab |
+
+## 6. Dialoge und Symbolleiste
+
+**Goto Line (Ctrl+G):**
+
+| Taste | Funktion |
+|---|---|
+| ENTER / OK | springen (relative Zeilenzahl; der letzte Wert steht vorbelegt und markiert – ENTER springt erneut um ihn) |
+| Ctrl+ENTER / OK mit Ctrl | bestehende Auswahl erweitern statt ersetzen |
+| Alt+L / Alt+S | Eingabefeld / "Select range" |
+| ESC | abbrechen |
+
+**Highlighting-Dialog (Ctrl+H, #34):** Der Dialog erhält seine Tastatur
+selbst; die Hotkeys des Hauptfensters gelten dort nicht.
+
+| Taste | Funktion |
+|---|---|
+| ENTER in der Eingabezeile | Apply (ohne aktuellen Eintrag: Add) |
+| Alt+R/T/C/W/I | wie in der Filteransicht |
+| Alt+M / Alt+H | match only / whole line |
+| Alt+Y | "Always" (nur bei match only) |
+| Alt+Cursor runter | Liste der Suchtexte ein-/ausklappen |
+| Alt+A / Alt+P / Alt+D / Alt+E | Add / Apply / Delete / Clear |
+| Alt+U / Alt+N | Move up / Move down |
+| Alt+G / Alt+K | Vorder- / Hintergrundfarbe |
+| Alt+B / Alt+L / Alt+F / Alt+Z / Alt+O | Bold / Italic / Font / Size / Font options... |
+| Regelliste: Cursor hoch/runter, Bild auf/ab, Pos1, Ende | Regel auswählen |
+| TAB / Shift+TAB, ESC | Fokus wechseln, Dialog abbrechen (Standard-Dialogverhalten) |
+
+**Font Options:** Mnemonics Alt+U (Underline), Alt+S (Strikethrough),
+Alt+D (Double strikethrough), Alt+L (Letter-spaced), Alt+F (Font), Alt+Z
+(Size), Alt+A (Defaults); ENTER = OK, ESC = Cancel.
+
+**Comboboxen der Symbolleiste (Kodierung, Schrift, Größe):** ENTER
+übernimmt die Eingabe, ESC stellt den aktuellen Wert wieder her (bei offener
+Liste wirken beide wie gewohnt auf die Liste).
