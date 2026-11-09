@@ -3480,3 +3480,58 @@ linksbündig darüber, Umschalten match only ↔ whole line per Alt+H/Alt+M,
 "15%" mit Meldung abgelehnt, "17" übernommen (Demotext größer, im
 Schriftoptionen-Dialog vorbelegt), nach mehrfacher Größenänderung keine
 Reste.
+
+## 35. Hauptansicht folgt der aktuellen Zeile der Trefferansicht
+
+**Entscheidung:** Wird eine Zeile der Trefferansicht zur aktuellen Zeile
+(Linksklick, Shift-/Ctrl-Klick, Ziehen, Cursor/Seite mit oder ohne Shift – also
+jede Änderung der Markierung durch den Benutzer, nach der
+`LineSelection::Current()` gesetzt ist), wird dieselbe Zeile in der
+Hauptansicht zur aktuellen und einzigen markierten Zeile
+(`FileTab::SyncMainViewToFilterLine()`, aus dem SelectionChangedCallback
+der Trefferansicht). Schlüssel ist der Datei-Offset des Zeilenanfangs – in
+beiden Ansichten derselbe (#31).
+
+- *Folgen:* Ein aktives "Follow Tail" der Hauptansicht endet dabei immer
+  (`SetAutoScroll(false)`, wie bei "Goto Line" und beim Markieren in der
+  Hauptansicht selbst – [12] Phase 7, Rückfrage 4).
+- *Sichtbar machen:* Verschoben wird nur, wenn der Anfang der Zeile (ihre
+  erste Teilzeile) nicht ganz sichtbar ist
+  (`TextViewBase::IsLineStartVisible()`). Dann stehen bis zu n Zeilen über
+  ihr (`TextViewBase::ContextTopPos()`); n ist die Konfigurationsoption
+  `kFilterSyncContextLines` (0–20, Standard 3, `FileTab.cpp`,
+  docs/ToDo.md). Platz für den Kontext ist nur, was neben der ganzen (ggf.
+  umbrochenen) Zeile bleibt – ist sie höher als das Fenster, steht ihr
+  Anfang oben. Von der obersten Kontextzeile sind ggf. nur ihre unteren
+  Teilzeilen zu sehen. Am Dateiende wird wie überall auf die letzte volle
+  Seite geklemmt; die Zeile steht dann tiefer.
+- *Nicht geladen:* Liegt die Zeile außerhalb des geladenen Puffers der
+  Hauptansicht, springt diese wie bei "Goto Line" über ein Manual-Fenster
+  (`TextViewControl::ShowLineWithContext()`, `contextOnJump_` analog zu
+  `centerOnJump_`); positioniert wird, sobald das Fenster da ist.
+- *Cursortasten in beiden Ansichten:* Abweichend von #31 bewegen
+  Cursor hoch/runter und Bild auf/ab ohne Modifier – in Haupt- und
+  Trefferansicht – die aktuelle Zeile; sie ist danach die einzige
+  markierte und bleibt sichtbar (`TextViewBase::MoveCurrentLineBy()`).
+  Tastenschema ("Cursortasten" schließt Bild auf/ab ein): ohne Modifier
+  die aktuelle Zeile bewegen, Shift markieren (wie bisher, mit Ctrl+Shift
+  bleiben weitere Markierungen), Ctrl nur rollen. Mausrad und Rollbalken
+  rollen ebenfalls nur. Ohne (geladene) aktuelle Zeile markiert der erste
+  Tastendruck die oberste sichtbare. In der Hauptansicht endet dabei wie
+  bei jedem Markieren das Folgen (Rückfrage 4 zu Phase 7); dort führt die
+  Bewegung die Trefferansicht nicht mit (nur Trefferansicht → Hauptansicht).
+- *Nicht mitgeführt:* 2x ESC (Markierung verworfen) lässt die Hauptansicht
+  unverändert. "Goto Line" in der Trefferansicht setzt die Markierung
+  programmatisch und meldet sich nicht über den Callback – führt also
+  (noch) nicht mit. Rollen der Trefferansicht (Mausrad, Rollbalken,
+  Ctrl+Cursor) ändert die aktuelle Zeile nicht und damit auch die
+  Hauptansicht nicht.
+- *Markierung ohne Fokus:* Die bisherige Farbe der Markierung in der
+  Ansicht ohne Fokus (`COLOR_BTNFACE`, auf Weiß kaum sichtbar) war zu
+  dezent – gerade jetzt, wo die Hauptansicht die aktuelle Zeile der
+  Trefferansicht markiert, während der Fokus in der Trefferansicht bleibt.
+  Ohne Fokus wird `COLOR_HIGHLIGHT` zu 45 % auf den Hintergrund gemischt
+  (`kInactiveSelectionPercent`, `SelectionBackground()` in
+  `TextViewBase.cpp`; bei Standardfarben ein kräftiges Hellblau), Text in
+  normaler Farbe. Gilt für markierte Zeilen und die markierten Zeichen
+  des Edit-Modus in beiden Ansichten.

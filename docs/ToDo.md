@@ -299,8 +299,10 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   erzeugt) – wird diese konfigurierbar, gilt das automatisch auch für
   Ctrl+Cursor im Edit-Modus.
 - **Farben der Markierung:** heute die Systemfarben (`COLOR_HIGHLIGHT`/
-  `COLOR_HIGHLIGHTTEXT`, ohne Fokus `COLOR_BTNFACE`/`COLOR_BTNTEXT`) – ein
-  Kandidat zusammen mit den übrigen Farben der Ansicht.
+  `COLOR_HIGHLIGHTTEXT`); ohne Fokus `COLOR_HIGHLIGHT` zu
+  `kInactiveSelectionPercent` (45 %) auf den Hintergrund gemischt, mit
+  normaler Textfarbe (`src/AVTail/TextViewBase.cpp`, `docs/Decisions.md`
+  #35) – ein Kandidat zusammen mit den übrigen Farben der Ansicht.
 
 ### Filteransicht (GUI Phase 9, Abschnitt 33)
 
@@ -352,6 +354,15 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - **Taste F5:** reserviert für die manuelle Aktualisierung der aktuellen
   Ansicht (spätere Phase, [12] Rückfragen zu Phase 9) – nicht anderweitig
   belegen.
+- **Kontextzeilen beim Mitführen der Hauptansicht (n):** Wird die
+  aktuelle Zeile der Trefferansicht in der Hauptansicht angezeigt und muss
+  diese dafür verschoben werden, stehen bis zu n Zeilen über ihr –
+  `kFilterSyncContextLines` (Standard 3, `src/AVTail/FileTab.cpp`).
+  Erlaubter Bereich 0–20 (`kMin…`/`kMaxFilterSyncContextLines`, per
+  `static_assert` geprüft; eine künftige Konfigurationsschicht klemmt auf
+  diesen Bereich). 0 = die Zeile steht ganz oben. Bleibt neben der
+  (ggf. umbrochenen) Zeile weniger Platz, werden es entsprechend weniger;
+  ihr Anfang ist immer sichtbar. Siehe `docs/Decisions.md` #35.
 
 ### Highlighting-Dialog (GUI Phase 10, Abschnitt 34)
 

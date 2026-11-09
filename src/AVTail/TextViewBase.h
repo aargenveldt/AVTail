@@ -335,6 +335,17 @@ protected:
     bool IsLineVisible(int index) const;
     void ShowIndexCentered(int index);
 
+    // Mitfuehren der Hauptansicht mit der aktuellen Zeile der Trefferansicht
+    // (docs/Decisions.md #35): Position, bei der die Zeile `index` mit ihrem
+    // Anfang (erste Teilzeile) sichtbar ist und - soweit neben der ganzen
+    // Zeile Platz bleibt - bis zu `contextLines` Zeilen darueber (0: die
+    // Zeile steht oben); ob ihre erste Teilzeile ganz sichtbar ist; und
+    // beides zusammen - verschoben wird nur, wenn ihr Anfang nicht ohnehin
+    // sichtbar ist.
+    ScrollPos ContextTopPos(int index, int contextLines) const;
+    bool IsLineStartVisible(int index) const;
+    void ShowIndexWithContext(int index, int contextLines);
+
     int ClientHeightPx() const { return clientHeightPx_; }
 
     // Locates, by binary search (every buffer is kept sorted ascending by
@@ -454,6 +465,10 @@ private:
     void ExtendSelectionToIndex(int index, bool keepOthers);
     // Shift+Cursor/Seite: die aktuelle Zeile um `delta` Zeilen bewegen.
     void ExtendSelectionBy(int delta, bool keepOthers);
+    // Cursor/Seite ohne Shift/Ctrl (docs/Decisions.md #35): die aktuelle
+    // Zeile um `delta` Zeilen bewegen und nur sie markieren. Ohne aktuelle
+    // Zeile beginnt sie bei der obersten sichtbaren.
+    void MoveCurrentLineBy(int delta);
     void EnsureLineVisible(int index);
     void NotifySelectionChanged();
 

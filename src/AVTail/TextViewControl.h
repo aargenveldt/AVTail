@@ -207,6 +207,12 @@ public:
     // senkrecht mittig. Ausserhalb des geladenen Puffers ueber einen Sprung
     // (Manual-Fenster), gezeichnet wird erst, wenn es da ist.
     void ShowLineCentered(std::int64_t lineStart);
+    // Mitfuehren mit der Trefferansicht (docs/Decisions.md #35): die Zeile,
+    // die bei `lineStart` beginnt, so anzeigen, dass ihr Anfang sichtbar ist
+    // - ist er das nicht schon, mit bis zu `contextLines` Zeilen darueber
+    // (siehe TextViewBase::ContextTopPos()). Ausserhalb des geladenen Puffers
+    // wie ShowLineCentered() ueber einen Sprung.
+    void ShowLineWithContext(std::int64_t lineStart, int contextLines);
     // Anfang der letzten Zeile der Datei (der Folge-Puffer reicht immer bis
     // zum Dateiende) - die "aktuelle Zeile", solange nichts markiert ist.
     std::optional<std::int64_t> LastLineOffset() const {
@@ -336,6 +342,9 @@ private:
     // Der laufende Sprung kommt von ShowLineCentered(): die Zielzeile mittig
     // statt oben anzeigen.
     bool centerOnJump_ = false;
+    // Der laufende Sprung kommt von ShowLineWithContext(): die Zielzeile mit
+    // so vielen Zeilen darueber anzeigen.
+    std::optional<int> contextOnJump_;
 
     bool autoScroll_ = true;
 };
