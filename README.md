@@ -28,6 +28,7 @@ Technische Eckdaten: C++20 mit rohem Win32-API (kein GUI-Framework), PCRE2 (16 B
 | `requirements/[00] Prämissen.md` | Globale Vorgaben für alle Komponenten: Auslieferung als einzelne EXE, Zielplattformen, Ressourcenverbrauch, Umgang mit überwachten Dateien, Phaseneinteilung v1/v2, Konfigurierbarkeit | **verbindlich**, wird von allen anderen Anforderungsdokumenten vorausgesetzt |
 | `requirements/[01]` … `[11]` | Anforderungsdokumente je Projektbestandteil (siehe Tabelle unten) | **verbindlich** für das *Was* |
 | `docs/Decisions.md` | Architektur- und Technologieentscheidungen mit Begründung (*Warum* und *warum so und nicht anders*), verworfene Alternativen, Stolpersteine, Umsetzungsstand und "Noch offen" je Thema. Nummerierte Abschnitte, wird bei einer Revidierung aktualisiert, nicht nur ergänzt | **verbindlich** für das *Wie/Warum* |
+| `docs/Tastenbelegung.md` | Durchgängige Übersicht aller Tasten, Hotkeys, Shortcuts und Mausaktionen der Oberfläche | **wird kontinuierlich aktuell gehalten** – jede Änderung an einer Taste/Mausaktion ergänzt es im selben Commit |
 | `docs/ToDo.md` | Zurückgestellte Arbeiten und die vollständige Liste aller künftigen Konfigurationskandidaten (heute noch feste Konstanten im Code, jeweils mit Fundstelle) | gepflegt |
 | `requirements/_summaries/` | Zusammenfassungen früherer Arbeitssitzungen, jeweils zum Sitzungsende eingefroren | **historisch**, nicht verbindlich (siehe `requirements/_summaries/README.md`) |
 | Quelltext-Kommentare | Das *Was* einer Klasse/Methode und lokale Begründungen; verweisen auf die Abschnitte in `docs/Decisions.md` | gepflegt |
@@ -199,6 +200,8 @@ Das ist der einzige Ort, an dem die Smoke-Tests laufen – `AVTail.exe` führt s
 build\default\bin\AVTail.exe ["D:\Pfad\zur\datei.log" ...]
 ```
 
+Die vollständige Tastenbelegung steht in [`docs/Tastenbelegung.md`](docs/Tastenbelegung.md); die Tabelle unten zeigt nur das Wichtigste.
+
 Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffnet; ohne Argument startet ein leeres Fenster. Weitere Dateien über **File → Open…** (Mehrfachauswahl, Option "Follow Tail") oder **File → Open Recent Files**; die Recent-Liste liegt unter `HKCU\Software\Aargenveldt\AVTail\RecentFiles`. Der Reiter zeigt rechts ein Filtersymbol und eine Aktivitätsanzeige (Details: `docs/Decisions.md` §24).
 
 | Eingabe | Wirkung |
@@ -220,7 +223,8 @@ Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffn
 | Strg+Umschalt+C, Edit → Copy with Highlighting | Zusätzlich als HTML mit dem Highlighting – für Word, Outlook, Teams, Browser |
 | Strg+G, Edit → Goto Line | Relativ zur aktuellen Zeile springen (±N Zeilen); "Select range" markiert den Bereich, Strg+Enter erweitert die Auswahl |
 | Strg+Tab / Strg+Umschalt+Tab | Nächster / vorheriger Tab |
-| Pfeiltasten, Bild↑/↓, Mausrad, Rollbalken | Scrollen; nach oben verlässt den Automatik-Modus (Folgen), Erreichen des Endes nimmt ihn wieder auf |
+| Pfeil↑/↓, Bild↑/↓ | Aktuelle Zeile bewegen (einzige markierte); in der Trefferansicht führt sie die Hauptansicht mit (`docs/Decisions.md` §35) |
+| Strg+Pfeil↑/↓, Strg+Bild↑/↓, Mausrad, Rollbalken | Scrollen; nach oben verlässt den Automatik-Modus (Folgen), Erreichen des Endes nimmt ihn wieder auf |
 | Strg+Pos1 / Strg+Ende | Dateianfang / Dateiende (Folgen) |
 | Pos1 / Ende, ←/→ | Horizontal scrollen |
 | F4, Symbolleiste "Filter" | Filteransicht ein-/ausklappen (eingeklappt bleibt ihre Kopfzeile unten sichtbar) |
