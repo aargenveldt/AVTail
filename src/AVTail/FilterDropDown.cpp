@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "FavoriteList.h"
 #include "IndicatorDrawing.h"
 
 namespace avtail {
@@ -79,7 +80,48 @@ bool FilterDropDown::Create(HINSTANCE instance, HWND owner, HFONT font, HIMAGELI
     SelectObject(dc, old);
     ReleaseDC(hwnd_, dc);
     rowHeight_ = std::max(static_cast<int>(metrics.tmHeight), iconSize_) + 6;
+
+    // Ein Tooltip, dessen Bereich der Zeile unter der Maus folgt
+    // (TTS_ALWAYSTIP: die Liste wird nie aktiv).
+    tip_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP,
+                           CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, hwnd_, nullptr, instance,
+                           nullptr);
+    SendMessageW(tip_, TTM_SETMAXTIPWIDTH, 0, GetSystemMetrics(SM_CXSCREEN) / 2);
+    TOOLINFOW tool{};
+    tool.cbSize = sizeof(tool);
+    tool.hwnd = hwnd_;
+    tool.uId = 1;
+    tool.lpszText = LPSTR_TEXTCALLBACKW;
+    SendMessageW(tip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
     return true;
+}
+
+void FilterDropDown::TrackTip(int index) {
+    if (!tip_ || index == tipRow_) {
+        return;
+    }
+    tipRow_ = index;
+    SendMessageW(tip_, TTM_POP, 0, 0);
+    TOOLINFOW tool{};
+    tool.cbSize = sizeof(tool);
+    tool.hwnd = hwnd_;
+    tool.uId = 1;
+    if (index >= 0) {
+        RECT client{};
+        GetClientRect(hwnd_, &client);
+        const int top = (index - first_) * rowHeight_;
+        tool.rect = RECT{0, top, client.right, top + rowHeight_};
+    }
+    SendMessageW(tip_, TTM_NEWTOOLRECTW, 0, reinterpret_cast<LPARAM>(&tool));
+}
+
+std::wstring FilterDropDown::TipText() const {
+    if (tipRow_ < 0 || tipRow_ >= static_cast<int>(rows_.size())) {
+        return {};
+    }
+    const FilterListRow& row = rows_[static_cast<std::size_t>(tipRow_)];
+    const FilterGroup* group = GroupOf(row);
+    return group ? FilterListTipText(*group, row.kind == FilterListRow::Kind::Favorite) : std::wstring();
 }
 
 void FilterDropDown::Show(const RECT& anchor, FilterLibrary& library, const std::wstring& filter) {
@@ -107,6 +149,7 @@ void FilterDropDown::Show(const RECT& anchor, FilterLibrary& library, const std:
 }
 
 void FilterDropDown::Hide() {
+    TrackTip(-1);
     if (hwnd_) {
         ShowWindow(hwnd_, SW_HIDE);
     }
@@ -398,6 +441,20 @@ LRESULT FilterDropDown::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                 highlighted_ = index;
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
+            const RECT grip = GripRect();
+            TrackTip(PtInRect(&grip, point) ? -1 : index);
+            if (tip_) {
+                MSG relay{hwnd_, msg, wParam, lParam, 0, {}};
+                SendMessageW(tip_, TTM_RELAYEVENT, 0, reinterpret_cast<LPARAM>(&relay));
+            }
+            return 0;
+        }
+        case WM_NOTIFY: {
+            const auto* header = reinterpret_cast<const NMHDR*>(lParam);
+            if (header->hwndFrom == tip_ && header->code == TTN_GETDISPINFOW) {
+                tipText_ = TipText();  // leer = kein Tooltip.
+                reinterpret_cast<NMTTDISPINFOW*>(lParam)->lpszText = tipText_.data();
+            }
             return 0;
         }
         case WM_LBUTTONDOWN: {
@@ -434,6 +491,7 @@ LRESULT FilterDropDown::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             return TRUE;
         }
         case WM_MOUSEWHEEL:
+            TrackTip(-1);
             first_ -= GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA * 3;
             UpdateScrollBar();
             InvalidateRect(hwnd_, nullptr, FALSE);
@@ -443,6 +501,7 @@ LRESULT FilterDropDown::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             info.cbSize = sizeof(info);
             info.fMask = SIF_ALL;
             GetScrollInfo(hwnd_, SB_VERT, &info);
+            TrackTip(-1);
             switch (LOWORD(wParam)) {
                 case SB_LINEUP: --first_; break;
                 case SB_LINEDOWN: ++first_; break;

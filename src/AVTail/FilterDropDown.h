@@ -22,7 +22,9 @@ namespace avtail {
 // Je Eintrag vier stellungsgebundene Symbole (Regex/Text bzw. Gruppe, Ignore
 // Case, Whole word, Invert), der Bezeichner und der Suchtext (mit "...",
 // wenn zu lang); Fundstellen des Listenfilters hervorgehoben. Groesse ueber
-// den Anfasser unten rechts, fuer die laufende Sitzung gemerkt.
+// den Anfasser unten rechts, fuer die laufende Sitzung gemerkt. Tooltip je
+// Eintrag ([12] Phase 11): der komplette Suchtext/-ausdruck, bei einem
+// Favoriten mit Name/Beschreibung darueber "Name: Beschreibung".
 class FilterDropDown {
 public:
     // Indizes der Symbole in der Image-Liste des Panels.
@@ -78,6 +80,9 @@ private:
     void Activate(int index);
     RECT GripRect() const;
     const FilterGroup* GroupOf(const FilterListRow& row) const;
+    // Tooltip: Bereich der Zeile `index` (-1 = keiner), Text auf Anfrage.
+    void TrackTip(int index);
+    std::wstring TipText() const;
 
     HWND hwnd_ = nullptr;
     HFONT font_ = nullptr;
@@ -94,6 +99,9 @@ private:
     bool resizing_ = false;
     POINT resizeStart_{};
     SIZE sizeAtStart_{};
+    HWND tip_ = nullptr;
+    int tipRow_ = -1;
+    std::wstring tipText_;  // muss bis zur Anzeige bestehen.
 };
 
 }  // namespace avtail
