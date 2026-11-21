@@ -401,6 +401,14 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - **Werte der Schriftgrößen-Auswahl:** `FontSizeChoices()`
   (`HighlightRuleList.cpp`); eingetippt werden können 4–99 Punkt und die
   Prozentstufen – niedrige Priorität.
+- **Maximalbreite der Tooltips:** 400 px bei 96 dpi (Regelliste,
+  Farbauswahl, Toolbars des Controls; Abschnitt 40) – niedrige Priorität.
+- **Wechsel des Konfigurationssatzes bei offenem Dialog** (Phase 10A,
+  Abschnitt 40): vorbereitet (`MainWindow::OnHighlightConfigSetChanged()`,
+  `HighlightRulesDialog::SwitchConfigSet()`), aber noch nirgends
+  aufgerufen – es gibt nur "[default]". Mit den Konfigurationssätzen beim
+  Umschalten (von Hand und beim Tab-Wechsel) aufrufen; `commit`/`revert`
+  müssen dann den bisherigen Satz treffen.
 
 ### Leistung
 
@@ -458,6 +466,12 @@ Bibliotheken oder Ressourcen gibt es nicht.
   linksbündig darüber, ein Umschalt-Button match only/whole line,
   Checkbox zwischen Beschriftung und Combobox bei Schrift/Größe,
   eingetippte Größen (auch im Schriftoptionen-Dialog).
+- **Ergänzungen zum Highlighting-Dialog von Hand** (GUI-Phase 10A,
+  Abschnitt 40): Markieren per Checkbox/Leertaste/Strg+A, Kopf-Checkbox
+  (dreistufig), Delete und Move up/down mit Markierungen, Rückfrage bei
+  mehreren, Tooltips der Liste/Farbauswahl/match only–whole line, Apply
+  des Dialogs. Der Wechsel des Konfigurationssatzes ist mangels Auslöser
+  nur mit einem vorübergehenden Testbefehl geprüft.
 
 - **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender

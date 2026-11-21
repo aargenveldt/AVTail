@@ -3630,3 +3630,71 @@ Dateien. `WM_DROPFILES` geht an das nächste Fenster der Elternkette mit
   normalen Explorer. Bewusst nicht per `ChangeWindowMessageFilterEx()`
   geöffnet.
 - `docs/Tastenbelegung.md` und README nennen die Mausaktion.
+
+## 40. Ergänzungen zum Highlighting-Dialog (GUI-Phase 10A)
+
+**Entscheidungen** (Rückfragen zu Phase 10A, vom Projektverantwortlichen
+beantwortet):
+
+- *Markieren:* Die Regelliste hat links je Eintrag eine Checkbox, im
+  Kopfbereich eine dreistufige Checkbox (an = alle, aus = keiner,
+  gemischt = einige; daneben "n of m marked"). Markieren ist vom aktuellen
+  Eintrag getrennt: ein Klick auf die Checkbox ändert nur die Markierung,
+  ein Klick in den Rest der Zeile wählt den aktuellen Eintrag. Leertaste
+  schaltet die Markierung des aktuellen Eintrags, Strg+A wirkt wie die
+  Kopf-Checkbox (sind Einträge markiert, alle Markierungen entfernen,
+  sonst alle markieren). Checkboxen und Kopf werden mit dem Theme
+  gezeichnet (`uxtheme`, Fallback `DrawFrameControl`).
+- *Modell:* `HighlightRuleList` merkt sich die Markierungen per Id
+  (`marked_`), sie überleben also Verschieben. Markierungen zählen nicht
+  als Änderung. Sind Einträge markiert, wirken Delete und Move up/down auf
+  sie, sonst wie bisher auf den aktuellen Eintrag.
+- *Delete:* entfernt alle markierten; neu aktuell wird der erste
+  verbleibende Eintrag hinter dem ersten markierten, ohne einen solchen
+  der davor. Ab zwei markierten fragt eine Sicherheitsabfrage mit der
+  Anzahl nach; sind alle markiert, wirkt Delete wie Clear (ohne die
+  zweite Abfrage von Clear).
+- *Move up/down:* in einem Durchlauf von vorn (bzw. hinten) tauscht jeder
+  markierte Eintrag mit dem nicht markierten Nachbarn – ein Block am
+  Listenanfang (bzw. -ende) bleibt stehen, die übrigen rücken auf, ihre
+  Reihenfolge untereinander bleibt. Der aktuelle Eintrag bleibt derselbe
+  (per Id nachgeführt). Jede verschobene Regel zählt als Änderung (wie
+  Phase 10, Rückfrage 6).
+- *Tooltips der Liste:* ein Tooltip-Tool, dessen Rechteck dem Abschnitt
+  unter der Maus folgt (`HitTest()`, `TTM_NEWTOOLRECT`, Mausnachrichten
+  per `TTM_RELAYEVENT`). Symbolplätze zeigen den Zustand ("Highlighting
+  whole line", "Case-sensitive", bei nicht anwendbarer Option z.B.
+  "Whole words: not available for regular expressions"), die Mitte den
+  vollen Suchtext/-ausdruck (umbrochen), der Demotext keinen Tooltip.
+- *Farbauswahl:* Tooltip mit Erklärung und aktueller Farbe ("current: Red
+  (RGB 255, 0, 0)", bei Default nur "Default"). Der bisher ungenutzte
+  Tooltip-Text der Schriftoptionen hängt jetzt am Button "Font options...".
+- *match only / whole line:* Der Tooltip zeigt den Zustand als Titel mit
+  seinem Symbol (`TTM_SETTITLE` mit Icon – Standard-Tooltip, auch unter
+  Windows 7), darunter die bisherige Erklärung; die anderen Buttons der
+  Toolbar ohne Titel. Lange Toolbar-Tooltips werden umbrochen.
+- *Apply des Dialogs:* OK, Apply und Cancel mittig unter dem Control. Apply
+  übernimmt wie OK (inkl. Rückfrage bei nicht übernommenen Eingaben) und
+  setzt den Ausgangsstand neu (`HighlightRuleList::Rebase()`); Cancel
+  verwirft danach nur, was seitdem geändert wurde. Apply ist immer
+  aktiv: auch nicht übernommene Eingaben (Farbe, Schrift, ...) sollen
+  damit übernommen werden können, und deren Änderung meldet nicht jedes
+  Steuerelement. Ohne Mnemonic, wie OK und Cancel ("Alt+P" gehört dem
+  Apply der Regelliste).
+- *Wechsel des Konfigurationssatzes:* vorbereitet
+  (`HighlightRulesDialog::SwitchConfigSet()`,
+  `MainWindow::OnHighlightConfigSetChanged()`). Liegen Änderungen vor,
+  fragt eine MessageBox (Name des bisherigen Satzes, Anzahl der
+  geänderten Regeln) – Ja übernimmt sie in den bisherigen Satz, Nein
+  verwirft sie; danach zeigt der Dialog die Regeln des neuen Satzes. Nicht
+  übernommene Eingaben zählen dabei nicht. Aufgerufen wird es erst mit den
+  Konfigurationssätzen (`docs/ToDo.md`).
+
+Verifiziert (Win7-x86- und x64-Build, Smoke-Tests für das Modell): zwei
+Einträge markiert ("2 of 5 marked", Kopf gemischt), Move up rückt auf,
+Tooltips für Kopf, Modus-Symbol und langen Ausdruck, Farb-Tooltip "Red
+(RGB 255, 0, 0)", Titel mit Symbol bei whole line und match only, Delete
+zweier markierter mit Abfrage, Apply schreibt die Registry und der Dialog
+bleibt offen, Strg+A/Leertaste, Cancel nach Apply ohne Rückfrage. Die
+Abfrage beim Satzwechsel mit einem vorübergehenden Testbefehl (nicht
+eingecheckt).

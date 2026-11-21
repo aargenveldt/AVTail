@@ -195,7 +195,15 @@ selbst; die Hotkeys des Hauptfensters gelten dort nicht.
 | Alt+G / Alt+K | Vorder- / Hintergrundfarbe |
 | Alt+B / Alt+L / Alt+F / Alt+Z / Alt+O | Bold / Italic / Font / Size / Font options... |
 | Regelliste: Cursor hoch/runter, Bild auf/ab, Pos1, Ende | Regel auswählen |
+| Regelliste: Leertaste | Markierung des aktuellen Eintrags umschalten (Phase 10A, #40) |
+| Regelliste: Ctrl+A | wie die Kopf-Checkbox: alle markieren bzw. alle Markierungen entfernen |
 | TAB / Shift+TAB, ESC | Fokus wechseln, Dialog abbrechen (Standard-Dialogverhalten) |
+
+| Maus (Regelliste) | Funktion |
+|---|---|
+| Klick auf die Checkbox eines Eintrags | Markierung umschalten – der aktuelle Eintrag bleibt |
+| Klick auf die Kopf-Checkbox | alle markieren; sind Einträge markiert, alle Markierungen entfernen |
+| Klick in den Rest der Zeile | Eintrag wird aktuell |
 
 **Font Options:** Mnemonics Alt+U (Underline), Alt+S (Strikethrough),
 Alt+D (Double strikethrough), Alt+L (Letter-spaced), Alt+F (Font), Alt+Z

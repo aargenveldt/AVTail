@@ -1279,6 +1279,13 @@ Ergänzungen und Festlegungen (Prüfung der Phase 10):
 
   Der Inhalt des Dialogs wird entsprechend des neuen Konfigurationssatzes aktualisiert. Liegen Änderungen vor, dann erfolgt ein modaler Dialog, der darauf hinweist und dem Benutzer die Wahl lässt, ob die Änderungen in den vorher aktiven Konfigurationssatz übernommen werden oder verworfen werden sollen. Der Dialogtext nennt den Namen des Konfigurationssatzes und die Anzahl der geänderten Highlighting Regeln.
 
+Ergänzungen und Festlegungen (Rückfragen zu Phase 10A):
+
+* Das Symbol im Tooltip für "Whole line"/"Match only" erscheint als Titel des Tooltips (Symbol und Zustand, z.B. "Highlighting whole line"), darunter der Erklärungstext.
+* Der Tooltip der Farbauswahl nennt neben der Erklärung die aktuelle Farbe mit ihrem RGB-Wert (bei "Default" nur "Default").
+* Markieren und aktueller Eintrag sind getrennt: Ein Klick auf die Checkbox ändert nur die Markierung, ein Klick in den Rest der Zeile wählt den aktuellen Eintrag. Die Leertaste schaltet die Markierung des aktuellen Eintrags um, Strg+A wirkt wie die Checkbox im Kopfbereich.
+* Den Wechsel des Konfigurationssatzes gibt es noch nicht (nur "[default]"). Der Dialog erhält die Schnittstelle samt Abfrage; ausgelöst wird sie mit den Konfigurationssätzen.
+
 ## Phase 11 - Bearbeitungsdialog für Suchtext/-ausdruck Favoriten
 
 Der Dialog dient der Definition und Verwaltung von Favoriten für Suchtexte und -ausdrücke. Er wird beim Aufruf bestückt mit den Favoriten des aktiven Konfigurationssatzes (und das ist bis auf weiteres immer "[default]"). Die Änderungen, die im Dialog erfolgen, werden erst bei Betätigung des Buttons OK oder des Buttons Apply (s.u.) in den Konfigurationssatz übernommen. Wird der Dialog abgebrochen (oder einfach geschlossen), dann sollen alle Änderungen verworfen werden - allerdings erst nach einer einer Warnmeldung, die darauf hinweist und die Rückkehr zum Dialog ermöglicht.
