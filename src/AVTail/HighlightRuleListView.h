@@ -25,9 +25,18 @@ namespace avtail {
 //   nur das mittlere Wort).
 // Variable Zeilenhoehe: ein Eintrag ist so hoch wie sein Demotext, mindestens
 // die Standardhoehe (Rueckfrage 7).
+//
+// Phase 10A: ganz links je Eintrag eine Checkbox zum Markieren (fuer Delete,
+// Move up/down), im Kopfbereich eine dreistufige Checkbox fuer alle
+// Eintraege. Markieren ist vom aktuellen Eintrag getrennt: ein Klick auf die
+// Checkbox aendert nur die Markierung, die Leertaste markiert den aktuellen
+// Eintrag, Strg+A wirkt wie die Kopf-Checkbox. Tooltips je Abschnitt: der
+// Zustand des Symbols unter der Maus bzw. der volle Suchtext/-ausdruck.
 class HighlightRuleListView {
 public:
     using SelectCallback = std::function<void(int index)>;
+    // Markierung umschalten: `index` = Eintrag, -1 = Kopf-Checkbox.
+    using MarkCallback = std::function<void(int index)>;
 
     HighlightRuleListView() = default;
     ~HighlightRuleListView();
@@ -38,22 +47,41 @@ public:
     // `uiFont`/`patternFont` gehoeren dem Aufrufer.
     bool Create(HWND parent, HINSTANCE instance, int id, HFONT uiFont, HFONT patternFont);
     void SetSelectCallback(SelectCallback callback) { onSelect_ = std::move(callback); }
+    void SetMarkCallback(MarkCallback callback) { onMark_ = std::move(callback); }
 
     HWND Handle() const { return hwnd_; }
     // Standardhoehe eines Eintrags (fuer die Mindestgroesse: zehn Eintraege).
     int StandardRowHeight() const { return standardRowHeight_; }
-    // Hoehe des Rahmens (oben + unten).
+    // Hoehe des Rahmens (oben + unten) und des Kopfbereichs.
     int FrameHeight() const;
 
-    // Inhalt und aktueller Eintrag (-1 = keiner); haelt den aktuellen
-    // Eintrag sichtbar.
-    void SetEntries(const std::vector<HighlightRuleEntry>& entries, int current);
+    // Inhalt, aktueller Eintrag (-1 = keiner) und Markierungen (je Eintrag);
+    // haelt den aktuellen Eintrag sichtbar.
+    void SetEntries(const std::vector<HighlightRuleEntry>& entries, int current, std::vector<bool> marked);
 
 private:
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);
 
+    // Abschnitt unter der Maus (fuer die Tooltips).
+    enum class Part { None, MarkAll, Mark, Symbol, Pattern };
+    struct Hit {
+        Part part = Part::None;
+        int row = -1;
+        int slot = -1;  // bei Part::Symbol.
+        RECT rect{};
+        bool operator==(const Hit& other) const {
+            return part == other.part && row == other.row && slot == other.slot;
+        }
+    };
+
     void BuildImages();
+    void PaintHeader(HDC dc, const RECT& rect);
+    void DrawCheckBox(HDC dc, int x, int top, int bottom, int state);  // 0 aus, 1 an, 2 gemischt.
+    int SymbolsLeft() const { return checkColumn_ + 4; }
+    Hit HitTest(int x, int y);
+    void UpdateTip(LPARAM point);
+    std::wstring TipText(const Hit& hit) const;
     void Paint(HDC dc);
     void PaintRow(HDC dc, const RECT& rect, const HighlightRuleEntry& entry, bool selected);
     void PaintDemo(HDC dc, const RECT& rect, const HighlightRule& rule);
@@ -75,9 +103,17 @@ private:
     int demoWidth_ = 120;
     int baseDemoPoints_ = 10;
     SelectCallback onSelect_;
+    MarkCallback onMark_;
+    HWND tip_ = nullptr;
+    Hit tipHit_;
+    std::wstring tipText_;
+    int checkSize_ = 13;
+    int checkColumn_ = 20;  // Breite der Spalte mit den Checkboxen.
+    int headerHeight_ = 20;
 
     std::vector<HighlightRuleEntry> entries_;
     std::vector<int> rowHeights_;  // -1 = noch nicht berechnet.
+    std::vector<bool> marked_;
     int current_ = -1;
     int first_ = 0;  // oberste sichtbare Zeile.
     int wheelRemainder_ = 0;
