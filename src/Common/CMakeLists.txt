@@ -50,6 +50,9 @@ add_library(AVTailCommon STATIC
     LineCaret.cpp
     FilterInputModel.h
     FilterInputModel.cpp
+    EditableList.h
+    FavoriteList.h
+    FavoriteList.cpp
     HighlightRuleList.h
     HighlightRuleList.cpp
     GuiSmokeTests.cpp
