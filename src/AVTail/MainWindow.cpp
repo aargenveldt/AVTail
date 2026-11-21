@@ -313,6 +313,14 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             if (toolbar_.Create(hwnd_, instance_, uiFont_)) {
                 toolbar_.SetEventCallback([this](const MainToolbar::Event& event) { OnToolbarEvent(event); });
             }
+            // Das ganze Fenster ist Ablageziel fuer Dateien aus dem Explorer:
+            // WM_DROPFILES geht an das naechste Fenster der Elternkette mit
+            // WS_EX_ACCEPTFILES - die Kindfenster haben es nicht, also landet
+            // jede Ablage (Reiter, Ansichten, Filterbereich) hier.
+            DragAcceptFiles(hwnd_, TRUE);
+            return 0;
+        case WM_DROPFILES:
+            OnDropFiles(reinterpret_cast<HDROP>(wParam));
             return 0;
         case WM_SIZE:
             LayoutChildren();
@@ -822,6 +830,34 @@ void MainWindow::ShowOpenDialog() {
     }
     for (const std::wstring& path : result->paths) {
         OpenFile(path, result->followTail);
+    }
+}
+
+void MainWindow::OnDropFiles(HDROP drop) {
+    // Erst alle Pfade einsammeln und die Ablage freigeben - OpenFile() kann
+    // eine Rueckfrage zeigen ("bereits geoeffnet").
+    std::vector<std::wstring> paths;
+    const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+    for (UINT i = 0; i < count; ++i) {
+        const UINT length = DragQueryFileW(drop, i, nullptr, 0);
+        std::wstring path(length, L'\0');
+        if (length == 0 || DragQueryFileW(drop, i, path.data(), length + 1) != length) {
+            continue;
+        }
+        const DWORD attributes = GetFileAttributesW(path.c_str());
+        if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+            continue;  // Ordner - der Oeffnen-Dialog liesse sie auch nicht zu.
+        }
+        paths.push_back(std::move(path));
+    }
+    DragFinish(drop);
+    if (paths.empty()) {
+        return;
+    }
+    // Der Explorer behaelt sonst den Vordergrund.
+    SetForegroundWindow(hwnd_);
+    for (const std::wstring& path : paths) {
+        OpenFile(path, kDefaultFollowTail);
     }
 }
 

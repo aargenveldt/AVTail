@@ -202,13 +202,14 @@ build\default\bin\AVTail.exe ["D:\Pfad\zur\datei.log" ...]
 
 Die vollständige Tastenbelegung steht in [`docs/Tastenbelegung.md`](docs/Tastenbelegung.md); die Tabelle unten zeigt nur das Wichtigste.
 
-Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffnet; ohne Argument startet ein leeres Fenster. Weitere Dateien über **File → Open…** (Mehrfachauswahl, Option "Follow Tail") oder **File → Open Recent Files**; die Recent-Liste liegt unter `HKCU\Software\Aargenveldt\AVTail\RecentFiles`. Der Reiter zeigt rechts ein Filtersymbol und eine Aktivitätsanzeige (Details: `docs/Decisions.md` §24).
+Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffnet; ohne Argument startet ein leeres Fenster. Weitere Dateien über **File → Open…** (Mehrfachauswahl, Option "Follow Tail"), **File → Open Recent Files** oder per Drag & Drop aus dem Explorer auf das Hauptfenster (wie aus dem Öffnen-Dialog, Follow Tail an); die Recent-Liste liegt unter `HKCU\Software\Aargenveldt\AVTail\RecentFiles`. Der Reiter zeigt rechts ein Filtersymbol und eine Aktivitätsanzeige (Details: `docs/Decisions.md` §24).
 
 | Eingabe | Wirkung |
 |---|---|
 | Strg+O | Datei öffnen |
 | Strg+W / Strg+F4, Mittelklick auf Reiter | Tab schließen (weitere Close-Varianten im File-Menü) |
 | Maus über einem Reiter | Vollständiger Pfad als Tooltip |
+| Dateien aus dem Explorer auf das Fenster ziehen | Öffnen wie über File → Open… (jede in einem eigenen Tab; Ordner werden übergangen) |
 | Symbolleiste | Open, Close, Follow Tail (an/aus), Filter (Trefferansicht ein/aus), Word Wrap (Umbruch der Hauptansicht an/aus), Highlighting, Kodierung (auch Codepage-Nummer), Schrift, Schriftgröße, Schrift ±, Zeilenabstand ±, Reset; rechts Pfad und Größe der Datei – alles bezogen auf den aktiven Tab (`docs/Decisions.md` §27) |
 | ◀ / ● / ▶ am Ende der Reiterleiste (▲ / ● / ▼ bei Position links/rechts; nur bei vielen Tabs) | Reiter zurück rollen / aktiven Tab mittig zeigen / vorwärts rollen (`docs/Decisions.md` §26, §28) |
 | Reiter mit der Maus ziehen | Tab-Reihenfolge ändern; Einfügemarke zeigt das Ziel, Escape bricht ab (`docs/Decisions.md` §28) |

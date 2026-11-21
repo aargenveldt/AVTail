@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <commctrl.h>
+#include <shellapi.h>
 
 #include <memory>
 #include <string>
@@ -77,6 +78,9 @@ private:
     void ExecuteEditCommand(int id, FileTab& tab, FileTab::View view);
     void OnInitMenuPopup(HMENU menu);
     void ShowOpenDialog();
+    // Aus dem Explorer auf das Hauptfenster gezogene Dateien (WM_DROPFILES):
+    // jede wie aus dem Oeffnen-Dialog oeffnen; Ordner werden uebergangen.
+    void OnDropFiles(HDROP drop);
     void RebuildRecentFilesMenu(HMENU fileMenu);
     void AddToRecentFiles(const std::wstring& path);
 
