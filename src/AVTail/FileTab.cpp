@@ -380,6 +380,21 @@ void FileTab::Show(bool visible) {
     }
 }
 
+void FileTab::SwitchViewFocus() {
+    // Aus der Hauptansicht in die Trefferansicht (klappt sie ggf. aus), von
+    // ueberall sonst - Trefferansicht, Kopf-/Eingabebereich - in die
+    // Hauptansicht (docs/Decisions.md #36).
+    if (!textView_ || !filterView_) {
+        return;
+    }
+    if (GetFocus() == textView_->Handle()) {
+        SetFilterViewVisible(true);
+        SetFocus(filterView_->Handle());
+    } else {
+        SetFocus(textView_->Handle());
+    }
+}
+
 void FileTab::Focus() {
     if (textView_ && textView_->Handle()) {
         SetFocus(textView_->Handle());
@@ -441,10 +456,22 @@ bool FileTab::HandleFilterHotkey(const MSG& msg) {
             }
             SetFilterViewVisible(!filterViewVisible_);
             return true;
-        case VK_F6:
-            // Eingabezeile aktivieren, die Filteransicht ggf. ausklappen.
+        case VK_F3:
+            // Eingabezeile aktivieren, die Filteransicht ggf. ausklappen
+            // (bis 2026-11 F6 - F6 wechselt jetzt die Ansicht, #36).
+            if (ctrl || shift) {
+                return false;
+            }
             SetFilterViewVisible(true);
             panel_->FocusInput();
+            return true;
+        case VK_F6:
+            // Zwischen Haupt- und Trefferansicht wechseln (#36); Shift+F6
+            // ebenso - bei zwei Ansichten ist die Richtung egal.
+            if (ctrl) {
+                return false;
+            }
+            SwitchViewFocus();
             return true;
         case VK_F9:
             if (ctrl) {

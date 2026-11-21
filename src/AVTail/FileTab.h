@@ -154,6 +154,8 @@ public:
     // Eingabezeile zum aktiven Steuerelement; ein Filterstart klappt aus.
     bool IsFilterViewVisible() const { return filterViewVisible_; }
     void SetFilterViewVisible(bool visible);
+    // F6: Fokus zwischen Haupt- und Trefferansicht wechseln (#36).
+    void SwitchViewFocus();
 
     // --- Markieren und Kopieren ([12] GUI, Phase 7; docs/Decisions.md #31) ---
     enum class View { Main, Filter };
@@ -196,7 +198,8 @@ public:
     TabIndicators Indicators(std::int64_t nowMs);
     FilterStatus CurrentFilterStatus() const;
 
-    // Hotkeys der Filteransicht ([12] Phase 9, Rueckfrage 3): F4, F6, F9
+    // Hotkeys der Filteransicht ([12] Phase 9, Rueckfrage 3; docs/
+    // Decisions.md #36): F3 (Eingabezeile), F4, F6 (Ansicht wechseln), F9
     // (Ctrl/Shift), F7, Ctrl+F8, Ctrl+D, Ctrl+Shift+D, Ctrl+E und Alt+R/T/C/W/I
     // (auch waehrend der Eingabe). `msg`: WM_KEYDOWN/WM_SYSKEYDOWN aus der
     // Nachrichtenschleife. true, wenn die Taste verarbeitet wurde.
