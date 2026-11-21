@@ -860,7 +860,7 @@ LRESULT FileTab::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                 // Sofort neu zeichnen: WM_PAINT kaeme erst, wenn keine
                 // Mausmeldungen mehr anstehen - waehrend des Ziehens also
                 // nie, und die verschobenen Bereiche blieben als Artefakte
-                // stehen, bis der Trenner losgelassen wird.
+                // stehen, bis der Trenner losgelassen wird (#37).
                 RedrawWindow(hwnd, nullptr, nullptr, RDW_UPDATENOW | RDW_ERASENOW | RDW_ALLCHILDREN);
             }
             return 0;

@@ -150,7 +150,7 @@ struct StyledSegment {
 // einen Hintergrund setzt. Die Segmente decken nur den Text ab;
 // `lineBackground` erlaubt der Anzeige, die Flaeche hinter dem Zeilenende
 // ebenfalls einzufaerben (TextViewBase, kWholeLineHighlightToRightEdge;
-// docs/ToDo.md).
+// docs/Decisions.md #38).
 struct StyledLine {
     std::vector<StyledSegment> segments;
     std::optional<COLORREF> lineBackground;

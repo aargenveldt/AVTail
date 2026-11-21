@@ -25,7 +25,8 @@ constexpr int kInactiveSelectionPercent = 45;
 // Highlighting einer ganzen Zeile (G-Regel): true = der Hintergrund reicht
 // bis zum rechten Rand - ohne Umbruch die Breite der laengsten Zeile
 // (maxLineWidthPx_), mit Umbruch die Breite der Ansicht; false = er endet
-// mit dem Text der Zeile. Konfigurationskandidat (docs/ToDo.md).
+// mit dem Text der Zeile (docs/Decisions.md #38). Konfigurationskandidat
+// (docs/ToDo.md).
 constexpr bool kWholeLineHighlightToRightEdge = true;
 
 COLORREF MixColor(COLORREF color, COLORREF base, int percent) {

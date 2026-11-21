@@ -3556,3 +3556,77 @@ thematisch neben F4 (Filteransicht ein-/ausklappen).
   ausklappen – wie zuvor F6. Der Tooltip der Eingabezeile nennt jetzt F3.
 - Abweichung von [12] Phase 9, Rückfrage 3 (dort F6 für die
   Eingabezeile); `docs/Tastenbelegung.md` und README sind nachgeführt.
+
+## 37. Sofortiges Neuzeichnen beim Ziehen des Trenners
+
+**Problem:** Beim Ziehen des Trenners zwischen Haupt- und Filteransicht
+blieben Grafikartefakte stehen, bis die Maustaste losgelassen wurde.
+`WM_PAINT` wird erst erzeugt, wenn keine anderen Meldungen – auch keine
+Mausmeldungen – mehr anstehen; während des Ziehens kommt also laufend
+`WM_MOUSEMOVE`, und die durch `LayoutChildren()` verschobenen bzw.
+vergrößerten Bereiche (Hauptansicht, Kopf-/Eingabebereich, Trefferansicht,
+der Trenner selbst als Hintergrund des Tab-Containers) wurden nicht
+gezeichnet.
+
+**Entscheidung:** `FileTab::WndProc()` ruft nach jedem `LayoutChildren()`
+während des Ziehens `RedrawWindow(container, RDW_UPDATENOW | RDW_ERASENOW |
+RDW_ALLCHILDREN)` – nur die ohnehin ungültigen Bereiche werden sofort
+gezeichnet, nichts zusätzlich invalidiert. Mausbewegungen, die die
+Trennerposition nicht ändern, lösen kein Layout aus.
+
+- *Verworfen:* `SWP_NOCOPYBITS`/`DeferWindowPos` allein beheben das
+  verzögerte Zeichnen nicht; ein Ziehen mit nur einer Vorschau-Linie
+  ("XOR-Trenner", Layout erst beim Loslassen) wäre flackerfrei, zeigt aber
+  das Ergebnis erst am Ende – das Live-Verhalten soll bleiben.
+
+## 38. Ganzzeilen-Highlighting bis zum rechten Rand
+
+**Entscheidung (Wunsch des Projektverantwortlichen):** Der Hintergrund einer
+G-Regel ("ganze Zeile", [10]) endet nicht mehr am Ende des Zeilentexts,
+sondern reicht bis zum rechten Rand. Wählbar über
+`kWholeLineHighlightToRightEdge` (`TextViewBase.cpp`, Standard `true`;
+`false` = bisheriges Verhalten) – Konfigurationskandidat in
+`docs/ToDo.md`.
+
+- *Rechter Rand:* ohne Zeilenumbruch das Ende der längsten Zeile
+  (`maxLineWidthPx_`, wie der waagerechte Rollbereich – die Füllung wird
+  also mitgerollt); mit Umbruch der Rand der Ansicht, für jede Teilzeile
+  (auch die vor dem Umbruch, deren Rest bisher in der Grundfarbe blieb).
+- *Engine:* Die Segmente decken weiterhin nur den Text ab.
+  `CompiledHighlightRules::ComputeStyledLine()` liefert zusätzlich
+  `StyledLine::lineBackground` – den Hintergrund der gewinnenden G-Regel,
+  unabhängig davon, ob eine F-Regel die letzten Zeichen anders einfärbt;
+  leer ohne G-Treffer oder wenn die G-Regel keinen Hintergrund setzt.
+  `ComputeStyledSegments()` bleibt als Hülle (Kopieren mit Highlighting,
+  Smoke-Tests). Der `SegmentProvider` von `TextViewBase` liefert jetzt
+  `StyledLine`; `DisplayLine::lineBackground` wird zusammen mit den
+  Segmenten berechnet und zwischengespeichert (#22).
+- *Zeichnen:* `DrawStyledRow()` füllt nach dem letzten Lauf bis zum
+  rechten Rand mit `lineBackground`, danach wie bisher in der Grundfarbe.
+  Eine Zeile mit Füllung, aber ohne Segmente (leerer Text, z.B. `^$` als
+  Regex) nimmt nicht mehr den Fast-Path. Markierte Zeilen sind unverändert
+  (Systemfarben über die volle Breite). Gilt für Haupt- und
+  Trefferansicht.
+- *Nicht betroffen:* "Copy with Highlighting" (HTML) – dort gibt es keinen
+  rechten Rand.
+
+## 39. Dateien per Drag & Drop öffnen
+
+**Entscheidung:** Das ganze Hauptfenster ist Ablageziel für Dateien aus dem
+Explorer. Klassisches `DragAcceptFiles()`/`WM_DROPFILES` statt eines
+OLE-`IDropTarget`: einfacher, ohne `OleInitialize()`, und es reicht für
+Dateien. `WM_DROPFILES` geht an das nächste Fenster der Elternkette mit
+`WS_EX_ACCEPTFILES` – nur das Hauptfenster hat es, also kommt jede Ablage
+(Reiterleiste, Ansichten, Filterbereich, Symbolleiste) dort an.
+
+- `MainWindow::OnDropFiles()` sammelt zuerst alle Pfade und gibt die
+  Ablage frei (`DragFinish()`), holt das Fenster nach vorn und öffnet dann
+  jede Datei wie aus dem Öffnen-Dialog: `OpenFile(path,
+  kDefaultFollowTail)` – eigener Tab, Rückfrage bei bereits geöffneter
+  Datei, Eintrag in der Recent-Liste. Ordner werden übergangen (der
+  Dialog ließe sie auch nicht zu); Reihenfolge wie vom Explorer geliefert.
+- *Bekannte Einschränkung:* Läuft AVTail mit Administratorrechten,
+  blockiert die Benutzeroberflächen-Isolation (UIPI) Ablagen aus dem
+  normalen Explorer. Bewusst nicht per `ChangeWindowMessageFilterEx()`
+  geöffnet.
+- `docs/Tastenbelegung.md` und README nennen die Mausaktion.
