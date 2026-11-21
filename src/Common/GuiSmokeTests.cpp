@@ -12,6 +12,7 @@
 #include "ClipboardHtml.h"
 #include "DisplayText.h"
 #include "EncodingChoice.h"
+#include "FavoriteList.h"
 #include "FileLineScanner.h"
 #include "FilterInputModel.h"
 #include "HighlightRuleList.h"
@@ -882,6 +883,67 @@ bool RunHighlightRuleListSmokeTest(std::vector<std::wstring>& log) {
     expect(L"rebase keeps current", current(list), L"A");
 
     log.push_back(ok ? L"  HighlightRuleList OK" : L"  HighlightRuleList FAILED");
+    return ok;
+}
+
+bool RunFavoriteListSmokeTest(std::vector<std::wstring>& log) {
+    log.push_back(L"[FavoriteList]");
+    bool ok = true;
+    auto expect = [&](const wchar_t* what, const std::wstring& actual, const std::wstring& expected) {
+        ok &= Expect(log, what, actual, expected);
+    };
+    auto num = [](int value) { return std::to_wstring(value); };
+    auto favorite = [](const wchar_t* id, const wchar_t* text, const wchar_t* name = L"",
+                       const wchar_t* description = L"") {
+        FilterGroup g;
+        g.id = id;
+        g.name = name;
+        g.description = description;
+        FilterEntry e;
+        e.text = text;
+        g.entries.push_back(e);
+        return g;
+    };
+
+    FavoriteList list;
+    list.Reset({favorite(L"A", L"error"), favorite(L"B", L"warn", L"Warnings"), favorite(L"C", L"debug")});
+    expect(L"empty text invalid", list.CanAdd(favorite(L"X", L"")) ? L"yes" : L"no", L"no");
+    // Name und Beschreibung zaehlen als Aenderung.
+    list.SetCurrent(0);
+    list.Apply(favorite(L"ignored", L"error", L"Errors"));
+    expect(L"update keeps id", list.Entries()[0].id, L"A");
+    expect(L"renamed counts", num(list.CountChanges()), L"1");
+    list.Apply(favorite(L"ignored", L"error", L"", L"all errors"));
+    expect(L"described counts", num(list.CountChanges()), L"1");
+    list.Apply(favorite(L"ignored", L"error"));
+    expect(L"back to original", num(list.CountChanges()), L"0");
+    // Markieren und Verschieben wie bei den Highlighting-Regeln.
+    list.SetMarked(2, true);
+    list.MoveUp();
+    expect(L"moved favorite counts", num(list.CountChanges()), L"1");
+    expect(L"marked moved", list.Entries()[1].id, L"C");
+
+    // Doppelte Favoriten: nur Ausdruck und Optionen zaehlen.
+    const std::vector<FilterGroup>& entries = list.Entries();
+    expect(L"duplicate found", num(FindSameFavorite(entries, favorite(L"X", L"warn", L"Other"), L"")), L"2");
+    expect(L"duplicate of itself ignored", num(FindSameFavorite(entries, favorite(L"X", L"warn"), L"B")), L"-1");
+    FilterGroup ignoreCase = favorite(L"X", L"warn");
+    ignoreCase.entries[0].caseInsensitive = true;
+    expect(L"other options: no duplicate", num(FindSameFavorite(entries, ignoreCase, L"")), L"-1");
+
+    // Tooltips der Ausklappliste.
+    expect(L"tip recent", FilterListTipText(favorite(L"X", L"err.*", L"Errors", L"All"), false), L"err.*");
+    expect(L"tip name+description", FilterListTipText(favorite(L"X", L"err.*", L"Errors", L"All"), true),
+           L"Errors: All\nerr.*");
+    expect(L"tip name", FilterListTipText(favorite(L"X", L"err.*", L"Errors"), true), L"Errors\nerr.*");
+    expect(L"tip description", FilterListTipText(favorite(L"X", L"err.*", L"", L"All"), true), L"All\nerr.*");
+    expect(L"tip plain favorite", FilterListTipText(favorite(L"X", L"err.*"), true), L"err.*");
+    FilterGroup multi = favorite(L"X", L"a", L"Pair");
+    multi.entries.push_back(multi.entries[0]);
+    multi.entries[1].text = L"b";
+    expect(L"tip group", FilterListTipText(multi, true), L"Pair\na\nb");
+
+    log.push_back(ok ? L"  FavoriteList OK" : L"  FavoriteList FAILED");
     return ok;
 }
 
