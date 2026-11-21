@@ -560,9 +560,9 @@ void FileTab::OnPanelCommand(int command) {
             AddCurrentToFavorites();
             break;
         case FilterPanel::Command::Favorites:
-            // Der Dialog folgt in einer spaeteren Phase ([12]).
-            MessageBoxW(container_, LoadStr(IDS_FP_FAVORITES_LATER).c_str(), LoadStr(IDS_APP_NAME).c_str(),
-                        MB_OK | MB_ICONINFORMATION);
+            if (favoritesDialogCallback_) {
+                favoritesDialogCallback_();
+            }
             break;
         case FilterPanel::Command::EditGroup:
             MessageBoxW(container_, LoadStr(IDS_FP_EDIT_GROUP_LATER).c_str(), LoadStr(IDS_APP_NAME).c_str(),
@@ -726,6 +726,12 @@ void FileTab::ApplyFollowPolicy(bool tailActive) {
         }
     }
     filterView_->SetFollowPolicy(policy);
+}
+
+void FileTab::RefreshFilterList() {
+    if (panel_) {
+        panel_->RefreshList();
+    }
 }
 
 void FileTab::AddCurrentToFavorites() {

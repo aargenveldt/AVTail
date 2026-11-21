@@ -44,6 +44,9 @@ public:
         bool groupEditButton = false;  // Stift "Gruppe bearbeiten".
         UINT inputTipId = 0;           // Tooltip der Eingabezeile.
         UINT listTipId = 0;            // Tooltip des Listen-Buttons.
+        // Beschriftung der Eingabezeile (mit Mnemonic) - nur bei den
+        // Optionen darueber, links in deren Zeile ([12] Phase 11).
+        UINT labelId = 0;
     };
 
     SearchInput() = default;
@@ -87,6 +90,13 @@ public:
     // Die aktuelle Eingabe als Gruppe: die aus der Liste gewaehlte (auch mit
     // mehreren Eintraegen), sonst ein Eintrag aus Text und Optionen.
     FilterGroup CurrentGroup() const;
+    // Zeigt `group` als Ausgangsstand (ohne Rueckgaengig-Schritt): eine
+    // Gruppe mit mehreren Eintraegen grau und "Nur lesen" wie nach der Wahl
+    // aus der Liste, sonst ihr Eintrag editierbar. Neue Editiersitzung.
+    void LoadGroup(const FilterGroup& group);
+    // Zeigt die Eingabe gerade eine Gruppe mit mehreren Eintraegen ("Nur
+    // lesen")?
+    bool ShowsMultiGroup() const { return selectedGroup_ && selectedGroup_->IsMulti(); }
     // Beginn einer neuen Editiersitzung (z.B. nach einem Filterstart).
     void BeginSession();
 
@@ -133,6 +143,7 @@ private:
     int width_ = 0;
     bool optionsAbove_ = false;
 
+    HWND label_ = nullptr;         // Config::labelId.
     HWND edit_ = nullptr;
     HWND star_ = nullptr;          // gelber Stern im Rand der Eingabezeile (Kind des Edit-Controls).
     HICON starIcon_ = nullptr;

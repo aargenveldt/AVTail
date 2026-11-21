@@ -138,6 +138,21 @@ void MainWindow::ShowHighlightDialog() {
                           highlightEntries_, std::move(callbacks));
 }
 
+void MainWindow::ShowFavoritesDialog() {
+    favoritesHistory_.history.SetEntries(filterLibrary_.history.Entries());
+    FavoritesDialog::Callbacks callbacks;
+    callbacks.commit = [this](const std::vector<FilterGroup>& favorites) {
+        filterLibrary_.favorites = favorites;
+        SaveFilterFavorites(filterLibrary_.favorites);
+        for (const std::unique_ptr<FileTab>& tab : tabs_) {
+            tab->RefreshFilterList();
+        }
+    };
+    HFONT uiFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    favoritesDialog_.Show(instance_, hwnd_, uiFont, filterInputFont_ ? filterInputFont_ : uiFont, &favoritesHistory_,
+                          filterLibrary_.favorites, std::move(callbacks));
+}
+
 void MainWindow::OnHighlightConfigSetChanged(const std::wstring& previousName,
                                              std::vector<HighlightRuleEntry> entries) {
     // Zuerst der Dialog: sein commit gilt noch dem bisherigen Satz.
@@ -235,6 +250,7 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail) {
         ShowViewContextMenu(owner, view, screen);
     });
     tab->SetFilterResources(uiFont_, filterInputFont_, &filterLibrary_);
+    tab->SetFavoritesDialogCallback([this]() { ShowFavoritesDialog(); });
     if (!tab->Open(hwnd_, instance_)) {
         MessageBoxW(hwnd_, FormatStr(IDS_ERROR_OPEN_FILE, path).c_str(), LoadStr(IDS_APP_NAME).c_str(),
                     MB_OK | MB_ICONERROR);
@@ -264,6 +280,10 @@ bool MainWindow::PreTranslateMessage(MSG& msg) {
     if (highlightDialog_.IsOpen() &&
         (msg.hwnd == highlightDialog_.Handle() || IsChild(highlightDialog_.Handle(), msg.hwnd))) {
         return highlightDialog_.PreTranslateMessage(msg);
+    }
+    if (favoritesDialog_.IsOpen() &&
+        (msg.hwnd == favoritesDialog_.Handle() || IsChild(favoritesDialog_.Handle(), msg.hwnd))) {
+        return favoritesDialog_.PreTranslateMessage(msg);
     }
     // Strg+C/Strg+Einfg in einem Eingabefeld (Comboboxen und Pfadfeld der
     // Symbolleiste) kopieren dessen Text - nicht die markierten Zeilen.
@@ -572,6 +592,9 @@ void MainWindow::OnCommand(int id) {
             break;
         case ID_VIEW_HIGHLIGHTING:
             ShowHighlightDialog();
+            break;
+        case ID_VIEW_FILTER_FAVORITES:
+            ShowFavoritesDialog();
             break;
         case ID_TAB_NEXT:
         case ID_TAB_PREVIOUS:
