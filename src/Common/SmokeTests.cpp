@@ -2535,6 +2535,37 @@ bool RunHighlightingSmokeTest(std::vector<std::wstring>& log) {
         allPassed &= ok;
     }
 
+    // --- StyledLine::lineBackground: the winning G-rule's background (for
+    // the fill behind the line end, kWholeLineHighlightToRightEdge), even
+    // where an F-rule overrides the background of the last characters;
+    // empty without a G hit or when the G rule sets no background. ---
+    {
+        std::vector<HighlightRule> ruleList(3);
+        ruleList[0].scope = RuleScope::Matches;
+        ruleList[0].mode = SearchMode::PlainText;
+        ruleList[0].pattern = L"END";
+        ruleList[0].style.background = RGB(0, 255, 0);
+        ruleList[1].scope = RuleScope::WholeLine;
+        ruleList[1].mode = SearchMode::PlainText;
+        ruleList[1].pattern = L"WARN";
+        ruleList[1].style.background = RGB(255, 255, 0);
+        ruleList[2].scope = RuleScope::WholeLine;
+        ruleList[2].mode = SearchMode::PlainText;
+        ruleList[2].pattern = L"INFO";
+        ruleList[2].style.foreground = RGB(0, 0, 255);
+        CompiledHighlightRules rules(ruleList, WordBoundaryConfig{});
+        const StyledLine warn = rules.ComputeStyledLine(L"WARN at the END");
+        const StyledLine info = rules.ComputeStyledLine(L"INFO line");
+        const StyledLine plain = rules.ComputeStyledLine(L"only the END");
+        const bool ok = warn.lineBackground == std::optional<COLORREF>(RGB(255, 255, 0)) &&
+                        warn.segments.size() == 2 && !info.lineBackground && !info.segments.empty() &&
+                        !plain.lineBackground && plain.segments.size() == 1;
+        Report(log, ok,
+               L"Highlighting: StyledLine carries the winning G-rule's background as the line fill, "
+               L"none without a G hit or without a G background");
+        allPassed &= ok;
+    }
+
     // --- Overlapping F-rules: higher priority wins on the overlap, both are
     // still visible outside of it ([10] "Anzeigemodi"). ---
     {

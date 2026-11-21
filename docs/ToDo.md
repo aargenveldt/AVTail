@@ -177,6 +177,15 @@ bereits eingetragen).
   – `SetVerticalAlignment()` hat bisher keinen Aufrufer außer dem
   Default-Konstruktorwert, da es weder CLI/Konfigurationsdatei noch eine
   GUI-Option dafür gibt.
+- **Ganzzeilen-Highlighting bis zum rechten Rand oder bis zum Textende**
+  (Wunsch des Projektverantwortlichen, 2026-11-21):
+  `kWholeLineHighlightToRightEdge` (`src/AVTail/TextViewBase.cpp`,
+  Standard `true`). `true`: der Hintergrund der gewinnenden G-Regel
+  (`StyledLine::lineBackground`) füllt auch die Fläche hinter dem Text –
+  ohne Zeilenumbruch bis zum Ende der längsten Zeile (`maxLineWidthPx_`),
+  mit Umbruch jede Teilzeile bis zum Rand der Ansicht. `false`: das
+  Highlighting endet mit dem Text der Zeile (Verhalten bis 2026-11).
+  Gilt für Haupt- und Trefferansicht gleich.
 
 ### Zeilen-Filterung
 
