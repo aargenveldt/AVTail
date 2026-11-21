@@ -138,6 +138,18 @@ void MainWindow::ShowHighlightDialog() {
                           highlightEntries_, std::move(callbacks));
 }
 
+void MainWindow::OnHighlightConfigSetChanged(const std::wstring& previousName,
+                                             std::vector<HighlightRuleEntry> entries) {
+    // Zuerst der Dialog: sein commit gilt noch dem bisherigen Satz.
+    if (highlightDialog_.IsOpen()) {
+        highlightDialog_.SwitchConfigSet(previousName, entries);
+    }
+    highlightEntries_ = std::move(entries);
+    HighlightRuleList list;
+    list.Reset(highlightEntries_);
+    ApplyHighlightRules(list.Rules());
+}
+
 void MainWindow::ApplyHighlightRules(const std::vector<HighlightRule>& rules) {
     highlightRules_ = std::make_shared<CompiledHighlightRules>(rules, WordBoundaryConfig{});
     for (const std::unique_ptr<FileTab>& tab : tabs_) {

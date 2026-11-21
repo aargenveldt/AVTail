@@ -135,6 +135,12 @@ private:
     void ApplyHighlightRules(const std::vector<HighlightRule>& rules);
     // View -> Highlighting Rules..., Strg+H, Symbolleiste (Phase 10).
     void ShowHighlightDialog();
+    // Der aktive Konfigurationssatz wechselt (von Hand oder mit dem Tab) -
+    // [12] Phase 10A: ein offener Highlighting-Dialog fragt nach seinen
+    // Aenderungen und zeigt dann `entries`, die Regeln des neuen Satzes.
+    // Vorbereitet: es gibt bisher nur "[default]", der Aufruf kommt mit den
+    // Konfigurationssaetzen (docs/ToDo.md).
+    void OnHighlightConfigSetChanged(const std::wstring& previousName, std::vector<HighlightRuleEntry> entries);
     HighlightRulesDialog highlightDialog_;
     // Verlauf der Suchtexte/-ausdruecke des Dialogs (ohne Favoriten).
     FilterLibrary highlightHistory_;

@@ -15,6 +15,7 @@ constexpr DWORD kStyle = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS
 constexpr DWORD kExStyle = WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT;
 // Abstaende (Pixel bei 96 dpi).
 constexpr int kMargin = 8;
+constexpr int kIdApply = 3;  // OK = 1, Cancel = 2.
 // Anfangsgroesse des Dialogs - eine Konfigurationsoption (Rueckmeldung zu
 // Phase 10, docs/ToDo.md): "Minimal" = die Mindestgroesse des Controls,
 // "Optimiert" = die Mindestgroesse plus kExtraWidth x kExtraHeight (bei
@@ -89,6 +90,7 @@ void HighlightRulesDialog::Show(HINSTANCE instance, HWND owner, HFONT uiFont, HF
         return hwnd;
     };
     ok_ = button(IDS_HL_OK, IDOK, BS_DEFPUSHBUTTON);
+    apply_ = button(IDS_HL_DIALOG_APPLY, kIdApply, BS_PUSHBUTTON);
     cancel_ = button(IDS_HL_CANCEL, IDCANCEL, BS_PUSHBUTTON);
     TEXTMETRICW metrics{};
     HDC dc = GetDC(hwnd_);
@@ -128,7 +130,7 @@ void HighlightRulesDialog::Show(HINSTANCE instance, HWND owner, HFONT uiFont, HF
 SIZE HighlightRulesDialog::MinClientSize() {
     const SIZE editor = editor_->MinSize();
     const int margin = Scale(hwnd_, kMargin);
-    return SIZE{std::max(static_cast<LONG>(editor.cx), static_cast<LONG>(2 * buttonWidth_ + 3 * margin)),
+    return SIZE{std::max(static_cast<LONG>(editor.cx), static_cast<LONG>(3 * buttonWidth_ + 4 * margin)),
                 editor.cy + buttonHeight_ + margin};
 }
 
@@ -141,11 +143,13 @@ void HighlightRulesDialog::Layout() {
     const int margin = Scale(hwnd_, kMargin);
     const int buttonsTop = client.bottom - margin - buttonHeight_;
     editor_->SetBounds(0, 0, client.right, std::max(0, buttonsTop));
-    // OK und Cancel mittig unter dem Control.
-    const int left = (client.right - 2 * buttonWidth_ - margin) / 2;
-    SetWindowPos(ok_, nullptr, left, buttonsTop, buttonWidth_, buttonHeight_, SWP_NOZORDER | SWP_NOACTIVATE);
-    SetWindowPos(cancel_, nullptr, left + buttonWidth_ + margin, buttonsTop, buttonWidth_, buttonHeight_,
-                 SWP_NOZORDER | SWP_NOACTIVATE);
+    // OK, Apply und Cancel mittig unter dem Control.
+    const int left = (client.right - 3 * buttonWidth_ - 2 * margin) / 2;
+    const HWND buttons[3] = {ok_, apply_, cancel_};
+    for (int i = 0; i < 3; ++i) {
+        SetWindowPos(buttons[i], nullptr, left + i * (buttonWidth_ + margin), buttonsTop, buttonWidth_, buttonHeight_,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
     // Alles neu zeichnen, auch die Kind-Fenster: die flachen Toolbars und
     // das Eingabe-Control zeichnen ihren Hintergrund nicht selbst, beim
     // Verschieben blieben sonst Reste alter Rahmen stehen (Rueckmeldung zu
@@ -163,24 +167,59 @@ bool HighlightRulesDialog::PreTranslateMessage(MSG& msg) {
     return IsDialogMessageW(hwnd_, &msg) != FALSE;
 }
 
-void HighlightRulesDialog::OnOk() {
+bool HighlightRulesDialog::ResolveUnappliedEdits() {
     // Nicht uebernommene Eingaben: nachfragen (Rueckfrage 5).
-    if (editor_->HasUnappliedEdits()) {
-        const bool hasCurrent = editor_->List().Current() >= 0;
-        const int answer =
-            MessageBoxW(hwnd_, LoadStr(hasCurrent ? IDS_HL_UNAPPLIED : IDS_HL_UNADDED).c_str(),
-                        LoadStr(IDS_HL_TITLE).c_str(), MB_YESNOCANCEL | MB_ICONQUESTION);
-        if (answer == IDCANCEL) {
-            return;
-        }
-        if (answer == IDYES && !editor_->ApplyOrAdd()) {
-            return;  // ungueltiger Ausdruck - zurueck zum Dialog.
-        }
+    if (!editor_->HasUnappliedEdits()) {
+        return true;
+    }
+    const bool hasCurrent = editor_->List().Current() >= 0;
+    const int answer = MessageBoxW(hwnd_, LoadStr(hasCurrent ? IDS_HL_UNAPPLIED : IDS_HL_UNADDED).c_str(),
+                                   LoadStr(IDS_HL_TITLE).c_str(), MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (answer == IDCANCEL) {
+        return false;
+    }
+    // Ungueltiger Ausdruck: zurueck zum Dialog.
+    return answer != IDYES || editor_->ApplyOrAdd();
+}
+
+void HighlightRulesDialog::OnOk() {
+    if (!ResolveUnappliedEdits()) {
+        return;
     }
     if (callbacks_.commit) {
         callbacks_.commit(editor_->List().Entries());
     }
     Close();
+}
+
+void HighlightRulesDialog::OnApply() {
+    // Wie OK, aber der Dialog bleibt offen ([12] Phase 10A).
+    if (!ResolveUnappliedEdits()) {
+        return;
+    }
+    if (callbacks_.commit) {
+        callbacks_.commit(editor_->List().Entries());
+    }
+    editor_->MarkApplied();
+}
+
+void HighlightRulesDialog::SwitchConfigSet(const std::wstring& previousName, std::vector<HighlightRuleEntry> entries) {
+    if (!hwnd_ || !editor_) {
+        return;
+    }
+    const int changes = editor_->List().CountChanges();
+    if (changes > 0) {
+        wchar_t text[1024]{};
+        swprintf_s(text, LoadStr(IDS_HL_SET_SWITCH).c_str(), previousName.c_str(), changes, previousName.c_str());
+        if (MessageBoxW(hwnd_, text, LoadStr(IDS_HL_TITLE).c_str(), MB_YESNO | MB_ICONQUESTION) == IDYES) {
+            if (callbacks_.commit) {
+                callbacks_.commit(editor_->List().Entries());
+            }
+        } else if (callbacks_.revert) {
+            callbacks_.revert();
+        }
+    }
+    editor_->SetRules(std::move(entries));
 }
 
 void HighlightRulesDialog::OnCancel() {
@@ -258,6 +297,10 @@ LRESULT HighlightRulesDialog::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             if (LOWORD(wParam) == IDCANCEL) {
                 OnCancel();
+                return 0;
+            }
+            if (LOWORD(wParam) == kIdApply) {
+                OnApply();
                 return 0;
             }
             break;
