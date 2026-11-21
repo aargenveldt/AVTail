@@ -824,8 +824,17 @@ LRESULT FileTab::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         case WM_MOUSEMOVE:
             if (splitterDragging_) {
-                splitterY_ = static_cast<short>(HIWORD(lParam)) - kSplitterPx / 2;
+                const int newY = static_cast<short>(HIWORD(lParam)) - kSplitterPx / 2;
+                if (newY == splitterY_) {
+                    return 0;
+                }
+                splitterY_ = newY;
                 LayoutChildren();
+                // Sofort neu zeichnen: WM_PAINT kaeme erst, wenn keine
+                // Mausmeldungen mehr anstehen - waehrend des Ziehens also
+                // nie, und die verschobenen Bereiche blieben als Artefakte
+                // stehen, bis der Trenner losgelassen wird.
+                RedrawWindow(hwnd, nullptr, nullptr, RDW_UPDATENOW | RDW_ERASENOW | RDW_ALLCHILDREN);
             }
             return 0;
         case WM_LBUTTONUP:
