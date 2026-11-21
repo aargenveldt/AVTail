@@ -1221,6 +1221,235 @@ Ergänzungen und Festlegungen (Prüfung der Phase 10):
 * Beim Ändern der Größe dürfen keine Reste der Steuerelemente stehen bleiben.
 * Konfigurationsoption für die Anfangsgröße des Dialogs: "Minimal" (Mindestgröße, Standard) oder "Optimiert" (etwas größer).
 
+## Phase 10A - Ergänzungen zum Highlighting Dialog
+
+* Auch für Comboboxen der Farbauswahl einen Tooltip anzeigen.
+
+* Die Buttons "Delete", "Move Up" und "Move down" können sich auch auf mehrere ausgewählte Einträge beziehen
+
+  * Delete
+
+    Sind mehrere Einträge in der Liste markiert, dann alle markierten Einträge löschen. Der erste verbleibende Eintrag hinter dem ersten markierten Eintrag wird zum neuen aktuellen Eintrag. Existiert kein folgender Eintrag dann der Eintrag davor.
+
+    Sind keine Einträge explizit markiert, dann den aktuellen Eintrag in der Liste löschen. Der folgende Eintrag wird zum neuen aktuellen Eintrag. Existiert kein folgender Eintrag dann der Eintrag davor.
+
+    Delete kann nicht ausgeführt werden, wenn keine Einträge markiert sind und kein aktueller Eintrag ausgewählt ist.
+
+    Sind alle Einträge markiert, dann wirk Delete wie Clear.
+
+    Ist mehr als ein Eintrag markiert, dann erfolgt eine Sicherheitsabfrage, bevor gelöscht wird. Der Text beinhaltet auch die Anzahl der markierten Einträge.
+
+  * "Move up"
+
+    Sind mehrere Einträge markiert, dann alle Einträge um einen Listenplatz nach oben verschieben. Die Einträge bleiben dabei markiert. Sobald der erste Eintrag an den Anfang der Liste gelangt ist, werden nur noch diejenigen markierten Einträge verschoben, vor denen sich noch nicht ausgewählte Einträge der Liste befinden. Die markierten Einträge rücken damit auf - die relative Position der markierten Einträge zueinander ändert sich aber nicht.
+
+    Sind keine Einträge explizit markiert, dann den aktuellen Eintrag in der Liste eine Position nach oben verschieben. Der Eintrag bleibt der aktive Eintrag.
+
+    Move up ist nicht möglich, wenn die Liste leer ist, kein Eintrag gewählt wurde oder der ausgewählte einzelne Eintrag bereits das erste Element der Liste ist bzw. bei mehreren ausgewählten Einträgen diese en bloc am Anfang der Liste liegen.
+
+  * "Move down"
+
+    Analog zu "Move up" für Verschiebung in Richtung Ende der Liste.
+
+* Die Liste der Highlighting Regeln um eine Auswahl Checkbox ergänzen
+
+  Checkbox zur Auswahl von Einträgen
+
+  Über die Checkbox können mehrere Einträge gewählt werden (für Löschen, Verschieben).
+
+  Im Kopfbereich eine Checkbox vorsehen, die alle Einträge markiert oder falls markierte Einträge vorhanden sind, alle Markierungen entfernt. Die Checkbox im Kopfbereich ist markiert, wenn alle Einträge der Liste markiert sind, nicht markiert, wenn alle Einträge in der Liste nicht markiert sind - und zeigt einen Tristate, wenn ein oder mehr Einträge in der Liste markiert sind (aber nicht alle).
+
+* In der Liste der Highlighting Regel Tooltips anzeigen
+
+  Die Tooltips sollen sich auf den jeweiligen Abschnitt, auf den die Maus weist, beziehen:
+
+  * im linken Bereich (Anzeige der Symbole) soll der Tooltip für jedes Symbol den aktuellen Zustand visualisieren (also z.B. "Highlightig whole line" oder "Highlighting matches only" für die Highlighting Option usw.)
+  * im mittleren Bereich soll der komplette Suchtext oder -ausdruck angezeigt werden
+  * im Demotext Bereich rechts entfällt der Tooltip
+
+* Im Tooltip für die Radio-Option "Whole line"/"Match only" das Symbol mit aufnehmen.
+
+* Der Dialog erhält einen weiteren Button zu dessen Steuerung: Apply
+
+  Über den Apply Button werden die Änderungen an den Highlighting Regeln in den Konfigurationssatz übernommen (so, wie bei Betätigung des OK-Buttons). Allerdings bleibt im Gegensatz zur Betätigung des OK-Buttons der Dialog geöffnet.
+
+* Der Dialog ist aktiv und in der Hauptansicht wird der Konfigurationssatz geändert
+
+  Die Änderung des Konfigurationssatzes kann eine manuelle Operation des Benutzers sein - oder sich durch den Wechsel in einen anderen Tab ergeben.
+
+  Der Inhalt des Dialogs wird entsprechend des neuen Konfigurationssatzes aktualisiert. Liegen Änderungen vor, dann erfolgt ein modaler Dialog, der darauf hinweist und dem Benutzer die Wahl lässt, ob die Änderungen in den vorher aktiven Konfigurationssatz übernommen werden oder verworfen werden sollen. Der Dialogtext nennt den Namen des Konfigurationssatzes und die Anzahl der geänderten Highlighting Regeln.
+
+## Phase 11 - Bearbeitungsdialog für Suchtext/-ausdruck Favoriten
+
+Der Dialog dient der Definition und Verwaltung von Favoriten für Suchtexte und -ausdrücke. Er wird beim Aufruf bestückt mit den Favoriten des aktiven Konfigurationssatzes (und das ist bis auf weiteres immer "[default]"). Die Änderungen, die im Dialog erfolgen, werden erst bei Betätigung des Buttons OK oder des Buttons Apply (s.u.) in den Konfigurationssatz übernommen. Wird der Dialog abgebrochen (oder einfach geschlossen), dann sollen alle Änderungen verworfen werden - allerdings erst nach einer einer Warnmeldung, die darauf hinweist und die Rückkehr zum Dialog ermöglicht.
+
+Der Dialog wird bezogen auf AVTail immer im Vordergrund angezeigt - ist aber nicht modal.
+
+Das funktionale Innenleben des Dialogs als eigenständiges Control umsetzen - wir brauchen es nochmal im Bearbeitungsdialog für die Konfigurationssätze.
+
+Das Dialogfenster kann in der Größe verändert werden. Eine Minimalgröße, die sich durch die Minimalgröße des Controls zur Bearbeitung der Suchtext/-ausdruck Favoriten ergibt, kann nicht unterschritten werden. Die Größenänderung wird nicht persistiert - bei erneutem Aufruf des Dialogs erscheint der wieder in seiner Standardgröße.
+
+Im Dialog erscheint oben das Control für die Verwaltung der Favoriten für Suchtexte/-ausdrücke. Darunter mittig zentriert die Buttons für OK, Apply und Cancel.
+
+### Der Dialog ist aktiv und in der Hauptansicht wird der Konfigurationssatz geändert
+
+Die Änderung des Konfigurationssatzes kann eine manuelle Operation des Benutzers sein - oder sich durch den Wechsel in einen anderen Tab ergeben.
+
+Der Inhalt des Dialogs wird entsprechend des neuen Konfigurationssatzes aktualisiert. Liegen Änderungen vor, dann erfolgt ein modaler Dialog, der darauf hinweist und dem Benutzer die Wahl lässt, ob die Änderungen in den vorher aktiven Konfigurationssatz übernommen werden oder verworfen werden sollen. Der Dialogtext nennt den Namen des Konfigurationssatzes und die Anzahl der geänderten (hinzugefügten, gelöschten etc.) Favoriten.
+
+### Aufbau des Controls zur Bearbeitung der Suchtext-/ausdruck Favoriten
+
+Das Control ist vertikal in drei Bereiche gegliedert - von oben nach unten:
+
+* Hauptelement ist eine Liste der Favoriten Einträge
+
+  Der Aufbau ist im nächsten Abschnitt beschrieben.
+
+  Die Liste wächst/schrumpft bei Größenänderung vertikal und horizontal.
+
+  In der Liste kann per Mausklick ein Eintrag angewählt werden - dies ist dann der aktuelle Eintrag. Die Einstellungen des aktuellen Eintrags werden in die Steuerelemente zur Bearbeitung im unteren Bereich übernommen.
+
+* eine Buttonleiste
+
+  Die Buttons haben alle dieselbe Breite und sind insgesamt horizontal mittig unter der Liste angeordnet. Zwischen den Buttons liegt standardmäßig eine schmale Lücke von 8 Pixeln. Die Buttonleiste in der Standarkonfiguration bestimmt die horizontale Mindestgröße des Controls.
+
+  Wird die Breite des Controls vergrößert, wachsen die Abstände zwischen den Buttons bis auf maximal eine halbe Buttonbreite.
+
+  * "Add"
+
+    Der Liste einen neuen Eintrag hinzufügen mit den aktuellen Einstellungen aus den Bearbeitungscontrols (siehe unten). Ist die Liste leer, dann ist dies der erste Eintrag. War ein Eintrag in der Liste markiert, dann wird der neue Eintrag hinter diesem Eintrag ein- oder angefügt. War kein Eintrag in der Liste markiert, dann wird der neue Eintrag am Ende der Liste angefügt.
+
+    Der neue Eintrag wird zum aktuellen Eintrag.
+
+    Add kann nicht ausgeführt werden, wenn die Eingabezeile für den Suchtext/-ausdruck keinen Inhalt aufweist.
+
+  * "Apply"
+
+    Den aktuellen Bearbeitungsstand aus den Steuerelementen zur Bearbeitung im unteren Bereich in den aktuellen Eintrag der Liste übernehmen (damit werden sie für die "on-the-fly" Anzeige verfügbar).
+
+    Ist kein Eintrag in der Liste ausgewählt, dann ist Apply nicht möglich.
+
+    Apply kann nicht ausgeführt werden, wenn die Eingabezeile für den Suchtext/-ausdruck keinen Inhalt aufweist.
+
+  * "Delete"
+
+    Sind mehrere Einträge in der Liste markiert, dann alle markierten Einträge löschen. Der erste verbleibende Eintrag hinter dem ersten markierten Eintrag wird zum neuen aktuellen Eintrag. Existiert kein folgender Eintrag dann der Eintrag davor.
+
+    Sind keine Einträge explizit markiert, dann den aktuellen Eintrag in der Liste löschen. Der folgende Eintrag wird zum neuen aktuellen Eintrag. Existiert kein folgender Eintrag dann der Eintrag davor.
+
+    Delete kann nicht ausgeführt werden, wenn keine Einträge markiert sind und kein aktueller Eintrag ausgewählt ist.
+
+    Sind alle Einträge markiert, dann wirk Delete wie Clear.
+
+    Ist mehr als ein Eintrag markiert, dann erfolgt eine Sicherheitsabfrage, bevor gelöscht wird. Der Text beinhaltet auch die Anzahl der markierten Einträge.
+
+  * "Clear"
+
+    Alle Einträge aus der Liste löschen. Sicherheitsabfrage vorsehen.
+
+    Clear kann nicht ausgeführt werden, wenn die Liste leer ist.
+
+  * "Move up"
+
+    Sind mehrere Einträge markiert, dann alle Einträge um einen Listenplatz nach oben verschieben. Die Einträge bleiben dabei markiert. Sobald der erste Eintrag an den Anfang der Liste gelangt ist, werden nur noch diejenigen markierten Einträge verschoben, vor denen sich noch nicht ausgewählte Einträge der Liste befinden. Die markierten Einträge rücken damit auf - die relative Position der markierten Einträge zueinander ändert sich aber nicht.
+
+    Sind keine Einträge explizit markiert, dann den aktuellen Eintrag in der Liste eine Position nach oben verschieben. Der Eintrag bleibt der aktive Eintrag.
+
+    Move up ist nicht möglich, wenn die Liste leer ist, kein Eintrag gewählt wurde oder der ausgewählte einzelne Eintrag bereits das erste Element der Liste ist bzw. bei mehreren ausgewählten Einträgen diese en bloc am Anfang der Liste liegen.
+
+  * "Move down"
+
+    Analog zu "Move up" für Verschiebung in Richtung Ende der Liste.
+
+* Bearbeitungsbereich
+
+  Hier sind die Steuerelemente angeordnet, mit denen ein Favoriten Eintrag für Suchtext/-ausdruck bearbeitet werden kann.
+
+  * Eingabebereich für den Suchtext/-ausdruck.
+
+    Dieser arbeitet analog zum Eingabebereich für die Filter Suchtexte/-ausdrücke in der Suchansicht (s.o.). Es gibt eine Historie der letzten n (Standard n=50) Suchtexte-/ausdrücke für das Highlighting (global für die Anwendung persistiert). Allerdings gibt es keine Favoriten. Ansonsten verhält sie sich bzgl. der Listenansicht, Autovervollständigung bzw. Filterung der Liste gleich. Auch die Gestaltung ist analog (monospaced Schrift etc.).
+
+    Label oberhalb linksbündig.
+
+    Die Texteingabe nimmt die gesamte verfügbare Breite ein und wächst/schrumpft mit dem Control.
+
+    * Die Optionen (Radiobuttons für Regex/Text, Optionstoggle für Ignorieren Groß-/Kleinschreibung, ganzes Wort, invertierte Treffer)  werden bei Standardbreite oberhalb der Texteingabezeile rechtsbündig angeordnet (Gestaltung wie im Eingabebereich der Suchansicht).
+
+      * Standardeinstellungen sind: Regulärer Ausdruck, Groß-/Kleinschreibung nicht ignorieren, ganzes Wort abgewählt, keine Treffer Invertierung
+
+    * Syntaxprüfung für reguläre Ausdrücke
+
+      Ist die Option "regulärer Ausdruck" gewählt, dann erfolgt bei Eingabe eine fortwährende Syntaxprüfung. Analog zu derjenigen bei Eingabe in der Filteransicht. Für die Status-/Fehleranzeige ein Label unterhalb der Texteingabebox vorsehen. Das Label wächst/schrumpft in der Breite mit der Textbox. Kann der Status-/Fehlertext dort nicht komplett angezeigt werden, wird eine Ellipse am Ende gesetzt - ein Tooltip zeigt immer den kompletten Status-/Fehlertext.
+
+  * Zwei Texteingaben nebeneinander - von links nach rechts:
+
+    * Texteingabe für einen Bezeichner
+
+      Für den Favoriteneintrag kann ein Bezeichner angegeben werden. In der Auswahlbox für Suchtexte im Filterbereich wird dieser als Tooltip angezeigt, wenn der Mauszeiger über dem entsprechenden Eintrag steht. Der Inhalt des Tooltips wird weiter unten beschrieben.
+
+      Die Eingabe ist optional.
+  
+      Die verwendete Schrift ist eine Proportionalschrift.
+  
+      Das Textfeld ist initial so breit, dass 20 Großbuchstaben W Platz finden. 
+  
+      Label oberhalb des Texteingabefelds linksbündig.
+  
+    * Texteingabe für einen Beschreibungstext.
+  
+      Für den Favoriteneintrag kann eine Beschreibung angegeben werden. In der Auswahlbox für Suchtexte im Filterbereich wird diese als Tooltip angezeigt, wenn der Mauszeiger über dem entsprechenden Eintrag steht. Der Inhalt des Tooltips wird weiter unten beschrieben.
+  
+      Die Eingabe ist optional.
+  
+      Die verwendete Schrift ist eine Proportionalschrift.
+  
+      Das Textfeld füllt immer den horizontal zur Verfügung stehenden Raum.
+  
+      Label oberhalb des Texteingabefelds linksbündig.
+  
+    Bei horizontaler Vergrößerung des Controls wachsen die beiden Texteingaben in der Breite im Verhältnis 1:3.
+
+Die vertikale Minimalgröße des Controls ist wie folgt festgelegt: Platzbedarf wie für die Minimalbreite beschrieben - und das Listenelement so hoch, dass zehn Einträge sichtbar sind.
+
+Im Filterbereich kann im Eingabebereich für die Suchtexte/-ausdrücke eine Liste ausgeklappt werden, die die Favoriten und die letzten n Suchtexte/-ausdrücke zur Auswahl anbietet. In dieser Liste für jeden Eintrag einen Tooltip anzeigen. Bei allen Einträge dort den kompletten Suchtext/-ausdruck anzeigen. - Bei Favoriten: Ist ein Name und/oder eine Beschreibung angegeben, dann einen mehrzeiligen Tooltip. In der ersten Zeile erscheint "Name: Beschreibung" oder "Name" oder "Beschreibung" - ja nach dem, welche Informationen zum Eintrag verfügbar sind. Darunter dann der komplette Suchtext/-ausdruck.
+
+### Aufbau der Liste für Suchtext/-ausdruck Favoriten
+
+Jeder Listeneintrag ist wie folgt aus fünf Abschnitten aufgebaut - von links nach rechts:
+
+* Checkbox zur Auswahl von Einträgen
+
+  Über die Checkbox können mehrere Einträge gewählt werden (für Löschen, Verschieben).
+
+  Im Kopfbereich eine Checkbox vorsehen, die alle Einträge markiert oder falls markierte Einträge vorhanden sind, alle Markierungen entfernt. Die Checkbox im Kopfbereich ist markiert, wenn alle Einträge der Liste markiert sind, nicht markiert, wenn alle Einträge in der Liste nicht markiert sind - und zeigt einen Tristate, wenn ein oder mehr Einträge in der Liste markiert sind (aber nicht alle).
+
+* links vier Symbole mit Informationen zum Favoriten
+
+  Analog zur Anzeige in der Auswahlliste der Suchansicht.
+
+  Über jedem Symbol wird ein Tooltip angezeigt, der die gesetzte Option beschreibt.
+
+* Name zum Eintrag
+
+  Schmale Ausgabe (6x W; Proportionalschrift); Ellipse, wenn Platz nicht ausreicht; Tooltip zeigt vollständigen Namen.
+
+* Mittig der Suchtext-/ausdruck
+
+  Der mittlere Abschnitt ist größenveränderlich, wenn die horizontale Größe wächst/schrumpft und nimmt den verfügbaren Raum ein.
+
+  Reicht der Platz nicht aus, den gesamten Text darzustellen, dann erscheint rechts eine Ellipse (...).
+
+  Ein Tooltip zeigt den kompletten Suchtext/-ausdruck.
+
+* Rechts Anriss der Beschreibung
+
+  Schmale Ausgabe (6x W; Proportionalschrift); Ellipse, wenn Platz nicht ausreicht; Tooltip zeigt vollständige Beschreibung.
+
+### Tooltips für Auswahlliste im Filterbereich
+
+Die Tooltips für die Auswahlliste im Filterbereich wie oben beschrieben adaptieren.
+
+
 ## Phase Z - Umbauten...
 
 ### Symbolleiste

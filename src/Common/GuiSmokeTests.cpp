@@ -789,6 +789,98 @@ bool RunHighlightRuleListSmokeTest(std::vector<std::wstring>& log) {
     expect(L"clear impossible when empty", list.CanClear() ? L"yes" : L"no", L"no");
     expect(L"clear counts every rule", num(list.CountChanges()), L"3");
 
+    // Markierungen ([12] Phase 10A).
+    auto marks = [](const HighlightRuleList& l) {
+        std::wstring ids;
+        for (int i = 0; i < static_cast<int>(l.Entries().size()); ++i) {
+            if (l.IsMarked(i)) {
+                ids += l.Entries()[static_cast<std::size_t>(i)].id;
+            }
+        }
+        return ids;
+    };
+    auto current = [](const HighlightRuleList& l) {
+        return l.CurrentEntry() ? l.CurrentEntry()->id : std::wstring(L"-");
+    };
+    auto five = [&] {
+        return std::vector<HighlightRuleEntry>{rule(L"A", L"a"), rule(L"B", L"b"), rule(L"C", L"c"), rule(L"D", L"d"),
+                                               rule(L"E", L"e")};
+    };
+    list.Reset(five());
+    expect(L"marks: nothing to delete", list.CanDelete() ? L"yes" : L"no", L"no");
+    list.SetMarked(1, true);
+    list.SetMarked(3, true);
+    expect(L"marks: delete without current", list.CanDelete() ? L"yes" : L"no", L"yes");
+    expect(L"marks: delete count", num(list.DeleteCount()), L"2");
+    expect(L"marks: no change", num(list.CountChanges()), L"0");
+    list.ToggleAllMarks();
+    expect(L"header clears marks", marks(list), L"");
+    list.ToggleAllMarks();
+    expect(L"header marks all", list.AllMarked() ? L"yes" : L"no", L"yes");
+
+    // Delete markierter: erster verbleibender hinter dem ersten markierten.
+    list.Reset(five());
+    list.SetCurrent(4);
+    list.SetMarked(1, true);
+    list.SetMarked(2, true);
+    list.SetMarked(4, true);
+    list.Delete();
+    expect(L"delete marked", order(list), L"AD");
+    expect(L"delete marked: next after first marked", current(list), L"D");
+    expect(L"delete marked: marks gone", marks(list), L"");
+    expect(L"delete marked: three changes", num(list.CountChanges()), L"3");
+    list.Reset(five());
+    list.SetMarked(3, true);
+    list.SetMarked(4, true);
+    list.Delete();
+    expect(L"delete marked at end: previous", current(list), L"C");
+    list.Reset(five());
+    list.ToggleAllMarks();
+    list.Delete();
+    expect(L"delete all marked = clear", num(static_cast<int>(list.Entries().size())), L"0");
+    expect(L"delete all marked: none current", num(list.Current()), L"-1");
+
+    // Move up markierter: ruecken auf, ein Block am Anfang bleibt stehen.
+    list.Reset(five());
+    list.SetCurrent(2);
+    list.SetMarked(2, true);
+    list.SetMarked(4, true);
+    list.MoveUp();
+    expect(L"move marked up", order(list), L"ACBED");
+    expect(L"moved marks stay", marks(list), L"CE");
+    expect(L"current moves along", current(list), L"C");
+    list.MoveUp();
+    expect(L"move marked up 2", order(list), L"CAEBD");
+    list.MoveUp();
+    expect(L"first at top, second closes up", order(list), L"CEABD");
+    expect(L"block at top: up impossible", list.CanMoveUp() ? L"yes" : L"no", L"no");
+    expect(L"block at top: down possible", list.CanMoveDown() ? L"yes" : L"no", L"yes");
+    expect(L"moved marked count", num(list.CountChanges()), L"2");
+    // Move down analog.
+    list.Reset(five());
+    list.SetMarked(0, true);
+    list.SetMarked(3, true);
+    list.MoveDown();
+    expect(L"move marked down", order(list), L"BACED");
+    list.MoveDown();
+    list.MoveDown();
+    expect(L"last at end, first closes up", order(list), L"BCEAD");
+    expect(L"block at end: down impossible", list.CanMoveDown() ? L"yes" : L"no", L"no");
+    // Unmarkierter aktueller Eintrag bleibt aktuell.
+    list.Reset(five());
+    list.SetCurrent(0);
+    list.SetMarked(2, true);
+    list.MoveUp();
+    expect(L"unmarked current stays", current(list), L"A");
+    expect(L"current moved down by others", num(list.Current()), L"0");
+    list.MoveUp();
+    expect(L"unmarked current pushed", num(list.Current()), L"1");
+    // Rebase: neuer Ausgangsstand, Markierungen und aktueller bleiben.
+    list.Rebase();
+    expect(L"rebase: no change", num(list.CountChanges()), L"0");
+    expect(L"rebase keeps marks", marks(list), L"C");
+    expect(L"rebase keeps current", current(list), L"A");
+
     log.push_back(ok ? L"  HighlightRuleList OK" : L"  HighlightRuleList FAILED");
     return ok;
 }
