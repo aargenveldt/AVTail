@@ -186,6 +186,12 @@ public:
     void SetViewContextMenuCallback(ViewContextMenuCallback callback) {
         viewContextMenuCallback_ = std::move(callback);
     }
+    // Favorites... bzw. Strg+Umschalt+D der Filteransicht: der Dialog gehoert
+    // dem Hauptfenster ([12] Phase 11).
+    void SetFavoritesDialogCallback(std::function<void()> callback) { favoritesDialogCallback_ = std::move(callback); }
+    // Die Favoriten der FilterLibrary haben sich geaendert (Favoriten-Dialog):
+    // die Ausklappliste neu fuellen.
+    void RefreshFilterList();
 
     // Zeilenumbruch ([12] GUI, Phase 6), fuer Haupt- und Trefferansicht
     // getrennt (Rueckfrage 3). Ein neuer Tab startet ohne Umbruch.
@@ -267,6 +273,7 @@ private:
     void ConnectHighlightRules();
     ChangeCallback changeCallback_;
     ViewContextMenuCallback viewContextMenuCallback_;
+    std::function<void()> favoritesDialogCallback_;
     View selectionView_ = View::Main;  // siehe TargetView().
 
     // Laufender "Goto Line" der Hauptansicht (siehe GotoLine()).

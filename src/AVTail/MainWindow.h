@@ -11,6 +11,7 @@
 
 #include "FileTab.h"
 #include "FilterLibrary.h"
+#include "FavoritesDialog.h"
 #include "HighlightRuleList.h"
 #include "HighlightRulesDialog.h"
 #include "Highlighting.h"
@@ -144,6 +145,15 @@ private:
     HighlightRulesDialog highlightDialog_;
     // Verlauf der Suchtexte/-ausdruecke des Dialogs (ohne Favoriten).
     FilterLibrary highlightHistory_;
+
+    // Favoriten-Dialog ([12] Phase 11): View -> Filter Favorites...,
+    // Strg+Umschalt+D, Favorites... der Filteransicht - auch ohne offene
+    // Datei. OK/Apply schreiben filterLibrary_.favorites und die Registry.
+    void ShowFavoritesDialog();
+    FavoritesDialog favoritesDialog_;
+    // Fuer die Eingabe des Dialogs: der Verlauf der Filter-Eingabe, ohne
+    // Favoriten (Rueckfrage zu Phase 11).
+    FilterLibrary favoritesHistory_;
 };
 
 }  // namespace avtail

@@ -150,7 +150,6 @@ BEGIN
     IDS_FP_INVERT_TIP "Invert match - show the lines that do not match (Alt+I)"
     IDS_FP_STATUS_ERROR "Error in filter expression: ""%ls"""
     IDS_FP_COPY "&Copy"
-    IDS_FP_FAVORITES_LATER "The dialog for managing the favorite filters will be available in a later version."
     IDS_FP_EDIT_GROUP_LATER "The dialog for editing filter groups will be available in a later version."
     IDS_FP_STATUS_TIP_EMPTY "Filter status"
     IDS_FP_MENU_UNDO "&Undo\tCtrl+Z"

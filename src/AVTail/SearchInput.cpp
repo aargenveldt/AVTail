@@ -122,6 +122,14 @@ bool SearchInput::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
         b.iString = reinterpret_cast<INT_PTR>(text.c_str());
         return b;
     };
+    // Die Beschriftung vor der Eingabezeile: ihr Mnemonic setzt den Fokus
+    // auf das naechste Steuerelement mit WS_TABSTOP.
+    if (config_.labelId) {
+        label_ = CreateWindowExW(0, WC_STATICW, LoadStr(config_.labelId).c_str(),
+                                 WS_CHILD | WS_VISIBLE | SS_LEFT | SS_ENDELLIPSIS, 0, 0, 0, 0, hwnd_, nullptr,
+                                 instance_, nullptr);
+        SendMessageW(label_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
+    }
     // WS_CLIPCHILDREN: das Edit-Control zeichnet nicht ueber den Stern.
     edit_ = CreateWindowExW(WS_EX_CLIENTEDGE, WC_EDITW, L"",
                             WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPCHILDREN | ES_AUTOHSCROLL, 0, 0, 0, 0,
@@ -285,6 +293,19 @@ void SearchInput::Layout() {
                  inputButtonsSize.cx, inputButtonsSize.cy, SWP_NOZORDER | SWP_NOACTIVATE);
     SetWindowPos(edit_, nullptr, 0, inputTop + 2, std::max(20, inputButtonsX - 1), rowHeight_ - 4,
                  SWP_NOZORDER | SWP_NOACTIVATE);
+    if (label_) {
+        // Links in der Zeile der Optionen (die Optionen haben Vorrang).
+        TEXTMETRICW metrics{};
+        HDC dc = GetDC(hwnd_);
+        HGDIOBJ old = SelectObject(dc, uiFont_);
+        GetTextMetricsW(dc, &metrics);
+        SelectObject(dc, old);
+        ReleaseDC(hwnd_, dc);
+        const int labelHeight = static_cast<int>(metrics.tmHeight);
+        const int labelWidth = std::max(0, modeX - MulDiv(kInputGapPx, iconSize_, 16));
+        SetWindowPos(label_, nullptr, 0, optionsTop + (rowHeight_ - labelHeight) / 2, labelWidth, labelHeight,
+                     SWP_NOZORDER | SWP_NOACTIVATE | (optionsAbove_ ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    }
     UpdateStar();
 }
 
@@ -535,6 +556,29 @@ void SearchInput::BeginSession() {
     undo_.Begin(currentState_);
     lastChangeWasTyping_ = false;
     RefreshList();
+}
+
+void SearchInput::LoadGroup(const FilterGroup& group) {
+    if (group.entries.empty()) {
+        return;
+    }
+    CloseList();
+    completion_.reset();
+    if (group.IsMulti()) {
+        // Der erste Ausdruck (Rueckfrage zu Phase 11) - nicht der Name.
+        SetEntry(group.entries.front());
+        SendMessageW(edit_, EM_SETREADONLY, TRUE, 0);
+        EnableOptions(false);
+        selectedGroup_ = group;
+    } else {
+        selectedGroup_.reset();
+        SendMessageW(edit_, EM_SETREADONLY, FALSE, 0);
+        EnableOptions(true);
+        SetEntry(group.entries.front());
+    }
+    selectedFavorite_ = false;
+    UpdateStar();
+    BeginSession();
 }
 
 void SearchInput::SelectGroup(const FilterGroup& group, bool favorite) {
