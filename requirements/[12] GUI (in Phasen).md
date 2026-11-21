@@ -1080,13 +1080,13 @@ Das Control ist vertikal in drei Bereiche gegliedert - von oben nach unten:
 
     Add kann nicht ausgeführt werden, wenn die Eingabezeile für den Suchtext/-ausdruck keinen Inhalt aufweist.
 
-  * "Apply"
+  * "Update"
 
     Den aktuellen Bearbeitungsstand aus den Steuerelementen zur Bearbeitung im unteren Bereich in den aktuellen Eintrag der Liste übernehmen (damit werden sie für die "on-the-fly" Anzeige verfügbar).
 
-    Ist kein Eintrag in der Liste ausgewählt, dann ist Apply nicht möglich.
+    Ist kein Eintrag in der Liste ausgewählt, dann ist Update nicht möglich.
 
-    Apply kann nicht ausgeführt werden, wenn die Eingabezeile für den Suchtext/-ausdruck keinen Inhalt aufweist.
+    Update kann nicht ausgeführt werden, wenn die Eingabezeile für den Suchtext/-ausdruck keinen Inhalt aufweist.
 
   * "Delete"
 
@@ -1286,6 +1286,13 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 10A):
 * Markieren und aktueller Eintrag sind getrennt: Ein Klick auf die Checkbox ändert nur die Markierung, ein Klick in den Rest der Zeile wählt den aktuellen Eintrag. Die Leertaste schaltet die Markierung des aktuellen Eintrags um, Strg+A wirkt wie die Checkbox im Kopfbereich.
 * Den Wechsel des Konfigurationssatzes gibt es noch nicht (nur "[default]"). Der Dialog erhält die Schnittstelle samt Abfrage; ausgelöst wird sie mit den Konfigurationssätzen.
 
+Ergänzungen und Festlegungen (Prüfung der Phase 10A):
+
+* Der Button "Apply" der Regelliste heißt "Update" (Alt+P bleibt) - zur Unterscheidung vom Button "Apply" des Dialogs.
+* Die Liste der Highlighting Regeln hat einen Kopf, der wie bei einer Listenansicht formatiert ist, mit Überschriften für die Spalten: Checkbox, "Options", "Searchtext/-expression", "Demo".
+* Der Kopf ist permanent sichtbar - auch wenn die Liste mehr Einträge enthält als in die Anzeige passen. Der vertikale Rollbalken beginnt unterhalb des Kopfs.
+* Die Anzahl der markierten Einträge ("x of y marked") steht nicht im Kopf, sondern im Tooltip der Checkbox im Kopfbereich.
+
 ## Phase 11 - Bearbeitungsdialog für Suchtext/-ausdruck Favoriten
 
 Der Dialog dient der Definition und Verwaltung von Favoriten für Suchtexte und -ausdrücke. Er wird beim Aufruf bestückt mit den Favoriten des aktiven Konfigurationssatzes (und das ist bis auf weiteres immer "[default]"). Die Änderungen, die im Dialog erfolgen, werden erst bei Betätigung des Buttons OK oder des Buttons Apply (s.u.) in den Konfigurationssatz übernommen. Wird der Dialog abgebrochen (oder einfach geschlossen), dann sollen alle Änderungen verworfen werden - allerdings erst nach einer einer Warnmeldung, die darauf hinweist und die Rückkehr zum Dialog ermöglicht.
@@ -1330,13 +1337,13 @@ Das Control ist vertikal in drei Bereiche gegliedert - von oben nach unten:
 
     Add kann nicht ausgeführt werden, wenn die Eingabezeile für den Suchtext/-ausdruck keinen Inhalt aufweist.
 
-  * "Apply"
+  * "Update"
 
     Den aktuellen Bearbeitungsstand aus den Steuerelementen zur Bearbeitung im unteren Bereich in den aktuellen Eintrag der Liste übernehmen (damit werden sie für die "on-the-fly" Anzeige verfügbar).
 
-    Ist kein Eintrag in der Liste ausgewählt, dann ist Apply nicht möglich.
+    Ist kein Eintrag in der Liste ausgewählt, dann ist Update nicht möglich.
 
-    Apply kann nicht ausgeführt werden, wenn die Eingabezeile für den Suchtext/-ausdruck keinen Inhalt aufweist.
+    Update kann nicht ausgeführt werden, wenn die Eingabezeile für den Suchtext/-ausdruck keinen Inhalt aufweist.
 
   * "Delete"
 
