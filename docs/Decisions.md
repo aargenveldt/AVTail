@@ -3721,3 +3721,90 @@ Projektverantwortlichen):
 Verifiziert (Win7-x86, 16 Regeln): Kopf mit Überschriften bleibt beim
 Rollen ans Ende stehen, Tooltip "2 of 16 marked", Spalten folgen der
 Breite des Dialogs.
+
+## 41. Favoriten-Dialog (GUI-Phase 11)
+
+**Aufbau** – wie der Highlighting-Dialog (§34/§40), damit beide Controls
+später im Bearbeitungsdialog der Konfigurationssätze wiederverwendet
+werden können:
+
+- *Gemeinsame Basis:* Die Liste mit Kopf, Checkboxen, Rollbalken
+  (`SB_CTL`), Tooltips und Tastatur steckt jetzt in `CheckListView`;
+  `HighlightRuleListView` und `FavoritesListView` liefern nur Spalten,
+  Zeilen und Tooltip-Texte. Das Bearbeitungsmodell (aktueller Eintrag,
+  Markierungen per Id, Add/Update/Delete/Clear/Move, Zählung der
+  Änderungen) ist die Vorlage `EditableList<Entry, Traits>`
+  (`src/Common/EditableList.h`); `HighlightRuleList` und `FavoriteList`
+  sind Ausprägungen davon (Smoke-Tests für beide).
+- *Control* `FavoritesEditor`: Liste, Buttonleiste (wie Phase 10),
+  `SearchInput` mit Beschriftung links in der Zeile der Optionen (neue
+  `SearchInput::Config::labelId`), Statuszeile, Name (anfangs 20× "W",
+  höchstens die Hälfte der Mindestbreite) und Beschreibung; zusätzliche
+  Breite geht im Verhältnis 1:3 an Name und Beschreibung. Mindesthöhe
+  mit zehn Listeneinträgen.
+- *Dialog* `FavoritesDialog`: nicht modal, vom Hauptfenster besessen,
+  OK/Apply/Cancel, Größe nicht gespeichert, Anfangsgröße "Minimal" wie
+  beim Highlighting-Dialog. `MainWindow::ShowFavoritesDialog()` öffnet ihn
+  aus View → Filter Favorites..., Strg+Umschalt+D (Accelerator, auch ohne
+  offene Datei) und dem Button "Favorites..." der Filteransicht (Callback
+  von `FileTab`); die bisherige Meldung "folgt später" ist entfernt.
+
+**Entscheidungen** (Rückfragen zu Phase 11, vom Projektverantwortlichen
+beantwortet):
+
+- *Verlauf der Eingabe:* der der Filter-Eingabe (`FilterLibrary::history`,
+  beim Öffnen kopiert), ohne Favoriten – [12] spricht vom Verlauf "für
+  das Highlighting", gemeint ist der Filterverlauf. Das Bearbeiten trägt
+  nichts in den Verlauf ein.
+- *Cancel:* Rückfrage schon ab einer Änderung (`CountChanges() >= 1`);
+  Nein kehrt zum Dialog zurück. Wie beim Highlighting-Dialog fragen OK
+  und Apply bei nicht übernommenen Eingaben nach (Update bzw. Add).
+- *Gruppen:* `SearchInput::LoadGroup()` zeigt bei mehreren Einträgen den
+  ersten Ausdruck grau und "nur lesen" (Optionen gesperrt), die
+  Statuszeile "Group of n search texts/expressions - read only, Update
+  keeps them (Esc: edit as a single text)". Update übernimmt Name und
+  Beschreibung und behält die Einträge samt ihrer Beschreibungen.
+- *Statuszeile:* laufende Prüfung mit `ValidateRegex()`; grau "Valid
+  regular expression", ein Fehler in Rot (dunkelrot statt Grau, damit er
+  auffällt), bei Textsuche leer. `SS_ENDELLIPSIS`, der Tooltip zeigt den
+  vollen Text.
+- *Doppelte Favoriten:* `FindSameFavorite()` (gleiche Ausdrücke und
+  Optionen, Name/Beschreibung zählen nicht) – bei Add wie bei Update
+  (dort ohne den Eintrag selbst). Hinweis, keine Übernahme, der vorhandene
+  Favorit wird aktuell.
+- *Spaltenbreiten:* zwei Trenner im Kopf (`CheckListView`:
+  Trefferbereich ±4 px, Cursor `IDC_SIZEWE`, Ziehen mit Capture,
+  Doppelklick = Standardbreite). Name und Beschreibung behalten die
+  gezogene Breite, der Suchtext füllt den Rest und behält mindestens
+  60 px; wird es eng, geben zuerst die Beschreibung, dann der Name nach
+  (bis 30 px). Standardbreite 6× "W" + 12 px. Nicht gespeichert, nur in
+  der Favoritenliste.
+- *Weitere Tasten:* Enter in Name oder Beschreibung wirkt wie Enter in
+  der Eingabezeile (Update, ohne aktuellen Eintrag Add) – sonst löste es
+  OK des Dialogs aus. Mnemonics Alt+S (Eingabe), Alt+M (Name), Alt+O
+  (Beschreibung).
+- *Speichern:* OK/Apply schreiben `FilterLibrary::favorites` und
+  `HKCU\…\FilterFavorites\[default]` (`SaveFilterFavorites()`) und
+  füllen die Ausklappliste aller Tabs neu (`FileTab::RefreshFilterList()`).
+- *Wechsel des Konfigurationssatzes:* wie §40 vorbereitet
+  (`FavoritesDialog::SwitchConfigSet()`), noch ohne Aufrufer.
+- *Tooltips der Ausklappliste:* ein Tooltip-Tool, dessen Rechteck der
+  Zeile unter der Maus folgt (`TTS_ALWAYSTIP`, die Liste wird nie aktiv);
+  Text aus `FilterListTipText()`: bei einem Favoriten mit Name und/oder
+  Beschreibung zuerst "Name: Beschreibung", "Name" bzw. "Beschreibung",
+  darunter jeder Ausdruck in einer eigenen Zeile.
+
+Verifiziert (Win7-x86- und x64-Build, Smoke-Tests für `FavoriteList`):
+Liste mit Kopf, Symbolen und Ellipsen, Tooltips von Symbol (Gruppe) und
+langem Ausdruck, Gruppe grau mit Hinweis, Statuszeile gültig/Fehler (rot),
+Trenner ziehen (beide), Hinweis bei Duplikat, Update des Namens,
+Cancel-Rückfrage mit Rückkehr, OK schreibt die Registry, Tooltips der
+Ausklappliste (Name+Beschreibung, nur Name bei Gruppe, nur Beschreibung),
+Button "Favorites..." öffnet den Dialog.
+
+Die GUI-Tests senden keine globalen Eingaben mehr (`keybd_event`/
+`mouse_event`): Diese landen im Vordergrundfenster und haben beim Test
+die Claude-Desktop-App getroffen (Esc brach den Lauf ab). Tasten und
+Klicks gehen per `PostMessage` an das Zielfenster; Strg-Kombinationen
+(Strg+Umschalt+D, Strg+A) lassen sich so nicht nachbilden und sind von
+Hand zu prüfen (`docs/ToDo.md`).
