@@ -145,6 +145,17 @@ struct StyledSegment {
     HighlightStyle style;
 };
 
+// Ergebnis fuer eine ganze Zeile: die Segmente (siehe oben) plus der
+// Hintergrund der gewinnenden G-Regel ("ganze Zeile"), sofern eine traf und
+// einen Hintergrund setzt. Die Segmente decken nur den Text ab;
+// `lineBackground` erlaubt der Anzeige, die Flaeche hinter dem Zeilenende
+// ebenfalls einzufaerben (TextViewBase, kWholeLineHighlightToRightEdge;
+// docs/ToDo.md).
+struct StyledLine {
+    std::vector<StyledSegment> segments;
+    std::optional<COLORREF> lineBackground;
+};
+
 // Eine kompilierte Regel: das Suchkriterium als CompiledMatcher (Matcher.h,
 // gemeinsam mit der Zeilen-Filterung), plus die Regel selbst fuer Scope/
 // Stil/Invertierung. Kein Kopieren (CompiledMatcher besitzt PCRE2-Handles) -
@@ -183,6 +194,9 @@ public:
     // Rueckgabe (der haeufige Fall: keine Regel trifft) bedeutet "komplett
     // im Standard-Stil darstellen".
     std::vector<StyledSegment> ComputeStyledSegments(const std::wstring& line) const;
+    // Wie ComputeStyledSegments(), zusaetzlich mit dem Zeilenhintergrund der
+    // gewinnenden G-Regel (siehe StyledLine).
+    StyledLine ComputeStyledLine(const std::wstring& line) const;
 
     // Die Wort-Trennzeichen ([10], Suche nach ganzem Wort) - auch fuer das
     // wortweise Springen im Edit-Modus ([12] Phase 8: "dieselbe

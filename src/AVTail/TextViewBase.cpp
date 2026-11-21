@@ -22,6 +22,12 @@ constexpr COLORREF kBackgroundColor = RGB(255, 255, 255);
 // unterscheiden. Konfigurationskandidat (docs/ToDo.md).
 constexpr int kInactiveSelectionPercent = 45;
 
+// Highlighting einer ganzen Zeile (G-Regel): true = der Hintergrund reicht
+// bis zum rechten Rand - ohne Umbruch die Breite der laengsten Zeile
+// (maxLineWidthPx_), mit Umbruch die Breite der Ansicht; false = er endet
+// mit dem Text der Zeile. Konfigurationskandidat (docs/ToDo.md).
+constexpr bool kWholeLineHighlightToRightEdge = true;
+
 COLORREF MixColor(COLORREF color, COLORREF base, int percent) {
     auto channel = [percent](int c, int b) { return (c * percent + b * (100 - percent) + 50) / 100; };
     return RGB(channel(GetRValue(color), GetRValue(base)), channel(GetGValue(color), GetGValue(base)),
@@ -464,10 +470,20 @@ const std::vector<StyledSegment>& TextViewBase::SegmentsOf(const DisplayLine& li
     if (!line.segmentsComputed) {
         line.segmentsComputed = true;
         if (segmentProvider_) {
-            line.segments = segmentProvider_(line.text);
+            StyledLine styled = segmentProvider_(line.text);
+            line.segments = std::move(styled.segments);
+            line.lineBackground = styled.lineBackground;
         }
     }
     return line.segments;
+}
+
+std::optional<COLORREF> TextViewBase::LineFillOf(const DisplayLine& line) const {
+    if (!kWholeLineHighlightToRightEdge) {
+        return std::nullopt;
+    }
+    SegmentsOf(line);  // berechnet lineBackground mit.
+    return line.lineBackground;
 }
 
 // ---------------------------------------------------------------------------
@@ -2303,7 +2319,7 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
                     static_cast<UINT>(end - start), nullptr);
         return;
     }
-    if (SegmentsOf(line).empty()) {
+    if (SegmentsOf(line).empty() && !LineFillOf(line)) {
         // Fast path (docs/Decisions.md - Text-Highlighting-Abschnitt): the
         // overwhelming majority of lines has no rule hits. Colors are reset
         // explicitly - a styled previous row (DrawStyledRow()) may have left
@@ -2410,6 +2426,19 @@ void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, std::si
     };
     ForEachRun(line.text, SegmentsOf(line), drawRun);
 
+    xPx = std::max(xPx, textLeft);
+    if (const std::optional<COLORREF> fill = LineFillOf(line); fill && xPx < width) {
+        // Ganzzeilen-Highlighting bis zum rechten Rand
+        // (kWholeLineHighlightToRightEdge): mit Umbruch die ganze Teilzeile,
+        // ohne bis zum Ende der laengsten Zeile (ab ihrem Anfang x).
+        const int rightEdge = wordWrap_ ? width : std::min(width, x + maxLineWidthPx_);
+        if (rightEdge > xPx) {
+            SetBkColor(dc, *fill);
+            const RECT filled{xPx, rowRect.top, rightEdge, rowRect.bottom};
+            ExtTextOutW(dc, xPx, rowRect.top, ETO_OPAQUE, &filled, nullptr, 0, nullptr);
+            xPx = rightEdge;
+        }
+    }
     if (xPx < width) {
         // The last drawRun() call above may have left a custom color behind
         // (e.g. the row ends exactly where a highlighted segment does) -
@@ -2417,7 +2446,7 @@ void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, std::si
         // space to the row's right edge.
         SetBkColor(dc, kBackgroundColor);
         SetTextColor(dc, kTextColor);
-        const RECT remainder{std::max(xPx, textLeft), rowRect.top, width, rowRect.bottom};
+        const RECT remainder{xPx, rowRect.top, width, rowRect.bottom};
         ExtTextOutW(dc, xPx, rowRect.top, ETO_OPAQUE, &remainder, nullptr, 0, nullptr);
     }
 }

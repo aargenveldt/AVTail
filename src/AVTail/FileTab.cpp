@@ -171,7 +171,7 @@ void FileTab::ConnectHighlightRules() {
     // Segmente und Zeilenhoehen.
     const std::shared_ptr<CompiledHighlightRules> rules = highlightRules_;
     const TextViewBase::SegmentProvider provider = [rules](const std::wstring& text) {
-        return rules->ComputeStyledSegments(text);
+        return rules->ComputeStyledLine(text);
     };
     // Wortweise springen im Edit-Modus mit den Trennzeichen aus [10] (Phase 8).
     const linecaret::SeparatorTest separator = [rules](wchar_t c) { return rules->WordBoundaries().IsSeparatorChar(c); };

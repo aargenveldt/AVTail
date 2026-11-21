@@ -75,6 +75,10 @@ std::vector<MatchSpan> CompiledHighlightRules::FindMatches(const std::wstring& l
 }
 
 std::vector<StyledSegment> CompiledHighlightRules::ComputeStyledSegments(const std::wstring& line) const {
+    return ComputeStyledLine(line).segments;
+}
+
+StyledLine CompiledHighlightRules::ComputeStyledLine(const std::wstring& line) const {
     // Phase 1: erste (hoechstpriorisierte) G-Regel mit Treffer ermitteln -
     // [10], Abschnitt "Anzeigemodi": "nur bis zum ersten Treffer
     // beruecksichtigt werden". Sobald gefunden, zaehlen keine weiteren
@@ -113,6 +117,10 @@ std::vector<StyledSegment> CompiledHighlightRules::ComputeStyledSegments(const s
 
     if (!winningG && layers.empty()) {
         return {};  // Kein Regel-Treffer ueberhaupt -> globale Standardeinstellungen (siehe [10]).
+    }
+    StyledLine styled;
+    if (winningG) {
+        styled.lineBackground = rules_[*winningG].rule.style.background;
     }
 
     // Phase 3: Sweep ueber alle Grenzpunkte (Zeilenanfang/-ende plus jede
@@ -155,7 +163,7 @@ std::vector<StyledSegment> CompiledHighlightRules::ComputeStyledSegments(const s
     std::set<std::pair<std::size_t, std::size_t>> active;
     std::size_t nextEvent = 0;
 
-    std::vector<StyledSegment> result;
+    std::vector<StyledSegment>& result = styled.segments;
     for (std::size_t bi = 0; bi + 1 < boundaries.size(); ++bi) {
         const std::size_t p = boundaries[bi];
         const std::size_t q = boundaries[bi + 1];
@@ -198,7 +206,7 @@ std::vector<StyledSegment> CompiledHighlightRules::ComputeStyledSegments(const s
             result.push_back(StyledSegment{p, q - p, style});
         }
     }
-    return result;
+    return styled;
 }
 
 }  // namespace avtail

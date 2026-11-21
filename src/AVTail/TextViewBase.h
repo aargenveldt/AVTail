@@ -64,6 +64,10 @@ public:
         // im Standard-Stil zeichnen" - siehe PaintToBackBuffer()'s Fast-Path.
         // `mutable` aus demselben Grund wie cachedHeightPx unten.
         mutable std::vector<StyledSegment> segments;
+        // Hintergrund der gewinnenden G-Regel (StyledLine::lineBackground) -
+        // mit kWholeLineHighlightToRightEdge auch hinter dem Zeilenende.
+        // Zusammen mit `segments` berechnet; nur ueber LineBackgroundOf().
+        mutable std::optional<COLORREF> lineBackground;
         mutable bool segmentsComputed = false;
 
         // Variable Zeilenhoehe ([10]: "Die Zeilenhoehe wird dabei vom
@@ -150,7 +154,9 @@ public:
     // UI-Thread dieses Controls. Ohne Provider: kein Highlighting. Ein
     // spaeterer Wechsel (z.B. neue Regeln) verwirft alle bereits berechneten
     // Segmente und Zeilenhoehen.
-    using SegmentProvider = std::function<std::vector<StyledSegment>(const std::wstring& text)>;
+    // Liefert neben den Segmenten den Zeilenhintergrund einer G-Regel
+    // (CompiledHighlightRules::ComputeStyledLine()).
+    using SegmentProvider = std::function<StyledLine(const std::wstring& text)>;
     void SetSegmentProvider(SegmentProvider provider);
 
     // --- Schrift und Zeilenabstand ([12] GUI, Phase 4; docs/Decisions.md
@@ -405,6 +411,11 @@ private:
     // Die (ggf. erst jetzt per segmentProvider_ berechneten) Segmente einer
     // Zeile - siehe DisplayLine::segments.
     const std::vector<StyledSegment>& SegmentsOf(const DisplayLine& line) const;
+    // Der Hintergrund, mit dem die Flaeche hinter dem Text einer Zeile bis
+    // zum rechten Rand gefuellt wird - nur mit
+    // kWholeLineHighlightToRightEdge und einer treffenden G-Regel mit
+    // Hintergrund, sonst leer.
+    std::optional<COLORREF> LineFillOf(const DisplayLine& line) const;
     // Zeichnet Teilzeile `row` von `line` (ohne Umbruch: die ganze Zeile).
     void DrawRow(HDC dc, int y, const DisplayLine& line, int row, int width, bool selected);
     // Zeichen [start, end) einer Zeile mit Format-Segmenten ab x.
