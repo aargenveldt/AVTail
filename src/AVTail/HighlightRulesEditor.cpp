@@ -215,6 +215,16 @@ void HighlightRulesEditor::CreateControls() {
         }
         UpdateButtons();
     });
+    // Markierungen ([12] Phase 10A) - keine Aenderung der Regeln.
+    listView_.SetMarkCallback([this](int index) {
+        if (index < 0) {
+            list_.ToggleAllMarks();
+        } else {
+            list_.SetMarked(index, !list_.IsMarked(index));
+        }
+        RefreshList();
+        UpdateButtons();
+    });
 
     const UINT buttonTexts[6] = {IDS_HL_ADD, IDS_HL_APPLY, IDS_HL_DELETE, IDS_HL_CLEAR, IDS_HL_MOVE_UP,
                                  IDS_HL_MOVE_DOWN};
@@ -513,7 +523,13 @@ void HighlightRulesEditor::SetRules(std::vector<HighlightRuleEntry> entries) {
     UpdateButtons();
 }
 
-void HighlightRulesEditor::RefreshList() { listView_.SetEntries(list_.Entries(), list_.Current()); }
+void HighlightRulesEditor::RefreshList() {
+    std::vector<bool> marked(list_.Entries().size());
+    for (std::size_t i = 0; i < marked.size(); ++i) {
+        marked[i] = list_.IsMarked(static_cast<int>(i));
+    }
+    listView_.SetEntries(list_.Entries(), list_.Current(), std::move(marked));
+}
 
 void HighlightRulesEditor::NotifyChanged() {
     RefreshList();
@@ -794,6 +810,16 @@ void HighlightRulesEditor::Apply() {
 }
 
 void HighlightRulesEditor::Delete() {
+    // Mehr als ein markierter Eintrag: Sicherheitsabfrage mit der Anzahl
+    // ([12] Phase 10A) - sind alle markiert, wirkt Delete wie Clear.
+    if (list_.MarkedCount() > 1) {
+        wchar_t text[256]{};
+        swprintf_s(text, LoadStr(IDS_HL_DELETE_MARKED_CONFIRM).c_str(), list_.DeleteCount());
+        if (MessageBoxW(GetAncestor(hwnd_, GA_ROOT), text, LoadStr(IDS_HL_TITLE).c_str(),
+                        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) {
+            return;
+        }
+    }
     list_.Delete();
     if (const HighlightRuleEntry* entry = list_.CurrentEntry()) {
         LoadEntry(*entry);

@@ -1,7 +1,11 @@
 #include "HighlightRuleListView.h"
 
+#include <uxtheme.h>
+#include <vsstyle.h>
+
 #include <algorithm>
 #include <cmath>
+#include <cwchar>
 
 #include "GlyphDrawing.h"
 #include "Strings.h"
@@ -75,6 +79,36 @@ bool HighlightRuleListView::Create(HWND parent, HINSTANCE instance, int id, HFON
         return false;
     }
     BuildImages();
+    // Checkboxen in der Groesse des Themes (ohne Theme 13 Pixel bei 96 dpi).
+    {
+        HDC screen = GetDC(hwnd_);
+        const int dpi = GetDeviceCaps(screen, LOGPIXELSY);
+        checkSize_ = MulDiv(13, dpi, 96);
+        if (HTHEME theme = OpenThemeData(hwnd_, L"BUTTON")) {
+            SIZE part{};
+            if (SUCCEEDED(GetThemePartSize(theme, screen, BP_CHECKBOX, CBS_UNCHECKEDNORMAL, nullptr, TS_DRAW, &part))) {
+                checkSize_ = static_cast<int>(part.cy);
+            }
+            CloseThemeData(theme);
+        }
+        ReleaseDC(hwnd_, screen);
+        checkColumn_ = checkSize_ + MulDiv(10, dpi, 96);
+        headerHeight_ = std::max(checkSize_, FontHeight(hwnd_, uiFont_)) + MulDiv(8, dpi, 96);
+    }
+    // Tooltips je Abschnitt: ein Tool, dessen Rechteck dem Abschnitt unter
+    // der Maus folgt (UpdateTip).
+    tip_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, 0, 0, 0,
+                           0, hwnd_, nullptr, instance_, nullptr);
+    if (tip_) {
+        TTTOOLINFOW tool{};
+        tool.cbSize = sizeof(tool);
+        tool.hwnd = hwnd_;
+        tool.uId = 1;
+        tool.lpszText = LPSTR_TEXTCALLBACKW;
+        SendMessageW(tip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
+        SendMessageW(tip_, TTM_SETMAXTIPWIDTH, 0, MulDiv(400, iconSize_, 16));
+        SendMessageW(tip_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
+    }
     baseDemoPoints_ = TextViewBase::kDefaultFontPointSize;
     const int demoHeight = FontHeight(hwnd_, DemoFont(HighlightStyle{}));
     standardRowHeight_ =
@@ -113,10 +147,18 @@ void HighlightRuleListView::BuildImages() {
     add(RenderGlyph(iconSize_, glyph, [](HDC d, int size) { DrawGlyphText(d, size, L"\x2200"); }));
 }
 
-int HighlightRuleListView::FrameHeight() const { return 2 * GetSystemMetrics(SM_CYEDGE); }
+int HighlightRuleListView::FrameHeight() const { return 2 * GetSystemMetrics(SM_CYEDGE) + headerHeight_; }
 
-void HighlightRuleListView::SetEntries(const std::vector<HighlightRuleEntry>& entries, int current) {
+void HighlightRuleListView::SetEntries(const std::vector<HighlightRuleEntry>& entries, int current,
+                                       std::vector<bool> marked) {
     entries_ = entries;
+    marked_ = std::move(marked);
+    marked_.resize(entries_.size(), false);
+    // Die Abschnitte haben sich womoeglich verschoben.
+    tipHit_ = Hit{};
+    if (tip_) {
+        SendMessageW(tip_, TTM_POP, 0, 0);
+    }
     rowHeights_.assign(entries_.size(), -1);
     current_ = current >= 0 && current < static_cast<int>(entries_.size()) ? current : -1;
     first_ = std::min(first_, std::max(0, static_cast<int>(entries_.size()) - 1));
@@ -172,7 +214,7 @@ int HighlightRuleListView::RowHeight(std::size_t index) {
 int HighlightRuleListView::VisibleRowCount(int fromRow) {
     RECT client{};
     GetClientRect(hwnd_, &client);
-    int y = 0;
+    int y = headerHeight_;
     int count = 0;
     for (int i = std::max(0, fromRow); i < static_cast<int>(entries_.size()); ++i) {
         y += RowHeight(static_cast<std::size_t>(i));
@@ -185,7 +227,7 @@ int HighlightRuleListView::VisibleRowCount(int fromRow) {
 }
 
 int HighlightRuleListView::RowAt(int y) {
-    int top = 0;
+    int top = headerHeight_;
     for (int i = first_; i < static_cast<int>(entries_.size()); ++i) {
         const int height = RowHeight(static_cast<std::size_t>(i));
         if (y >= top && y < top + height) {
@@ -238,31 +280,184 @@ void HighlightRuleListView::Paint(HDC dc) {
     RECT client{};
     GetClientRect(hwnd_, &client);
     FillRect(dc, &client, GetSysColorBrush(COLOR_WINDOW));
+    PaintHeader(dc, RECT{0, 0, client.right, headerHeight_});
     if (entries_.empty()) {
         // Hinweis in der leeren Liste.
         HGDIOBJ old = SelectObject(dc, uiFont_);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, GetSysColor(COLOR_GRAYTEXT));
         RECT text = client;
+        text.top = headerHeight_;
         InflateRect(&text, -8, -8);
         const std::wstring hint = LoadStr(IDS_HL_EMPTY_LIST);
         DrawTextW(dc, hint.c_str(), -1, &text, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
         SelectObject(dc, old);
         return;
     }
-    int y = 0;
+    int y = headerHeight_;
     for (int i = first_; i < static_cast<int>(entries_.size()) && y < client.bottom; ++i) {
         const int height = RowHeight(static_cast<std::size_t>(i));
         const RECT row{0, y, client.right, y + height};
         PaintRow(dc, row, entries_[static_cast<std::size_t>(i)], i == current_);
+        DrawCheckBox(dc, (checkColumn_ - checkSize_) / 2, row.top, row.bottom - 1,
+                     marked_[static_cast<std::size_t>(i)] ? 1 : 0);
         y += height;
     }
+}
+
+void HighlightRuleListView::PaintHeader(HDC dc, const RECT& rect) {
+    bool themed = false;
+    if (HTHEME theme = OpenThemeData(hwnd_, L"HEADER")) {
+        themed = SUCCEEDED(DrawThemeBackground(theme, dc, HP_HEADERITEM, HIS_NORMAL, &rect, nullptr));
+        CloseThemeData(theme);
+    }
+    if (!themed) {
+        FillRect(dc, &rect, GetSysColorBrush(COLOR_BTNFACE));
+        const RECT line{rect.left, rect.bottom - 1, rect.right, rect.bottom};
+        FillRect(dc, &line, GetSysColorBrush(COLOR_3DSHADOW));
+    }
+    // Kopf-Checkbox: an = alle markiert, aus = keiner, gemischt = einige.
+    const int marked = static_cast<int>(std::count(marked_.begin(), marked_.end(), true));
+    const int count = static_cast<int>(entries_.size());
+    const int state = marked == 0 ? 0 : marked == count ? 1 : 2;
+    DrawCheckBox(dc, (checkColumn_ - checkSize_) / 2, rect.top, rect.bottom - 1, state);
+    if (marked > 0) {
+        wchar_t text[128]{};
+        swprintf_s(text, LoadStr(IDS_HL_MARKED_COUNT).c_str(), marked, count);
+        HGDIOBJ old = SelectObject(dc, uiFont_);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
+        RECT area{rect.left + SymbolsLeft(), rect.top, rect.right - 4, rect.bottom - 1};
+        DrawTextW(dc, text, -1, &area, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        SelectObject(dc, old);
+    }
+}
+
+void HighlightRuleListView::DrawCheckBox(HDC dc, int x, int top, int bottom, int state) {
+    const int y = top + (bottom - top - checkSize_) / 2;
+    RECT box{x, y, x + checkSize_, y + checkSize_};
+    const bool enabled = IsWindowEnabled(hwnd_) != FALSE;
+    if (HTHEME theme = OpenThemeData(hwnd_, L"BUTTON")) {
+        const int themeState = state == 1   ? (enabled ? CBS_CHECKEDNORMAL : CBS_CHECKEDDISABLED)
+                               : state == 2 ? (enabled ? CBS_MIXEDNORMAL : CBS_MIXEDDISABLED)
+                                            : (enabled ? CBS_UNCHECKEDNORMAL : CBS_UNCHECKEDDISABLED);
+        const HRESULT result = DrawThemeBackground(theme, dc, BP_CHECKBOX, themeState, &box, nullptr);
+        CloseThemeData(theme);
+        if (SUCCEEDED(result)) {
+            return;
+        }
+    }
+    UINT flags = DFCS_BUTTONCHECK | DFCS_FLAT;
+    if (state == 1) {
+        flags |= DFCS_CHECKED;
+    } else if (state == 2) {
+        flags = DFCS_BUTTON3STATE | DFCS_CHECKED | DFCS_FLAT;
+    }
+    if (!enabled) {
+        flags |= DFCS_INACTIVE;
+    }
+    DrawFrameControl(dc, &box, DFC_BUTTON, flags);
+}
+
+HighlightRuleListView::Hit HighlightRuleListView::HitTest(int x, int y) {
+    Hit hit;
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    if (y < 0 || y >= client.bottom || x < 0 || x >= client.right) {
+        return hit;
+    }
+    if (y < headerHeight_) {
+        if (x < checkColumn_ && !entries_.empty()) {
+            hit.part = Part::MarkAll;
+            hit.rect = RECT{0, 0, checkColumn_, headerHeight_};
+        }
+        return hit;
+    }
+    const int row = RowAt(y);
+    if (row < 0) {
+        return hit;
+    }
+    int top = headerHeight_;
+    for (int i = first_; i < row; ++i) {
+        top += RowHeight(static_cast<std::size_t>(i));
+    }
+    const int bottom = top + RowHeight(static_cast<std::size_t>(row));
+    hit.row = row;
+    const int demoLeft = std::max(checkColumn_ + 40, static_cast<int>(client.right) - demoWidth_ - 4);
+    const int symbolsRight = SymbolsLeft() + kSymbolSlots * (iconSize_ + 2);
+    if (x < checkColumn_) {
+        hit.part = Part::Mark;
+        hit.rect = RECT{0, top, checkColumn_, bottom};
+    } else if (x >= SymbolsLeft() && x < symbolsRight) {
+        hit.part = Part::Symbol;
+        hit.slot = (x - SymbolsLeft()) / (iconSize_ + 2);
+        const int left = SymbolsLeft() + hit.slot * (iconSize_ + 2);
+        hit.rect = RECT{left, top, left + iconSize_ + 2, bottom};
+    } else if (x >= symbolsRight && x < demoLeft - 2) {
+        hit.part = Part::Pattern;
+        hit.rect = RECT{symbolsRight, top, demoLeft - 2, bottom};
+    } else {
+        hit.row = -1;  // Demotext: kein Tooltip ([12]).
+    }
+    return hit;
+}
+
+void HighlightRuleListView::UpdateTip(LPARAM point) {
+    if (!tip_) {
+        return;
+    }
+    const Hit hit = HitTest(static_cast<short>(LOWORD(point)), static_cast<short>(HIWORD(point)));
+    if (hit == tipHit_) {
+        return;
+    }
+    tipHit_ = hit;
+    SendMessageW(tip_, TTM_POP, 0, 0);
+    TTTOOLINFOW tool{};
+    tool.cbSize = sizeof(tool);
+    tool.hwnd = hwnd_;
+    tool.uId = 1;
+    tool.rect = hit.part == Part::None ? RECT{} : hit.rect;
+    SendMessageW(tip_, TTM_NEWTOOLRECTW, 0, reinterpret_cast<LPARAM>(&tool));
+}
+
+std::wstring HighlightRuleListView::TipText(const Hit& hit) const {
+    if (hit.part == Part::MarkAll) {
+        return LoadStr(IDS_HL_TIP_MARK_ALL);
+    }
+    if (hit.row < 0 || hit.row >= static_cast<int>(entries_.size())) {
+        return {};
+    }
+    const HighlightRule& rule = entries_[static_cast<std::size_t>(hit.row)].rule;
+    switch (hit.part) {
+        case Part::Mark: return LoadStr(IDS_HL_TIP_MARK);
+        case Part::Pattern: return rule.pattern;
+        case Part::Symbol: break;
+        default: return {};
+    }
+    const bool regex = rule.mode == SearchMode::Regex;
+    const bool matches = rule.scope == RuleScope::Matches;
+    UINT id = 0;
+    switch (hit.slot) {
+        case 0: id = regex ? IDS_HL_TIP_REGEX : IDS_HL_TIP_TEXT; break;
+        case 1: id = rule.caseInsensitive ? IDS_HL_TIP_IGNORE_CASE : IDS_HL_TIP_MATCH_CASE; break;
+        case 2:
+            id = regex ? IDS_HL_TIP_WHOLE_WORD_NA : rule.wholeWord ? IDS_HL_TIP_WHOLE_WORD : IDS_HL_TIP_NOT_WHOLE_WORD;
+            break;
+        case 3: id = rule.invert ? IDS_HL_TIP_INVERT : IDS_HL_TIP_NOT_INVERT; break;
+        case 4: id = matches ? IDS_HL_TIP_SCOPE_MATCH : IDS_HL_TIP_SCOPE_LINE; break;
+        case 5:
+            id = !matches ? IDS_HL_TIP_ALWAYS_NA : rule.highlightAlways ? IDS_HL_TIP_ALWAYS : IDS_HL_TIP_NOT_ALWAYS;
+            break;
+        default: break;
+    }
+    return id ? LoadStr(id) : std::wstring();
 }
 
 void HighlightRuleListView::PaintRow(HDC dc, const RECT& rect, const HighlightRuleEntry& entry, bool selected) {
     const HighlightRule& rule = entry.rule;
     const bool focused = GetFocus() == hwnd_;
-    const int demoLeft = std::max(static_cast<int>(rect.left) + 40, static_cast<int>(rect.right) - demoWidth_ - 4);
+    const int demoLeft =
+        std::max(static_cast<int>(rect.left) + checkColumn_ + 40, static_cast<int>(rect.right) - demoWidth_ - 4);
     RECT left{rect.left, rect.top, demoLeft - 2, rect.bottom - 1};
     if (selected && !focused) {
         // Ohne Fokus hellblau (wie der Explorer) - grau waere auf dem weissen
@@ -282,7 +477,8 @@ void HighlightRuleListView::PaintRow(HDC dc, const RECT& rect, const HighlightRu
     // Symbole - stellungsgebunden.
     const int iconTop = rect.top + (rect.bottom - rect.top - iconSize_) / 2;
     auto slot = [&](int index, int image) {
-        ImageList_Draw(images_, image, dc, rect.left + 4 + index * (iconSize_ + 2), iconTop, ILD_TRANSPARENT);
+        ImageList_Draw(images_, image, dc, rect.left + SymbolsLeft() + index * (iconSize_ + 2), iconTop,
+                       ILD_TRANSPARENT);
     };
     slot(0, rule.mode == SearchMode::Regex ? kImgRegex : kImgText);
     if (rule.caseInsensitive) {
@@ -300,7 +496,7 @@ void HighlightRuleListView::PaintRow(HDC dc, const RECT& rect, const HighlightRu
     }
 
     // Suchtext/-ausdruck, "..." wenn zu lang.
-    const int textLeft = rect.left + 4 + kSymbolSlots * (iconSize_ + 2) + 6;
+    const int textLeft = rect.left + SymbolsLeft() + kSymbolSlots * (iconSize_ + 2) + 6;
     RECT text{textLeft, rect.top, demoLeft - 8, rect.bottom - 1};
     if (text.right > text.left) {
         HGDIOBJ old = SelectObject(dc, patternFont_);
@@ -436,13 +632,57 @@ LRESULT HighlightRuleListView::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             InvalidateRect(hwnd_, nullptr, FALSE);
             return 0;
         case WM_GETDLGCODE:
-            return DLGC_WANTARROWS;
+            return DLGC_WANTARROWS | DLGC_WANTCHARS;
+        case WM_MOUSEMOVE:
+            UpdateTip(lParam);
+            if (tip_) {
+                MSG relay{hwnd_, msg, wParam, lParam, 0, {}};
+                SendMessageW(tip_, TTM_RELAYEVENT, 0, reinterpret_cast<LPARAM>(&relay));
+            }
+            return 0;
         case WM_LBUTTONDOWN:
         case WM_LBUTTONDBLCLK: {
+            if (tip_) {
+                MSG relay{hwnd_, msg, wParam, lParam, 0, {}};
+                SendMessageW(tip_, TTM_RELAYEVENT, 0, reinterpret_cast<LPARAM>(&relay));
+            }
             SetFocus(hwnd_);
-            const int row = RowAt(static_cast<short>(HIWORD(lParam)));
+            const int x = static_cast<short>(LOWORD(lParam));
+            const int y = static_cast<short>(HIWORD(lParam));
+            if (y < headerHeight_) {
+                // Kopf-Checkbox.
+                if (x < checkColumn_ && !entries_.empty() && onMark_) {
+                    onMark_(-1);
+                }
+                return 0;
+            }
+            const int row = RowAt(y);
             if (row >= 0) {
-                Select(row, true);
+                if (x < checkColumn_) {
+                    // Nur die Markierung - der aktuelle Eintrag bleibt.
+                    if (onMark_) {
+                        onMark_(row);
+                    }
+                } else {
+                    Select(row, true);
+                }
+            }
+            return 0;
+        }
+        case WM_LBUTTONUP:
+            if (tip_) {
+                MSG relay{hwnd_, msg, wParam, lParam, 0, {}};
+                SendMessageW(tip_, TTM_RELAYEVENT, 0, reinterpret_cast<LPARAM>(&relay));
+            }
+            return 0;
+        case WM_NOTIFY: {
+            auto* header = reinterpret_cast<NMHDR*>(lParam);
+            if (header->hwndFrom == tip_ && header->code == TTN_GETDISPINFOW) {
+                auto* info = reinterpret_cast<NMTTDISPINFOW*>(lParam);
+                tipText_ = TipText(tipHit_);
+                info->lpszText = tipText_.empty() ? nullptr : tipText_.data();
+                info->szText[0] = L'\0';
+                return 0;
             }
             return 0;
         }
@@ -459,6 +699,17 @@ LRESULT HighlightRuleListView::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                 case VK_NEXT: Select(current_ < 0 ? 0 : current_ + page, true); return 0;
                 case VK_HOME: Select(0, true); return 0;
                 case VK_END: Select(last, true); return 0;
+                case VK_SPACE:
+                    if (current_ >= 0 && onMark_) {
+                        onMark_(current_);
+                    }
+                    return 0;
+                case 'A':
+                    if ((GetKeyState(VK_CONTROL) & 0x8000) && onMark_) {
+                        onMark_(-1);
+                        return 0;
+                    }
+                    break;
                 default: break;
             }
             return DefWindowProcW(hwnd_, msg, wParam, lParam);
@@ -485,6 +736,7 @@ LRESULT HighlightRuleListView::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                 default: break;
             }
             first_ = std::clamp(target, 0, last);
+            tipHit_ = Hit{};
             UpdateScrollBar();
             InvalidateRect(hwnd_, nullptr, FALSE);
             return 0;
@@ -496,6 +748,7 @@ LRESULT HighlightRuleListView::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             if (notches != 0) {
                 const int last = std::max(0, static_cast<int>(entries_.size()) - 1);
                 first_ = std::clamp(first_ - 3 * notches, 0, last);
+                tipHit_ = Hit{};
                 UpdateScrollBar();
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
