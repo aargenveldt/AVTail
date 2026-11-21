@@ -22,7 +22,8 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 `MainWindow::PreTranslateMessage()`; `FileTab::HandleFilterHotkey()`;
 `TextViewBase::OnKeyDown()`/`OnEditKey()`/`OnMouseDown()`;
 `SearchInput::OnEditKeyDown()`; `FilterDropDown::HandleNavigationKey()`;
-`HighlightRulesEditor::HandleKey()`; `HighlightRuleListView`; `TabStrip`;
+`HighlightRulesEditor::HandleKey()`; `FavoritesEditor::HandleKey()`;
+`CheckListView` (Listen der Dialoge); `TabStrip`;
 `MainToolbar` (Comboboxen).
 
 ---
