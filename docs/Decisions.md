@@ -3679,8 +3679,10 @@ beantwortet):
   verwirft danach nur, was seitdem geändert wurde. Apply ist immer
   aktiv: auch nicht übernommene Eingaben (Farbe, Schrift, ...) sollen
   damit übernommen werden können, und deren Änderung meldet nicht jedes
-  Steuerelement. Ohne Mnemonic, wie OK und Cancel ("Alt+P" gehört dem
-  Apply der Regelliste).
+  Steuerelement. Ohne Mnemonic, wie OK und Cancel. Der Button der Regelliste, der die
+  gewählte Regel überschreibt, heißt deshalb "U&pdate" statt "Apply"
+  (Rückmeldung: zweimal "Apply" wäre missverständlich; Alt+U gehört
+  "Move up", Alt+P bleibt).
 - *Wechsel des Konfigurationssatzes:* vorbereitet
   (`HighlightRulesDialog::SwitchConfigSet()`,
   `MainWindow::OnHighlightConfigSetChanged()`). Liegen Änderungen vor,
