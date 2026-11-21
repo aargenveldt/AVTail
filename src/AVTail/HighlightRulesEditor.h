@@ -60,6 +60,9 @@ public:
     // Neuer Ausgangsstand (Dialog geoeffnet).
     void SetRules(std::vector<HighlightRuleEntry> entries);
     const HighlightRuleList& List() const { return list_; }
+    // Die Liste wurde uebernommen (Apply des Dialogs): neuer Ausgangsstand
+    // fuer die Zaehlung der Aenderungen.
+    void MarkApplied() { list_.Rebase(); }
 
     // Bearbeitungsstand, der noch nicht per Apply/Add in der Liste steht:
     // bei einem aktuellen Eintrag eine abweichende Regel, sonst ein
