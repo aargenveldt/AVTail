@@ -267,6 +267,15 @@ void FavoritesEditor::SetFavorites(std::vector<FilterGroup> favorites) {
     UpdateButtons();
 }
 
+void FavoritesEditor::AppendSavedFavorite(const FilterGroup& group) {
+    if (list_.IndexOf(group.id) >= 0 || FindSameFavorite(list_.Entries(), group, std::wstring()) >= 0) {
+        return;
+    }
+    list_.AppendUnchanged(group);
+    RefreshList();
+    UpdateButtons();
+}
+
 void FavoritesEditor::RefreshList() {
     std::vector<bool> marked(list_.Entries().size());
     for (std::size_t i = 0; i < marked.size(); ++i) {

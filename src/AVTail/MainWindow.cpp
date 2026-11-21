@@ -251,6 +251,11 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail) {
     });
     tab->SetFilterResources(uiFont_, filterInputFont_, &filterLibrary_);
     tab->SetFavoritesDialogCallback([this]() { ShowFavoritesDialog(); });
+    tab->SetFavoriteAddedCallback([this](const FilterGroup& group) {
+        if (favoritesDialog_.IsOpen()) {
+            favoritesDialog_.AppendSavedFavorite(group);
+        }
+    });
     if (!tab->Open(hwnd_, instance_)) {
         MessageBoxW(hwnd_, FormatStr(IDS_ERROR_OPEN_FILE, path).c_str(), LoadStr(IDS_APP_NAME).c_str(),
                     MB_OK | MB_ICONERROR);

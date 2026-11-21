@@ -747,7 +747,11 @@ void FileTab::AddCurrentToFavorites() {
         UpdateFilterHeader();
         return;
     }
-    AddToFilterFavorites(*library_, group);
+    // Angefuegt wird am Ende der Favoriten - im offenen Favoriten-Dialog
+    // ebenso (Rueckmeldung zu Phase 11).
+    if (AddToFilterFavorites(*library_, group) && favoriteAddedCallback_ && !library_->favorites.empty()) {
+        favoriteAddedCallback_(library_->favorites.back());
+    }
     panel_->RefreshList();
     UpdateFilterHeader();
 }

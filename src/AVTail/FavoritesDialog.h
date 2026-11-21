@@ -48,6 +48,14 @@ public:
     // Controls) - aus der Nachrichtenschleife; true, wenn verarbeitet.
     bool PreTranslateMessage(MSG& msg);
 
+    // Strg+D der Filteransicht hat `group` gespeichert: erscheint auch im
+    // offenen Dialog als letzter Eintrag (Rueckmeldung zu Phase 11).
+    void AppendSavedFavorite(const FilterGroup& group) {
+        if (editor_) {
+            editor_->AppendSavedFavorite(group);
+        }
+    }
+
     // Der Konfigurationssatz wechselt, waehrend der Dialog offen ist ([12]
     // Phase 11, wie Phase 10A): liegen Aenderungen vor, fragt ein modaler
     // Dialog (Name von `previousName`, Anzahl der geaenderten Favoriten), ob

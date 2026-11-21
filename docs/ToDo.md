@@ -428,10 +428,6 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - **Wechsel des Konfigurationssatzes bei offenem Dialog:** vorbereitet
   (`FavoritesDialog::SwitchConfigSet()`), noch nirgends aufgerufen – mit
   den Konfigurationssätzen zusammen mit dem Highlighting-Dialog anbinden.
-- **Favorit per Strg+D bei offenem Dialog:** Der Dialog arbeitet auf einer
-  Kopie; ein in der Filteransicht hinzugefügter Favorit geht beim
-  nächsten OK/Apply des Dialogs verloren. Klären, ob der Dialog ihn
-  übernehmen soll (z.B. wie beim Satzwechsel neu laden).
 
 ### Leistung
 

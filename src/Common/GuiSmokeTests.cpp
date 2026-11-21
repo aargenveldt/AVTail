@@ -922,6 +922,10 @@ bool RunFavoriteListSmokeTest(std::vector<std::wstring>& log) {
     list.MoveUp();
     expect(L"moved favorite counts", num(list.CountChanges()), L"1");
     expect(L"marked moved", list.Entries()[1].id, L"C");
+    // Von aussen hinzugefuegt: am Ende, keine Aenderung.
+    list.AppendUnchanged(favorite(L"D", L"fatal"));
+    expect(L"appended last", list.Entries().back().id, L"D");
+    expect(L"appended not counted", num(list.CountChanges()), L"1");
 
     // Doppelte Favoriten: nur Ausdruck und Optionen zaehlen.
     const std::vector<FilterGroup>& entries = list.Entries();
