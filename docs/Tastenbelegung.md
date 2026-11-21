@@ -185,12 +185,12 @@ selbst; die Hotkeys des Hauptfensters gelten dort nicht.
 
 | Taste | Funktion |
 |---|---|
-| ENTER in der Eingabezeile | Apply (ohne aktuellen Eintrag: Add) |
+| ENTER in der Eingabezeile | Update (ohne aktuellen Eintrag: Add) |
 | Alt+R/T/C/W/I | wie in der Filteransicht |
 | Alt+M / Alt+H | match only / whole line |
 | Alt+Y | "Always" (nur bei match only) |
 | Alt+Cursor runter | Liste der Suchtexte ein-/ausklappen |
-| Alt+A / Alt+P / Alt+D / Alt+E | Add / Apply / Delete / Clear |
+| Alt+A / Alt+P / Alt+D / Alt+E | Add / Update / Delete / Clear |
 | Alt+U / Alt+N | Move up / Move down |
 | Alt+G / Alt+K | Vorder- / Hintergrundfarbe |
 | Alt+B / Alt+L / Alt+F / Alt+Z / Alt+O | Bold / Italic / Font / Size / Font options... |
