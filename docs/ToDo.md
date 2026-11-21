@@ -185,7 +185,7 @@ bereits eingetragen).
   ohne Zeilenumbruch bis zum Ende der längsten Zeile (`maxLineWidthPx_`),
   mit Umbruch jede Teilzeile bis zum Rand der Ansicht. `false`: das
   Highlighting endet mit dem Text der Zeile (Verhalten bis 2026-11).
-  Gilt für Haupt- und Trefferansicht gleich.
+  Gilt für Haupt- und Trefferansicht gleich (Abschnitt 38).
 
 ### Zeilen-Filterung
 

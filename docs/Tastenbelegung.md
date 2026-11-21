@@ -10,7 +10,7 @@ Mausaktionen der Oberfläche.
 > steht in `docs/Decisions.md` (Verweise als `#NN`), die Vorgaben in
 > `requirements/[12] GUI (in Phasen).md`.
 >
-> Stand: 2026-11-09.
+> Stand: 2026-11-21.
 
 **Begriffe:** *Cursortasten* schließt Bild auf/ab (Page Up/Down) ein.
 *Aktuelle Zeile* = die zuletzt angeklickte bzw. bewegte markierte Zeile;
@@ -46,7 +46,7 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 
 | Maus | Funktion |
 |---|---|
-| Dateien aus dem Explorer auf das Fenster ziehen (beliebige Stelle) | öffnen wie über File → Open... mit "Follow Tail" an, jede in einem eigenen Tab; Ordner werden übergangen |
+| Dateien aus dem Explorer auf das Fenster ziehen (beliebige Stelle) | öffnen wie über File → Open... mit "Follow Tail" an, jede in einem eigenen Tab; Ordner werden übergangen (#39) |
 
 *Zielansicht* von Copy und Goto Line: die Ansicht mit dem Fokus, sonst die,
 in der zuletzt markiert wurde, anfangs die Hauptansicht (#31).

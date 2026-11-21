@@ -79,7 +79,8 @@ private:
     void OnInitMenuPopup(HMENU menu);
     void ShowOpenDialog();
     // Aus dem Explorer auf das Hauptfenster gezogene Dateien (WM_DROPFILES):
-    // jede wie aus dem Oeffnen-Dialog oeffnen; Ordner werden uebergangen.
+    // jede wie aus dem Oeffnen-Dialog oeffnen; Ordner werden uebergangen
+    // (docs/Decisions.md #39).
     void OnDropFiles(HDROP drop);
     void RebuildRecentFilesMenu(HMENU fileMenu);
     void AddToRecentFiles(const std::wstring& path);

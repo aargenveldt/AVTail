@@ -209,7 +209,7 @@ Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffn
 | Strg+O | Datei öffnen |
 | Strg+W / Strg+F4, Mittelklick auf Reiter | Tab schließen (weitere Close-Varianten im File-Menü) |
 | Maus über einem Reiter | Vollständiger Pfad als Tooltip |
-| Dateien aus dem Explorer auf das Fenster ziehen | Öffnen wie über File → Open… (jede in einem eigenen Tab; Ordner werden übergangen) |
+| Dateien aus dem Explorer auf das Fenster ziehen | Öffnen wie über File → Open… (jede in einem eigenen Tab; Ordner werden übergangen; `docs/Decisions.md` §39) |
 | Symbolleiste | Open, Close, Follow Tail (an/aus), Filter (Trefferansicht ein/aus), Word Wrap (Umbruch der Hauptansicht an/aus), Highlighting, Kodierung (auch Codepage-Nummer), Schrift, Schriftgröße, Schrift ±, Zeilenabstand ±, Reset; rechts Pfad und Größe der Datei – alles bezogen auf den aktiven Tab (`docs/Decisions.md` §27) |
 | ◀ / ● / ▶ am Ende der Reiterleiste (▲ / ● / ▼ bei Position links/rechts; nur bei vielen Tabs) | Reiter zurück rollen / aktiven Tab mittig zeigen / vorwärts rollen (`docs/Decisions.md` §26, §28) |
 | Reiter mit der Maus ziehen | Tab-Reihenfolge ändern; Einfügemarke zeigt das Ziel, Escape bricht ab (`docs/Decisions.md` §28) |
