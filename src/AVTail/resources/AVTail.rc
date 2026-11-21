@@ -221,6 +221,28 @@ BEGIN
     IDS_HL_COL_OPTIONS "Options"
     IDS_HL_COL_PATTERN "Searchtext/-expression"
     IDS_HL_COL_DEMO "Demo"
+    IDS_FV_COL_NAME "Name"
+    IDS_FV_COL_DESCRIPTION "Description"
+    IDS_FV_TIP_GROUP "Group of %d search texts/expressions - the options apply per entry"
+    IDS_FV_TIP_INVERT "Inverted - finds the lines that do not match"
+    IDS_FV_EMPTY_LIST "No favorites yet - enter a search text or expression below and click Add."
+    IDS_FV_TITLE "Filter Favorites"
+    IDS_FV_INPUT_LABEL "&Search text or expression"
+    IDS_FV_NAME_LABEL "Na&me"
+    IDS_FV_DESCRIPTION_LABEL "Descripti&on"
+    IDS_FV_REGEX_VALID "Valid regular expression"
+    IDS_FV_INPUT_TIP "Search text or regular expression of the favorite - Enter updates the selected favorite with it (or adds a favorite)"
+    IDS_FV_HISTORY_TIP "Recently used filters (Alt+Down)"
+    IDS_FV_DUPLICATE "A favorite with this search text/expression and these options already exists.\n\nThe existing favorite is now selected in the list."
+    IDS_FV_DELETE_MARKED_CONFIRM "Delete the %d marked favorites?"
+    IDS_FV_CLEAR_CONFIRM "Delete all favorites from the list?"
+    IDS_FV_CANCEL_CONFIRM "%d favorites were changed, added or deleted.\n\nDiscard these changes?"
+    IDS_FV_UNAPPLIED "The selected favorite was changed but not updated.\n\nUpdate the favorite first?"
+    IDS_FV_UNADDED "A search text was entered but not added as a favorite.\n\nAdd it first?"
+    IDS_FV_SET_SWITCH "The configuration set ""%ls"" has favorite changes that were not applied yet (changed favorites: %d).\n\nYes: apply the changes to ""%ls""\nNo: discard the changes"
+    IDS_FV_GROUP_STATUS "Group of %d search texts/expressions - read only, Update keeps them (Esc: edit as a single text)"
+    IDS_FV_NAME_TIP "Name of the favorite - shown in the list of the filter input (optional)"
+    IDS_FV_DESCRIPTION_TIP "Description of the favorite - shown in the tooltip of the filter input list (optional)"
 END
 
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled
@@ -270,6 +292,7 @@ BEGIN
         MENUITEM "Word Wrap in &Filter Results", ID_VIEW_FILTER_WORD_WRAP
         MENUITEM SEPARATOR
         MENUITEM "&Highlighting Rules...\tCtrl+H", ID_VIEW_HIGHLIGHTING
+        MENUITEM "Filter Fa&vorites...\tCtrl+Shift+D", ID_VIEW_FILTER_FAVORITES
     END
     POPUP "&Help"
     BEGIN
@@ -381,4 +404,5 @@ BEGIN
     VK_INSERT, ID_EDIT_COPY, VIRTKEY, CONTROL
     "G", ID_EDIT_GOTO_LINE, VIRTKEY, CONTROL
     "H", ID_VIEW_HIGHLIGHTING, VIRTKEY, CONTROL
+    "D", ID_VIEW_FILTER_FAVORITES, VIRTKEY, CONTROL, SHIFT
 END
