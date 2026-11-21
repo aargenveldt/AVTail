@@ -3535,3 +3535,24 @@ beiden Ansichten derselbe (#31).
   `TextViewBase.cpp`; bei Standardfarben ein kräftiges Hellblau), Text in
   normaler Farbe. Gilt für markierte Zeilen und die markierten Zeichen
   des Edit-Modus in beiden Ansichten.
+
+## 36. F6 wechselt zwischen Haupt- und Trefferansicht, Eingabezeile auf F3
+
+**Entscheidung:** Seit die Trefferansicht die Hauptansicht mitführt (#35),
+wird ein Wechsel zwischen den beiden Ansichten per Tastatur gebraucht. F6
+ist dafür die unter Windows verbreitete Taste (Wechsel zwischen
+Fensterbereichen). Die bisherige Belegung von F6 aus [12] Phase 9
+(Eingabezeile der Filteransicht aktivieren, Rückfrage 3) zieht auf F3 um –
+thematisch neben F4 (Filteransicht ein-/ausklappen).
+
+- *F6 / Shift+F6* (`FileTab::SwitchViewFocus()`, aus
+  `HandleFilterHotkey()`): Hat die Hauptansicht den Fokus, geht er in die
+  Trefferansicht, die dafür ggf. ausgeklappt wird; von überall sonst im
+  Tab (Trefferansicht, Kopf- und Eingabebereich) in die Hauptansicht. Bei
+  zwei Ansichten ist eine Richtung genug – Shift+F6 wirkt gleich;
+  Ctrl+F6 bleibt frei.
+- *F3* (nur ohne Ctrl/Shift – Shift+F3/Ctrl+F3 bleiben für ein späteres
+  "Weitersuchen" frei): Eingabezeile aktivieren, die Filteransicht ggf.
+  ausklappen – wie zuvor F6. Der Tooltip der Eingabezeile nennt jetzt F3.
+- Abweichung von [12] Phase 9, Rückfrage 3 (dort F6 für die
+  Eingabezeile); `docs/Tastenbelegung.md` und README sind nachgeführt.

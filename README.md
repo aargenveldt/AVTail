@@ -229,7 +229,8 @@ Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffn
 | Strg+Pos1 / Strg+Ende | Dateianfang / Dateiende (Folgen) |
 | Pos1 / Ende, ←/→ | Horizontal scrollen |
 | F4, Symbolleiste "Filter" | Filteransicht ein-/ausklappen (eingeklappt bleibt ihre Kopfzeile unten sichtbar) |
-| F6 | Eingabezeile der Filteransicht aktivieren (klappt sie bei Bedarf aus) |
+| F3 | Eingabezeile der Filteransicht aktivieren (klappt sie bei Bedarf aus) |
+| F6 | Zwischen Haupt- und Trefferansicht wechseln (`docs/Decisions.md` §36) |
 | F9 / Enter in der Eingabezeile | Filterung starten bzw. neu starten – über die ganze Datei, mit gedrücktem "Filter Tail" zusätzlich das Tail |
 | Strg+F9 / Umschalt+F9 | Pausieren bzw. fortsetzen / stoppen |
 | F7 | "Filter Tail" umschalten |

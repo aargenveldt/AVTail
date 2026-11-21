@@ -135,7 +135,7 @@ BEGIN
     IDS_FP_FAVORITES_TIP "Favorites... - manage the favorite filters (Ctrl+Shift+D)"
     IDS_FP_ADD "Add"
     IDS_FP_ADD_TIP "Add - add the current input to the favorites (Ctrl+D)"
-    IDS_FP_INPUT_TIP "Filter input - search text or regular expression; Enter starts the filter (F6)"
+    IDS_FP_INPUT_TIP "Filter input - search text or regular expression; Enter starts the filter (F3)"
     IDS_FP_EDIT_GROUP_TIP "Edit group - edit the filter group (Ctrl+E)"
     IDS_FP_DROPDOWN_TIP "Filter list - favorites and recently used filters (Alt+Down)"
     IDS_FP_REGEX "Regex"

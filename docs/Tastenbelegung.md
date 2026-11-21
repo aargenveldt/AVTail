@@ -10,7 +10,7 @@ Mausaktionen der Oberfläche.
 > steht in `docs/Decisions.md` (Verweise als `#NN`), die Vorgaben in
 > `requirements/[12] GUI (in Phasen).md`.
 >
-> Stand: 2026-11-09 (Commit nach `fb30447`).
+> Stand: 2026-11-09.
 
 **Begriffe:** *Cursortasten* schließt Bild auf/ab (Page Up/Down) ein.
 *Aktuelle Zeile* = die zuletzt angeklickte bzw. bewegte markierte Zeile;
@@ -68,6 +68,7 @@ Gilt für beide Ansichten gleich (#31, #35).
 | Pos1 / Ende | ganz nach links / rechts rollen (ohne Zeilenumbruch) |
 | Cursor links/rechts | waagerecht rollen |
 | F2 | Edit-Modus für die aktuelle Zeile (Abschnitt 3) |
+| F6, Shift+F6 | Fokus zwischen Haupt- und Trefferansicht wechseln (aus der Hauptansicht in die Trefferansicht, klappt sie ggf. aus; von überall sonst im Tab – auch aus Kopf-/Eingabebereich – in die Hauptansicht; #36) |
 | 2x ESC (kurz hintereinander) | Markierung verwerfen |
 | Shift+F10, Kontextmenü-Taste | Kontextmenü (Copy, Copy with Highlighting, Goto Line) |
 
@@ -124,7 +125,7 @@ Diese Hotkeys gelten im aktiven Tab, egal welches Kind-Fenster den Fokus hat.
 | Taste | Funktion |
 |---|---|
 | F4 | Filteransicht ein-/ausklappen (wie Symbolleiste "Filter") |
-| F6 | Eingabezeile aktivieren (klappt bei Bedarf aus) |
+| F3 | Eingabezeile aktivieren (klappt bei Bedarf aus); bis 2026-11 auf F6 |
 | F9, ENTER in der Eingabezeile | Start / Neu starten |
 | Ctrl+F9 | Pause / Fortsetzen |
 | Shift+F9 | Stopp |
