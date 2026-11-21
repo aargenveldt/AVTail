@@ -189,6 +189,11 @@ public:
     // Favorites... bzw. Strg+Umschalt+D der Filteransicht: der Dialog gehoert
     // dem Hauptfenster ([12] Phase 11).
     void SetFavoritesDialogCallback(std::function<void()> callback) { favoritesDialogCallback_ = std::move(callback); }
+    // Strg+D bzw. Add hat einen Favoriten gespeichert (fuer einen offenen
+    // Favoriten-Dialog).
+    void SetFavoriteAddedCallback(std::function<void(const FilterGroup& group)> callback) {
+        favoriteAddedCallback_ = std::move(callback);
+    }
     // Die Favoriten der FilterLibrary haben sich geaendert (Favoriten-Dialog):
     // die Ausklappliste neu fuellen.
     void RefreshFilterList();
@@ -274,6 +279,7 @@ private:
     ChangeCallback changeCallback_;
     ViewContextMenuCallback viewContextMenuCallback_;
     std::function<void()> favoritesDialogCallback_;
+    std::function<void(const FilterGroup& group)> favoriteAddedCallback_;
     View selectionView_ = View::Main;  // siehe TargetView().
 
     // Laufender "Goto Line" der Hauptansicht (siehe GotoLine()).

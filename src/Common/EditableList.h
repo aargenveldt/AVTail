@@ -108,6 +108,15 @@ public:
         entries_.insert(entries_.begin() + static_cast<std::ptrdiff_t>(at), std::move(entry));
         current_ = static_cast<int>(at);
     }
+    // Von aussen schon gespeichert (z.B. Strg+D der Filteransicht bei offenem
+    // Favoriten-Dialog): ans Ende anhaengen, auch in den Ausgangsstand - der
+    // Eintrag zaehlt nicht als Aenderung, Cancel verwirft ihn nicht. Aktueller
+    // Eintrag und Markierungen bleiben.
+    void AppendUnchanged(Entry entry) {
+        baseline_.push_back(entry);
+        entries_.push_back(std::move(entry));
+    }
+
     // Update ("Apply" bis Phase 10A): Inhalt des aktuellen Eintrags ersetzen
     // (die Id bleibt).
     bool CanApply(const Entry& entry) const { return current_ >= 0 && CanAdd(entry); }

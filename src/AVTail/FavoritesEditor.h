@@ -58,6 +58,12 @@ public:
     // Die Liste wurde uebernommen (Apply des Dialogs).
     void MarkApplied() { list_.Rebase(); }
 
+    // Ausserhalb des Dialogs hinzugefuegt und schon gespeichert (Strg+D der
+    // Filteransicht): als letzter Eintrag anhaengen, ohne als Aenderung zu
+    // zaehlen. Steht er (oder ein inhaltsgleicher) schon in der Liste,
+    // passiert nichts.
+    void AppendSavedFavorite(const FilterGroup& group);
+
     // Bearbeitungsstand, der noch nicht per Update/Add in der Liste steht.
     bool HasUnappliedEdits() const;
     // Update (mit aktuellem Eintrag) bzw. Add; false bei ungueltigem oder

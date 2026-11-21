@@ -3808,3 +3808,22 @@ die Claude-Desktop-App getroffen (Esc brach den Lauf ab). Tasten und
 Klicks gehen per `PostMessage` an das Zielfenster; Strg-Kombinationen
 (Strg+Umschalt+D, Strg+A) lassen sich so nicht nachbilden und sind von
 Hand zu prüfen (`docs/ToDo.md`).
+
+**Nachtrag 1 – Favorit per Strg+D bei offenem Dialog** (Entscheidung des
+Projektverantwortlichen): Strg+D bzw. "Add" der Filteranzeige fügt den
+Favoriten wie bisher am Ende der Favoriten an und speichert ihn. Ist der
+Dialog offen, erscheint er dort ebenfalls als letzter Eintrag
+(`FileTab::SetFavoriteAddedCallback()` →
+`FavoritesDialog::AppendSavedFavorite()` →
+`EditableList::AppendUnchanged()`). Er kommt auch in den Ausgangsstand
+des Dialogs: Er zählt nicht als Änderung, Cancel verwirft ihn nicht (er ist
+ja schon gespeichert), und OK/Apply schreiben ihn mit – vorher ging er
+beim nächsten OK des Dialogs verloren. Steht derselbe Favorit (gleiche Id
+oder gleicher Inhalt) schon in der Liste des Dialogs, wird nichts
+angehängt.
+
+Verifiziert (Win7-x86, Smoke-Test): Dialog offen, Name eines Eintrags
+geändert, in der Filteransicht "fatal.*" hinzugefügt → erscheint als
+letzter Eintrag; Cancel fragt nach genau einer Änderung, die Registry
+behält "fatal.*"; erneut geöffnet, "panic" hinzugefügt, OK → beide
+gespeichert.

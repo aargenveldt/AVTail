@@ -1474,6 +1474,10 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 11):
 * Die Liste übernimmt die Gestaltung aus Phase 10A: Kopf mit Spaltenüberschriften (Checkbox, "Options", "Name", "Searchtext/-expression", "Description"), permanent sichtbar, Rollbalken unterhalb des Kopfs, Anzahl der markierten Einträge im Tooltip der Kopf-Checkbox, Leertaste/Strg+A zum Markieren. Die Buttons heißen wie im Highlighting-Dialog Add, Update, Delete, Clear, Move up, Move down; der Dialog hat OK, Apply und Cancel.
 * Die Breiten der Spalten für Name, Suchtext/-ausdruck und Beschreibung kann der Benutzer im Kopf mit zwei Trennern (Name|Suchtext und Suchtext|Beschreibung) ändern: Name und Beschreibung behalten die gezogene Breite, der Suchtext füllt den Rest; Mindestbreiten werden eingehalten, ein Doppelklick auf einen Trenner stellt die Standardbreite (6x "W") wieder her. Die Breiten werden nicht persistiert - beim nächsten Öffnen gelten wieder die Standardbreiten. Gilt nur für die Favoritenliste, nicht für die Liste der Highlighting Regeln.
 
+Ergänzungen und Festlegungen (Prüfung der Phase 11):
+
+* Wird in der Filteransicht ein Favorit hinzugefügt (Strg+D bzw. Button "Add"), wird er wie bisher an die Liste der Favoriten angefügt. Ist der Favoriten-Dialog dabei offen, erscheint der Eintrag dort ebenfalls als letzter Eintrag der Liste.
+
 
 ## Phase Z - Umbauten...
 
