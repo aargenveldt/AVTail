@@ -113,7 +113,49 @@ void HighlightRuleList::Reset(std::vector<HighlightRuleEntry> entries) {
     baseline_ = entries;
     entries_ = std::move(entries);
     moved_.clear();
+    marked_.clear();
     current_ = -1;
+}
+
+void HighlightRuleList::Rebase() {
+    baseline_ = entries_;
+    moved_.clear();
+}
+
+int HighlightRuleList::IndexOf(const std::wstring& id) const {
+    for (std::size_t i = 0; i < entries_.size(); ++i) {
+        if (entries_[i].id == id) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+bool HighlightRuleList::IsMarked(int index) const {
+    return index >= 0 && index < static_cast<int>(entries_.size()) &&
+           marked_.count(entries_[static_cast<std::size_t>(index)].id) != 0;
+}
+
+void HighlightRuleList::SetMarked(int index, bool marked) {
+    if (index < 0 || index >= static_cast<int>(entries_.size())) {
+        return;
+    }
+    const std::wstring& id = entries_[static_cast<std::size_t>(index)].id;
+    if (marked) {
+        marked_.insert(id);
+    } else {
+        marked_.erase(id);
+    }
+}
+
+void HighlightRuleList::ToggleAllMarks() {
+    if (!marked_.empty()) {
+        marked_.clear();
+        return;
+    }
+    for (const HighlightRuleEntry& entry : entries_) {
+        marked_.insert(entry.id);
+    }
 }
 
 void HighlightRuleList::SetCurrent(int index) {
@@ -143,39 +185,126 @@ void HighlightRuleList::Apply(const HighlightRuleEntry& entry) {
     target.customBackground = entry.customBackground;
 }
 
+int HighlightRuleList::DeleteCount() const {
+    if (!marked_.empty()) {
+        return MarkedCount();
+    }
+    return current_ >= 0 ? 1 : 0;
+}
+
 void HighlightRuleList::Delete() {
     if (!CanDelete()) {
         return;
     }
-    entries_.erase(entries_.begin() + current_);
-    if (current_ >= static_cast<int>(entries_.size())) {
-        current_ = static_cast<int>(entries_.size()) - 1;  // kein folgender: der davor (oder keiner).
+    if (marked_.empty()) {
+        entries_.erase(entries_.begin() + current_);
+        if (current_ >= static_cast<int>(entries_.size())) {
+            current_ = static_cast<int>(entries_.size()) - 1;  // kein folgender: der davor (oder keiner).
+        }
+        return;
     }
+    // Erster markierter Eintrag; neu aktuell wird der erste nicht markierte
+    // dahinter, ohne einen solchen der letzte nicht markierte davor.
+    int first = -1;
+    for (int i = 0; i < static_cast<int>(entries_.size()); ++i) {
+        if (IsMarked(i)) {
+            first = i;
+            break;
+        }
+    }
+    std::wstring next;
+    for (int i = first + 1; i < static_cast<int>(entries_.size()) && next.empty(); ++i) {
+        if (!IsMarked(i)) {
+            next = entries_[static_cast<std::size_t>(i)].id;
+        }
+    }
+    for (int i = first - 1; i >= 0 && next.empty(); --i) {
+        next = entries_[static_cast<std::size_t>(i)].id;  // davor ist nichts markiert.
+    }
+    std::vector<HighlightRuleEntry> kept;
+    for (HighlightRuleEntry& entry : entries_) {
+        if (marked_.count(entry.id) == 0) {
+            kept.push_back(std::move(entry));
+        }
+    }
+    entries_ = std::move(kept);
+    marked_.clear();
+    current_ = next.empty() ? -1 : IndexOf(next);
 }
 
 void HighlightRuleList::Clear() {
     entries_.clear();
+    marked_.clear();
     current_ = -1;
+}
+
+bool HighlightRuleList::CanMoveUp() const {
+    if (marked_.empty()) {
+        return current_ > 0;
+    }
+    // Ein markierter Eintrag mit einem nicht markierten davor.
+    for (int i = 1; i < static_cast<int>(entries_.size()); ++i) {
+        if (IsMarked(i) && !IsMarked(i - 1)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool HighlightRuleList::CanMoveDown() const {
+    if (marked_.empty()) {
+        return current_ >= 0 && current_ + 1 < static_cast<int>(entries_.size());
+    }
+    for (int i = 0; i + 1 < static_cast<int>(entries_.size()); ++i) {
+        if (IsMarked(i) && !IsMarked(i + 1)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void HighlightRuleList::MoveUp() {
     if (!CanMoveUp()) {
         return;
     }
-    const auto index = static_cast<std::size_t>(current_);
-    moved_.insert(entries_[index].id);
-    std::swap(entries_[index], entries_[index - 1]);
-    --current_;
+    const std::wstring currentId = current_ >= 0 ? entries_[static_cast<std::size_t>(current_)].id : std::wstring();
+    if (marked_.empty()) {
+        const auto index = static_cast<std::size_t>(current_);
+        moved_.insert(entries_[index].id);
+        std::swap(entries_[index], entries_[index - 1]);
+        --current_;
+        return;
+    }
+    // Von vorn: jeder markierte Eintrag mit einem nicht markierten davor
+    // tauscht mit diesem - ein Block am Listenanfang bleibt stehen.
+    for (std::size_t i = 1; i < entries_.size(); ++i) {
+        if (IsMarked(static_cast<int>(i)) && !IsMarked(static_cast<int>(i) - 1)) {
+            moved_.insert(entries_[i].id);
+            std::swap(entries_[i], entries_[i - 1]);
+        }
+    }
+    current_ = currentId.empty() ? -1 : IndexOf(currentId);
 }
 
 void HighlightRuleList::MoveDown() {
     if (!CanMoveDown()) {
         return;
     }
-    const auto index = static_cast<std::size_t>(current_);
-    moved_.insert(entries_[index].id);
-    std::swap(entries_[index], entries_[index + 1]);
-    ++current_;
+    const std::wstring currentId = current_ >= 0 ? entries_[static_cast<std::size_t>(current_)].id : std::wstring();
+    if (marked_.empty()) {
+        const auto index = static_cast<std::size_t>(current_);
+        moved_.insert(entries_[index].id);
+        std::swap(entries_[index], entries_[index + 1]);
+        ++current_;
+        return;
+    }
+    for (std::size_t i = entries_.size() - 1; i-- > 0;) {
+        if (IsMarked(static_cast<int>(i)) && !IsMarked(static_cast<int>(i) + 1)) {
+            moved_.insert(entries_[i].id);
+            std::swap(entries_[i], entries_[i + 1]);
+        }
+    }
+    current_ = currentId.empty() ? -1 : IndexOf(currentId);
 }
 
 int HighlightRuleList::CountChanges() const {
