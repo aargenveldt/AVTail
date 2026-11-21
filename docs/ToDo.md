@@ -410,6 +410,29 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   Umschalten (von Hand und beim Tab-Wechsel) aufrufen; `commit`/`revert`
   müssen dann den bisherigen Satz treffen.
 
+### Favoriten-Dialog (GUI Phase 11, Abschnitt 41)
+
+- **Spaltenbreiten der Favoritenliste:** Standardbreite von Name und
+  Beschreibung 6× "W" + 12 px, Mindestbreiten 30 px (Name/Beschreibung)
+  bzw. 60 px (Suchtext) – `FavoritesListView::DefaultWidth()`,
+  `minColumn_`/`minPattern_`. Die gezogenen Breiten werden bewusst nicht
+  gespeichert ([12]).
+- **Breite des Namensfelds:** anfangs 20× "W" (`kNameChars`), zusätzliche
+  Breite Name:Beschreibung 1:3 (`kNameShare`/`kDescriptionShare`,
+  `FavoritesEditor.cpp`) – niedrige Priorität.
+- **Anfangsgröße des Dialogs:** wie beim Highlighting-Dialog "Minimal"
+  oder "Optimiert" (`kInitialSize`, `FavoritesDialog.cpp`) – sinnvoll
+  zusammen mit der Option des Highlighting-Dialogs.
+- **Farbe der Fehlermeldung in der Statuszeile:** Dunkelrot
+  (`kErrorColor`, `FavoritesEditor.cpp`) – niedrige Priorität.
+- **Wechsel des Konfigurationssatzes bei offenem Dialog:** vorbereitet
+  (`FavoritesDialog::SwitchConfigSet()`), noch nirgends aufgerufen – mit
+  den Konfigurationssätzen zusammen mit dem Highlighting-Dialog anbinden.
+- **Favorit per Strg+D bei offenem Dialog:** Der Dialog arbeitet auf einer
+  Kopie; ein in der Filteransicht hinzugefügter Favorit geht beim
+  nächsten OK/Apply des Dialogs verloren. Klären, ob der Dialog ihn
+  übernehmen soll (z.B. wie beim Satzwechsel neu laden).
+
 ### Leistung
 
 - **Highlighting sehr langer Zeilen – umgesetzt, siehe Abschnitt 30:** zwei
@@ -474,6 +497,15 @@ Bibliotheken oder Ressourcen gibt es nicht.
   nur mit einem vorübergehenden Testbefehl geprüft. Dazu (Nachtrag 1):
   Kopf mit Spaltenüberschriften, beim Rollen immer sichtbar, Anzahl der
   Markierungen im Tooltip der Kopf-Checkbox.
+
+- **Favoriten-Dialog von Hand** (GUI-Phase 11, Abschnitt 41): Strg+Umschalt+D
+  (mit und ohne offene Datei), Strg+A und Leertaste in der Liste, Alt+S/M/O
+  und Alt+R/T/C/W/I, Enter in Name/Beschreibung, Alt+↓ und Autovervollständigung
+  aus dem Filterverlauf, Esc bei einer Gruppe, Delete/Clear mit
+  Sicherheitsabfrage, Größenänderung (Mindestgröße, Verhältnis 1:3),
+  Tooltips von Statuszeile, Name und Beschreibung. Die GUI-Tests senden
+  keine globalen Tasten mehr, Strg-Kombinationen sind deshalb nur von Hand
+  prüfbar.
 
 - **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender

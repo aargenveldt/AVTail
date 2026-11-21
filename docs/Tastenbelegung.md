@@ -40,6 +40,7 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | Ctrl+G | Goto Line... (Abschnitt 6) |
 | Alt+Z | Zeilenumbruch der Hauptansicht ein/aus |
 | Ctrl+H | Highlighting-Dialog öffnen bzw. nach vorn holen |
+| Ctrl+Shift+D | Favoriten-Dialog öffnen bzw. nach vorn holen (auch ohne offene Datei; View → Filter Favorites...) |
 | ESC | bricht ein laufendes "Goto Line" der Hauptansicht ab (Wartecursor) |
 | Alt+Buchstabe | Menüs per Mnemonic (File, Edit, View, Help) |
 | File → Open Recent Files: 0–9 | Eintrag direkt wählen (auch Ziffernblock) |
@@ -133,7 +134,7 @@ Diese Hotkeys gelten im aktiven Tab, egal welches Kind-Fenster den Fokus hat.
 | Shift+F7 | "Follow Filter Tail" durchschalten (Automatik → immer → nie) |
 | Ctrl+F8 | Clear (F8 allein bewusst nicht belegt) |
 | Ctrl+D | aktuellen Suchtext den Favoriten hinzufügen |
-| Ctrl+Shift+D | Favoriten-Dialog |
+| Ctrl+Shift+D | Favoriten-Dialog (#41) |
 | Ctrl+E | Gruppe bearbeiten (Stift) |
 | Alt+R / Alt+T | Regex / Textsearch – auch während der Eingabe |
 | Alt+C / Alt+W / Alt+I | Ignore Case / Whole word / Invert match |
@@ -204,6 +205,33 @@ selbst; die Hotkeys des Hauptfensters gelten dort nicht.
 | Klick auf die Checkbox eines Eintrags | Markierung umschalten – der aktuelle Eintrag bleibt |
 | Klick auf die Kopf-Checkbox | alle markieren; sind Einträge markiert, alle Markierungen entfernen |
 | Klick in den Rest der Zeile | Eintrag wird aktuell |
+
+**Favoriten-Dialog (Ctrl+Shift+D, #41):** Der Dialog erhält seine
+Tastatur selbst; die Hotkeys des Hauptfensters gelten dort nicht.
+
+| Taste | Funktion |
+|---|---|
+| ENTER in der Eingabezeile, in Name oder Beschreibung | Update (ohne aktuellen Eintrag: Add) |
+| Alt+S / Alt+M / Alt+O | Eingabezeile / Name / Beschreibung |
+| Alt+R/T/C/W/I | wie in der Filteransicht |
+| Alt+Cursor runter | Verlauf der Filter-Eingabe ein-/ausklappen (ohne Favoriten) |
+| ESC in der Eingabezeile bei einer Gruppe | Gruppe verlassen: der erste Ausdruck wird editierbar |
+| Alt+A / Alt+P / Alt+D / Alt+E | Add / Update / Delete / Clear |
+| Alt+U / Alt+N | Move up / Move down |
+| Liste: Cursor hoch/runter, Bild auf/ab, Pos1, Ende | Favorit auswählen |
+| Liste: Leertaste / Ctrl+A | Markierung des aktuellen / aller Einträge umschalten |
+| TAB / Shift+TAB, ESC | Fokus wechseln, Dialog abbrechen (Standard-Dialogverhalten) |
+
+| Maus (Favoritenliste) | Funktion |
+|---|---|
+| Klick auf die Checkbox eines Eintrags / die Kopf-Checkbox | Markierung umschalten / alle markieren bzw. alle Markierungen entfernen |
+| Klick in den Rest der Zeile | Eintrag wird aktuell |
+| Trenner im Kopf (Name\|Suchtext, Suchtext\|Beschreibung) ziehen | Breite von Name bzw. Beschreibung ändern – nur bis zum Schließen des Dialogs |
+| Doppelklick auf einen Trenner | Standardbreite (6× "W") wiederherstellen |
+
+**Ausklappliste der Filteransicht:** Die Maus über einem Eintrag zeigt
+seinen vollständigen Ausdruck als Tooltip, bei einem Favoriten mit Name
+oder Beschreibung darüber "Name: Beschreibung".
 
 **Font Options:** Mnemonics Alt+U (Underline), Alt+S (Strikethrough),
 Alt+D (Double strikethrough), Alt+L (Letter-spaced), Alt+F (Font), Alt+Z

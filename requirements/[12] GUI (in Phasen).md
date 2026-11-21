@@ -1463,6 +1463,17 @@ Jeder Listeneintrag ist wie folgt aus fünf Abschnitten aufgebaut - von links na
 
 Die Tooltips für die Auswahlliste im Filterbereich wie oben beschrieben adaptieren.
 
+Ergänzungen und Festlegungen (Rückfragen zu Phase 11):
+
+* Die Eingabe des Suchtexts/-ausdrucks bietet den Verlauf der Filter-Eingabe an (global, n=50) - ohne Favoriten.
+* Cancel bzw. Schließen fragt schon ab einer geänderten (hinzugefügten, gelöschten, verschobenen) Favoriten nach.
+* Favoriten mit mehreren Suchtexten/-ausdrücken (Gruppen) erscheinen in der Liste mit dem Gruppensymbol und "[x] " + dem ersten Ausdruck. Name und Beschreibung sind editierbar, Delete und Move wirken wie gewohnt. Die Eingabe zeigt den ersten Ausdruck grau und nur lesbar; Update übernimmt Name und Beschreibung und behält alle Ausdrücke der Gruppe (Esc macht daraus einen einzelnen, editierbaren Ausdruck).
+* Die Statuszeile der Syntaxprüfung zeigt bei einem gültigen regulären Ausdruck grau "Valid regular expression", bei einem Fehler die Fehlermeldung; bei Textsuche bleibt sie leer. Der Tooltip zeigt immer den vollen Text.
+* Ein doppelter Favorit (gleiche Ausdrücke mit gleichen Optionen) wird nicht übernommen: Ein Hinweis erscheint, und der vorhandene Favorit wird zum aktuellen Eintrag.
+* Aufruf: Button "Favorites..." der Filteransicht, Strg+Umschalt+D und das Menü View → "Filter Favorites...". Der Dialog funktioniert auch ohne geöffnete Datei; ist er schon offen, kommt er nur nach vorn.
+* Die Liste übernimmt die Gestaltung aus Phase 10A: Kopf mit Spaltenüberschriften (Checkbox, "Options", "Name", "Searchtext/-expression", "Description"), permanent sichtbar, Rollbalken unterhalb des Kopfs, Anzahl der markierten Einträge im Tooltip der Kopf-Checkbox, Leertaste/Strg+A zum Markieren. Die Buttons heißen wie im Highlighting-Dialog Add, Update, Delete, Clear, Move up, Move down; der Dialog hat OK, Apply und Cancel.
+* Die Breiten der Spalten für Name, Suchtext/-ausdruck und Beschreibung kann der Benutzer im Kopf mit zwei Trennern (Name|Suchtext und Suchtext|Beschreibung) ändern: Name und Beschreibung behalten die gezogene Breite, der Suchtext füllt den Rest; Mindestbreiten werden eingehalten, ein Doppelklick auf einen Trenner stellt die Standardbreite (6x "W") wieder her. Die Breiten werden nicht persistiert - beim nächsten Öffnen gelten wieder die Standardbreiten. Gilt nur für die Favoritenliste, nicht für die Liste der Highlighting Regeln.
+
 
 ## Phase Z - Umbauten...
 

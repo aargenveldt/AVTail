@@ -241,7 +241,7 @@ Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffn
 | Strg+D | Aktuellen Suchtext/-ausdruck den Favoriten hinzufügen |
 | Strg+Z, 3× Esc, Strg+A | In der Eingabezeile: rückgängig / Stand vom Beginn der Eingabe / alles markieren |
 
-F5 ist für eine spätere manuelle Aktualisierung der Ansicht reserviert. Der Favoriten-Dialog (Strg+Umschalt+D) und der Gruppen-Dialog (Stift, Strg+E) folgen in einer späteren Phase. Verlauf (die letzten 50 Ausdrücke, global) und Favoriten liegen unter `HKCU\Software\Aargenveldt\AVTail\FilterHistory` bzw. `…\FilterFavorites\[default]` (Details: `docs/Decisions.md` §33).
+F5 ist für eine spätere manuelle Aktualisierung der Ansicht reserviert. Der Gruppen-Dialog (Stift, Strg+E) folgt in einer späteren Phase. In der ausgeklappten Liste zeigt ein Tooltip den vollständigen Ausdruck, bei Favoriten mit Name/Beschreibung darüber "Name: Beschreibung". Verlauf (die letzten 50 Ausdrücke, global) und Favoriten liegen unter `HKCU\Software\Aargenveldt\AVTail\FilterHistory` bzw. `…\FilterFavorites\[default]` (Details: `docs/Decisions.md` §33).
 
 Highlighting-Regeln werden im Dialog **Highlighting Rules** bearbeitet (Symbolleiste "Highlighting", View → Highlighting Rules..., Strg+H): oben die Liste der Regeln mit festem Kopf (Spalten Options, Searchtext/-expression, Demo; Symbole für die Optionen, Ausdruck, Demotext im Stil der Regel – die Reihenfolge ist die Priorität), darunter Add / Update / Delete / Clear / Move up / Move down (Delete und Move wirken auf die per Checkbox markierten Regeln, ohne Markierung auf die gewählte) und der Bearbeitungsbereich (Vorder-/Hintergrundfarbe mit Farbdialog, Suchtext/-ausdruck mit Verlauf wie in der Filteransicht, match only / whole line (ein Umschalt-Button), Always, Bold, Italic, Schrift, Größe – auch eingetippt: 4–99 Punkt oder ±10/20/30 % –, Schriftoptionen). Tooltips zeigen den Zustand der Symbole, den vollen Ausdruck und die aktuelle Farbe. Jede Änderung der Liste wirkt sofort in allen Tabs; OK speichert, Apply speichert und lässt den Dialog offen, Cancel verwirft (ab zwei geänderten Regeln mit Rückfrage). Die Regeln liegen unter `HKCU\Software\Aargenveldt\AVTail\HighlightRules\[default]` (Details: `docs/Decisions.md` §34). Ohne gespeicherte Regeln gibt es kein Highlighting.
 
@@ -253,6 +253,15 @@ Highlighting-Regeln werden im Dialog **Highlighting Rules** bearbeitet (Symbolle
 | Alt+↓ | Verlauf der Suchtexte/-ausdrücke |
 | Leertaste / Strg+A in der Regelliste | Markierung der gewählten Regel / aller Regeln umschalten |
 | Alt + unterstrichener Buchstabe | Buttons und Checkboxen (Add, Update, Delete, Clear, Move up/down, Bold, Italic, Font, Size, Font options) |
+
+Favoriten werden im Dialog **Filter Favorites** verwaltet (Button "Favorites..." der Filteransicht, View → Filter Favorites..., Strg+Umschalt+D – auch ohne offene Datei): oben die Liste mit festem Kopf (Symbole, Name, Suchtext/-ausdruck, Beschreibung; die Breiten von Name und Beschreibung lassen sich mit den Trennern im Kopf ändern, Doppelklick stellt die Standardbreite her – gilt nur bis zum Schließen), darunter Add / Update / Delete / Clear / Move up / Move down und der Bearbeitungsbereich: Suchtext/-ausdruck mit dem Verlauf der Filter-Eingabe, eine Statuszeile mit laufender Syntaxprüfung, Name und Beschreibung. Gruppen mit mehreren Ausdrücken erscheinen als "[n] erster Ausdruck"; ihr Name und ihre Beschreibung sind änderbar, die Ausdrücke bleiben. Ein doppelter Favorit wird nicht übernommen, der vorhandene wird gewählt. OK speichert, Apply speichert und lässt den Dialog offen, Cancel verwirft (schon ab einer Änderung mit Rückfrage). Details: `docs/Decisions.md` §41.
+
+| Taste im Favoriten-Dialog | Funktion |
+|---|---|
+| Enter in Eingabezeile, Name oder Beschreibung | Update des gewählten Favoriten (ohne Auswahl: Add) |
+| Alt+S / Alt+M / Alt+O | Eingabezeile / Name / Beschreibung |
+| Alt+R / T / C / W / I, Alt+↓ | Optionen wie in der Filteransicht, Verlauf |
+| Leertaste / Strg+A in der Liste | Markierung des gewählten / aller Favoriten umschalten |
 
 Das Anwendungs-Icon wird von `tools/make_icon.py` erzeugt (reines Python ohne Zusatzpakete): `python tools/make_icon.py` schreibt `src/AVTail/resources/AVTail.ico` neu. Die Symbole der Symbolleiste stammen aus den [Fugue Icons](https://p.yusukekamiyamane.com/) von Yusuke Kamiyamane (CC BY 3.0, Quellen und Lizenz in `third_party/fugue-icons/`); `python tools/make_toolbar_icons.py` erzeugt daraus `src/AVTail/resources/toolbar/*.ico`.
 
