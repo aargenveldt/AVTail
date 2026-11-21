@@ -125,6 +125,11 @@ HighlightRulesEditor::~HighlightRulesEditor() {
     if (disabledImages_) {
         ImageList_Destroy(disabledImages_);
     }
+    for (HICON icon : scopeIcons_) {
+        if (icon) {
+            DestroyIcon(icon);
+        }
+    }
 }
 
 bool HighlightRulesEditor::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT inputFont,
@@ -188,6 +193,10 @@ HWND HighlightRulesEditor::CreateToolbar(const std::vector<TBBUTTON>& buttons) {
     SendMessageW(toolbar, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images_));
     SendMessageW(toolbar, TB_SETDISABLEDIMAGELIST, 0, reinterpret_cast<LPARAM>(disabledImages_));
     SendMessageW(toolbar, TB_ADDBUTTONS, buttons.size(), reinterpret_cast<LPARAM>(buttons.data()));
+    // Lange Tooltips umbrechen.
+    if (HWND tip = reinterpret_cast<HWND>(SendMessageW(toolbar, TB_GETTOOLTIPS, 0, 0))) {
+        SendMessageW(tip, TTM_SETMAXTIPWIDTH, 0, MulDiv(400, iconSize_, 16));
+    }
     return toolbar;
 }
 
@@ -321,6 +330,41 @@ void HighlightRulesEditor::CreateControls() {
     fontOptions_ = create(WC_BUTTONW, LoadStr(IDS_HL_FONT_OPTIONS), WS_TABSTOP | BS_PUSHBUTTON, kIdFontOptions);
     SelectFontFace(std::nullopt);
     SelectFontSize(std::nullopt);
+
+    // Tooltips der Farbauswahl ([12] Phase 10A: mit der aktuellen Farbe) und
+    // der Schriftoptionen - der Text kommt per TTN_GETDISPINFO.
+    tip_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, 0, 0, 0,
+                           0, hwnd_, nullptr, instance_, nullptr);
+    if (tip_) {
+        for (HWND tool : {fgCombo_, bgCombo_, fontOptions_}) {
+            TTTOOLINFOW info{};
+            info.cbSize = sizeof(info);
+            info.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+            info.hwnd = hwnd_;
+            info.uId = reinterpret_cast<UINT_PTR>(tool);
+            info.lpszText = LPSTR_TEXTCALLBACKW;
+            SendMessageW(tip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
+        }
+        SendMessageW(tip_, TTM_SETMAXTIPWIDTH, 0, MulDiv(400, dpi, 96));
+    }
+    // Symbole fuer den Titel des Tooltips von match only/whole line.
+    scopeIcons_[0] = ImageList_GetIcon(images_, kImgMatchOnly, ILD_TRANSPARENT);
+    scopeIcons_[1] = ImageList_GetIcon(images_, kImgWholeLine, ILD_TRANSPARENT);
+}
+
+std::wstring HighlightRulesEditor::ColorTipText(bool foreground) const {
+    HWND combo = foreground ? fgCombo_ : bgCombo_;
+    const int index = static_cast<int>(SendMessageW(combo, CB_GETCURSEL, 0, 0));
+    std::wstring current = LoadStr(IDS_HL_COLOR_DEFAULT);
+    if (index != kColorDefault && index >= 0) {
+        const COLORREF color = ColorOfItem(index, foreground);
+        wchar_t text[256]{};
+        swprintf_s(text, LoadStr(IDS_HL_COLOR_RGB).c_str(), ComboItemText(combo, index).c_str(),
+                   static_cast<int>(GetRValue(color)), static_cast<int>(GetGValue(color)),
+                   static_cast<int>(GetBValue(color)));
+        current = text;
+    }
+    return FormatStr(foreground ? IDS_HL_FG_TIP : IDS_HL_BG_TIP, current);
 }
 
 SIZE HighlightRulesEditor::MinSize() {
@@ -1045,8 +1089,27 @@ LRESULT HighlightRulesEditor::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
         }
         case WM_NOTIFY: {
             const auto* header = reinterpret_cast<const NMHDR*>(lParam);
+            if (tip_ && header->hwndFrom == tip_ && header->code == TTN_GETDISPINFOW) {
+                auto* info = reinterpret_cast<NMTTDISPINFOW*>(lParam);
+                const auto tool = reinterpret_cast<HWND>(header->idFrom);
+                tipText_ = tool == fontOptions_ ? LoadStr(IDS_HL_FONT_OPTIONS_TIP) : ColorTipText(tool == fgCombo_);
+                info->lpszText = tipText_.data();
+                return 0;
+            }
             if (header->code == TBN_GETINFOTIPW) {
                 auto* info = reinterpret_cast<NMTBGETINFOTIPW*>(lParam);
+                // match only/whole line: der Zustand als Titel mit seinem
+                // Symbol ([12] Phase 10A); die anderen Buttons ohne Titel.
+                if (HWND toolbarTip = reinterpret_cast<HWND>(SendMessageW(header->hwndFrom, TB_GETTOOLTIPS, 0, 0))) {
+                    if (info->iItem == kCmdScope) {
+                        const bool matches = scope_ == RuleScope::Matches;
+                        const std::wstring title = LoadStr(matches ? IDS_HL_TIP_SCOPE_MATCH : IDS_HL_TIP_SCOPE_LINE);
+                        SendMessageW(toolbarTip, TTM_SETTITLEW, reinterpret_cast<WPARAM>(scopeIcons_[matches ? 0 : 1]),
+                                     reinterpret_cast<LPARAM>(title.c_str()));
+                    } else {
+                        SendMessageW(toolbarTip, TTM_SETTITLEW, 0, reinterpret_cast<LPARAM>(L""));
+                    }
+                }
                 UINT id = 0;
                 switch (info->iItem) {
                     case kCmdFgPick:

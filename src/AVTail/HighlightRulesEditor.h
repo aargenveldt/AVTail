@@ -106,6 +106,7 @@ private:
     // Symbol und Text des Umschalt-Buttons (ohne UpdateScopeStates()).
     void ShowScope(RuleScope scope);
     std::wstring SizeText() const;
+    std::wstring ColorTipText(bool foreground) const;
     void ToggleAlways();
 
     void DrawColorItem(const DRAWITEMSTRUCT& item, bool foreground);
@@ -148,6 +149,9 @@ private:
     HIMAGELIST images_ = nullptr;
     HIMAGELIST disabledImages_ = nullptr;
     std::vector<std::wstring> texts_;  // muessen fuer die Toolbar-Controls bestehen bleiben.
+    HWND tip_ = nullptr;               // Farbauswahl, Schriftoptionen.
+    std::wstring tipText_;
+    HICON scopeIcons_[2] = {};         // match only, whole line.
 
     int iconSize_ = 16;
     int buttonWidth_ = 80;
