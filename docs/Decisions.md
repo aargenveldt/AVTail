@@ -3700,3 +3700,24 @@ zweier markierter mit Abfrage, Apply schreibt die Registry und der Dialog
 bleibt offen, Strg+A/Leertaste, Cancel nach Apply ohne Rückfrage. Die
 Abfrage beim Satzwechsel mit einem vorübergehenden Testbefehl (nicht
 eingecheckt).
+
+**Nachtrag 1 – Kopf der Regelliste** (Rückmeldung des
+Projektverantwortlichen):
+
+- Der Kopf ist wie bei einer Listenansicht formatiert: je Spalte ein
+  Header-Element im Theme (`HP_HEADERITEM`, ohne Theme `DrawEdge`) mit
+  Überschrift – Checkbox, "Options", "Searchtext/-expression", "Demo".
+  Die Spaltengrenzen kommen aus denselben Funktionen wie die Zeilen
+  (`PatternLeft()`, `DemoLeft()`), die letzte Spalte reicht bis an den
+  rechten Rand.
+- Der Kopf ist immer sichtbar: Der Rollbalken ist jetzt ein eigenes
+  Scrollbar-Control (`SB_CTL`) unterhalb des Kopfs statt `WS_VSCROLL` am
+  ganzen Fenster; die Zeilen enden links davon (`RowsRight()`), das
+  Fenster hat `WS_CLIPCHILDREN`. Der Rollbalken ist immer da (bei wenigen
+  Einträgen deaktiviert), damit sich die Spalten nicht verschieben.
+- "n of m marked" steht nicht mehr im Kopf, sondern als zweite Zeile im
+  Tooltip der Kopf-Checkbox.
+
+Verifiziert (Win7-x86, 16 Regeln): Kopf mit Überschriften bleibt beim
+Rollen ans Ende stehen, Tooltip "2 of 16 marked", Spalten folgen der
+Breite des Dialogs.

@@ -471,7 +471,9 @@ Bibliotheken oder Ressourcen gibt es nicht.
   (dreistufig), Delete und Move up/down mit Markierungen, Rückfrage bei
   mehreren, Tooltips der Liste/Farbauswahl/match only–whole line, Apply
   des Dialogs. Der Wechsel des Konfigurationssatzes ist mangels Auslöser
-  nur mit einem vorübergehenden Testbefehl geprüft.
+  nur mit einem vorübergehenden Testbefehl geprüft. Dazu (Nachtrag 1):
+  Kopf mit Spaltenüberschriften, beim Rollen immer sichtbar, Anzahl der
+  Markierungen im Tooltip der Kopf-Checkbox.
 
 - **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender

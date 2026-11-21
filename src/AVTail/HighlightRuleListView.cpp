@@ -73,7 +73,7 @@ bool HighlightRuleListView::Create(HWND parent, HINSTANCE instance, int id, HFON
         RegisterClassExW(&wc);
         registered = true;
     }
-    CreateWindowExW(WS_EX_CLIENTEDGE, kClassName, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL, 0, 0, 0, 0,
+    CreateWindowExW(WS_EX_CLIENTEDGE, kClassName, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPCHILDREN, 0, 0, 0, 0,
                     parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), instance, this);
     if (!hwnd_) {
         return false;
@@ -95,6 +95,10 @@ bool HighlightRuleListView::Create(HWND parent, HINSTANCE instance, int id, HFON
         checkColumn_ = checkSize_ + MulDiv(10, dpi, 96);
         headerHeight_ = std::max(checkSize_, FontHeight(hwnd_, uiFont_)) + MulDiv(8, dpi, 96);
     }
+    // Rollbalken als eigenes Control unter dem Kopf - so bleibt der Kopf
+    // ueber die volle Breite stehen (wie bei einer Listenansicht).
+    scroll_ = CreateWindowExW(0, WC_SCROLLBARW, nullptr, WS_CHILD | WS_VISIBLE | SBS_VERT, 0, 0, 0, 0, hwnd_, nullptr,
+                              instance_, nullptr);
     // Tooltips je Abschnitt: ein Tool, dessen Rechteck dem Abschnitt unter
     // der Maus folgt (UpdateTip).
     tip_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, 0, 0, 0,
@@ -251,6 +255,29 @@ void HighlightRuleListView::EnsureVisible(int index) {
     }
 }
 
+int HighlightRuleListView::RowsRight() const {
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    return std::max(0, static_cast<int>(client.right) - GetSystemMetrics(SM_CXVSCROLL));
+}
+
+int HighlightRuleListView::PatternLeft() const { return SymbolsLeft() + kSymbolSlots * (iconSize_ + 2) + 2; }
+
+int HighlightRuleListView::DemoLeft(int rowsRight) const {
+    return std::max(PatternLeft() + 40, rowsRight - demoWidth_ - 4);
+}
+
+void HighlightRuleListView::LayoutScrollBar() {
+    if (!scroll_) {
+        return;
+    }
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    const int width = GetSystemMetrics(SM_CXVSCROLL);
+    MoveWindow(scroll_, client.right - width, headerHeight_, width,
+               std::max(0, static_cast<int>(client.bottom) - headerHeight_), TRUE);
+}
+
 void HighlightRuleListView::UpdateScrollBar() {
     SCROLLINFO info{};
     info.cbSize = sizeof(info);
@@ -259,7 +286,9 @@ void HighlightRuleListView::UpdateScrollBar() {
     info.nMax = std::max(0, static_cast<int>(entries_.size()) - 1);
     info.nPage = entries_.empty() ? 1 : static_cast<UINT>(VisibleRowCount(first_));
     info.nPos = first_;
-    SetScrollInfo(hwnd_, SB_VERT, &info, TRUE);
+    if (scroll_) {
+        SetScrollInfo(scroll_, SB_CTL, &info, TRUE);
+    }
 }
 
 void HighlightRuleListView::Select(int index, bool notify) {
@@ -281,6 +310,7 @@ void HighlightRuleListView::Paint(HDC dc) {
     GetClientRect(hwnd_, &client);
     FillRect(dc, &client, GetSysColorBrush(COLOR_WINDOW));
     PaintHeader(dc, RECT{0, 0, client.right, headerHeight_});
+    client.right = RowsRight();
     if (entries_.empty()) {
         // Hinweis in der leeren Liste.
         HGDIOBJ old = SelectObject(dc, uiFont_);
@@ -316,21 +346,41 @@ void HighlightRuleListView::PaintHeader(HDC dc, const RECT& rect) {
         const RECT line{rect.left, rect.bottom - 1, rect.right, rect.bottom};
         FillRect(dc, &line, GetSysColorBrush(COLOR_3DSHADOW));
     }
-    // Kopf-Checkbox: an = alle markiert, aus = keiner, gemischt = einige.
+    // Spalten wie die Zeilen: Checkbox, Options, Suchtext/-ausdruck, Demo
+    // (die letzte reicht ueber den Rollbalken bis an den Rand).
+    const int edges[5] = {static_cast<int>(rect.left), checkColumn_, PatternLeft() - 2, DemoLeft(RowsRight()) - 2,
+                          static_cast<int>(rect.right)};
+    const UINT captions[4] = {0, IDS_HL_COL_OPTIONS, IDS_HL_COL_PATTERN, IDS_HL_COL_DEMO};
+    HTHEME theme = OpenThemeData(hwnd_, L"HEADER");
+    HGDIOBJ old = SelectObject(dc, uiFont_);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
+    for (int i = 0; i < 4; ++i) {
+        RECT item{edges[i], rect.top, std::max(edges[i], edges[i + 1]), rect.bottom};
+        if (item.right <= item.left) {
+            continue;
+        }
+        if (!theme || FAILED(DrawThemeBackground(theme, dc, HP_HEADERITEM, HIS_NORMAL, &item, nullptr))) {
+            FillRect(dc, &item, GetSysColorBrush(COLOR_BTNFACE));
+            DrawEdge(dc, &item, BDR_RAISEDINNER, BF_RECT | BF_SOFT);
+        }
+        if (captions[i]) {
+            const std::wstring caption = LoadStr(captions[i]);
+            RECT text{item.left + 6, item.top, item.right - 4, item.bottom};
+            DrawTextW(dc, caption.c_str(), -1, &text,
+                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        }
+    }
+    SelectObject(dc, old);
+    if (theme) {
+        CloseThemeData(theme);
+    }
+    // Kopf-Checkbox: an = alle markiert, aus = keiner, gemischt = einige
+    // (die Anzahl zeigt ihr Tooltip).
     const int marked = static_cast<int>(std::count(marked_.begin(), marked_.end(), true));
     const int count = static_cast<int>(entries_.size());
     const int state = marked == 0 ? 0 : marked == count ? 1 : 2;
     DrawCheckBox(dc, (checkColumn_ - checkSize_) / 2, rect.top, rect.bottom - 1, state);
-    if (marked > 0) {
-        wchar_t text[128]{};
-        swprintf_s(text, LoadStr(IDS_HL_MARKED_COUNT).c_str(), marked, count);
-        HGDIOBJ old = SelectObject(dc, uiFont_);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
-        RECT area{rect.left + SymbolsLeft(), rect.top, rect.right - 4, rect.bottom - 1};
-        DrawTextW(dc, text, -1, &area, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-        SelectObject(dc, old);
-    }
 }
 
 void HighlightRuleListView::DrawCheckBox(HDC dc, int x, int top, int bottom, int state) {
@@ -363,7 +413,7 @@ HighlightRuleListView::Hit HighlightRuleListView::HitTest(int x, int y) {
     Hit hit;
     RECT client{};
     GetClientRect(hwnd_, &client);
-    if (y < 0 || y >= client.bottom || x < 0 || x >= client.right) {
+    if (y < 0 || y >= client.bottom || x < 0 || x >= client.right || (y >= headerHeight_ && x >= RowsRight())) {
         return hit;
     }
     if (y < headerHeight_) {
@@ -383,14 +433,14 @@ HighlightRuleListView::Hit HighlightRuleListView::HitTest(int x, int y) {
     }
     const int bottom = top + RowHeight(static_cast<std::size_t>(row));
     hit.row = row;
-    const int demoLeft = std::max(checkColumn_ + 40, static_cast<int>(client.right) - demoWidth_ - 4);
-    const int symbolsRight = SymbolsLeft() + kSymbolSlots * (iconSize_ + 2);
+    const int demoLeft = DemoLeft(RowsRight());
+    const int symbolsRight = PatternLeft() - 2;  // Spaltengrenze wie im Kopf.
     if (x < checkColumn_) {
         hit.part = Part::Mark;
         hit.rect = RECT{0, top, checkColumn_, bottom};
     } else if (x >= SymbolsLeft() && x < symbolsRight) {
         hit.part = Part::Symbol;
-        hit.slot = (x - SymbolsLeft()) / (iconSize_ + 2);
+        hit.slot = std::min(kSymbolSlots - 1, (x - SymbolsLeft()) / (iconSize_ + 2));
         const int left = SymbolsLeft() + hit.slot * (iconSize_ + 2);
         hit.rect = RECT{left, top, left + iconSize_ + 2, bottom};
     } else if (x >= symbolsRight && x < demoLeft - 2) {
@@ -422,7 +472,13 @@ void HighlightRuleListView::UpdateTip(LPARAM point) {
 
 std::wstring HighlightRuleListView::TipText(const Hit& hit) const {
     if (hit.part == Part::MarkAll) {
-        return LoadStr(IDS_HL_TIP_MARK_ALL);
+        // Mit der Anzahl der markierten Eintraege (im Kopf ist dafuer kein
+        // Platz neben den Spaltenueberschriften).
+        wchar_t count[128]{};
+        swprintf_s(count, LoadStr(IDS_HL_MARKED_COUNT).c_str(),
+                   static_cast<int>(std::count(marked_.begin(), marked_.end(), true)),
+                   static_cast<int>(entries_.size()));
+        return LoadStr(IDS_HL_TIP_MARK_ALL) + L"\n" + count;
     }
     if (hit.row < 0 || hit.row >= static_cast<int>(entries_.size())) {
         return {};
@@ -456,8 +512,7 @@ std::wstring HighlightRuleListView::TipText(const Hit& hit) const {
 void HighlightRuleListView::PaintRow(HDC dc, const RECT& rect, const HighlightRuleEntry& entry, bool selected) {
     const HighlightRule& rule = entry.rule;
     const bool focused = GetFocus() == hwnd_;
-    const int demoLeft =
-        std::max(static_cast<int>(rect.left) + checkColumn_ + 40, static_cast<int>(rect.right) - demoWidth_ - 4);
+    const int demoLeft = static_cast<int>(rect.left) + DemoLeft(static_cast<int>(rect.right - rect.left));
     RECT left{rect.left, rect.top, demoLeft - 2, rect.bottom - 1};
     if (selected && !focused) {
         // Ohne Fokus hellblau (wie der Explorer) - grau waere auf dem weissen
@@ -496,7 +551,7 @@ void HighlightRuleListView::PaintRow(HDC dc, const RECT& rect, const HighlightRu
     }
 
     // Suchtext/-ausdruck, "..." wenn zu lang.
-    const int textLeft = rect.left + SymbolsLeft() + kSymbolSlots * (iconSize_ + 2) + 6;
+    const int textLeft = rect.left + PatternLeft() + 4;
     RECT text{textLeft, rect.top, demoLeft - 8, rect.bottom - 1};
     if (text.right > text.left) {
         HGDIOBJ old = SelectObject(dc, patternFont_);
@@ -624,6 +679,7 @@ LRESULT HighlightRuleListView::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_ERASEBKGND:
             return 1;
         case WM_SIZE:
+            LayoutScrollBar();
             UpdateScrollBar();
             InvalidateRect(hwnd_, nullptr, FALSE);
             return 0;
@@ -729,7 +785,7 @@ LRESULT HighlightRuleListView::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                     SCROLLINFO info{};
                     info.cbSize = sizeof(info);
                     info.fMask = SIF_TRACKPOS;
-                    GetScrollInfo(hwnd_, SB_VERT, &info);
+                    GetScrollInfo(scroll_, SB_CTL, &info);
                     target = info.nTrackPos;
                     break;
                 }

@@ -218,6 +218,9 @@ BEGIN
     IDS_HL_COLOR_RGB "%ls (RGB %d, %d, %d)"
     IDS_HL_DIALOG_APPLY "Apply"
     IDS_HL_SET_SWITCH "The configuration set ""%ls"" has highlighting rule changes that were not applied yet (changed rules: %d).\n\nYes: apply the changes to ""%ls""\nNo: discard the changes"
+    IDS_HL_COL_OPTIONS "Options"
+    IDS_HL_COL_PATTERN "Searchtext/-expression"
+    IDS_HL_COL_DEMO "Demo"
 END
 
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled

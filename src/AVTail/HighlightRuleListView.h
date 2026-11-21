@@ -27,8 +27,9 @@ namespace avtail {
 // die Standardhoehe (Rueckfrage 7).
 //
 // Phase 10A: ganz links je Eintrag eine Checkbox zum Markieren (fuer Delete,
-// Move up/down), im Kopfbereich eine dreistufige Checkbox fuer alle
-// Eintraege. Markieren ist vom aktuellen Eintrag getrennt: ein Klick auf die
+// Move up/down). Der Kopf (immer sichtbar, der Rollbalken beginnt darunter)
+// traegt die Spaltenueberschriften und eine dreistufige Checkbox fuer alle
+// Eintraege; wie viele markiert sind, zeigt deren Tooltip. Markieren ist vom aktuellen Eintrag getrennt: ein Klick auf die
 // Checkbox aendert nur die Markierung, die Leertaste markiert den aktuellen
 // Eintrag, Strg+A wirkt wie die Kopf-Checkbox. Tooltips je Abschnitt: der
 // Zustand des Symbols unter der Maus bzw. der volle Suchtext/-ausdruck.
@@ -79,6 +80,13 @@ private:
     void PaintHeader(HDC dc, const RECT& rect);
     void DrawCheckBox(HDC dc, int x, int top, int bottom, int state);  // 0 aus, 1 an, 2 gemischt.
     int SymbolsLeft() const { return checkColumn_ + 4; }
+    // Linke Kante der Spalte des Suchtexts/-ausdrucks.
+    int PatternLeft() const;
+    // Linke Kante des Demotexts bei Zeilen bis `rowsRight`.
+    int DemoLeft(int rowsRight) const;
+    // Rechte Kante der Zeilen (links vom Rollbalken).
+    int RowsRight() const;
+    void LayoutScrollBar();
     Hit HitTest(int x, int y);
     void UpdateTip(LPARAM point);
     std::wstring TipText(const Hit& hit) const;
@@ -105,6 +113,7 @@ private:
     SelectCallback onSelect_;
     MarkCallback onMark_;
     HWND tip_ = nullptr;
+    HWND scroll_ = nullptr;  // eigener Rollbalken unter dem Kopf.
     Hit tipHit_;
     std::wstring tipText_;
     int checkSize_ = 13;
