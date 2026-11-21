@@ -31,6 +31,8 @@ add_executable(AVTail WIN32
     FontList.h
     FontOptionsDialog.h
     FontOptionsDialog.cpp
+    CheckListView.h
+    CheckListView.cpp
     HighlightRuleListView.h
     HighlightRuleListView.cpp
     HighlightRulesEditor.h
