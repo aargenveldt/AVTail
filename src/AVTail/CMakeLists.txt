@@ -35,6 +35,8 @@ add_executable(AVTail WIN32
     CheckListView.cpp
     HighlightRuleListView.h
     HighlightRuleListView.cpp
+    FavoritesListView.h
+    FavoritesListView.cpp
     HighlightRulesEditor.h
     HighlightRulesEditor.cpp
     HighlightRulesDialog.h
