@@ -44,6 +44,10 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | Alt+Buchstabe | Menüs per Mnemonic (File, Edit, View, Help) |
 | File → Open Recent Files: 0–9 | Eintrag direkt wählen (auch Ziffernblock) |
 
+| Maus | Funktion |
+|---|---|
+| Dateien aus dem Explorer auf das Fenster ziehen (beliebige Stelle) | öffnen wie über File → Open... mit "Follow Tail" an, jede in einem eigenen Tab; Ordner werden übergangen |
+
 *Zielansicht* von Copy und Goto Line: die Ansicht mit dem Fokus, sonst die,
 in der zuletzt markiert wurde, anfangs die Hauptansicht (#31).
 
