@@ -9,6 +9,7 @@
 #include "DisplayText.h"
 #include "LongPath.h"
 #include "OpenFileDialog.h"
+#include "ConfigSetRegistry.h"
 #include "FilterLibraryRegistry.h"
 #include "HighlightRulesRegistry.h"
 #include "HighlightRulesDialog.h"
@@ -123,7 +124,7 @@ void MainWindow::ShowHighlightDialog() {
     callbacks.preview = [this](const std::vector<HighlightRule>& rules) { ApplyHighlightRules(rules); };
     callbacks.commit = [this](const std::vector<HighlightRuleEntry>& entries) {
         highlightEntries_ = entries;
-        SaveHighlightRules(highlightEntries_);
+        SaveHighlightRules(ConfigSetRulesKey(kDefaultConfigSetId), highlightEntries_);
         HighlightRuleList list;
         list.Reset(highlightEntries_);
         ApplyHighlightRules(list.Rules());
@@ -143,7 +144,7 @@ void MainWindow::ShowFavoritesDialog() {
     FavoritesDialog::Callbacks callbacks;
     callbacks.commit = [this](const std::vector<FilterGroup>& favorites) {
         filterLibrary_.favorites = favorites;
-        SaveFilterFavorites(filterLibrary_.favorites);
+        SaveFilterFavorites(ConfigSetFavoritesKey(kDefaultConfigSetId), filterLibrary_.favorites);
         for (const std::unique_ptr<FileTab>& tab : tabs_) {
             tab->RefreshFilterList();
         }
@@ -188,9 +189,11 @@ MainWindow::~MainWindow() {
 
 bool MainWindow::Create(HINSTANCE instance, int showCommand) {
     instance_ = instance;
-    LoadFilterLibrary(filterLibrary_);  // Verlauf und Favoriten ([12] Phase 9).
+    MigrateConfigSetRegistry();  // Schluessel von vor Phase 13.
+    // Verlauf und Favoriten ([12] Phase 9).
+    LoadFilterLibrary(filterLibrary_, ConfigSetFavoritesKey(kDefaultConfigSetId));
     // Highlighting-Regeln von "[default]" ([12] Phase 10).
-    highlightEntries_ = LoadHighlightRules();
+    highlightEntries_ = LoadHighlightRules(ConfigSetRulesKey(kDefaultConfigSetId));
     {
         HighlightRuleList list;
         list.Reset(highlightEntries_);

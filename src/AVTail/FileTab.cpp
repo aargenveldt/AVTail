@@ -9,6 +9,7 @@
 #include "FileLineScanner.h"
 #include "FilterLibrary.h"
 #include "FilterLineReader.h"
+#include "ConfigSetRegistry.h"
 #include "FilterLibraryRegistry.h"
 #include "FilterPanel.h"
 #include "ShellActions.h"
@@ -749,7 +750,7 @@ void FileTab::AddCurrentToFavorites() {
     }
     // Angefuegt wird am Ende der Favoriten - im offenen Favoriten-Dialog
     // ebenso (Rueckmeldung zu Phase 11).
-    if (AddToFilterFavorites(*library_, group) && favoriteAddedCallback_ && !library_->favorites.empty()) {
+    if (AddToFilterFavorites(*library_, ConfigSetFavoritesKey(kDefaultConfigSetId), group) && favoriteAddedCallback_ && !library_->favorites.empty()) {
         favoriteAddedCallback_(library_->favorites.back());
     }
     panel_->RefreshList();
