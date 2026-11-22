@@ -133,6 +133,8 @@ public:
     // --- Einstellungen der Anzeige, je Tab ([12] GUI, Phase 4) ---
     // Wirken auf Haupt- und Trefferansicht. Ein neuer Tab startet mit den
     // Standardwerten (Rueckfrage 2 zu Phase 4).
+    // Grundfarben und -auszeichnung beider Ansichten (Phase 13).
+    void SetBaseStyle(COLORREF text, COLORREF background, Decoration decoration);
     void SetFont(const std::wstring& face, int pointSize, int extraLineSpacingPx);
     const std::wstring& FontFace() const;  // leer = Standardschrift.
     int FontPointSize() const;

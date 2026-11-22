@@ -1365,6 +1365,15 @@ void FileTab::SetFilterViewVisible(bool visible) {
     NotifyChanged();
 }
 
+void FileTab::SetBaseStyle(COLORREF text, COLORREF background, Decoration decoration) {
+    if (textView_) {
+        textView_->SetBaseStyle(text, background, decoration);
+    }
+    if (filterView_) {
+        filterView_->SetBaseStyle(text, background, decoration);
+    }
+}
+
 void FileTab::SetFont(const std::wstring& face, int pointSize, int extraLineSpacingPx) {
     if (textView_) {
         textView_->SetFont(face, pointSize, extraLineSpacingPx);

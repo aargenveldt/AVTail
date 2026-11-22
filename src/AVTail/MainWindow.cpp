@@ -170,8 +170,25 @@ void MainWindow::SetTabConfigSet(FileTab& tab, const std::wstring& id) {
     }
     tab.SetConfigSetId(setId);
     tab.SetHighlightRules(CompiledRulesFor(setId));
+    ApplyDisplayDefaults(tab, tab.ExtraLineSpacingPx());
     if (&tab == ActiveTab()) {
         SyncActiveConfigSet();
+    }
+}
+
+void MainWindow::ApplyDisplayDefaults(FileTab& tab, int spacing) {
+    const DisplayDefaults& display = ConfigSetById(tab.ConfigSetId()).display;
+    std::wstring face = display.fontFace.value_or(std::wstring());
+    if (face == TextViewBase::DefaultFontFace()) {
+        face.clear();  // die Standardschrift wird als "Standard" (leer) gemerkt.
+    }
+    tab.SetBaseStyle(display.foreground.value_or(TextViewBase::kDefaultTextColor),
+                     display.background.value_or(TextViewBase::kDefaultBackgroundColor),
+                     display.decoration.value_or(Decoration::None));
+    ApplyFont(tab, face, display.fontPointSize.value_or(TextViewBase::kDefaultFontPointSize), spacing);
+    const EncodingChoice encoding = display.encoding.value_or(EncodingChoice{});
+    if (tab.CurrentEncodingChoice() != encoding) {
+        tab.SetEncodingChoice(encoding);
     }
 }
 
@@ -347,6 +364,7 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail) {
         return false;
     }
     tab->SetBounds(TabContentRect());
+    ApplyDisplayDefaults(*tab, 0);  // Standards des Satzes (Phase 13).
 
     const int index = static_cast<int>(tabs_.size());
     const std::wstring tooltip = tab->Path();
@@ -1289,11 +1307,8 @@ void MainWindow::OnToolbarEvent(const MainToolbar::Event& event) {
             break;
         case Kind::Reset:
             // [12]: Kodierung, Schrift, Groesse und Zeilenabstand auf die
-            // Standardvorgaben.
-            ApplyFont(*tab, std::wstring(), TextViewBase::kDefaultFontPointSize, 0);
-            if (tab->CurrentEncodingChoice().kind != EncodingChoice::Kind::Auto) {
-                tab->SetEncodingChoice(EncodingChoice{});
-            }
+            // Standardvorgaben - die des Konfigurationssatzes (Phase 13).
+            ApplyDisplayDefaults(*tab, 0);
             break;
         case Kind::Open:
             break;
