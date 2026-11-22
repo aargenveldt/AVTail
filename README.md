@@ -252,7 +252,8 @@ Highlighting-Regeln werden im Dialog **Highlighting Rules** bearbeitet (Symbolle
 | Enter in der Eingabezeile | Update der gewählten Regel (ohne Auswahl: Add) |
 | Alt+R / T / C / W / I | Regex / Textsuche / Ignore Case / Whole word / Invert match |
 | Alt+M / Alt+H / Alt+Y | match only / whole line / Always |
-| Alt+↓ | Verlauf der Suchtexte/-ausdrücke |
+| Alt+↓ | Verlauf der Suchtexte/-ausdrücke; in der Regelliste: Klappfeld der Referenz |
+| Alt+S | Add References... |
 | Leertaste / Strg+A in der Regelliste | Markierung der gewählten Regel / aller Regeln umschalten |
 | Alt + unterstrichener Buchstabe | Buttons und Checkboxen (Add, Update, Delete, Clear, Move up/down, Bold, Italic, Font, Size, Font options) |
 
@@ -262,8 +263,11 @@ Favoriten werden im Dialog **Filter Favorites** verwaltet (Button "Favorites..."
 |---|---|
 | Enter in Eingabezeile, Name oder Beschreibung | Update des gewählten Favoriten (ohne Auswahl: Add) |
 | Alt+S / Alt+M / Alt+O | Eingabezeile / Name / Beschreibung |
-| Alt+R / T / C / W / I, Alt+↓ | Optionen wie in der Filteransicht, Verlauf |
+| Alt+R / T / C / W / I, Alt+↓ | Optionen wie in der Filteransicht, Verlauf; Alt+↓ in der Liste: Klappfeld der Referenz |
+| Alt+F | Add References... |
 | Leertaste / Strg+A in der Liste | Markierung des gewählten / aller Favoriten umschalten |
+
+**Referenzen** (Phase 14): Ein Konfigurationssatz kann Highlighting-Regeln und Favoriten eines anderen als Referenz einbinden ("Add References..." in beiden Dialogen und auf den Seiten des Dialogs der Konfigurationssätze: Quellsatz wählen, Einträge abhaken). Eine Änderung am Original wirkt dann in allen referenzierenden Sätzen. Die Spalte "Ref" zeigt einen blauen Pfeil nach rechts oben für eine Referenz (Zeile hellblau) und magentafarbene, auffächernde Pfeile für einen Eintrag, den andere Sätze referenzieren (Zeile hellmagenta). Ein Klick auf das Symbol oder Alt+↓ klappt die Namen der Sätze aus, mit "Break Reference(s)" für lokale Kopien. Update, Delete und Clear fragen nach, wenn Referenzen betroffen sind; das Löschen einer Referenz entfernt nur die Referenz. Änderungen an anderen Sätzen gelten erst mit OK/Apply. In der Registry steht für eine Referenz nur `Id` und `RefSet` (Details: `docs/Decisions.md` §43).
 
 **Konfigurationssätze** bündeln Highlighting-Regeln, Such-Favoriten und optionale Standards der Anzeige (Schrift, Größe, Auszeichnung, Farben, Kodierung). Jeder Tab hat seinen Satz: Beim Öffnen wird der erste Satz gewählt, dessen Namensmuster auf die Datei passt (Glob – ohne `\` nur der Dateiname, `*` innerhalb eines Ordners, `**` auch über Ordner hinweg – oder regulärer Ausdruck auf den Pfad, jeweils ohne Groß-/Kleinschreibung), sonst "[default]"; von Hand wechselt man ihn über die Auswahl in der Symbolleiste oder View → Configuration Set. Der Dialog **Configuration Sets** (Strg+Umschalt+K) ist modal: links die Sätze in der Reihenfolge der Musterprüfung ([default] mit Schloss immer oben; Auge = in den Auswahllisten, Blatt mit Stern = Muster wirkt beim Öffnen – Tooltips erklären die Symbole; in Klammern = nicht in den Auswahllisten, * = ungespeichert) mit New, Copy, Delete (bei [default]: Reset) und Move up/down; rechts die Seiten General (Name, Beschreibung, Sichtbarkeit, Namensmuster mit Testpfad), Highlighting, Favorites und Display. Änderungen an Regeln und Anzeige wirken sofort in den Tabs des Satzes; OK/Apply speichern alle Sätze, Cancel verwirft sie. Gespeichert unter `HKCU\Software\Aargenveldt\AVTail\ConfigSets`; die Schlüssel von vor Phase 13 werden beim ersten Start übernommen (Details: `docs/Decisions.md` §42).
 

@@ -202,10 +202,13 @@ selbst; die Hotkeys des Hauptfensters gelten dort nicht.
 | Regelliste: Cursor hoch/runter, Bild auf/ab, Pos1, Ende | Regel auswählen |
 | Regelliste: Leertaste | Markierung des aktuellen Eintrags umschalten (Phase 10A, #40) |
 | Regelliste: Ctrl+A | wie die Kopf-Checkbox: alle markieren bzw. alle Markierungen entfernen |
+| Regelliste: Alt+Cursor runter | Klappfeld der Referenz des aktuellen Eintrags (Phase 14, #43) – nur bei einem Symbol in der Spalte "Ref" |
+| Alt+S | Add References... (Phase 14) |
 | TAB / Shift+TAB, ESC | Fokus wechseln, Dialog abbrechen (Standard-Dialogverhalten) |
 
 | Maus (Regelliste) | Funktion |
 |---|---|
+| Klick auf das Symbol in der Spalte "Ref" | Klappfeld der Referenz (Phase 14) |
 | Klick auf die Checkbox eines Eintrags | Markierung umschalten – der aktuelle Eintrag bleibt |
 | Klick auf die Kopf-Checkbox | alle markieren; sind Einträge markiert, alle Markierungen entfernen |
 | Klick in den Rest der Zeile | Eintrag wird aktuell |
@@ -224,14 +227,36 @@ Tastatur selbst; die Hotkeys des Hauptfensters gelten dort nicht.
 | Alt+U / Alt+N | Move up / Move down |
 | Liste: Cursor hoch/runter, Bild auf/ab, Pos1, Ende | Favorit auswählen |
 | Liste: Leertaste / Ctrl+A | Markierung des aktuellen / aller Einträge umschalten |
+| Liste: Alt+Cursor runter | Klappfeld der Referenz des aktuellen Eintrags (Phase 14, #43) |
+| Alt+F | Add References... (Phase 14) |
 | TAB / Shift+TAB, ESC | Fokus wechseln, Dialog abbrechen (Standard-Dialogverhalten) |
 
 | Maus (Favoritenliste) | Funktion |
 |---|---|
+| Klick auf das Symbol in der Spalte "Ref" | Klappfeld der Referenz (Phase 14) |
 | Klick auf die Checkbox eines Eintrags / die Kopf-Checkbox | Markierung umschalten / alle markieren bzw. alle Markierungen entfernen |
 | Klick in den Rest der Zeile | Eintrag wird aktuell |
 | Trenner im Kopf (Name\|Suchtext, Suchtext\|Beschreibung) ziehen | Breite von Name bzw. Beschreibung ändern – nur bis zum Schließen des Dialogs |
 | Doppelklick auf einen Trenner | Standardbreite (6× "W") wiederherstellen |
+
+**Klappfeld einer Referenz (Phase 14, #43):** zeigt den definierenden
+bzw. die referenzierenden Konfigurationssätze.
+
+| Taste | Funktion |
+|---|---|
+| TAB / Shift+TAB | zwischen Textfeld und Button "Break Reference(s)" wechseln |
+| Ctrl+C | markierten Text kopieren (beim Öffnen ist alles markiert) |
+| ENTER auf dem Button, Leertaste | Break Reference(s) |
+| ESC, Klick daneben | schließen |
+
+**Add References (Phase 14, #43):** modal.
+
+| Taste | Funktion |
+|---|---|
+| Alt+C | Auswahl des Quellsatzes |
+| Liste: Cursor, Leertaste, Ctrl+A | Eintrag wählen, Markierung umschalten, alle markieren bzw. keine |
+| Alt+A | Add References (Markierungen übernehmen, der Dialog bleibt offen) |
+| ENTER / ESC | OK / Exit |
 
 **Konfigurationssätze (Ctrl+Shift+K, #42):** modal; der Dialog erhält
 seine Tastatur selbst. Auf den Seiten Highlighting und Favorites gelten die
