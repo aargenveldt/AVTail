@@ -11,6 +11,8 @@
 
 #include "FavoriteList.h"
 #include "FavoritesListView.h"
+#include "ReferenceEditing.h"
+#include "resource.h"
 #include "FilterLibrary.h"
 #include "SearchInput.h"
 
@@ -77,6 +79,10 @@ public:
     // Hotkeys (Alt+R/T/C/W/I fuer die Optionen, Alt+Down fuer den Verlauf,
     // Enter in Name/Beschreibung). true, wenn verarbeitet.
     bool HandleKey(const MSG& msg);
+
+    // [12] Phase 14: Referenzen auf Favoriten anderer Saetze (Spalte "Ref",
+    // Klappfeld, Rueckfragen, "Add References...") - ohne Kontext gesperrt.
+    void SetReferenceContext(ReferenceContext context);
     void FocusInput() { input_->Focus(); }
 
 private:
@@ -104,6 +110,9 @@ private:
     void Delete();
     void Clear();
     void Move(bool up);
+    void AddReferences();
+    void ShowReferencePopup(int row, const RECT& cell);
+    void UpdateReferenceMark();
 
     std::wstring EditText(HWND edit) const;
 
@@ -115,8 +124,11 @@ private:
     std::function<void()> changed_;
     FavoriteList list_;
 
+    // Add, Update, Delete, Clear, Move up, Move down, Add References.
+    static constexpr int kButtonCount = 7;
     FavoritesListView listView_;
-    HWND buttons_[6] = {};
+    HWND buttons_[kButtonCount] = {};
+    ReferenceEditing<FilterGroup, FavoriteList> references_{IDS_FV_TITLE};
     std::unique_ptr<SearchInput> input_;
     HWND status_ = nullptr;
     bool statusError_ = false;

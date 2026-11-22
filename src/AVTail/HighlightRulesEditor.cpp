@@ -5,7 +5,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
+#include <optional>
 
+#include "AddReferencesDialog.h"
+#include "ConfigSetReferences.h"
 #include "FilterLibraryRegistry.h"
 #include "FontOptionsDialog.h"
 #include "GlyphDrawing.h"
@@ -28,6 +31,7 @@ enum : int {
     kIdClear,
     kIdMoveUp,
     kIdMoveDown,
+    kIdAddReferences,
     kIdFgLabel = 110,
     kIdBgLabel = 112,
     kIdBold,
@@ -188,8 +192,10 @@ void HighlightRulesEditor::CreateControls() {
         if (const HighlightRuleEntry* entry = list_.CurrentEntry()) {
             LoadEntry(*entry);
         }
+        UpdateReferenceMark();
         UpdateButtons();
     });
+    listView_.SetReferenceCallback([this](int row, const RECT& cell) { ShowReferencePopup(row, cell); });
     // Markierungen ([12] Phase 10A) - keine Aenderung der Regeln.
     listView_.SetMarkCallback([this](int index) {
         if (index < 0) {
@@ -201,10 +207,10 @@ void HighlightRulesEditor::CreateControls() {
         UpdateButtons();
     });
 
-    const UINT buttonTexts[6] = {IDS_HL_ADD, IDS_HL_APPLY, IDS_HL_DELETE, IDS_HL_CLEAR, IDS_HL_MOVE_UP,
-                                 IDS_HL_MOVE_DOWN};
+    const UINT buttonTexts[kButtonCount] = {IDS_HL_ADD,     IDS_HL_APPLY,     IDS_HL_DELETE, IDS_HL_CLEAR,
+                                            IDS_HL_MOVE_UP, IDS_HL_MOVE_DOWN, IDS_REF_ADD_HL};
     int widest = 0;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < kButtonCount; ++i) {
         const std::wstring text = LoadStr(buttonTexts[i]);
         buttons_[i] = create(WC_BUTTONW, text, WS_TABSTOP | BS_PUSHBUTTON, kIdAdd + i);
         widest = std::max(widest, TextWidth(hwnd_, uiFont_, text));
@@ -315,7 +321,7 @@ void HighlightRulesEditor::CreateControls() {
 
 SIZE HighlightRulesEditor::MinSize() {
     const int buttonGap = MulDiv(kButtonGapMin, iconSize_, 16);
-    const int width = 2 * MulDiv(kMargin, iconSize_, 16) + 6 * buttonWidth_ + 5 * buttonGap;
+    const int width = 2 * MulDiv(kMargin, iconSize_, 16) + kButtonCount * buttonWidth_ + (kButtonCount - 1) * buttonGap;
     const int fixed = Arrange(width, 0, false);
     const int list = 10 * listView_.StandardRowHeight() + listView_.FrameHeight();
     return SIZE{width, fixed + list};
@@ -334,7 +340,7 @@ int HighlightRulesEditor::Arrange(int width, int height, bool apply) {
     const int gap = scale(kGap);
     const int buttonGapMin = scale(kButtonGapMin);
     const int inner = std::max(1, width - 2 * margin);
-    const int minInner = 6 * buttonWidth_ + 5 * buttonGapMin;
+    const int minInner = kButtonCount * buttonWidth_ + (kButtonCount - 1) * buttonGapMin;
     const int textHeight = TextHeight(hwnd_, uiFont_);
 
     // --- Hoehen der festen Bereiche.
@@ -427,8 +433,8 @@ int HighlightRulesEditor::Arrange(int width, int height, bool apply) {
 
     // Buttonleiste: gleich breit, mittig; die Luecken wachsen bis auf eine
     // halbe Buttonbreite.
-    const int buttonGap = std::clamp((inner - 6 * buttonWidth_) / 5, buttonGapMin, buttonWidth_ / 2);
-    const int buttonsWidth = 6 * buttonWidth_ + 5 * buttonGap;
+    const int buttonGap = std::clamp((inner - kButtonCount * buttonWidth_) / (kButtonCount - 1), buttonGapMin, buttonWidth_ / 2);
+    const int buttonsWidth = kButtonCount * buttonWidth_ + (kButtonCount - 1) * buttonGap;
     int x = margin + std::max(0, (inner - buttonsWidth) / 2);
     for (HWND button : buttons_) {
         Place(button, x, y, buttonWidth_, buttonHeight_);
@@ -515,7 +521,53 @@ void HighlightRulesEditor::RefreshList() {
     for (std::size_t i = 0; i < marked.size(); ++i) {
         marked[i] = list_.IsMarked(static_cast<int>(i));
     }
+    listView_.SetReferenceMarks(references_.Marks(list_));
     listView_.SetEntries(list_.Entries(), list_.Current(), std::move(marked));
+    UpdateReferenceMark();
+}
+
+void HighlightRulesEditor::SetReferenceContext(ReferenceContext context) {
+    references_.SetContext(std::move(context));
+    listView_.EnableReferenceColumn();
+    RefreshList();
+    UpdateButtons();
+}
+
+void HighlightRulesEditor::UpdateReferenceMark() {
+    const CheckListView::ReferenceKind kind = references_.KindOf(list_, list_.Current());
+    input_->SetReferenceMark(kind == CheckListView::ReferenceKind::Reference    ? 1
+                             : kind == CheckListView::ReferenceKind::Referenced ? 2
+                                                                                 : 0);
+}
+
+void HighlightRulesEditor::ShowReferencePopup(int row, const RECT& cell) {
+    if (!references_.Popup(instance_, GetAncestor(hwnd_, GA_ROOT), uiFont_, listView_, list_, row, cell)) {
+        return;
+    }
+    references_.RefreshOwn(list_);
+    NotifyChanged();
+}
+
+void HighlightRulesEditor::AddReferences() {
+    if (!references_.Active()) {
+        return;
+    }
+    const std::wstring own = references_.OwnSetId();
+    AddReferencesDialog::Run(
+        AddReferencesDialog::Kind::Rules, instance_, GetAncestor(hwnd_, GA_ROOT), uiFont_, inputFont_,
+        references_.Workspace(list_), own, [this, own](const std::wstring& source, const std::vector<std::wstring>& ids) {
+            const std::vector<ConfigSet> sets = references_.Workspace(list_);
+            const int index = FindConfigSet(sets, source);
+            if (index < 0) {
+                return;
+            }
+            list_.InsertAfterCurrent(
+                NewReferences<HighlightRuleEntry>(list_.Entries(), own, sets[static_cast<std::size_t>(index)], ids));
+            if (const HighlightRuleEntry* entry = list_.CurrentEntry()) {
+                LoadEntry(*entry);
+            }
+            NotifyChanged();
+        });
 }
 
 void HighlightRulesEditor::NotifyChanged() {
@@ -528,9 +580,10 @@ void HighlightRulesEditor::NotifyChanged() {
 
 void HighlightRulesEditor::UpdateButtons() {
     const bool hasText = !input_->Entry().text.empty();
-    const bool enabled[6] = {hasText,          hasText && list_.Current() >= 0, list_.CanDelete(),
-                             list_.CanClear(), list_.CanMoveUp(),              list_.CanMoveDown()};
-    for (int i = 0; i < 6; ++i) {
+    const bool enabled[kButtonCount] = {hasText,          hasText && list_.Current() >= 0, list_.CanDelete(),
+                                        list_.CanClear(), list_.CanMoveUp(),              list_.CanMoveDown(),
+                                        references_.Active()};
+    for (int i = 0; i < kButtonCount; ++i) {
         // Ein Button mit Fokus, der deaktiviert wird, liesse den Fokus im
         // Nichts - dann zur Liste.
         if (!enabled[i] && GetFocus() == buttons_[i]) {
@@ -749,11 +802,29 @@ void HighlightRulesEditor::Apply() {
     }
     const HighlightRuleEntry entry = BuildEntry();
     UseInHistory(entry);
-    list_.Apply(entry);
+    // Phase 14: bei einer Referenz bzw. einem referenzierten Eintrag mit
+    // Rueckfrage.
+    if (!references_.Update(GetAncestor(hwnd_, GA_ROOT), list_, entry)) {
+        return;
+    }
+    references_.RefreshOwn(list_);
     NotifyChanged();
 }
 
 void HighlightRulesEditor::Delete() {
+    // Phase 14: referenzieren andere Saetze betroffene Eintraege, ersetzt
+    // deren Rueckfrage die gewohnte.
+    if (const std::optional<bool> handled = references_.Delete(GetAncestor(hwnd_, GA_ROOT), list_)) {
+        if (*handled) {
+            list_.Delete();
+            if (const HighlightRuleEntry* entry = list_.CurrentEntry()) {
+                LoadEntry(*entry);
+            }
+            references_.RefreshOwn(list_);
+            NotifyChanged();
+        }
+        return;
+    }
     // Mehr als ein markierter Eintrag: Sicherheitsabfrage mit der Anzahl
     // ([12] Phase 10A) - sind alle markiert, wirkt Delete wie Clear.
     if (list_.MarkedCount() > 1) {
@@ -772,6 +843,13 @@ void HighlightRulesEditor::Delete() {
 }
 
 void HighlightRulesEditor::Clear() {
+    if (const std::optional<bool> handled = references_.Clear(GetAncestor(hwnd_, GA_ROOT), list_)) {
+        if (*handled) {
+            list_.Clear();
+            NotifyChanged();
+        }
+        return;
+    }
     if (MessageBoxW(GetAncestor(hwnd_, GA_ROOT), LoadStr(IDS_HL_CLEAR_CONFIRM).c_str(), LoadStr(IDS_HL_TITLE).c_str(),
                     MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) {
         return;
@@ -864,6 +942,7 @@ void HighlightRulesEditor::OnCommand(int id, int code, HWND) {
         case kIdApply: Apply(); return;
         case kIdDelete: Delete(); return;
         case kIdClear: Clear(); return;
+        case kIdAddReferences: AddReferences(); return;
         case kIdMoveUp:
             list_.MoveUp();
             NotifyChanged();

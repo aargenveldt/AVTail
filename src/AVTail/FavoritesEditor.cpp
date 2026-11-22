@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <cwchar>
+#include <optional>
 
+#include "AddReferencesDialog.h"
+#include "ConfigSetReferences.h"
 #include "FilterLibraryRegistry.h"
 #include "Matcher.h"
 #include "Strings.h"
@@ -22,6 +25,7 @@ enum : int {
     kIdClear,
     kIdMoveUp,
     kIdMoveDown,
+    kIdAddReferences,
     kIdStatus = 110,
     kIdNameLabel,
     kIdName,
@@ -113,6 +117,7 @@ void FavoritesEditor::CreateControls() {
     // Reihenfolge = Tab-Reihenfolge.
     listView_.Create(hwnd_, instance_, kIdList, uiFont_, inputFont_);
     listView_.SetSelectCallback([this](int index) { SelectEntry(index); });
+    listView_.SetReferenceCallback([this](int row, const RECT& cell) { ShowReferencePopup(row, cell); });
     listView_.SetMarkCallback([this](int index) {
         if (index < 0) {
             list_.ToggleAllMarks();
@@ -123,10 +128,10 @@ void FavoritesEditor::CreateControls() {
         UpdateButtons();
     });
 
-    const UINT buttonTexts[6] = {IDS_HL_ADD, IDS_HL_APPLY, IDS_HL_DELETE, IDS_HL_CLEAR, IDS_HL_MOVE_UP,
-                                 IDS_HL_MOVE_DOWN};
+    const UINT buttonTexts[kButtonCount] = {IDS_HL_ADD,     IDS_HL_APPLY,     IDS_HL_DELETE, IDS_HL_CLEAR,
+                                            IDS_HL_MOVE_UP, IDS_HL_MOVE_DOWN, IDS_REF_ADD_FV};
     int widest = 0;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < kButtonCount; ++i) {
         const std::wstring text = LoadStr(buttonTexts[i]);
         buttons_[i] = create(WC_BUTTONW, text, WS_TABSTOP | BS_PUSHBUTTON, kIdAdd + i);
         widest = std::max(widest, TextWidth(hwnd_, uiFont_, text));
@@ -183,7 +188,7 @@ void FavoritesEditor::CreateControls() {
 
 SIZE FavoritesEditor::MinSize() {
     const int buttonGap = MulDiv(kButtonGapMin, iconSize_, 16);
-    const int width = 2 * MulDiv(kMargin, iconSize_, 16) + 6 * buttonWidth_ + 5 * buttonGap;
+    const int width = 2 * MulDiv(kMargin, iconSize_, 16) + kButtonCount * buttonWidth_ + (kButtonCount - 1) * buttonGap;
     const int fixed = Arrange(width, 0, false);
     const int list = 10 * listView_.StandardRowHeight() + listView_.FrameHeight();
     return SIZE{width, fixed + list};
@@ -201,7 +206,7 @@ int FavoritesEditor::Arrange(int width, int height, bool apply) {
     const int buttonGapMin = scale(kButtonGapMin);
     const int labelGap = scale(kLabelGap);
     const int inner = std::max(1, width - 2 * margin);
-    const int minInner = 6 * buttonWidth_ + 5 * buttonGapMin;
+    const int minInner = kButtonCount * buttonWidth_ + (kButtonCount - 1) * buttonGapMin;
     const int textHeight = TextHeight(hwnd_, uiFont_);
 
     // [12]: Optionen rechtsbuendig ueber der Eingabe, links daneben die
@@ -221,8 +226,8 @@ int FavoritesEditor::Arrange(int width, int height, bool apply) {
 
     // Buttonleiste: gleich breit, mittig; die Luecken wachsen bis auf eine
     // halbe Buttonbreite.
-    const int buttonGap = std::clamp((inner - 6 * buttonWidth_) / 5, buttonGapMin, buttonWidth_ / 2);
-    const int buttonsWidth = 6 * buttonWidth_ + 5 * buttonGap;
+    const int buttonGap = std::clamp((inner - kButtonCount * buttonWidth_) / (kButtonCount - 1), buttonGapMin, buttonWidth_ / 2);
+    const int buttonsWidth = kButtonCount * buttonWidth_ + (kButtonCount - 1) * buttonGap;
     int x = margin + std::max(0, (inner - buttonsWidth) / 2);
     for (HWND button : buttons_) {
         Place(button, x, y, buttonWidth_, buttonHeight_);
@@ -281,10 +286,59 @@ void FavoritesEditor::RefreshList() {
     for (std::size_t i = 0; i < marked.size(); ++i) {
         marked[i] = list_.IsMarked(static_cast<int>(i));
     }
+    listView_.SetReferenceMarks(references_.Marks(list_));
     listView_.SetEntries(list_.Entries(), list_.Current(), std::move(marked));
+    UpdateReferenceMark();
     if (changed_) {
         changed_();
     }
+}
+
+void FavoritesEditor::SetReferenceContext(ReferenceContext context) {
+    references_.SetContext(std::move(context));
+    listView_.EnableReferenceColumn();
+    RefreshList();
+    UpdateButtons();
+}
+
+void FavoritesEditor::UpdateReferenceMark() {
+    const CheckListView::ReferenceKind kind = references_.KindOf(list_, list_.Current());
+    input_->SetReferenceMark(kind == CheckListView::ReferenceKind::Reference    ? 1
+                             : kind == CheckListView::ReferenceKind::Referenced ? 2
+                                                                                 : 0);
+}
+
+void FavoritesEditor::ShowReferencePopup(int row, const RECT& cell) {
+    if (!references_.Popup(instance_, GetAncestor(hwnd_, GA_ROOT), uiFont_, listView_, list_, row, cell)) {
+        return;
+    }
+    references_.RefreshOwn(list_);
+    RefreshList();
+    UpdateButtons();
+}
+
+void FavoritesEditor::AddReferences() {
+    if (!references_.Active()) {
+        return;
+    }
+    const std::wstring own = references_.OwnSetId();
+    AddReferencesDialog::Run(
+        AddReferencesDialog::Kind::Favorites, instance_, GetAncestor(hwnd_, GA_ROOT), uiFont_, inputFont_,
+        references_.Workspace(list_), own, [this, own](const std::wstring& source, const std::vector<std::wstring>& ids) {
+            const std::vector<ConfigSet> sets = references_.Workspace(list_);
+            const int index = FindConfigSet(sets, source);
+            if (index < 0) {
+                return;
+            }
+            list_.InsertAfterCurrent(
+                NewReferences<FilterGroup>(list_.Entries(), own, sets[static_cast<std::size_t>(index)], ids));
+            if (const FilterGroup* group = list_.CurrentEntry()) {
+                LoadEntry(*group);
+            }
+            RefreshList();
+            UpdateStatus();
+            UpdateButtons();
+        });
 }
 
 void FavoritesEditor::SelectEntry(int index) {
@@ -299,9 +353,10 @@ void FavoritesEditor::SelectEntry(int index) {
 
 void FavoritesEditor::UpdateButtons() {
     const bool hasText = !input_->Entry().text.empty();
-    const bool enabled[6] = {hasText,          hasText && list_.Current() >= 0, list_.CanDelete(),
-                             list_.CanClear(), list_.CanMoveUp(),              list_.CanMoveDown()};
-    for (int i = 0; i < 6; ++i) {
+    const bool enabled[kButtonCount] = {hasText,          hasText && list_.Current() >= 0, list_.CanDelete(),
+                                        list_.CanClear(), list_.CanMoveUp(),              list_.CanMoveDown(),
+                                        references_.Active()};
+    for (int i = 0; i < kButtonCount; ++i) {
         // Ein Button mit Fokus, der deaktiviert wird, liesse den Fokus im
         // Nichts - dann zur Liste.
         if (!enabled[i] && GetFocus() == buttons_[i]) {
@@ -455,7 +510,12 @@ bool FavoritesEditor::Apply() {
     if (RejectDuplicate(group, current->id)) {
         return false;
     }
-    list_.Apply(group);
+    // Phase 14: bei einer Referenz bzw. einem referenzierten Eintrag mit
+    // Rueckfrage.
+    if (!references_.Update(GetAncestor(hwnd_, GA_ROOT), list_, group)) {
+        return false;
+    }
+    references_.RefreshOwn(list_);
     input_->BeginSession();
     RefreshList();
     UpdateButtons();
@@ -463,6 +523,21 @@ bool FavoritesEditor::Apply() {
 }
 
 void FavoritesEditor::Delete() {
+    // Phase 14: referenzieren andere Saetze betroffene Eintraege, ersetzt
+    // deren Rueckfrage die gewohnte.
+    if (const std::optional<bool> handled = references_.Delete(GetAncestor(hwnd_, GA_ROOT), list_)) {
+        if (*handled) {
+            list_.Delete();
+            if (const FilterGroup* group = list_.CurrentEntry()) {
+                LoadEntry(*group);
+            }
+            references_.RefreshOwn(list_);
+            RefreshList();
+            UpdateStatus();
+            UpdateButtons();
+        }
+        return;
+    }
     // Mehr als ein markierter Eintrag: Sicherheitsabfrage mit der Anzahl
     // (wie in Phase 10A).
     if (list_.MarkedCount() > 1) {
@@ -483,6 +558,14 @@ void FavoritesEditor::Delete() {
 }
 
 void FavoritesEditor::Clear() {
+    if (const std::optional<bool> handled = references_.Clear(GetAncestor(hwnd_, GA_ROOT), list_)) {
+        if (*handled) {
+            list_.Clear();
+            RefreshList();
+            UpdateButtons();
+        }
+        return;
+    }
     if (MessageBoxW(GetAncestor(hwnd_, GA_ROOT), LoadStr(IDS_FV_CLEAR_CONFIRM).c_str(), LoadStr(IDS_FV_TITLE).c_str(),
                     MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) {
         return;
@@ -539,6 +622,7 @@ void FavoritesEditor::OnCommand(int id, int code) {
         case kIdClear: Clear(); return;
         case kIdMoveUp: Move(true); return;
         case kIdMoveDown: Move(false); return;
+        case kIdAddReferences: AddReferences(); return;
         case kIdName:
         case kIdDescription:
             if (code == EN_CHANGE) {

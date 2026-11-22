@@ -43,6 +43,23 @@ void DrawGlyphWholeLine(HDC dc, int size);
 // als eigene Ebene in seiner Grundfarbe.
 void DrawGlyphPieSlice(HDC dc, int size, int slice);
 
+// Wie RenderGlyph, aber vierfach vergroessert gezeichnet und geglaettet -
+// fuer schraege Linien (die GDI-Stifte glaetten nicht). `draw` erhaelt die
+// vergroesserte Kantenlaenge.
+HBITMAP RenderGlyphSmooth(int size, COLORREF color, const GlyphDraw& draw);
+
+// Referenzen ([12] Phase 14; Rueckfrage: Symbole): Pfeil nach rechts oben
+// (der Eintrag ist eine Referenz) und eine Verzweigung - ein Punkt, von dem
+// drei Pfeile nach rechts auffaechern (der Eintrag wird von anderen Saetzen
+// referenziert).
+void DrawGlyphReference(HDC dc, int size);
+void DrawGlyphReferenced(HDC dc, int size);
+constexpr COLORREF kReferenceGlyphColor = RGB(25, 90, 190);
+constexpr COLORREF kReferencedGlyphColor = RGB(165, 30, 140);
+// Pastellfarben der Zeilen und des Eingabefelds.
+constexpr COLORREF kReferenceTint = RGB(221, 236, 255);
+constexpr COLORREF kReferencedTint = RGB(250, 226, 246);
+
 // Farbe des Follow-Symbols.
 constexpr COLORREF kFollowGlyphColor = RGB(30, 110, 220);
 
