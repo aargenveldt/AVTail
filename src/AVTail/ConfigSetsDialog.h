@@ -83,9 +83,20 @@ private:
     void Select(int index);
 
     void RefreshList();
-    // Liste (owner-draw): [default] fett mit Schloss und Trennlinie, ein
-    // Symbol fuer Saetze ohne aktives Muster, ausgeblendete grau.
+    // Liste (owner-draw): links drei Symbolspalten - Schloss ([default]),
+    // Auge ("Show in selection lists"), Muster ("Use the pattern"; nur wenn
+    // es wirkt) -, dann der Name; [default] fett mit Trennlinie,
+    // ausgeblendete grau.
     void DrawListItem(const DRAWITEMSTRUCT& item);
+    // Symbolspalte unter `x` (Client-Koordinaten der Liste), -1: keine.
+    int IconColumnAt(int x) const;
+    RECT IconCell(int item, int column) const;
+    std::wstring IconTip(int item, int column) const;
+    // Tooltips der Symbole: ein Werkzeug, dessen Rechteck der Zelle unter der
+    // Maus folgt.
+    static LRESULT CALLBACK ListSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id,
+                                             DWORD_PTR data);
+    void TrackListTip(int x, int y);
     void UpdateTitle();
     void UpdateButtons();
     ConfigSetGeneralEditor::Choice Choose(const std::wstring& path);
@@ -115,6 +126,10 @@ private:
 
     HWND listLabel_ = nullptr;
     HWND listBox_ = nullptr;
+    HWND listTip_ = nullptr;
+    int tipItem_ = -1;
+    int tipColumn_ = -1;
+    std::wstring tipText_;
     HWND newButton_ = nullptr;
     HWND copyButton_ = nullptr;
     HWND deleteButton_ = nullptr;

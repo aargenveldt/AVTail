@@ -1,6 +1,7 @@
 #include "ConfigSetsDialog.h"
 
 #include <commctrl.h>
+#include <windowsx.h>
 
 #include <algorithm>
 #include <cwchar>
@@ -68,19 +69,60 @@ void DrawLock(HDC dc, const RECT& box, COLORREF color, int unit) {
     DeleteObject(brush);
 }
 
-void DrawNoPattern(HDC dc, const RECT& box, COLORREF color, int unit) {
+// "Show in selection lists": ein Auge.
+void DrawEye(HDC dc, const RECT& box, COLORREF color, int unit) {
     const int cx = (box.left + box.right) / 2;
     const int cy = (box.top + box.bottom) / 2;
     HPEN pen = CreatePen(PS_SOLID, std::max(1, unit), color);
     HGDIOBJ oldPen = SelectObject(dc, pen);
     HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-    Ellipse(dc, cx - 4 * unit, cy - 4 * unit, cx + 4 * unit + 1, cy + 4 * unit + 1);
-    MoveToEx(dc, cx - 3 * unit, cy + 3 * unit, nullptr);
-    LineTo(dc, cx + 3 * unit, cy - 3 * unit);
+    // Ober- und Unterlid: Boegen zweier Kreise, deren Mittelpunkte 2 Einheiten
+    // unter bzw. ueber der Augenmitte liegen und die sich in den Augenwinkeln
+    // (6 Einheiten links und rechts) schneiden - Radius sqrt(6^2 + 2^2).
+    const int r = static_cast<int>(6.32 * unit + 0.5);
+    const int w = 6 * unit;
+    const int d = 2 * unit;
+    Arc(dc, cx - r, cy + d - r, cx + r + 1, cy + d + r + 1, cx + w, cy, cx - w, cy);
+    Arc(dc, cx - r, cy - d - r, cx + r + 1, cy - d + r + 1, cx - w, cy, cx + w, cy);
     SelectObject(dc, oldBrush);
+    HBRUSH brush = CreateSolidBrush(color);
+    oldBrush = SelectObject(dc, brush);
+    Ellipse(dc, cx - 2 * unit, cy - 2 * unit, cx + 2 * unit + 1, cy + 2 * unit + 1);
+    SelectObject(dc, oldBrush);
+    DeleteObject(brush);
     SelectObject(dc, oldPen);
     DeleteObject(pen);
 }
+
+// "Use the pattern": ein Blatt mit Stern (Dateinamensmuster).
+void DrawPattern(HDC dc, const RECT& box, COLORREF color, int unit) {
+    const int cx = (box.left + box.right) / 2;
+    const int cy = (box.top + box.bottom) / 2;
+    HPEN pen = CreatePen(PS_SOLID, std::max(1, unit), color);
+    HGDIOBJ oldPen = SelectObject(dc, pen);
+    const int left = cx - 4 * unit;
+    const int right = cx + 4 * unit;
+    const int top = cy - 6 * unit;
+    const int bottom = cy + 5 * unit;
+    const int fold = 3 * unit;
+    const POINT page[] = {{right - fold, top}, {left, top},      {left, bottom}, {right, bottom},
+                          {right, top + fold}, {right - fold, top}, {right - fold, top + fold}, {right, top + fold}};
+    Polyline(dc, page, static_cast<int>(std::size(page)));
+    // Stern: drei Striche durch die Mitte des Blatts.
+    const int sy = cy + unit;
+    const int r = 2 * unit;
+    MoveToEx(dc, cx, sy - r, nullptr);
+    LineTo(dc, cx, sy + r + 1);
+    MoveToEx(dc, cx - r, sy - r / 2, nullptr);
+    LineTo(dc, cx + r + 1, sy + r / 2 + 1);
+    MoveToEx(dc, cx - r, sy + r / 2, nullptr);
+    LineTo(dc, cx + r + 1, sy - r / 2 - 1);
+    SelectObject(dc, oldPen);
+    DeleteObject(pen);
+}
+
+constexpr int kIconColumns = 3;  // Schloss, Auge, Muster.
+constexpr int kIconColumnWidth = 18;
 
 std::wstring Trimmed(const std::wstring& text) {
     const std::size_t first = text.find_first_not_of(L" \t");
@@ -253,6 +295,22 @@ bool ConfigSetsDialog::Create(HFONT inputFont, FilterLibrary* highlightHistory, 
     ReleaseDC(hwnd_, dc);
     textHeight_ = metrics.tmHeight;
     SendMessageW(listBox_, LB_SETITEMHEIGHT, 0, static_cast<LPARAM>(textHeight_ + Scale(hwnd_, 4)));
+    // Tooltips der Symbole: ein Werkzeug, dessen Rechteck TrackListTip() auf
+    // die Zelle unter der Maus setzt; der Text kommt per TTN_GETDISPINFO.
+    listTip_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, 0, 0,
+                               0, 0, hwnd_, nullptr, instance_, nullptr);
+    if (listTip_) {
+        TTTOOLINFOW info{};
+        info.cbSize = sizeof(info);
+        info.uFlags = TTF_SUBCLASS;
+        info.hwnd = listBox_;
+        info.uId = 1;
+        info.lpszText = LPSTR_TEXTCALLBACKW;
+        SendMessageW(listTip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
+        SendMessageW(listTip_, TTM_SETMAXTIPWIDTH, 0, Scale(hwnd_, 400));
+        // Nach dem Tooltip eingehaengt - kommt also vor ihm an die Reihe.
+        SetWindowSubclass(listBox_, &ConfigSetsDialog::ListSubclassProc, 1, reinterpret_cast<DWORD_PTR>(this));
+    }
     buttonWidth_ = Scale(hwnd_, 80);
     buttonHeight_ = metrics.tmHeight + Scale(hwnd_, 10);
 
@@ -552,13 +610,17 @@ void ConfigSetsDialog::DrawListItem(const DRAWITEMSTRUCT& item) {
     const COLORREF color =
         GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : hidden ? COLOR_GRAYTEXT : COLOR_WINDOWTEXT);
     const int unit = std::max(1, Scale(hwnd_, 1));
-    const int iconWidth = Scale(hwnd_, 18);
-    const RECT icon{rect.left + Scale(hwnd_, 2), rect.top, rect.left + iconWidth, rect.bottom};
+    const int index = static_cast<int>(item.itemID);
     if (set.IsDefault()) {
-        DrawLock(dc, icon, color, unit);
-    } else if (!PatternActive(set)) {
-        DrawNoPattern(dc, icon, selected ? color : GetSysColor(COLOR_GRAYTEXT), unit);
+        DrawLock(dc, IconCell(index, 0), color, unit);
     }
+    if (set.IsDefault() || set.visible) {
+        DrawEye(dc, IconCell(index, 1), color, unit);
+    }
+    if (PatternActive(set)) {
+        DrawPattern(dc, IconCell(index, 2), color, unit);
+    }
+    const int iconWidth = IconCell(index, kIconColumns - 1).right - rect.left;
     // Der Text wie in RefreshList() (Klammern, Stern).
     const int length = static_cast<int>(SendMessageW(listBox_, LB_GETTEXTLEN, item.itemID, 0));
     std::wstring text(static_cast<std::size_t>(std::max(0, length)) + 1, L'\0');
@@ -567,7 +629,7 @@ void ConfigSetsDialog::DrawListItem(const DRAWITEMSTRUCT& item) {
     HGDIOBJ oldFont = SelectObject(dc, set.IsDefault() && titleFont_ ? titleFont_ : uiFont_);
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, color);
-    RECT textRect{rect.left + iconWidth + Scale(hwnd_, 4), rect.top, rect.right - Scale(hwnd_, 2), rect.bottom};
+    RECT textRect{rect.left + iconWidth + Scale(hwnd_, 2), rect.top, rect.right - Scale(hwnd_, 2), rect.bottom};
     DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &textRect,
               DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(dc, oldFont);
@@ -583,6 +645,109 @@ void ConfigSetsDialog::DrawListItem(const DRAWITEMSTRUCT& item) {
     if ((item.itemState & ODS_FOCUS) != 0 && (item.itemState & ODS_NOFOCUSRECT) == 0) {
         DrawFocusRect(dc, &rect);
     }
+}
+
+int ConfigSetsDialog::IconColumnAt(int x) const {
+    const int left = Scale(hwnd_, 2);
+    const int width = Scale(hwnd_, kIconColumnWidth);
+    if (x < left || x >= left + kIconColumns * width) {
+        return -1;
+    }
+    return (x - left) / width;
+}
+
+RECT ConfigSetsDialog::IconCell(int item, int column) const {
+    RECT rect{};
+    SendMessageW(listBox_, LB_GETITEMRECT, static_cast<WPARAM>(item), reinterpret_cast<LPARAM>(&rect));
+    const int left = rect.left + Scale(hwnd_, 2) + column * Scale(hwnd_, kIconColumnWidth);
+    return RECT{left, rect.top, left + Scale(hwnd_, kIconColumnWidth), rect.bottom};
+}
+
+std::wstring ConfigSetsDialog::IconTip(int item, int column) const {
+    const std::vector<ConfigSet>& sets = list_.Entries();
+    if (item < 0 || item >= static_cast<int>(sets.size())) {
+        return {};
+    }
+    const ConfigSet& set = sets[static_cast<std::size_t>(item)];
+    switch (column) {
+        case 0:
+            return set.IsDefault() ? LoadStr(IDS_CS_TIP_LOCK) : std::wstring();
+        case 1:
+            return LoadStr(set.IsDefault() ? IDS_CS_TIP_VISIBLE_DEFAULT
+                                           : set.visible ? IDS_CS_TIP_VISIBLE : IDS_CS_TIP_HIDDEN);
+        case 2:
+            if (set.IsDefault()) {
+                return LoadStr(IDS_CS_TIP_PATTERN_DEFAULT);
+            }
+            if (PatternActive(set)) {
+                return FormatStr(set.patternMode == PatternMode::Regex ? IDS_CS_TIP_PATTERN_REGEX
+                                                                       : IDS_CS_TIP_PATTERN_GLOB,
+                                 Trimmed(set.pattern));
+            }
+            return LoadStr(set.patternEnabled ? IDS_CS_TIP_PATTERN_EMPTY : IDS_CS_TIP_PATTERN_OFF);
+        default:
+            return {};
+    }
+}
+
+void ConfigSetsDialog::TrackListTip(int x, int y) {
+    int item = -1;
+    int column = IconColumnAt(x);
+    if (column >= 0) {
+        const LRESULT hit = SendMessageW(listBox_, LB_ITEMFROMPOINT, 0, MAKELPARAM(x, y));
+        if (HIWORD(hit) == 0 && static_cast<int>(LOWORD(hit)) < static_cast<int>(list_.Entries().size())) {
+            item = LOWORD(hit);
+        }
+    }
+    if (item < 0 || IconTip(item, column).empty()) {
+        item = -1;
+        column = -1;
+    }
+    if (item == tipItem_ && column == tipColumn_) {
+        return;
+    }
+    tipItem_ = item;
+    tipColumn_ = column;
+    SendMessageW(listTip_, TTM_POP, 0, 0);
+    TTTOOLINFOW info{};
+    info.cbSize = sizeof(info);
+    info.hwnd = listBox_;
+    info.uId = 1;
+    info.rect = item >= 0 ? IconCell(item, column) : RECT{0, 0, 0, 0};
+    SendMessageW(listTip_, TTM_NEWTOOLRECTW, 0, reinterpret_cast<LPARAM>(&info));
+}
+
+LRESULT CALLBACK ConfigSetsDialog::ListSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR,
+                                                    DWORD_PTR data) {
+    auto* self = reinterpret_cast<ConfigSetsDialog*>(data);
+    switch (msg) {
+        case WM_MOUSEMOVE:
+            self->TrackListTip(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+            break;
+        case WM_MOUSEWHEEL:
+        case WM_VSCROLL:
+        case WM_MOUSELEAVE:
+            // Die Zelle unter der Maus ist danach eine andere: beim naechsten
+            // WM_MOUSEMOVE neu bestimmen.
+            self->tipItem_ = -2;
+            break;
+        case WM_NOTIFY: {
+            const auto* header = reinterpret_cast<const NMHDR*>(lParam);
+            if (header->hwndFrom == self->listTip_ && header->code == TTN_GETDISPINFOW) {
+                auto* info = reinterpret_cast<NMTTDISPINFOW*>(lParam);
+                self->tipText_ = self->IconTip(self->tipItem_, self->tipColumn_);
+                info->lpszText = self->tipText_.data();
+                return 0;
+            }
+            break;
+        }
+        case WM_NCDESTROY:
+            RemoveWindowSubclass(hwnd, &ConfigSetsDialog::ListSubclassProc, 1);
+            break;
+        default:
+            break;
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
 }
 
 void ConfigSetsDialog::UpdateTitle() {
