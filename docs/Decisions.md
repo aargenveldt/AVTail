@@ -4372,3 +4372,27 @@ folgen. Format ist der Rest bis zum ersten `}` ohne `\` davor.
 DATE gegen dieselbe Windows-API gerechnet, weil die Zeitzone der
 Testmaschine offen ist), Fehlerarten mit Positionen, Escaping für Glob und
 Regex.
+
+### Fast-Open-Modell (`src/Common/FastOpen.*`, `src/AVTail/FastOpenRegistry.*`)
+
+**Entscheidung:** Eine Gruppe hat Id (GUID, nur für die Zuordnung im
+Dialog), Name (eindeutig ohne Groß-/Kleinschreibung und Leerzeichen am
+Rand), Beschreibung, „aktiv“, Basisordner und eine geordnete Liste von
+Einträgen. Ein Eintrag ist Glob (Pfad oder Muster – ohne Wildcard ein
+Pfad, wie bei `ClassifyArgument`) oder Regex mit Ordner und
+„Unterordner einbeziehen“; ein leerer Ordner bedeutet den Basisordner.
+Menü und Dialog sortieren natürlich nach Name (`glob::NaturalLess`), die
+Reihenfolge in der Registry hat keine Bedeutung.
+
+- **Auflösung** (`ResolveFastOpenGroup`): Makros mit einem Zeitpunkt für
+  die ganze Gruppe (alle Einträge sehen dasselbe Datum, auch über
+  Mitternacht), dann Umgebungsvariablen. Der Basisordner bezieht sich auf
+  das Startverzeichnis. Jede OpenSpec trägt `neverReopen` – bereits
+  geöffnete Dateien werden ohne Rückfrage übergangen ([13]).
+- **Fehlerhafte Einträge** (Makro- oder Syntaxfehler, Wildcards im Ordner)
+  werden übergangen und zurückgemeldet; ein fehlerhafter Basisordner
+  übergeht die ganze Gruppe, weil sonst relative Einträge an einem falschen
+  Ort suchen würden. Leere Muster zählen nicht als Fehler.
+- **Registry:** `FastOpen\<n>` mit `Entries\<m>`, beim Speichern komplett
+  neu geschrieben (wie die Highlighting-Regeln). Fehlende oder doppelte
+  Ids werden beim Laden neu vergeben.

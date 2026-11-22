@@ -49,5 +49,7 @@ bool RunGlobSmokeTest(std::vector<std::wstring>& log);
 bool RunFileCollectorSmokeTest(std::vector<std::wstring>& log);
 // Makros in Pfaden und Mustern (PathMacrosSmokeTests.cpp).
 bool RunPathMacrosSmokeTest(std::vector<std::wstring>& log);
+// Fast-Open-Modell (FastOpenSmokeTests.cpp).
+bool RunFastOpenSmokeTest(std::vector<std::wstring>& log);
 
 }  // namespace avtail

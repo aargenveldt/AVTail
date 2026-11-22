@@ -74,6 +74,9 @@ add_library(AVTailCommon STATIC
     PathMacros.h
     PathMacros.cpp
     PathMacrosSmokeTests.cpp
+    FastOpen.h
+    FastOpen.cpp
+    FastOpenSmokeTests.cpp
     CommandLineSmokeTests.cpp
 )
 
