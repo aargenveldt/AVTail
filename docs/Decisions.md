@@ -4269,3 +4269,69 @@ Dateien/Ordnern, Punkt-Namen, Ordner mit Endung, relativen Mustern, `..`,
 Abbruch, Fortschritt, einer Junction auf die Wurzel und einem Pfad über
 MAX_PATH); `[ConfigSet]` um Klassen und die nicht geschlossene Klasse
 ergänzt.
+
+### Öffnen mit Wildcards (`MainWindow::OpenFiles`, `src/Common/FileCollector.*`)
+
+**Ein Weg für alle Quellen:** Kommandozeile, Öffnen-Dialog und Drag & Drop
+bilden ihre Argumente mit `ClassifyArgument()` auf `OpenSpec`s ab und rufen
+`MainWindow::OpenFiles()`; Fast Open nutzt denselben Weg (`neverReopen`).
+Ein Argument ist ein Muster, wenn es `*`, `?` oder `[` enthält – außer es
+gibt eine Datei mit genau diesem Namen (nur `[` ist in Dateinamen erlaubt)
+oder `--no-glob` ist gesetzt. Umgebungsvariablen werden nur in Mustern
+ersetzt; ein ausdrücklich genannter Pfad bleibt unverändert. Relative
+Angaben der Kommandozeile beziehen sich auf das beim Start gemerkte
+aktuelle Verzeichnis (`main.cpp`), nicht auf eines, das ein Dialog später
+gesetzt haben könnte.
+
+**Einsammeln (`CollectFiles()`, ohne Fensterbezug, im Smoke-Test):** in der
+Reihenfolge der Angaben, je Muster natürlich sortiert; Dubletten (ohne
+Groß-/Kleinschreibung, nach Auflösen von `..`) werden übergangen und als
+VBS geloggt; Muster ohne Treffer werden gesammelt.
+
+**Ablauf in `OpenFiles()`:**
+1. Enthält der Auftrag ein Muster, läuft das Einsammeln in einem eigenen
+   Thread (`RunSearchWithProgress`): sofort Wartecursor, nach 1 s ein
+   Dialog mit Zähler und „Cancel“; das Hauptfenster ist dann gesperrt. Ein
+   `WM_QUIT` während der Suche bricht sie ab und wird danach erneut
+   gestellt. Abbrechen öffnet nichts.
+2. Muster ohne Treffer: ein Toast (alle Muster gemeinsam) und je Muster
+   eine Warnung im Log.
+3. Bereits geöffnete Treffer eines Musters: Standard still übergehen (VBS).
+   Mit `Open\AskForDuplicates` = 1 eine gemeinsame Rückfrage. Ausdrücklich
+   genannte Dateien fragt `OpenFile()` wie bisher einzeln; Fast Open
+   öffnet nie erneut.
+4. Mehr als `Open\ConfirmThreshold` (Standard 50, 0 = nie) Dateien: Task
+   Dialog „Open all n“ / „Open only the first 50“ / „No“.
+5. Öffnen; die Recent-Liste erhält die tatsächlich geöffneten Dateien.
+   `OpenFile()` loggt jede geöffnete Datei (INF).
+
+**Glob-Expansion bei `**\<Name>`:** Der Dateiname wird in derselben
+Aufzählung geprüft, die die Unterordner liefert – jedes Verzeichnis wird
+nur einmal gelesen (vorher zweimal). Ein nicht lesbares Verzeichnis wird
+je Expansion höchstens einmal gemeldet.
+
+### Toast (`src/AVTail/Toast.*`)
+
+**Entscheidung (Rückfrage zu [13]):** Hinweise ohne Handlungsbedarf
+(Muster ohne Treffer, auf Wunsch „Logdatei nicht öffenbar“) erscheinen als
+Toast statt als Dialog. Eigenes Popup-Fenster (`WS_EX_NOACTIVATE`,
+`WS_EX_TOOLWINDOW`, `WS_EX_LAYERED`, Besitzer = Hauptfenster), unten rechts
+im Client-Bereich, folgt dem Hauptfenster bei `WM_MOVE`/`WM_SIZE`. Sichtbar
+6 s, die letzten 0,5 s ausgeblendet; steht still, solange die Maus darauf
+zeigt, danach noch mindestens 2 s; ein Klick schließt ihn. Höchstens 5
+Zeilen, dann „... and n more“; Pfade kürzt `DT_PATH_ELLIPSIS` in der Mitte.
+Es gibt nur einen Toast; ein neuer ersetzt den alten. Folge: Erscheinen
+beim Start der Toast „Logdatei nicht öffenbar“ und einer zu Mustern ohne
+Treffer, bleibt nur der zweite sichtbar (seltene Kombination, bewusst
+hingenommen). Der Fenstertext enthält den ganzen Hinweis (Bildschirmleser,
+GUI-Tests). Verworfen: Windows-Benachrichtigungen (WinRT) – brauchen eine
+AppUserModelID samt Verknüpfung und fehlen unter Windows 7.
+
+**Verifikation (x86, GUI über PostMessage):** Kommandozeile mit Mustern,
+relativen Pfaden, Dubletten und einem Muster ohne Treffer (Reihenfolge der
+Tabs im Log geprüft, Toast sichtbar und nach ~6 s weg, Bildschirmfoto);
+60 Treffer mit „nur die ersten 50“ (50 geöffnet) und „Nein“ (keine);
+Suche über `C:\Windows\**` mit Fortschrittsdialog und Abbrechen, nicht
+lesbare Verzeichnisse je einmal im Log. Nicht in der GUI geprüft:
+Drag & Drop mit Mustern und `AskForDuplicates` = 1 (beides derselbe Code
+wie geprüft, nur ein anderer Auslöser).

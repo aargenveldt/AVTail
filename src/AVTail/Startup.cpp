@@ -143,7 +143,7 @@ LoggingStart StartDiagnosticLogging(const CommandLineOptions& commandLine) {
 
     const log::InitializeResult result = log::Initialize(config.options);
     if (!result.ok) {
-        start.openFailure = config.options.path + L"\n\n" + SystemErrorText(result.error);
+        start.openFailure = LoggingStart::OpenFailure{config.options.path, SystemErrorText(result.error)};
         return start;
     }
 
@@ -198,7 +198,7 @@ void ShowCommandLineHelp() {
     MessageBoxW(nullptr, LoadStr(IDS_CMD_HELP).c_str(), LoadStr(IDS_APP_NAME).c_str(), MB_OK | MB_ICONINFORMATION);
 }
 
-void ShowLogOpenFailureDialog(const std::wstring& text) {
+void ShowLogOpenFailureDialog(const LoggingStart::OpenFailure& failure) {
     static bool shown = false;
     if (shown) {
         return;
@@ -207,7 +207,7 @@ void ShowLogOpenFailureDialog(const std::wstring& text) {
     // Eine Meldung im eigenen Thread ist gegenueber dem Hauptfenster
     // nicht-modal; MB_TOPMOST haelt sie im Vordergrund. Beim Programmende
     // verschwindet sie mit dem Prozess.
-    const std::wstring message = FormatStr(IDS_LOG_OPEN_FAILED, text);
+    const std::wstring message = FormatStr(IDS_LOG_OPEN_FAILED, failure.path + L"\n\n" + failure.reason);
     const std::wstring caption = LoadStr(IDS_APP_NAME);
     std::thread([message, caption]() {
         MessageBoxW(nullptr, message.c_str(), caption.c_str(), MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);

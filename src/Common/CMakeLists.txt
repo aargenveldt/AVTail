@@ -69,6 +69,8 @@ add_library(AVTailCommon STATIC
     Glob.h
     Glob.cpp
     GlobSmokeTests.cpp
+    FileCollector.h
+    FileCollector.cpp
     CommandLineSmokeTests.cpp
 )
 

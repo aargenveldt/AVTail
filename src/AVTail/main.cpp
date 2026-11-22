@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "CommandLine.h"
+#include "FileCollector.h"
 #include "Logging.h"
 #include "MainWindow.h"
 #include "Startup.h"
@@ -56,6 +57,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     }
     // Ganz am Anfang, damit auch das Laden der Konfiguration im Log landet.
     const avtail::LoggingStart logging = avtail::StartDiagnosticLogging(commandLine);
+    // Bevor ein Dialog es aendern kann.
+    std::wstring startDirectory(MAX_PATH, L'\0');
+    startDirectory.resize(GetCurrentDirectoryW(static_cast<DWORD>(startDirectory.size()), startDirectory.data()));
+    if (startDirectory.size() >= MAX_PATH) {
+        startDirectory.resize(GetCurrentDirectoryW(0, nullptr));
+        startDirectory.resize(GetCurrentDirectoryW(static_cast<DWORD>(startDirectory.size()), startDirectory.data()));
+    }
 
     // Fuer den Oeffnen-Dialog (IFileOpenDialog, OpenFileDialog.cpp) - ein
     // Shell-Dialog verlangt ein Single-Threaded Apartment.
@@ -68,21 +76,31 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         avtail::MainWindow mainWindow;
         if (mainWindow.Create(hInstance, nCmdShow)) {
             if (logging.openFailure) {
-                avtail::ShowLogOpenFailureDialog(*logging.openFailure);
+                // Konfigurationsoption Logging\OpenErrorNotice ([13]).
+                if (logging.noticeStyle == avtail::log::NoticeStyle::Toast) {
+                    mainWindow.ShowToast(avtail::LoadStr(IDS_TOAST_LOG_OPEN_FAILED),
+                                         {logging.openFailure->path, logging.openFailure->reason});
+                } else {
+                    avtail::ShowLogOpenFailureDialog(*logging.openFailure);
+                }
             }
             const std::wstring message = avtail::CommandLineMessage(commandLine);
             if (!message.empty()) {
                 MessageBoxW(mainWindow.Handle(), message.c_str(), avtail::LoadStr(IDS_APP_NAME).c_str(),
                             MB_OK | MB_ICONWARNING);
             }
+            // Relative Pfade und Muster beziehen sich auf das aktuelle
+            // Verzeichnis beim Programmstart.
+            std::vector<avtail::OpenSpec> specs;
             for (const avtail::OpenItem& item : commandLine.items) {
                 if (item.kind == avtail::OpenItem::Kind::File) {
-                    mainWindow.OpenFile(item.value, /*followTail=*/true);
+                    specs.push_back(avtail::ClassifyArgument(item.value, commandLine.noGlob, startDirectory));
                 } else {
                     // Fast-Open-Gruppen folgen in [13] Phase 8.
                     AVTAIL_LOG_WRN(L"Unbekannte Fast-Open-Gruppe: " + item.value);
                 }
             }
+            mainWindow.OpenFiles(specs, /*followTail=*/true);
 
             MSG msg{};
             while (GetMessageW(&msg, nullptr, 0, 0)) {

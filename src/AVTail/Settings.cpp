@@ -10,6 +10,7 @@ namespace {
 
 constexpr wchar_t kSettingsKey[] = L"Software\\Aargenveldt\\AVTail\\Settings";
 constexpr wchar_t kTabPositionValue[] = L"TabPosition";
+constexpr wchar_t kOpenKey[] = L"Software\\Aargenveldt\\AVTail\\Open";
 
 struct PositionName {
     TabStrip::Position position;
@@ -49,6 +50,22 @@ void SaveTabPosition(TabStrip::Position position) {
             return;
         }
     }
+}
+
+OpenSettings LoadOpenSettings() {
+    OpenSettings settings;
+    DWORD value = 0;
+    DWORD bytes = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, kOpenKey, L"AskForDuplicates", RRF_RT_REG_DWORD, nullptr, &value, &bytes) ==
+        ERROR_SUCCESS) {
+        settings.askForDuplicates = value != 0;
+    }
+    bytes = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, kOpenKey, L"ConfirmThreshold", RRF_RT_REG_DWORD, nullptr, &value, &bytes) ==
+        ERROR_SUCCESS) {
+        settings.confirmThreshold = value;
+    }
+    return settings;
 }
 
 }  // namespace avtail

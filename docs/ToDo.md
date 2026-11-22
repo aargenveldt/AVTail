@@ -449,6 +449,21 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - **Größe des Klappfelds:** höchstens 8 Zeilen ohne Rollen, Breite 200–480
   px bei 96 dpi (`ReferencePopup.cpp`) – niedrige Priorität.
 
+### Wildcards beim Öffnen und Toast ([13], Abschnitt 44)
+
+- **Bereits geöffnete Treffer eines Musters:** Registry
+  `Open\AskForDuplicates` (REG_DWORD, Standard 0 = still übergehen, 1 =
+  gemeinsame Rückfrage) – in den künftigen Konfigurationsdialog aufnehmen.
+- **Grenze für die Rückfrage bei vielen Dateien:** Registry
+  `Open\ConfirmThreshold` (REG_DWORD, Standard 50, 0 = nie fragen) – in den
+  Konfigurationsdialog aufnehmen.
+- **Verzögerung bis zum Fortschrittsdialog der Dateisuche:**
+  `kSearchProgressDelayMs` (1 s, `SearchProgress.h`) – niedrige Priorität.
+- **Toast:** Anzeigedauer `kVisibleMs` (6 s), Ausblenden `kFadeMs` (0,5 s),
+  Restzeit nach dem Verlassen mit der Maus `kAfterHoverMs` (2 s), höchstens
+  `Toast::kMaxLines` (5) Zeilen, Breite höchstens 520 px bei 96 dpi
+  (`Toast.cpp`) – niedrige Priorität.
+
 ### Leistung
 
 - **Highlighting sehr langer Zeilen – umgesetzt, siehe Abschnitt 30:** zwei
@@ -494,8 +509,8 @@ Bibliotheken oder Ressourcen gibt es nicht.
   öffnen“, Generationen 0..100, Größe mit Einheit; beim Einschalten die Wahl
   „sofort“ oder „beim nächsten Start“, Abschalten sofort).
 - **Hinweis „Logdatei nicht öffenbar“ – Dialog oder Toast:** Registry-Wert
-  `Logging\OpenErrorNotice` (`Dialog`/`Toast`, Standard `Dialog`). Bis der
-  Toast existiert ([13] Phase 4), erscheint immer der Dialog.
+  `Logging\OpenErrorNotice` (`Dialog`/`Toast`, Standard `Dialog`) – in den
+  Konfigurationsdialog aufnehmen.
 
 ### Nicht als Kandidat vorgesehen (bewusst)
 

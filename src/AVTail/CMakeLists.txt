@@ -70,6 +70,10 @@ add_executable(AVTail WIN32
     ReferenceEditing.cpp
     AddReferencesDialog.cpp
     Startup.h
+    Toast.h
+    Toast.cpp
+    SearchProgress.h
+    SearchProgress.cpp
     Startup.cpp
     Settings.h
     Settings.cpp
