@@ -532,6 +532,11 @@ Bibliotheken oder Ressourcen gibt es nicht.
 
 ## Offene Prüfungen
 
+- **[13] von Hand** (Abschnitte 10, 44): Fast-Open-Dialog mit echter Maus
+  und Tastatur, insbesondere der „...“-Button des Basisordners
+  (Shell-Dialog, nicht automatisch getestet), Menü-Tooltips, Toast;
+  Logging mit mehreren gleichzeitig laufenden Instanzen im Alltag.
+
 - **Referenzen von Hand** (GUI-Phase 14, Abschnitt 43): bis auf die
   Darstellung der Glyphen bei hoher DPI geprüft und in Ordnung (siehe
   "Darstellung bei hoher DPI").
