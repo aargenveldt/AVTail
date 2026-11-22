@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "EncodingChoice.h"
@@ -47,6 +48,8 @@ public:
             SpacingBigger,
             SpacingSmaller,
             Reset,
+            ConfigSet,       // `text`: Id des gewaehlten Satzes (Phase 13)
+            EditConfigSets,  // letzter Eintrag der Satz-Auswahl
         };
         Kind kind = Kind::Open;
         bool flag = false;
@@ -71,6 +74,10 @@ public:
         bool canSpacingBigger = false;
         bool canSpacingSmaller = false;
         std::wstring pathText;           // "C:\...\x.log (1.2 MiB)".
+        // Auswahl des Konfigurationssatzes (Phase 13): Id und Name in der
+        // Reihenfolge der Auswahlliste, dazu der Satz des aktiven Tabs.
+        std::vector<std::pair<std::wstring, std::wstring>> configSets;
+        std::wstring configSetId;
     };
 
     static constexpr int kMinFontSize = 4;
@@ -114,11 +121,13 @@ private:
     void ShowEncoding();
     void ShowFont();
     void ShowSize();
+    void ShowConfigSets();
     void Fire(const Event& event);
 
     HINSTANCE instance_ = nullptr;
     HWND host_ = nullptr;
     HWND toolbar_ = nullptr;
+    HWND configSetCombo_ = nullptr;
     HWND encodingCombo_ = nullptr;
     HWND fontCombo_ = nullptr;
     HWND sizeCombo_ = nullptr;

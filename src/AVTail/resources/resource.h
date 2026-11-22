@@ -86,6 +86,8 @@
 #define ID_VIEW_HIGHLIGHTING 40046
 // [12] GUI, Phase 11
 #define ID_VIEW_FILTER_FAVORITES 40047
+// [12] GUI, Phase 13: View -> Configuration Sets... (Ctrl+Shift+K).
+#define ID_VIEW_CONFIG_SETS 40048
 // Edit menu and the context menu of the text views (GUI phase 7) - act on
 // FileTab::TargetView() of the active tab.
 #define ID_EDIT_COPY 40050
@@ -102,6 +104,10 @@
 // Recent files: ID_FILE_RECENT_FIRST + list index (see RecentFiles).
 #define ID_FILE_RECENT_FIRST 41000
 #define ID_FILE_RECENT_LAST 41099
+// View -> Configuration Set: ID_VIEW_CONFIG_SET_FIRST + index in the
+// selection order (see MainWindow::OnInitMenuPopup).
+#define ID_VIEW_CONFIG_SET_FIRST 41100
+#define ID_VIEW_CONFIG_SET_LAST 41199
 
 // --- String table (English; LANG_NEUTRAL = fallback, see Strings.h) ---
 #define IDS_APP_NAME 1000
@@ -270,3 +276,6 @@
 #define IDS_FV_GROUP_STATUS 1281
 #define IDS_FV_NAME_TIP 1282
 #define IDS_FV_DESCRIPTION_TIP 1283
+// [12] GUI, Phase 13: configuration sets.
+#define IDS_TB_EDIT_CONFIG_SETS 1284
+#define IDS_CS_DIALOG_TITLE 1285

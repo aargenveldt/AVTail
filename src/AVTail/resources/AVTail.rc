@@ -242,6 +242,8 @@ BEGIN
     IDS_FV_GROUP_STATUS "Group of %d search texts/expressions - read only, Update keeps them (Esc: edit as a single text)"
     IDS_FV_NAME_TIP "Name of the favorite - shown in the list of the filter input (optional)"
     IDS_FV_DESCRIPTION_TIP "Description of the favorite - shown in the tooltip of the filter input list (optional)"
+    IDS_TB_EDIT_CONFIG_SETS "Edit configuration sets..."
+    IDS_CS_DIALOG_TITLE "%s - %s"
 END
 
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled
@@ -292,6 +294,12 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "&Highlighting Rules...\tCtrl+H", ID_VIEW_HIGHLIGHTING
         MENUITEM "Filter Fa&vorites...\tCtrl+Shift+D", ID_VIEW_FILTER_FAVORITES
+        MENUITEM SEPARATOR
+        POPUP "Configuration S&et"
+        BEGIN
+            MENUITEM "[default]", ID_VIEW_CONFIG_SET_FIRST
+        END
+        MENUITEM "&Configuration Sets...\tCtrl+Shift+K", ID_VIEW_CONFIG_SETS
     END
     POPUP "&Help"
     BEGIN
@@ -404,4 +412,5 @@ BEGIN
     "G", ID_EDIT_GOTO_LINE, VIRTKEY, CONTROL
     "H", ID_VIEW_HIGHLIGHTING, VIRTKEY, CONTROL
     "D", ID_VIEW_FILTER_FAVORITES, VIRTKEY, CONTROL, SHIFT
+    "K", ID_VIEW_CONFIG_SETS, VIRTKEY, CONTROL, SHIFT
 END
