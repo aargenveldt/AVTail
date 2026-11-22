@@ -463,6 +463,11 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   Restzeit nach dem Verlassen mit der Maus `kAfterHoverMs` (2 s), höchstens
   `Toast::kMaxLines` (5) Zeilen, Breite höchstens 520 px bei 96 dpi
   (`Toast.cpp`) – niedrige Priorität.
+- **Fast Open:** höchstens 100 Gruppen im Untermenü
+  (`ID_FILE_FAST_OPEN_FIRST`..`LAST`), Größe der Vorschau (90 % des
+  Dialogs, `FastOpenDialog.cpp`) – niedrige Priorität. Größe und Position
+  des Fast-Open-Dialogs werden wie beim Dialog der Konfigurationssätze
+  nicht gespeichert.
 
 ### Leistung
 

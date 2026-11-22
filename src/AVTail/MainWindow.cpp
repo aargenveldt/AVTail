@@ -14,6 +14,8 @@
 #include "ConfigSetReferences.h"
 #include "ConfigSetRegistry.h"
 #include "ConfigSetsDialog.h"
+#include "FastOpenDialog.h"
+#include "FastOpenRegistry.h"
 #include "FavoriteList.h"
 #include "FilterLibraryRegistry.h"
 #include "HighlightRulesRegistry.h"
@@ -354,6 +356,10 @@ MainWindow::~MainWindow() {
     if (uiBoldFont_) {
         DeleteObject(uiBoldFont_);
     }
+    // Eingehaengt zerstoert es das Menue des Fensters mit.
+    if (fastOpenMenu_ && !fastOpenMenuAttached_) {
+        DestroyMenu(fastOpenMenu_);
+    }
 }
 
 bool MainWindow::Create(HINSTANCE instance, int showCommand) {
@@ -373,6 +379,8 @@ bool MainWindow::Create(HINSTANCE instance, int showCommand) {
     }
     filterLibrary_.history.SetEntries(LoadFilterHistory());
     filterLibrary_.favorites = ConfigSetById(kDefaultConfigSetId).favorites;
+    fastOpenGroups_ = LoadFastOpenGroups();
+    fastOpenMenu_ = CreatePopupMenu();
 
     INITCOMMONCONTROLSEX icc{};
     icc.dwSize = sizeof(icc);
@@ -500,12 +508,8 @@ void MainWindow::OpenFiles(const std::vector<OpenSpec>& specs, bool followTail) 
     for (const std::wstring& duplicate : result.duplicates) {
         AVTAIL_LOG_VBS(L"Mehrfach angegeben, nur einmal geoeffnet: " + duplicate);
     }
-    if (!result.patternsWithoutHits.empty()) {
-        for (const std::wstring& pattern : result.patternsWithoutHits) {
-            AVTAIL_LOG_WRN(L"Keine Datei gefunden: " + pattern);
-        }
-        ShowToast(LoadStr(result.patternsWithoutHits.size() == 1 ? IDS_TOAST_NO_MATCH : IDS_TOAST_NO_MATCHES),
-                  result.patternsWithoutHits);
+    for (const std::wstring& pattern : result.patternsWithoutHits) {
+        AVTAIL_LOG_WRN(L"Keine Datei gefunden: " + pattern);
     }
 
     // Bereits geoeffnete Treffer eines Musters (Fast Open: nie erneut).
@@ -517,14 +521,33 @@ void MainWindow::OpenFiles(const std::vector<OpenSpec>& specs, bool followTail) 
     const OpenSettings settings = LoadOpenSettings();
     std::vector<Planned> planned;
     std::size_t alreadyOpenCount = 0;
+    // Fast Open: fehlende Dateien kommen in den gemeinsamen Hinweis mit den
+    // Mustern ohne Treffer statt in je eine Fehlermeldung ([13]).
+    std::vector<std::wstring> missing;
     for (const CollectedFile& file : result.files) {
         const bool alreadyOpen = (file.fromPattern || file.neverReopen) && FindTab(file.path) >= 0;
         if (alreadyOpen && (file.neverReopen || !settings.askForDuplicates)) {
             AVTAIL_LOG_VBS(L"Bereits geoeffnet, uebergangen: " + file.path);
             continue;
         }
+        if (file.neverReopen && !file.fromPattern && !alreadyOpen) {
+            const DWORD attributes = GetFileAttributesW(ToExtendedLengthPath(file.path).c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                AVTAIL_LOG_WRN(L"Datei nicht gefunden: " + file.path);
+                missing.push_back(file.path);
+                continue;
+            }
+        }
         alreadyOpenCount += alreadyOpen ? 1 : 0;
         planned.push_back({&file, alreadyOpen});
+    }
+    if (!result.patternsWithoutHits.empty() || !missing.empty()) {
+        std::vector<std::wstring> lines = result.patternsWithoutHits;
+        lines.insert(lines.end(), missing.begin(), missing.end());
+        const UINT title = !missing.empty()                           ? IDS_TOAST_NOT_FOUND
+                           : result.patternsWithoutHits.size() == 1 ? IDS_TOAST_NO_MATCH
+                                                                    : IDS_TOAST_NO_MATCHES;
+        ShowToast(LoadStr(title), lines);
     }
     if (alreadyOpenCount > 0) {
         // Eine gemeinsame Rueckfrage statt einer je Datei.
@@ -674,6 +697,12 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         case WM_INITMENUPOPUP:
             OnInitMenuPopup(reinterpret_cast<HMENU>(wParam));
+            return 0;
+        case WM_MENUSELECT:
+            OnMenuSelect(reinterpret_cast<HMENU>(lParam), LOWORD(wParam), HIWORD(wParam));
+            return 0;
+        case WM_EXITMENULOOP:
+            HideMenuTip();
             return 0;
         case WM_TIMER:
             if (wParam == kIndicatorTimerId) {
@@ -902,6 +931,9 @@ void MainWindow::OnCommand(int id) {
         case ID_VIEW_CONFIG_SETS:
             ShowConfigSetsDialog();
             break;
+        case ID_FILE_FAST_OPEN_GROUPS:
+            ShowFastOpenDialog();
+            break;
         case ID_TAB_NEXT:
         case ID_TAB_PREVIOUS:
             if (count > 1) {
@@ -915,6 +947,14 @@ void MainWindow::OnCommand(int id) {
                 if (FileTab* tab = ActiveTab(); tab && index < configSetMenuIds_.size()) {
                     SetTabConfigSet(*tab, configSetMenuIds_[index]);
                     UpdateToolbar();
+                }
+                break;
+            }
+            if (id >= ID_FILE_FAST_OPEN_FIRST && id <= ID_FILE_FAST_OPEN_LAST) {
+                const std::size_t index = static_cast<std::size_t>(id - ID_FILE_FAST_OPEN_FIRST);
+                if (index < fastOpenMenuIds_.size()) {
+                    const std::wstring groupId = fastOpenMenuIds_[index];
+                    OpenFastOpenGroup(groupId);
                 }
                 break;
             }
@@ -1115,6 +1155,7 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
         return;
     }
     RebuildRecentFilesMenu(fileMenu);
+    RebuildFastOpenMenu(fileMenu);
     const int count = static_cast<int>(tabs_.size());
     auto enable = [menu](UINT id, bool enabled) {
         EnableMenuItem(menu, id, MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
@@ -1279,6 +1320,171 @@ void MainWindow::RebuildRecentFilesMenu(HMENU fileMenu) {
     }
     EnableMenuItem(fileMenu, kRecentMenuPosition,
                    MF_BYPOSITION | (recentShown_.empty() ? MF_GRAYED : MF_ENABLED));
+}
+
+// [13] "Fast Open Menue": die aktiven Gruppen alphabetisch; ohne aktive
+// Gruppe ist das Untermenue nicht eingehaengt. Frisch aus der Registry wie
+// die Recent-Liste (eine andere Instanz kann die Gruppen geaendert haben).
+void MainWindow::RebuildFastOpenMenu(HMENU fileMenu) {
+    if (!fastOpenMenu_) {
+        return;
+    }
+    fastOpenGroups_ = LoadFastOpenGroups();
+    const std::vector<int> order = FastOpenSortedOrder(fastOpenGroups_, /*enabledOnly=*/true);
+    while (GetMenuItemCount(fastOpenMenu_) > 0) {
+        DeleteMenu(fastOpenMenu_, 0, MF_BYPOSITION);
+    }
+    fastOpenMenuIds_.clear();
+    for (const int index : order) {
+        if (fastOpenMenuIds_.size() > static_cast<std::size_t>(ID_FILE_FAST_OPEN_LAST - ID_FILE_FAST_OPEN_FIRST)) {
+            break;
+        }
+        const FastOpenGroup& group = fastOpenGroups_[static_cast<std::size_t>(index)];
+        AppendMenuW(fastOpenMenu_, MF_STRING, ID_FILE_FAST_OPEN_FIRST + fastOpenMenuIds_.size(),
+                    EscapeMenuText(TrimFastOpenName(group.name)).c_str());
+        fastOpenMenuIds_.push_back(group.id);
+    }
+    constexpr int kFastOpenMenuPosition = 2;  // hinter "Open Recent Files" (AVTail.rc).
+    const bool wanted = !fastOpenMenuIds_.empty();
+    if (wanted && !fastOpenMenuAttached_) {
+        InsertMenuW(fileMenu, kFastOpenMenuPosition, MF_BYPOSITION | MF_POPUP,
+                    reinterpret_cast<UINT_PTR>(fastOpenMenu_), LoadStr(IDS_MENU_FAST_OPEN).c_str());
+        fastOpenMenuAttached_ = true;
+    } else if (!wanted && fastOpenMenuAttached_) {
+        RemoveMenu(fileMenu, kFastOpenMenuPosition, MF_BYPOSITION);  // zerstoert das Untermenue nicht.
+        fastOpenMenuAttached_ = false;
+    }
+}
+
+// Win32-Menues haben keine Tooltips ([13]): ein eigener Tracking-Tooltip
+// rechts neben dem markierten Eintrag des Fast-Open-Untermenues.
+void MainWindow::OnMenuSelect(HMENU menu, UINT item, UINT flags) {
+    if (menu != fastOpenMenu_ || (flags & MF_POPUP) != 0 || flags == 0xFFFF || item < ID_FILE_FAST_OPEN_FIRST ||
+        item > ID_FILE_FAST_OPEN_LAST) {
+        HideMenuTip();
+        return;
+    }
+    const std::size_t index = item - ID_FILE_FAST_OPEN_FIRST;
+    const int group = index < fastOpenMenuIds_.size() ? FindFastOpenGroupById(fastOpenGroups_, fastOpenMenuIds_[index])
+                                                      : -1;
+    if (group < 0) {
+        HideMenuTip();
+        return;
+    }
+    const FastOpenGroup& entry = fastOpenGroups_[static_cast<std::size_t>(group)];
+    menuTipText_ = TrimFastOpenName(entry.name);
+    if (!entry.description.empty()) {
+        menuTipText_ += L"\r\n" + entry.description;
+    }
+    RECT rect{};
+    if (!GetMenuItemRect(nullptr, menu, static_cast<UINT>(index), &rect)) {
+        HideMenuTip();
+        return;
+    }
+    if (!menuTip_) {
+        menuTip_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP,
+                                   0, 0, 0, 0, hwnd_, nullptr, instance_, nullptr);
+        if (!menuTip_) {
+            return;
+        }
+        TTTOOLINFOW info{};
+        info.cbSize = sizeof(info);
+        info.uFlags = TTF_TRACK | TTF_ABSOLUTE;
+        info.hwnd = hwnd_;
+        info.uId = 1;
+        info.lpszText = const_cast<wchar_t*>(L"");
+        SendMessageW(menuTip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
+        HDC dc = GetDC(hwnd_);
+        SendMessageW(menuTip_, TTM_SETMAXTIPWIDTH, 0, MulDiv(480, GetDeviceCaps(dc, LOGPIXELSX), 96));
+        ReleaseDC(hwnd_, dc);
+    }
+    TTTOOLINFOW info{};
+    info.cbSize = sizeof(info);
+    info.hwnd = hwnd_;
+    info.uId = 1;
+    info.lpszText = menuTipText_.data();
+    SendMessageW(menuTip_, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&info));
+    SendMessageW(menuTip_, TTM_TRACKPOSITION, 0, MAKELPARAM(rect.right + 4, rect.top));
+    SendMessageW(menuTip_, TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&info));
+    // Ueber dem Menue (das selbst "topmost" ist).
+    SetWindowPos(menuTip_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+void MainWindow::HideMenuTip() {
+    if (!menuTip_) {
+        return;
+    }
+    TTTOOLINFOW info{};
+    info.cbSize = sizeof(info);
+    info.hwnd = hwnd_;
+    info.uId = 1;
+    SendMessageW(menuTip_, TTM_TRACKACTIVATE, FALSE, reinterpret_cast<LPARAM>(&info));
+}
+
+void MainWindow::LogFastOpenSkipped(const FastOpenGroup& group, const FastOpenResolution& resolution) {
+    for (const FastOpenSkipped& skip : resolution.skipped) {
+        std::wstring reason;
+        if (skip.check.macro) {
+            reason = L"Makrofehler an Position " + std::to_wstring(skip.check.macro->offset + 1);
+        } else if (skip.check.syntax) {
+            reason = L"Syntaxfehler an Position " + std::to_wstring(skip.check.syntax->offset + 1);
+        } else {
+            reason = L"leeres Muster";
+        }
+        const std::wstring what = skip.entry < 0 ? std::wstring(L"Basisordner, Gruppe uebergangen")
+                                                 : L"Eintrag " + std::to_wstring(skip.entry + 1) +
+                                                       (skip.field == FastOpenSkipped::Field::Folder ? L" (Ordner)"
+                                                                                                     : L"") +
+                                                       L" uebergangen";
+        AVTAIL_LOG_WRN(L"Fast-Open-Gruppe \"" + TrimFastOpenName(group.name) + L"\": " + what + L" - " + reason);
+    }
+}
+
+bool MainWindow::AppendFastOpenSpecs(const std::wstring& name, std::vector<OpenSpec>& specs) {
+    const int index = FindFastOpenGroupByName(fastOpenGroups_, name);
+    if (index < 0) {
+        AVTAIL_LOG_WRN(L"Unbekannte Fast-Open-Gruppe, ignoriert: " + name);
+        return false;
+    }
+    const FastOpenGroup& group = fastOpenGroups_[static_cast<std::size_t>(index)];
+    if (!group.enabled) {
+        AVTAIL_LOG_WRN(L"Fast-Open-Gruppe deaktiviert, ignoriert: " + name);
+        return false;
+    }
+    FILETIME now{};
+    GetSystemTimeAsFileTime(&now);
+    FastOpenResolution resolution = ResolveFastOpenGroup(group, startDirectory_, now);
+    LogFastOpenSkipped(group, resolution);
+    AVTAIL_LOG_INF(L"Fast-Open-Gruppe \"" + TrimFastOpenName(group.name) + L"\": " +
+                   std::to_wstring(resolution.specs.size()) + L" Eintrag/Eintraege");
+    specs.insert(specs.end(), std::make_move_iterator(resolution.specs.begin()),
+                 std::make_move_iterator(resolution.specs.end()));
+    return !resolution.specs.empty();
+}
+
+void MainWindow::OpenFastOpenGroup(const std::wstring& id) {
+    const int index = FindFastOpenGroupById(fastOpenGroups_, id);
+    if (index < 0) {
+        return;
+    }
+    std::vector<OpenSpec> specs;
+    if (AppendFastOpenSpecs(fastOpenGroups_[static_cast<std::size_t>(index)].name, specs)) {
+        OpenFiles(specs, kDefaultFollowTail);
+    }
+}
+
+void MainWindow::ShowFastOpenDialog() {
+    fastOpenGroups_ = LoadFastOpenGroups();
+    FastOpenDialog::Callbacks callbacks;
+    callbacks.commit = [this](const std::vector<FastOpenGroup>& groups) {
+        fastOpenGroups_ = groups;
+        SaveFastOpenGroups(fastOpenGroups_);
+        AVTAIL_LOG_INF(L"Fast-Open-Gruppen gespeichert: " + std::to_wstring(groups.size()));
+    };
+    HFONT uiFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    FastOpenDialog dialog;
+    dialog.Run(instance_, hwnd_, uiFont, filterInputFont_ ? filterInputFont_ : uiFont, fastOpenGroups_,
+               std::wstring(), startDirectory_, std::move(callbacks));
 }
 
 void MainWindow::AddToRecentFiles(const std::wstring& path) {

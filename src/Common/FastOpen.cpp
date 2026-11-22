@@ -171,4 +171,49 @@ FastOpenResolution ResolveFastOpenGroup(const FastOpenGroup& group, const std::w
     return result;
 }
 
+FastOpenTestResult TestFastOpenEntry(const FastOpenGroup& group, int entry, const std::wstring& path,
+                                     const std::wstring& startDirectory, const FILETIME& nowUtc) {
+    if (entry < 0 || entry >= static_cast<int>(group.entries.size())) {
+        return FastOpenTestResult::Invalid;
+    }
+    FastOpenGroup single = group;
+    single.entries = {group.entries[static_cast<std::size_t>(entry)]};
+    const FastOpenResolution resolution = ResolveFastOpenGroup(single, startDirectory, nowUtc);
+    if (resolution.specs.size() != 1) {
+        return FastOpenTestResult::Invalid;
+    }
+    const OpenSpec& spec = resolution.specs.front();
+    const std::wstring file = glob::MakeAbsolute(ExpandEnvironment(path), spec.baseDirectory);
+    switch (spec.kind) {
+        case OpenSpec::Kind::Path: {
+            const std::wstring target = glob::MakeAbsolute(spec.text, spec.baseDirectory);
+            return CompareStringOrdinal(file.c_str(), static_cast<int>(file.size()), target.c_str(),
+                                        static_cast<int>(target.size()), TRUE) == CSTR_EQUAL
+                       ? FastOpenTestResult::Match
+                       : FastOpenTestResult::NoMatch;
+        }
+        case OpenSpec::Kind::Glob:
+            return glob::Match(glob::MakeAbsolute(spec.text, spec.baseDirectory), file) ? FastOpenTestResult::Match
+                                                                                       : FastOpenTestResult::NoMatch;
+        case OpenSpec::Kind::Regex: {
+            std::wstring folder = glob::MakeAbsolute(spec.folder, spec.baseDirectory);
+            if (!folder.empty() && folder.back() != L'\\') {
+                folder += L'\\';
+            }
+            if (file.size() <= folder.size() ||
+                CompareStringOrdinal(file.c_str(), static_cast<int>(folder.size()), folder.c_str(),
+                                     static_cast<int>(folder.size()), TRUE) != CSTR_EQUAL) {
+                return FastOpenTestResult::OutsideFolder;
+            }
+            const std::wstring relative = file.substr(folder.size());
+            if (!spec.recursive && relative.find(L'\\') !=std::wstring::npos) {
+                return FastOpenTestResult::InSubfolder;
+            }
+            return PathPatternMatches(PatternMode::Regex, spec.text, relative) ? FastOpenTestResult::Match
+                                                                               : FastOpenTestResult::NoMatch;
+        }
+    }
+    return FastOpenTestResult::Invalid;
+}
+
 }  // namespace avtail

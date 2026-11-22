@@ -4395,4 +4395,64 @@ Reihenfolge in der Registry hat keine Bedeutung.
   Ort suchen würden. Leere Muster zählen nicht als Fehler.
 - **Registry:** `FastOpen\<n>` mit `Entries\<m>`, beim Speichern komplett
   neu geschrieben (wie die Highlighting-Regeln). Fehlende oder doppelte
-  Ids werden beim Laden neu vergeben.
+  Ids werden beim Laden neu vergeben. (Der Schlüsselpfad war im Commit von
+  Phase 6 ohne doppelte Backslashes und damit falsch; vor der ersten
+  Nutzung in Phase 7/8 korrigiert.)
+
+### Fast-Open-Dialog (`src/AVTail/FastOpenDialog.*`)
+
+**Entscheidung:** Aufbau wie der Dialog der Konfigurationssätze, aber ohne
+Seiten: links die Gruppen (nach Name sortiert, also keine Move-Buttons),
+rechts Gruppe und Einträge zugleich. Eingaben wirken sofort auf die
+Gruppe bzw. den Eintrag – Update-Buttons und die Rückfrage „nicht
+übernommene Eingaben“ entfallen. Geprüft wird beim Verlassen der Gruppe
+und bei OK/Apply (Name, mindestens ein Eintrag, Muster nicht leer, Makros,
+Syntax, Ordner ohne Wildcards); fehlerhafte Einträge erscheinen in der
+Liste rot.
+
+- **New** legt die Gruppe mit einem leeren Glob-Eintrag an (gleich bereit
+  für das erste Muster); **Delete** fragt nur, wenn ein Eintrag ein Muster
+  hat ([13]: „mindestens ein Eintrag definiert“); **Clear** fragt immer.
+- **Add** übernimmt Art und Ordner des aktuellen Eintrags (meist mehrere
+  ähnliche Einträge, z.B. Regex im selben Ordner).
+- **Rückmeldung** unter dem Muster: Fehler rot, sonst bei Makros der
+  expandierte Wert, sonst eine Kurzhilfe. Unter dem Basisordner dasselbe
+  (Makros, Umgebungsvariablen). Der **Testpfad** prüft ohne Dateisystem
+  (`TestFastOpenEntry`), ein Regex-Eintrag meldet „nicht im Ordner“ bzw.
+  „in einem Unterordner“ getrennt.
+- **Preview** sucht mit dem Fortschrittsdialog der Dateisuche und zeigt je
+  Eintrag das expandierte Muster und die Treffer (unter dem Basisordner
+  relativ), Dubletten und fehlende Dateien gekennzeichnet, in einem
+  modalen Textfenster.
+- **Symbole** `*?` / `.*` stehen fett vor dem Eintrag und in den
+  Radiobuttons; Tooltips an Gruppen, Einträgen und Buttons.
+
+### Fast-Open-Menü und `--fast-open`
+
+**Entscheidung:** Das Untermenü „Fast Open“ wird zur Laufzeit erzeugt und
+hinter „Open Recent Files“ eingehängt, solange mindestens eine Gruppe
+aktiv ist (Win32 kann Menüeinträge nicht ausblenden); „Fast Open
+Groups…“ steht fest im File-Menü. Die Gruppen kommen bei jedem Aufklappen
+frisch aus der Registry (eine andere Instanz kann sie geändert haben).
+
+- **Tooltips im Menü:** ein Tracking-Tooltip, den `WM_MENUSELECT` rechts
+  neben den markierten Eintrag setzt (`GetMenuItemRect` mit dem Popup);
+  `WM_EXITMENULOOP` blendet ihn aus.
+- **`--fast-open`:** Gruppen und Dateien bilden einen gemeinsamen
+  `OpenFiles`-Auftrag in Reihenfolge der Kommandozeile (eine
+  Dubletten-Erkennung). Unbekannte und deaktivierte Gruppen und
+  fehlerhafte Einträge nur als Warnung ins Log.
+- **Fehlende Dateien** eines Fast-Open-Eintrags (ausdrücklicher Pfad)
+  erscheinen zusammen mit den Mustern ohne Treffer im Toast („Not found:“)
+  statt je einer Fehlermeldung.
+
+**Verifikation (x86, GUI nur über PostMessage an das Programm):**
+Kommandozeile mit Datei und Gruppen (Groß-/Kleinschreibung, `/fast-open:`,
+deaktiviert, unbekannt, Makro im Muster) – Log, Reihenfolge der Tabs,
+Dubletten, Toast; Menü per `WM_INITMENUPOPUP` ausgelesen (nur aktive
+Gruppen, sortiert) und eine Gruppe zweimal gewählt (nichts doppelt
+geöffnet, keine Rückfrage); Menü-Tooltip über `SC_KEYMENU` und
+Pfeiltasten an das Fenster (Bildschirmfoto); Dialog: Gruppenwechsel,
+Testpfad, Preview, leerer/doppelter Name, ungültiger Regex, Apply
+(Registry, Namen getrimmt), Cancel mit Rückfrage, New, Delete ohne
+Rückfrage. Nicht geprüft: der „...“-Button (Shell-Dialog).

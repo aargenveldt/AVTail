@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "ConfigSet.h"
+#include "EditableList.h"
 #include "FileCollector.h"
 #include "PathMacros.h"
 
@@ -49,6 +50,15 @@ struct FastOpenGroup {
                baseFolder == other.baseFolder && entries == other.entries;
     }
 };
+
+// Die Liste im Dialog (Markierungen werden nicht genutzt). Der Name wird im
+// Dialog geprueft - auch ein (noch) leerer Name muss sich uebernehmen
+// lassen.
+struct FastOpenGroupTraits {
+    static bool Valid(const FastOpenGroup& group) { return !group.id.empty(); }
+    static bool Same(const FastOpenGroup& a, const FastOpenGroup& b) { return a.SameContent(b); }
+};
+using FastOpenGroupList = EditableList<FastOpenGroup, FastOpenGroupTraits>;
 
 // Ohne Leerzeichen am Rand.
 std::wstring TrimFastOpenName(const std::wstring& name);
@@ -97,5 +107,18 @@ struct FastOpenResolution {
 // sind Pfade (wie ClassifyArgument). Leere Muster werden uebergangen.
 FastOpenResolution ResolveFastOpenGroup(const FastOpenGroup& group, const std::wstring& startDirectory,
                                         const FILETIME& nowUtc);
+
+// Testpfad im Dialog: trifft Eintrag `entry` der Gruppe die Datei `path`
+// (relativ zum Basisordner)? Ohne Dateisystem - versteckte Dateien und
+// die Existenz der Datei bleiben unberuecksichtigt.
+enum class FastOpenTestResult {
+    Invalid,        // Eintrag oder Basisordner fehlerhaft bzw. leer.
+    Match,
+    NoMatch,
+    OutsideFolder,  // Regex: nicht unter dem Ordner.
+    InSubfolder,    // Regex: in einem Unterordner, "Unterordner einbeziehen" aus.
+};
+FastOpenTestResult TestFastOpenEntry(const FastOpenGroup& group, int entry, const std::wstring& path,
+                                     const std::wstring& startDirectory, const FILETIME& nowUtc);
 
 }  // namespace avtail
