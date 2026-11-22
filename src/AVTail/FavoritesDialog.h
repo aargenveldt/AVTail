@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "ConfigSet.h"
 #include "FavoritesEditor.h"
 #include "FilterInputModel.h"
 #include "FilterLibrary.h"
@@ -25,10 +26,17 @@ namespace avtail {
 // offen. Cancel/Schliessen verwirft die Aenderungen - schon ab einem
 // veraenderten, hinzugefuegten oder geloeschten Favoriten mit Rueckfrage,
 // die die Rueckkehr zum Dialog erlaubt (Rueckfrage zu Phase 11).
+//
+// Phase 14 (Referenzen): wie HighlightRulesDialog eine Arbeitskopie aller
+// Saetze; OK/Apply und Cancel gelten fuer alle.
 class FavoritesDialog {
 public:
     struct Callbacks {
-        std::function<void(const std::vector<FilterGroup>& favorites)> commit;
+        // Alle Saetze im gespeicherten Stand (beim Oeffnen, nach dem
+        // Wechsel des Satzes).
+        std::function<std::vector<ConfigSet>()> sets;
+        // Alle Saetze im Stand des Dialogs, die Kopien der Referenzen frisch.
+        std::function<void(const std::vector<ConfigSet>& sets)> commit;
     };
 
     FavoritesDialog() = default;
@@ -37,10 +45,11 @@ public:
     FavoritesDialog(const FavoritesDialog&) = delete;
     FavoritesDialog& operator=(const FavoritesDialog&) = delete;
 
-    // Oeffnet den Dialog mit `favorites` - ist er schon offen, kommt er nur
-    // nach vorn. `history`: Verlauf fuer die Eingabe (ohne Favoriten).
+    // Oeffnet den Dialog mit den Favoriten des Satzes `setId` - ist er schon
+    // offen, kommt er nur nach vorn. `history`: Verlauf fuer die Eingabe
+    // (ohne Favoriten).
     void Show(HINSTANCE instance, HWND owner, HFONT uiFont, HFONT inputFont, FilterLibrary* history,
-              std::vector<FilterGroup> favorites, Callbacks callbacks);
+              const std::wstring& setId, Callbacks callbacks);
     bool IsOpen() const { return hwnd_ != nullptr; }
     // Der Titel nennt den bearbeiteten Konfigurationssatz (Phase 13).
     void SetConfigSetName(const std::wstring& name);
@@ -50,21 +59,17 @@ public:
     // Controls) - aus der Nachrichtenschleife; true, wenn verarbeitet.
     bool PreTranslateMessage(MSG& msg);
 
-    // Strg+D der Filteransicht hat `group` gespeichert: erscheint auch im
-    // offenen Dialog als letzter Eintrag (Rueckmeldung zu Phase 11).
-    void AppendSavedFavorite(const FilterGroup& group) {
-        if (editor_) {
-            editor_->AppendSavedFavorite(group);
-        }
-    }
+    // Strg+D der Filteransicht hat `group` im Satz `setId` gespeichert:
+    // erscheint auch im offenen Dialog als letzter Eintrag (Rueckmeldung zu
+    // Phase 11) - ist es ein anderer Satz, in dessen Arbeitskopie.
+    void AppendSavedFavorite(const std::wstring& setId, const FilterGroup& group);
 
     // Der Konfigurationssatz wechselt, waehrend der Dialog offen ist ([12]
     // Phase 11, wie Phase 10A): liegen Aenderungen vor, fragt ein modaler
     // Dialog (Name von `previousName`, Anzahl der geaenderten Favoriten), ob
     // sie in den bisherigen Satz uebernommen (`commit`) oder verworfen
-    // werden; danach zeigt der Dialog `favorites`, die des neuen Satzes.
-    // Vorbereitet - es gibt bisher nur "[default]".
-    void SwitchConfigSet(const std::wstring& previousName, std::vector<FilterGroup> favorites);
+    // werden; danach zeigt der Dialog die Favoriten des Satzes `setId`.
+    void SwitchConfigSet(const std::wstring& previousName, const std::wstring& setId);
 
     // Vor dem Oeffnen des Dialogs der Konfigurationssaetze (Phase 13):
     // liegen Aenderungen vor, fragt ein modaler Dialog, ob sie uebernommen
@@ -78,6 +83,13 @@ private:
 
     void Layout();
     SIZE MinClientSize();
+    // Arbeitskopie aus `callbacks_.sets`, der Editor mit den Favoriten von
+    // `setId`.
+    void Load(const std::wstring& setId);
+    // Veraenderte, hinzugefuegte und geloeschte Favoriten aller Saetze.
+    int CountChanges() const;
+    // OK/Apply: alle Saetze uebernehmen.
+    void Commit();
     // Nicht uebernommene Eingaben: nachfragen und ggf. uebernehmen; false =
     // zurueck zum Dialog.
     bool ResolveUnappliedEdits();
@@ -95,6 +107,11 @@ private:
     HWND cancel_ = nullptr;
     std::unique_ptr<FavoritesEditor> editor_;
     Callbacks callbacks_;
+    // Arbeitskopie aller Saetze (der eigene veraltet - seine Liste steht im
+    // Editor) und ihr Stand beim Oeffnen bzw. letzten Apply.
+    std::vector<ConfigSet> sets_;
+    std::vector<ConfigSet> baseline_;
+    std::wstring setId_;
     int buttonWidth_ = 80;
     int buttonHeight_ = 24;
 };

@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <set>
 
+#include "FavoriteList.h"
+
 namespace avtail {
 
 namespace {
@@ -267,6 +269,41 @@ std::vector<int> ReferenceSourceOrder(const std::vector<ConfigSet>& sets, const 
     return order;
 }
 
+namespace {
+
+bool SameEntry(const HighlightRuleEntry& a, const HighlightRuleEntry& b) { return a.SameContent(b); }
+bool SameEntry(const FilterGroup& a, const FilterGroup& b) { return SameFavorite(a, b); }
+
+}  // namespace
+
+template <typename Entry>
+int CountOtherChanges(const std::vector<ConfigSet>& before, const std::vector<ConfigSet>& after,
+                      const std::wstring& exceptId) {
+    int changes = 0;
+    for (const ConfigSet& set : after) {
+        if (set.id == exceptId) {
+            continue;
+        }
+        const int index = FindConfigSet(before, set.id);
+        static const std::vector<Entry> kNone;
+        const std::vector<Entry>& old =
+            index >= 0 ? SetEntries<Entry>::Of(before[static_cast<std::size_t>(index)]) : kNone;
+        const std::vector<Entry>& now = SetEntries<Entry>::Of(set);
+        for (const Entry& entry : now) {
+            const auto it = std::find_if(old.begin(), old.end(), [&entry](const Entry& e) { return e.id == entry.id; });
+            if (it == old.end() || !SameEntry(entry, *it)) {
+                ++changes;
+            }
+        }
+        for (const Entry& entry : old) {
+            if (std::none_of(now.begin(), now.end(), [&entry](const Entry& e) { return e.id == entry.id; })) {
+                ++changes;
+            }
+        }
+    }
+    return changes;
+}
+
 #define AVTAIL_REFERENCES_INSTANTIATE(Entry)                                                                    \
     template const Entry* FindOriginal<Entry>(const std::vector<ConfigSet>&, const std::wstring&,             \
                                               const std::wstring&);                                           \
@@ -282,7 +319,9 @@ std::vector<int> ReferenceSourceOrder(const std::vector<ConfigSet>& sets, const 
     template int RefreshReferenceCopies<Entry>(std::vector<Entry>&, const std::wstring&,                      \
                                                const std::vector<ConfigSet>&);                                \
     template std::vector<Entry> NewReferences<Entry>(const std::vector<Entry>&, const std::wstring&,          \
-                                                     const ConfigSet&, const std::vector<std::wstring>&);
+                                                     const ConfigSet&, const std::vector<std::wstring>&);    \
+    template int CountOtherChanges<Entry>(const std::vector<ConfigSet>&, const std::vector<ConfigSet>&,       \
+                                          const std::wstring&);
 
 AVTAIL_REFERENCES_INSTANTIATE(HighlightRuleEntry)
 AVTAIL_REFERENCES_INSTANTIATE(FilterGroup)

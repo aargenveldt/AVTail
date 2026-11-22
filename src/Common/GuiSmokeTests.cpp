@@ -1238,6 +1238,24 @@ bool RunConfigSetReferenceSmokeTest(std::vector<std::wstring>& log) {
     RenewEntryIds(copy, newId);
     expect(L"copy ids", patterns(copy.rules), L"N5=local R1>[default]=fatal ");
 
+    // Aenderungen anderer Saetze (Highlighting-/Favoriten-Dialog): veraendert,
+    // hinzugefuegt, geloescht; der eigene Satz und Referenz-Inhalte zaehlen
+    // nicht.
+    std::vector<ConfigSet> after = sets;
+    after[1].rules.push_back(rule(L"X1", L"new"));
+    after[0].rules.clear();
+    expect(L"other changes", num(CountOtherChanges<HighlightRuleEntry>(sets, after, L"[default]")), L"1");
+    after[2].rules.clear();
+    expect(L"other changes 2", num(CountOtherChanges<HighlightRuleEntry>(sets, after, L"[default]")),
+           num(1 + static_cast<int>(sets[2].rules.size())));
+    after = sets;
+    for (HighlightRuleEntry& entry : after[1].rules) {
+        if (entry.IsReference()) {
+            entry.rule.pattern = L"stale";
+        }
+    }
+    expect(L"other changes refs", num(CountOtherChanges<HighlightRuleEntry>(sets, after, L"")), L"0");
+
     log.push_back(ok ? L"  ConfigSetReferences OK" : L"  ConfigSetReferences FAILED");
     return ok;
 }

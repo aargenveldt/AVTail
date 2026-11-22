@@ -33,10 +33,15 @@ namespace avtail {
 // des Satzes (`previewRules`, `previewDisplay`); Cancel nimmt sie zurueck
 // (`revert` mit den Ids der betroffenen Saetze), OK/Apply uebernehmen alle
 // Saetze (`commit`).
+//
+// Phase 14: die Editoren der Seiten Highlighting und Favorites bearbeiten
+// Referenzen zwischen den Saetzen der Liste - Aenderungen anderer Saetze
+// bekommen ebenfalls "*". Die Vorschau der Regeln gilt allen Saetzen.
 class ConfigSetsDialog {
 public:
     struct Callbacks {
-        std::function<void(const std::wstring& id, const std::vector<HighlightRule>& rules)> previewRules;
+        // Alle Saetze im Stand des Dialogs, die Kopien der Referenzen frisch.
+        std::function<void(const std::vector<ConfigSet>& sets)> previewRules;
         std::function<void(const std::wstring& id, const DisplayDefaults& display)> previewDisplay;
         std::function<void(const std::vector<ConfigSet>& sets)> commit;
         std::function<void(const std::set<std::wstring>& ids)> revert;
@@ -71,6 +76,12 @@ private:
     void ShowPage(int page);
     // Laedt den aktuellen Satz in die Seiten.
     void LoadCurrent();
+    // Alle Saetze der Liste, die Kopien der Referenzen frisch.
+    std::vector<ConfigSet> Workspace() const;
+    // Uebernimmt die anderen Saetze aus `sets` (Phase 14: Referenzen).
+    void ReplaceOthers(std::vector<ConfigSet> sets);
+    // Vorschau der Regeln aller Saetze.
+    void PreviewRules();
     // Uebernimmt die Eingaben der Seiten in den aktuellen Satz.
     void StoreCurrent();
     void OnPageChanged(int page);

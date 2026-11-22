@@ -6,7 +6,10 @@
 #include <algorithm>
 #include <cwchar>
 
+#include "ChoiceDialog.h"
+#include "ConfigSetReferences.h"
 #include "FilterLibraryRegistry.h"
+#include "ReferenceEditing.h"
 #include "Strings.h"
 #include "resource.h"
 
@@ -279,6 +282,23 @@ bool ConfigSetsDialog::Create(HFONT inputFont, FilterLibrary* highlightHistory, 
     favorites_->Create(tabs_, instance_, uiFont_, inputFont, favoritesHistory);
     favorites_->SetChangedCallback([this]() { OnPageChanged(kPageFavorites); });
 
+    // Phase 14: Referenzen zwischen den Saetzen des Dialogs - die Editoren
+    // aendern auch andere Saetze der Liste (Break References, Original
+    // ueberschreiben, Referenzen loeschen).
+    auto context = [this]() {
+        ReferenceContext result;
+        result.ownSetId = [this]() { return list_.CurrentEntry() ? list_.CurrentEntry()->id : std::wstring(); };
+        result.sets = [this]() { return list_.Entries(); };
+        result.changeOthers = [this](const std::function<void(std::vector<ConfigSet>&)>& change) {
+            std::vector<ConfigSet> all = list_.Entries();
+            change(all);
+            ReplaceOthers(std::move(all));
+        };
+        return result;
+    };
+    highlighting_->SetReferenceContext(context());
+    favorites_->SetReferenceContext(context());
+
     display_ = std::make_unique<DisplayDefaultsEditor>();
     display_->Create(tabs_, instance_, uiFont_);
     display_->SetChangedCallback([this]() { OnPageChanged(kPageDisplay); });
@@ -457,12 +477,41 @@ bool ConfigSetsDialog::PreTranslateMessage(MSG& msg) {
     return IsDialogMessageW(hwnd_, &msg) != FALSE;
 }
 
-void ConfigSetsDialog::LoadCurrent() {
-    const ConfigSet* set = list_.CurrentEntry();
-    if (!set) {
+void ConfigSetsDialog::ReplaceOthers(std::vector<ConfigSet> sets) {
+    const int current = list_.Current();
+    for (int i = 0; i < static_cast<int>(sets.size()) && i < static_cast<int>(list_.Entries().size()); ++i) {
+        if (i != current) {
+            list_.ReplaceAt(i, std::move(sets[static_cast<std::size_t>(i)]));
+        }
+    }
+}
+
+std::vector<ConfigSet> ConfigSetsDialog::Workspace() const {
+    std::vector<ConfigSet> sets = list_.Entries();
+    RefreshReferences(sets);
+    return sets;
+}
+
+void ConfigSetsDialog::PreviewRules() {
+    if (!callbacks_.previewRules) {
         return;
     }
-    const ConfigSet copy = *set;  // die Editoren melden beim Laden Aenderungen.
+    // Alle Saetze: Referenzen tragen Aenderungen in andere (Phase 14).
+    const std::vector<ConfigSet> sets = Workspace();
+    for (const ConfigSet& set : sets) {
+        previewed_.insert(set.id);
+    }
+    callbacks_.previewRules(sets);
+}
+
+void ConfigSetsDialog::LoadCurrent() {
+    if (!list_.CurrentEntry()) {
+        return;
+    }
+    // Die Editoren melden beim Laden Aenderungen - eine Kopie, die
+    // Referenzen auf dem Stand der Originale.
+    const std::vector<ConfigSet> sets = Workspace();
+    const ConfigSet copy = sets[static_cast<std::size_t>(list_.Current())];
     loading_ = true;
     general_->Load(copy);
     highlighting_->SetRules(copy.rules);
@@ -494,9 +543,8 @@ void ConfigSetsDialog::OnPageChanged(int page) {
     UpdateButtons();
     // Vorschau in den Tabs des Satzes.
     const std::wstring id = list_.CurrentEntry()->id;
-    if (page == kPageHighlighting && callbacks_.previewRules) {
-        previewed_.insert(id);
-        callbacks_.previewRules(id, highlighting_->List().Rules());
+    if (page == kPageHighlighting) {
+        PreviewRules();
     } else if (page == kPageDisplay && callbacks_.previewDisplay) {
         previewed_.insert(id);
         callbacks_.previewDisplay(id, list_.CurrentEntry()->display);
@@ -835,28 +883,49 @@ void ConfigSetsDialog::OnDeleteOrReset() {
     if (!current) {
         return;
     }
-    if (current->IsDefault()) {
+    // Phase 14: referenzieren andere Saetze seine Eintraege, ersetzt eine
+    // Warnung mit Anzahl und Namen die gewohnte Rueckfrage; OK macht die
+    // Referenzen zu lokalen Kopien (Break References), Vorgabe ist Cancel.
+    const std::vector<ConfigSet> sets = Workspace();
+    const ReferenceUsage usage = FindReferencesToSet(sets, current->id);
+    const bool reset = current->IsDefault();
+    if (!usage.Empty()) {
+        wchar_t instruction[1024]{};
+        if (reset) {
+            swprintf_s(instruction, LoadStr(IDS_CS_REFERENCED_RESET_INSTR).c_str(), usage.count);
+        } else {
+            swprintf_s(instruction, LoadStr(IDS_CS_REFERENCED_DELETE_INSTR).c_str(), current->name.c_str(),
+                       usage.count);
+        }
+        if (!ConfirmWarning(hwnd_, LoadStr(IDS_CS_TITLE), instruction,
+                            FormatStr(IDS_CS_REFERENCED_CONTENT, JoinSetNames(usage.setNames)))) {
+            return;
+        }
+        std::vector<ConfigSet> broken = sets;
+        BreakReferencesToSet(broken, current->id, NewFilterGroupId);
+        ReplaceOthers(std::move(broken));
+        current = list_.CurrentEntry();
+    } else if (reset) {
         if (MessageBoxW(hwnd_, LoadStr(IDS_CS_RESET_CONFIRM).c_str(), LoadStr(IDS_CS_TITLE).c_str(),
                         MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
             return;
         }
+    } else if (MessageBoxW(hwnd_, FormatStr(IDS_CS_DELETE_CONFIRM, current->name).c_str(),
+                           LoadStr(IDS_CS_TITLE).c_str(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
+        return;
+    }
+    if (reset) {
         ConfigSet set = *current;
         set.rules.clear();
         set.favorites.clear();
         list_.Apply(set);
         Select(list_.Current());
-        if (callbacks_.previewRules) {
-            previewed_.insert(set.id);
-            callbacks_.previewRules(set.id, {});
-        }
-        return;
-    }
-    if (MessageBoxW(hwnd_, FormatStr(IDS_CS_DELETE_CONFIRM, current->name).c_str(), LoadStr(IDS_CS_TITLE).c_str(),
-                    MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
+        PreviewRules();
         return;
     }
     list_.Delete();
     Select(list_.Current());
+    PreviewRules();
 }
 
 void ConfigSetsDialog::OnMove(bool up) {
