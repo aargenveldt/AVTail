@@ -227,6 +227,27 @@ bool RunFastOpenSmokeTest(std::vector<std::wstring>& log) {
               L"regex folder defaults to base");
         expect(L"regex in base", std::to_wstring(CollectFiles(absolute.specs).files.size()), L"2");
 
+        // Testpfad.
+        group.baseFolder = L"C:\\logs";
+        group.entries = {GlobEntry(L"app.log"), GlobEntry(L"srv*\\*.log"),
+                         RegexEntry(L"sub", L"^a\\d+\\.log$", false), RegexEntry(L"", L"\\.txt$", true),
+                         GlobEntry(L"")};
+        auto test = [&](int entry, const wchar_t* path) {
+            return TestFastOpenEntry(group, entry, path, L"C:\\start", now);
+        };
+        check(test(0, L"app.log") == FastOpenTestResult::Match, L"test path relative");
+        check(test(0, L"C:\\LOGS\\App.log") == FastOpenTestResult::Match, L"test path case");
+        check(test(0, L"C:\\logs\\other.log") == FastOpenTestResult::NoMatch, L"test path no match");
+        check(test(1, L"C:\\logs\\srv1\\x.log") == FastOpenTestResult::Match, L"test glob");
+        check(test(1, L"C:\\logs\\srv1\\x.txt") == FastOpenTestResult::NoMatch, L"test glob no match");
+        check(test(2, L"C:\\logs\\sub\\a12.log") == FastOpenTestResult::Match, L"test regex");
+        check(test(2, L"C:\\logs\\sub\\b12.log") == FastOpenTestResult::NoMatch, L"test regex no match");
+        check(test(2, L"C:\\logs\\sub\\deep\\a12.log") == FastOpenTestResult::InSubfolder, L"test regex subfolder");
+        check(test(2, L"C:\\other\\a12.log") == FastOpenTestResult::OutsideFolder, L"test regex outside");
+        check(test(3, L"C:\\logs\\x\\y\\z.TXT") == FastOpenTestResult::Match, L"test regex recursive");
+        check(test(4, L"C:\\logs\\a.log") == FastOpenTestResult::Invalid, L"test empty entry");
+        check(test(9, L"C:\\logs\\a.log") == FastOpenTestResult::Invalid, L"test bad index");
+
         RemoveTreeFastOpen(root);
     }
 

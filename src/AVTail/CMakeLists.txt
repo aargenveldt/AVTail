@@ -61,6 +61,8 @@ add_executable(AVTail WIN32
     ConfigSetRegistry.cpp
     FastOpenRegistry.h
     FastOpenRegistry.cpp
+    FastOpenDialog.h
+    FastOpenDialog.cpp
     ConfigSetGeneralEditor.h
     ConfigSetGeneralEditor.cpp
     DisplayDefaultsEditor.h

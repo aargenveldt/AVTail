@@ -13,6 +13,7 @@
 #include "ConfigSet.h"
 #include "FileTab.h"
 #include "FilterLibrary.h"
+#include "FastOpen.h"
 #include "FavoritesDialog.h"
 #include "FileCollector.h"
 #include "HighlightRuleList.h"
@@ -61,6 +62,13 @@ public:
 
     // Kurzer Hinweis unten rechts ([13], Toast.h).
     void ShowToast(const std::wstring& title, const std::vector<std::wstring>& lines);
+
+    // Bezug relativer Angaben (Startverzeichnis des Programms; [13]).
+    void SetStartDirectory(const std::wstring& directory) { startDirectory_ = directory; }
+    // [13] "--fast-open": haengt die OpenSpecs der Gruppe `name` an (ohne
+    // Gross-/Kleinschreibung). Unbekannte und deaktivierte Gruppen sowie
+    // fehlerhafte Eintraege nur als Warnung ins Log; false = nichts angehaengt.
+    bool AppendFastOpenSpecs(const std::wstring& name, std::vector<OpenSpec>& specs);
 
     // Der Tab, auf den sich Tastatur-/Menuebefehle beziehen - nullptr, wenn
     // keine Datei geoeffnet ist.
@@ -139,6 +147,27 @@ private:
     // recentShown_[i].
     RecentFileList recentFiles_;
     std::vector<std::wstring> recentShown_;
+
+    // Fast Open ([13]): die Gruppen (beim Start und bei jedem Aufklappen des
+    // File-Menues frisch aus der Registry), das Untermenue "Fast Open" (nur
+    // eingehaengt, solange eine Gruppe aktiv ist) mit den Ids in
+    // Menuereihenfolge (ID_FILE_FAST_OPEN_FIRST + i) und sein Tooltip.
+    std::vector<FastOpenGroup> fastOpenGroups_;
+    HMENU fastOpenMenu_ = nullptr;
+    bool fastOpenMenuAttached_ = false;
+    std::vector<std::wstring> fastOpenMenuIds_;
+    HWND menuTip_ = nullptr;
+    std::wstring menuTipText_;
+    std::wstring startDirectory_;
+    void RebuildFastOpenMenu(HMENU fileMenu);
+    void OnMenuSelect(HMENU menu, UINT item, UINT flags);
+    void HideMenuTip();
+    // Aus dem Menue: die Gruppe mit der Id `id` oeffnen.
+    void OpenFastOpenGroup(const std::wstring& id);
+    // Loggt die uebergangenen Eintraege einer Gruppe.
+    void LogFastOpenSkipped(const FastOpenGroup& group, const FastOpenResolution& resolution);
+    // File -> Fast Open Groups...
+    void ShowFastOpenDialog();
 
     // Konfigurationssaetze ([12] Phase 13; docs/Decisions.md #42): in
     // Listenreihenfolge, [default] zuerst. Jeder Tab hat seinen Satz

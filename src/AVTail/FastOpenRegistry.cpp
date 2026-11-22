@@ -12,7 +12,7 @@ namespace avtail {
 
 namespace {
 
-constexpr wchar_t kFastOpenKey[] = L"Software\Aargenveldt\AVTail\FastOpen";
+constexpr wchar_t kFastOpenKey[] = L"Software\\Aargenveldt\\AVTail\\FastOpen";
 
 // Obergrenzen beim Lesen - schuetzen vor einem beschaedigten Schluessel.
 constexpr std::size_t kMaxGroups = 1000;

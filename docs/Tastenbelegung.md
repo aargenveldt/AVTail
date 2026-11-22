@@ -48,6 +48,8 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | ESC | bricht ein laufendes "Goto Line" der Hauptansicht ab (Wartecursor) |
 | Alt+Buchstabe | Menüs per Mnemonic (File, Edit, View, Help) |
 | File → Open Recent Files: 0–9 | Eintrag direkt wählen (auch Ziffernblock) |
+| File → Fast Open (Alt+F, F) → Gruppe | Fast-Open-Gruppe öffnen ([13], #44); das Untermenü gibt es nur bei mindestens einer aktiven Gruppe, Tooltip mit Name und Beschreibung |
+| File → Fast Open Groups... (Alt+F, G) | Verwaltungsdialog der Fast-Open-Gruppen (modal) |
 
 | Maus | Funktion |
 |---|---|
@@ -285,6 +287,25 @@ Alt (auch im Highlighting- und Favoriten-Dialog).
 |---|---|
 | über einem Symbol der Liste (Schloss, Auge, Blatt mit Stern) | Tooltip mit der Bedeutung bzw. dem Muster |
 | Farbkreis neben einer Farbauswahl (Highlighting, Display) | Farbdialog; die Farbe wird zu "Custom" |
+
+**Fast Open Groups (File → Fast Open Groups..., [13], #44):** modal;
+Eingaben wirken sofort auf die gewählte Gruppe bzw. den gewählten Eintrag.
+
+| Taste | Funktion |
+|---|---|
+| Listen: Cursor hoch/runter, Bild auf/ab, Pos1, Ende | Gruppe bzw. Eintrag wählen |
+| Alt+N / Alt+C / Alt+D / Alt+L | New / Copy / Delete / Clear (Gruppen) |
+| Alt+M / Alt+R / Alt+E / Alt+B | Name / Description / Enabled / Base folder |
+| Alt+A / Alt+V / Alt+U / Alt+O / Alt+W | Add / Remove / Move up / Move down (Einträge) / Preview... |
+| Alt+G / Alt+X | Glob / Regex |
+| Alt+F / Alt+S / Alt+P / Alt+T | Folder / Include subfolders / Pattern / Test path |
+| ENTER / ESC | OK / Cancel (in der Vorschau: Close) |
+
+| Maus | Funktion |
+|---|---|
+| über einer Gruppe | Tooltip mit Name und Beschreibung |
+| über einem Eintrag | Tooltip mit Art (`*?` Glob, `.*` Regex) und vollständigem Eintrag |
+| über "...", Preview, Glob, Regex | Tooltip mit der Bedeutung |
 
 **Ausklappliste der Filteransicht:** Die Maus über einem Eintrag zeigt
 seinen vollständigen Ausdruck als Tooltip, bei einem Favoriten mit Name

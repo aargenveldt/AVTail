@@ -74,6 +74,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         // Die Highlighting-Regeln laedt das Hauptfenster selbst (Registry,
         // [12] Phase 10).
         avtail::MainWindow mainWindow;
+        mainWindow.SetStartDirectory(startDirectory);
         if (mainWindow.Create(hInstance, nCmdShow)) {
             if (logging.openFailure) {
                 // Konfigurationsoption Logging\OpenErrorNotice ([13]).
@@ -96,8 +97,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
                 if (item.kind == avtail::OpenItem::Kind::File) {
                     specs.push_back(avtail::ClassifyArgument(item.value, commandLine.noGlob, startDirectory));
                 } else {
-                    // Fast-Open-Gruppen folgen in [13] Phase 8.
-                    AVTAIL_LOG_WRN(L"Unbekannte Fast-Open-Gruppe: " + item.value);
+                    // Gemeinsam mit den Dateien: eine Dubletten-Erkennung.
+                    mainWindow.AppendFastOpenSpecs(item.value, specs);
                 }
             }
             mainWindow.OpenFiles(specs, /*followTail=*/true);
