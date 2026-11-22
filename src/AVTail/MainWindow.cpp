@@ -112,65 +112,141 @@ std::wstring EscapeMenuText(const std::wstring& text) {
 
 }  // namespace
 
-MainWindow::MainWindow()
-    : recentFiles_(kRecentFilesCapacity),
-      highlightRules_(std::make_shared<CompiledHighlightRules>(std::vector<HighlightRule>{}, WordBoundaryConfig{})) {}
+MainWindow::MainWindow() : recentFiles_(kRecentFilesCapacity) {}
+
+namespace {
+
+std::vector<HighlightRule> RulesOf(const std::vector<HighlightRuleEntry>& entries) {
+    HighlightRuleList list;
+    list.Reset(entries);
+    return list.Rules();
+}
+
+}  // namespace
+
+ConfigSet& MainWindow::ConfigSetById(const std::wstring& id) {
+    const int index = FindConfigSet(configSets_, id);
+    if (index >= 0) {
+        return configSets_[static_cast<std::size_t>(index)];
+    }
+    if (configSets_.empty() || !configSets_.front().IsDefault()) {
+        configSets_.insert(configSets_.begin(), MakeDefaultConfigSet());
+    }
+    return configSets_.front();
+}
+
+std::wstring MainWindow::ActiveConfigSetId() const {
+    const FileTab* tab = ActiveTab();
+    return tab ? tab->ConfigSetId() : std::wstring(kDefaultConfigSetId);
+}
+
+std::shared_ptr<CompiledHighlightRules> MainWindow::CompiledRulesFor(const std::wstring& setId) {
+    const std::wstring id = ConfigSetById(setId).id;
+    auto it = compiledRules_.find(id);
+    if (it == compiledRules_.end()) {
+        it = compiledRules_
+                 .emplace(id, std::make_shared<CompiledHighlightRules>(RulesOf(ConfigSetById(id).rules),
+                                                                       WordBoundaryConfig{}))
+                 .first;
+    }
+    return it->second;
+}
+
+void MainWindow::ApplyHighlightRules(const std::wstring& setId, const std::vector<HighlightRule>& rules) {
+    const std::wstring id = ConfigSetById(setId).id;
+    auto compiled = std::make_shared<CompiledHighlightRules>(rules, WordBoundaryConfig{});
+    compiledRules_[id] = compiled;
+    for (const std::unique_ptr<FileTab>& tab : tabs_) {
+        if (tab->ConfigSetId() == id) {
+            tab->SetHighlightRules(compiled);
+        }
+    }
+}
+
+void MainWindow::SetTabConfigSet(FileTab& tab, const std::wstring& id) {
+    const std::wstring setId = ConfigSetById(id).id;
+    if (tab.ConfigSetId() == setId) {
+        return;
+    }
+    tab.SetConfigSetId(setId);
+    tab.SetHighlightRules(CompiledRulesFor(setId));
+    if (&tab == ActiveTab()) {
+        SyncActiveConfigSet();
+    }
+}
+
+void MainWindow::SyncActiveConfigSet() {
+    const std::wstring id = ActiveConfigSetId();
+    // Zuerst die Dialoge: ihr commit gilt noch dem bisherigen Satz.
+    if (highlightDialog_.IsOpen() && highlightDialogSet_ != id) {
+        const std::wstring previousName = ConfigSetById(highlightDialogSet_).name;
+        highlightDialog_.SwitchConfigSet(previousName, ConfigSetById(id).rules);
+        highlightDialogSet_ = id;
+        highlightDialog_.SetConfigSetName(ConfigSetById(id).name);
+    }
+    if (favoritesDialog_.IsOpen() && favoritesDialogSet_ != id) {
+        const std::wstring previousName = ConfigSetById(favoritesDialogSet_).name;
+        favoritesDialog_.SwitchConfigSet(previousName, ConfigSetById(id).favorites);
+        favoritesDialogSet_ = id;
+        favoritesDialog_.SetConfigSetName(ConfigSetById(id).name);
+    }
+    if (activeConfigSet_ != id) {
+        activeConfigSet_ = id;
+        filterLibrary_.favorites = ConfigSetById(id).favorites;
+        if (FileTab* tab = ActiveTab()) {
+            tab->RefreshFilterList();
+        }
+    }
+}
 
 void MainWindow::ShowHighlightDialog() {
-    // [12] Phase 10: bestueckt mit den Regeln von "[default]"; jede Aenderung
-    // sofort als Vorschau in allen Tabs, endgueltig erst mit OK.
+    // [12] Phase 10: bestueckt mit den Regeln des aktiven Satzes; jede
+    // Aenderung sofort als Vorschau in dessen Tabs, endgueltig erst mit OK.
     highlightHistory_.history.SetEntries(LoadHighlightHistory());
+    if (!highlightDialog_.IsOpen()) {
+        highlightDialogSet_ = ActiveConfigSetId();
+    }
     HighlightRulesDialog::Callbacks callbacks;
-    callbacks.preview = [this](const std::vector<HighlightRule>& rules) { ApplyHighlightRules(rules); };
+    callbacks.preview = [this](const std::vector<HighlightRule>& rules) {
+        ApplyHighlightRules(highlightDialogSet_, rules);
+    };
     callbacks.commit = [this](const std::vector<HighlightRuleEntry>& entries) {
-        highlightEntries_ = entries;
-        SaveHighlightRules(ConfigSetRulesKey(kDefaultConfigSetId), highlightEntries_);
-        HighlightRuleList list;
-        list.Reset(highlightEntries_);
-        ApplyHighlightRules(list.Rules());
+        ConfigSet& set = ConfigSetById(highlightDialogSet_);
+        set.rules = entries;
+        SaveHighlightRules(ConfigSetRulesKey(set.id), set.rules);
+        ApplyHighlightRules(set.id, RulesOf(set.rules));
     };
     callbacks.revert = [this]() {
-        HighlightRuleList list;
-        list.Reset(highlightEntries_);
-        ApplyHighlightRules(list.Rules());
+        const ConfigSet& set = ConfigSetById(highlightDialogSet_);
+        ApplyHighlightRules(set.id, RulesOf(set.rules));
     };
     HFONT uiFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
     highlightDialog_.Show(instance_, hwnd_, uiFont, filterInputFont_ ? filterInputFont_ : uiFont, &highlightHistory_,
-                          highlightEntries_, std::move(callbacks));
+                          ConfigSetById(highlightDialogSet_).rules, std::move(callbacks));
+    highlightDialog_.SetConfigSetName(ConfigSetById(highlightDialogSet_).name);
 }
 
 void MainWindow::ShowFavoritesDialog() {
     favoritesHistory_.history.SetEntries(filterLibrary_.history.Entries());
+    if (!favoritesDialog_.IsOpen()) {
+        favoritesDialogSet_ = ActiveConfigSetId();
+    }
     FavoritesDialog::Callbacks callbacks;
     callbacks.commit = [this](const std::vector<FilterGroup>& favorites) {
-        filterLibrary_.favorites = favorites;
-        SaveFilterFavorites(ConfigSetFavoritesKey(kDefaultConfigSetId), filterLibrary_.favorites);
-        for (const std::unique_ptr<FileTab>& tab : tabs_) {
-            tab->RefreshFilterList();
+        ConfigSet& set = ConfigSetById(favoritesDialogSet_);
+        set.favorites = favorites;
+        SaveFilterFavorites(ConfigSetFavoritesKey(set.id), set.favorites);
+        if (set.id == activeConfigSet_) {
+            filterLibrary_.favorites = set.favorites;
+            if (FileTab* tab = ActiveTab()) {
+                tab->RefreshFilterList();
+            }
         }
     };
     HFONT uiFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
     favoritesDialog_.Show(instance_, hwnd_, uiFont, filterInputFont_ ? filterInputFont_ : uiFont, &favoritesHistory_,
-                          filterLibrary_.favorites, std::move(callbacks));
-}
-
-void MainWindow::OnHighlightConfigSetChanged(const std::wstring& previousName,
-                                             std::vector<HighlightRuleEntry> entries) {
-    // Zuerst der Dialog: sein commit gilt noch dem bisherigen Satz.
-    if (highlightDialog_.IsOpen()) {
-        highlightDialog_.SwitchConfigSet(previousName, entries);
-    }
-    highlightEntries_ = std::move(entries);
-    HighlightRuleList list;
-    list.Reset(highlightEntries_);
-    ApplyHighlightRules(list.Rules());
-}
-
-void MainWindow::ApplyHighlightRules(const std::vector<HighlightRule>& rules) {
-    highlightRules_ = std::make_shared<CompiledHighlightRules>(rules, WordBoundaryConfig{});
-    for (const std::unique_ptr<FileTab>& tab : tabs_) {
-        tab->SetHighlightRules(highlightRules_);
-    }
+                          ConfigSetById(favoritesDialogSet_).favorites, std::move(callbacks));
+    favoritesDialog_.SetConfigSetName(ConfigSetById(favoritesDialogSet_).name);
 }
 
 MainWindow::~MainWindow() {
@@ -189,16 +265,12 @@ MainWindow::~MainWindow() {
 
 bool MainWindow::Create(HINSTANCE instance, int showCommand) {
     instance_ = instance;
-    MigrateConfigSetRegistry();  // Schluessel von vor Phase 13.
-    // Verlauf und Favoriten ([12] Phase 9).
-    LoadFilterLibrary(filterLibrary_, ConfigSetFavoritesKey(kDefaultConfigSetId));
-    // Highlighting-Regeln von "[default]" ([12] Phase 10).
-    highlightEntries_ = LoadHighlightRules(ConfigSetRulesKey(kDefaultConfigSetId));
-    {
-        HighlightRuleList list;
-        list.Reset(highlightEntries_);
-        ApplyHighlightRules(list.Rules());
-    }
+    // Konfigurationssaetze ([12] Phase 13; migriert die Schluessel von
+    // vorher) und der Filter-Verlauf ([12] Phase 9); die Favoriten sind die
+    // des aktiven Satzes.
+    configSets_ = LoadConfigSets();
+    filterLibrary_.history.SetEntries(LoadFilterHistory());
+    filterLibrary_.favorites = ConfigSetById(kDefaultConfigSetId).favorites;
 
     INITCOMMONCONTROLSEX icc{};
     icc.dwSize = sizeof(icc);
@@ -247,15 +319,25 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail) {
         }
     }
 
-    auto tab = std::make_unique<FileTab>(path, followTail, highlightRules_);
+    // [12] Phase 13: der erste Satz mit passendem Namensmuster, sonst
+    // [default].
+    const std::wstring setId =
+        configSets_[static_cast<std::size_t>(ChooseConfigSet(configSets_, path))].id;
+    auto tab = std::make_unique<FileTab>(path, followTail, CompiledRulesFor(setId));
+    tab->SetConfigSetId(setId);
     tab->SetChangeCallback([this](FileTab& changed) { OnTabChanged(changed); });
     tab->SetViewContextMenuCallback([this](FileTab& owner, FileTab::View view, POINT screen) {
         ShowViewContextMenu(owner, view, screen);
     });
     tab->SetFilterResources(uiFont_, filterInputFont_, &filterLibrary_);
     tab->SetFavoritesDialogCallback([this]() { ShowFavoritesDialog(); });
-    tab->SetFavoriteAddedCallback([this](const FilterGroup& group) {
-        if (favoritesDialog_.IsOpen()) {
+    FileTab* const owner = tab.get();
+    tab->SetFavoriteAddedCallback([this, owner](const FilterGroup& group) {
+        // Strg+D hat in den Satz des Tabs gespeichert (filterLibrary_ hat
+        // dessen Favoriten frisch aus der Registry).
+        ConfigSet& set = ConfigSetById(owner->ConfigSetId());
+        set.favorites = filterLibrary_.favorites;
+        if (favoritesDialog_.IsOpen() && favoritesDialogSet_ == set.id) {
             favoritesDialog_.AppendSavedFavorite(group);
         }
     });
@@ -604,6 +686,9 @@ void MainWindow::OnCommand(int id) {
         case ID_VIEW_FILTER_FAVORITES:
             ShowFavoritesDialog();
             break;
+        case ID_VIEW_CONFIG_SETS:
+            ShowConfigSetsDialog();
+            break;
         case ID_TAB_NEXT:
         case ID_TAB_PREVIOUS:
             if (count > 1) {
@@ -612,6 +697,14 @@ void MainWindow::OnCommand(int id) {
             }
             break;
         default:
+            if (id >= ID_VIEW_CONFIG_SET_FIRST && id <= ID_VIEW_CONFIG_SET_LAST) {
+                const std::size_t index = static_cast<std::size_t>(id - ID_VIEW_CONFIG_SET_FIRST);
+                if (FileTab* tab = ActiveTab(); tab && index < configSetMenuIds_.size()) {
+                    SetTabConfigSet(*tab, configSetMenuIds_[index]);
+                    UpdateToolbar();
+                }
+                break;
+            }
             if (id >= ID_FILE_RECENT_FIRST && id <= ID_FILE_RECENT_LAST) {
                 const std::size_t index = static_cast<std::size_t>(id - ID_FILE_RECENT_FIRST);
                 if (index < recentShown_.size()) {
@@ -801,6 +894,7 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
         };
         setItem(ID_VIEW_WORD_WRAP, tab && tab->IsWordWrap());
         setItem(ID_VIEW_FILTER_WORD_WRAP, tab && tab->IsFilterViewWordWrap());
+        RebuildConfigSetMenu(menu);
         return;
     }
     const HMENU fileMenu = GetSubMenu(GetMenu(hwnd_), 0);
@@ -817,6 +911,53 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
     enable(ID_FILE_CLOSE_RIGHT, activeIndex_ >= 0 && activeIndex_ < count - 1);
     enable(ID_FILE_CLOSE_LEFT, activeIndex_ > 0);
     enable(ID_FILE_CLOSE_ALL, count > 0);
+}
+
+// [12] Phase 13: View -> Configuration Set - die Saetze wie in der Auswahl
+// der Symbolleiste, der des aktiven Tabs mit Optionspunkt; ohne Tab
+// ausgegraut.
+void MainWindow::RebuildConfigSetMenu(HMENU viewMenu) {
+    HMENU menu = nullptr;
+    for (int i = 0; i < GetMenuItemCount(viewMenu); ++i) {
+        HMENU sub = GetSubMenu(viewMenu, i);
+        if (sub && GetMenuItemID(sub, 0) >= ID_VIEW_CONFIG_SET_FIRST &&
+            GetMenuItemID(sub, 0) <= ID_VIEW_CONFIG_SET_LAST) {
+            menu = sub;
+            break;
+        }
+    }
+    if (!menu) {
+        return;
+    }
+    while (GetMenuItemCount(menu) > 0) {
+        DeleteMenu(menu, 0, MF_BYPOSITION);
+    }
+    const FileTab* tab = ActiveTab();
+    const std::wstring current = ActiveConfigSetId();
+    configSetMenuIds_.clear();
+    int checked = -1;
+    for (int index : ConfigSetSelectionOrder(configSets_, current)) {
+        const std::size_t i = configSetMenuIds_.size();
+        if (ID_VIEW_CONFIG_SET_FIRST + i > ID_VIEW_CONFIG_SET_LAST) {
+            break;
+        }
+        const ConfigSet& set = configSets_[static_cast<std::size_t>(index)];
+        configSetMenuIds_.push_back(set.id);
+        AppendMenuW(menu, MF_STRING | (tab ? MF_ENABLED : MF_GRAYED), ID_VIEW_CONFIG_SET_FIRST + i,
+                    EscapeMenuText(set.name).c_str());
+        if (set.id == current) {
+            checked = static_cast<int>(i);
+        }
+    }
+    if (checked >= 0) {
+        CheckMenuRadioItem(menu, ID_VIEW_CONFIG_SET_FIRST,
+                           ID_VIEW_CONFIG_SET_FIRST + static_cast<UINT>(configSetMenuIds_.size()) - 1,
+                           ID_VIEW_CONFIG_SET_FIRST + static_cast<UINT>(checked), MF_BYCOMMAND);
+    }
+}
+
+void MainWindow::ShowConfigSetsDialog() {
+    // Folgt mit dem Dialog der Konfigurationssaetze (Phase 13).
 }
 
 // [12] "Open Recent Files": zuletzt geoeffnete Datei zuerst, nur noch
@@ -920,6 +1061,7 @@ void MainWindow::ActivateTab(int index) {
     }
     // Rollt einen nicht sichtbaren Reiter in die Leiste.
     tabStrip_.SetActive(activeIndex_);
+    SyncActiveConfigSet();
     UpdateWindowTitle();
     UpdateToolbar();
 }
@@ -1054,6 +1196,12 @@ void MainWindow::UpdateToolbar() {
         state.canSpacingSmaller = spacing > 0;
         state.pathText = tab->Path() + L" (" + FormatFileSize(tab->FileSize()) + L")";
     }
+    // Satz-Auswahl (Phase 13): ohne Tab steht dort [default].
+    state.configSetId = ActiveConfigSetId();
+    for (int index : ConfigSetSelectionOrder(configSets_, state.configSetId)) {
+        const ConfigSet& set = configSets_[static_cast<std::size_t>(index)];
+        state.configSets.emplace_back(set.id, set.name);
+    }
     toolbar_.Update(state);
 }
 
@@ -1073,6 +1221,10 @@ void MainWindow::OnToolbarEvent(const MainToolbar::Event& event) {
     using Kind = MainToolbar::Event::Kind;
     if (event.kind == Kind::Open) {
         ShowOpenDialog();
+        return;
+    }
+    if (event.kind == Kind::EditConfigSets) {
+        ShowConfigSetsDialog();
         return;
     }
     if (event.kind == Kind::Highlighting) {
@@ -1104,7 +1256,11 @@ void MainWindow::OnToolbarEvent(const MainToolbar::Event& event) {
             tab->SetWordWrap(event.flag);
             break;
         case Kind::Highlighting:
+        case Kind::EditConfigSets:
             break;  // oben behandelt.
+        case Kind::ConfigSet:
+            SetTabConfigSet(*tab, event.text);
+            break;
         case Kind::Encoding:
             tab->SetEncodingChoice(event.encoding);
             refocus = false;

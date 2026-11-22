@@ -203,6 +203,15 @@ void HighlightRulesDialog::OnApply() {
     editor_->MarkApplied();
 }
 
+void HighlightRulesDialog::SetConfigSetName(const std::wstring& name) {
+    if (!hwnd_) {
+        return;
+    }
+    wchar_t title[512]{};
+    swprintf_s(title, LoadStr(IDS_CS_DIALOG_TITLE).c_str(), LoadStr(IDS_HL_TITLE).c_str(), name.c_str());
+    SetWindowTextW(hwnd_, title);
+}
+
 void HighlightRulesDialog::SwitchConfigSet(const std::wstring& previousName, std::vector<HighlightRuleEntry> entries) {
     if (!hwnd_ || !editor_) {
         return;

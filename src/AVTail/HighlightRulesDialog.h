@@ -46,6 +46,8 @@ public:
     void Show(HINSTANCE instance, HWND owner, HFONT uiFont, HFONT inputFont, FilterLibrary* history,
               std::vector<HighlightRuleEntry> entries, Callbacks callbacks);
     bool IsOpen() const { return hwnd_ != nullptr; }
+    // Der Titel nennt den bearbeiteten Konfigurationssatz (Phase 13).
+    void SetConfigSetName(const std::wstring& name);
     HWND Handle() const { return hwnd_; }
 
     // Tastatur fuer den Dialog (Tab, Mnemonics, Enter/Esc, Hotkeys des

@@ -36,15 +36,17 @@ enum : int {
     kIdFont,
     kIdSize,
     kIdPath,
+    kIdConfigSet,
 };
 
 // Reihenfolge der Toolbar-Eintraege ([12], von links nach rechts) - die
 // Indizes der Platzhalter werden fuer die Positionierung gebraucht.
 enum : int {
-    kIndexEncodingPlaceholder = 8,
-    kIndexFontPlaceholder = 9,
-    kIndexSizePlaceholder = 10,
-    kIndexPathPlaceholder = 17,
+    kIndexConfigSetPlaceholder = 8,
+    kIndexEncodingPlaceholder = 9,
+    kIndexFontPlaceholder = 10,
+    kIndexSizePlaceholder = 11,
+    kIndexPathPlaceholder = 18,
 };
 
 // [12]: Liste der Schriftgroessen.
@@ -205,6 +207,7 @@ void MainToolbar::CreateToolbar() {
     ReleaseDC(host_, dc);
     const int charWidth = static_cast<int>(metrics.tmAveCharWidth);
     const int arrowWidth = GetSystemMetrics(SM_CXVSCROLL);
+    const int configSetWidth = 18 * charWidth + arrowWidth;
     const int encodingWidth = 17 * charWidth + arrowWidth;
     const int fontWidth = 22 * charWidth + arrowWidth;
     const int sizeWidth = 4 * charWidth + arrowWidth;
@@ -239,6 +242,7 @@ void MainToolbar::CreateToolbar() {
         button(9, kCmdWordWrap, BTNS_SHOWTEXT | BTNS_CHECK, texts[9]),
         button(3, kCmdHighlighting, BTNS_SHOWTEXT, texts[3]),
         placeholder(0),
+        placeholder(configSetWidth + 4),
         placeholder(encodingWidth + 4),
         placeholder(fontWidth + 4),
         placeholder(sizeWidth + 4),
@@ -265,6 +269,10 @@ void MainToolbar::CreateControls() {
         SendMessageW(hwnd, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
         return hwnd;
     };
+    // Konfigurationssatz (Phase 13): nur Auswahl, keine Eingabe.
+    configSetCombo_ = create(WC_COMBOBOXW, L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_TABSTOP | CBS_DROPDOWNLIST,
+                             0, kIdConfigSet);
+    SendMessageW(configSetCombo_, CB_SETMINVISIBLE, 20, 0);
     encodingCombo_ = create(WC_COMBOBOXW, L"", comboStyle, 0, kIdEncoding);
     for (EncodingChoice::Kind kind : kEncodingKinds) {
         SendMessageW(encodingCombo_, CB_ADDSTRING, 0,
@@ -335,6 +343,8 @@ void MainToolbar::Layout() {
                  SWP_NOZORDER | SWP_NOACTIVATE);
 
     RECT rect{};
+    SendMessageW(toolbar_, TB_GETITEMRECT, kIndexConfigSetPlaceholder, reinterpret_cast<LPARAM>(&rect));
+    PositionOverPlaceholder(configSetCombo_, kIndexConfigSetPlaceholder, rect.right - rect.left - 4);
     SendMessageW(toolbar_, TB_GETITEMRECT, kIndexEncodingPlaceholder, reinterpret_cast<LPARAM>(&rect));
     PositionOverPlaceholder(encodingCombo_, kIndexEncodingPlaceholder, rect.right - rect.left - 4);
     SendMessageW(toolbar_, TB_GETITEMRECT, kIndexFontPlaceholder, reinterpret_cast<LPARAM>(&rect));
@@ -364,12 +374,13 @@ void MainToolbar::PositionOverPlaceholder(HWND control, int buttonIndex, int wid
     const int x = toolbarRect.left + rect.left;
     const int y = (height_ - controlHeight) / 2;
     // Comboboxen: die angegebene Hoehe bestimmt die aufgeklappte Liste.
-    const bool isCombo = control == encodingCombo_ || control == fontCombo_ || control == sizeCombo_;
+    const bool isCombo =
+        control == configSetCombo_ || control == encodingCombo_ || control == fontCombo_ || control == sizeCombo_;
     SetWindowPos(control, HWND_TOP, x, y, width, isCombo ? 300 : controlHeight, SWP_NOACTIVATE);
     // Eine Combobox markiert bei jeder Groessenaenderung ihren Text - ausser
     // waehrend der Benutzer darin arbeitet, wieder aufheben.
     HWND focus = GetFocus();
-    if (isCombo && focus != control && GetParent(focus) != control) {
+    if (isCombo && control != configSetCombo_ && focus != control && GetParent(focus) != control) {
         SendMessageW(control, CB_SETEDITSEL, 0, MAKELPARAM(-1, 0));
     }
 }
@@ -407,6 +418,27 @@ void MainToolbar::OnCommand(int id, int code, HWND control) {
         }
         default:
             break;
+    }
+    if (control == configSetCombo_) {
+        if (code != CBN_SELENDOK) {
+            return;
+        }
+        const int index = static_cast<int>(SendMessageW(control, CB_GETCURSEL, 0, 0));
+        if (index < 0) {
+            return;
+        }
+        if (index >= static_cast<int>(state_.configSets.size())) {
+            // "Edit configuration sets..." - die Auswahl zeigt wieder den Satz.
+            ShowConfigSets();
+            Fire(Event{Event::Kind::EditConfigSets});
+            return;
+        }
+        Event event{Event::Kind::ConfigSet};
+        event.text = state_.configSets[static_cast<std::size_t>(index)].first;
+        if (event.text != state_.configSetId) {
+            Fire(event);
+        }
+        return;
     }
     if (control != encodingCombo_ && control != fontCombo_ && control != sizeCombo_) {
         return;
@@ -618,7 +650,24 @@ void MainToolbar::ShowSize() {
     updating_ = false;
 }
 
+void MainToolbar::ShowConfigSets() {
+    updating_ = true;
+    SendMessageW(configSetCombo_, CB_RESETCONTENT, 0, 0);
+    int selected = -1;
+    for (std::size_t i = 0; i < state_.configSets.size(); ++i) {
+        SendMessageW(configSetCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(state_.configSets[i].second.c_str()));
+        if (state_.configSets[i].first == state_.configSetId) {
+            selected = static_cast<int>(i);
+        }
+    }
+    const std::wstring edit = LoadStr(IDS_TB_EDIT_CONFIG_SETS);
+    SendMessageW(configSetCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(edit.c_str()));
+    SendMessageW(configSetCombo_, CB_SETCURSEL, static_cast<WPARAM>(selected), 0);
+    updating_ = false;
+}
+
 void MainToolbar::Update(const State& state) {
+    const bool configSetsChanged = state.configSets != state_.configSets || state.configSetId != state_.configSetId;
     const bool hasTabChanged = state.hasTab != state_.hasTab;
     const bool encodingChanged = state.encoding != state_.encoding || state.effectiveEncoding != state_.effectiveEncoding;
     const bool fontChanged = state.fontFace != state_.fontFace;
@@ -661,6 +710,10 @@ void MainToolbar::Update(const State& state) {
         HWND focus = GetFocus();
         return focus && (focus == combo || GetParent(focus) == combo);
     };
+    // Die Satz-Auswahl nicht, waehrend ihre Liste offen ist.
+    if ((configSetsChanged || first) && !SendMessageW(configSetCombo_, CB_GETDROPPEDSTATE, 0, 0)) {
+        ShowConfigSets();
+    }
     if ((encodingChanged || hasTabChanged || first) && !hasFocus(encodingCombo_)) {
         ShowEncoding();
     }

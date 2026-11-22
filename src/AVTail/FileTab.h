@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "ActivityMeter.h"
+#include "ConfigSet.h"
 #include "EncodingChoice.h"
 #include "FileViewManager.h"
 #include "FilterInputModel.h"
@@ -117,6 +118,10 @@ public:
     void Focus();
 
     const std::wstring& Path() const { return path_; }
+    // Der Konfigurationssatz des Tabs ([12] Phase 13) - Highlighting-Regeln,
+    // Favoriten (Strg+D) und Standards der Anzeige.
+    const std::wstring& ConfigSetId() const { return configSetId_; }
+    void SetConfigSetId(const std::wstring& id) { configSetId_ = id; }
     std::int64_t FileSize() const { return fileSize_; }
 
     // Nummer dieser Ansicht, wenn dieselbe Datei in mehreren Tabs offen ist
@@ -271,6 +276,7 @@ private:
     void StopGotoThread();
 
     std::wstring path_;
+    std::wstring configSetId_ = kDefaultConfigSetId;
     bool followTail_ = true;
     bool firstLoadSeen_ = false;
     int viewNumber_ = 0;

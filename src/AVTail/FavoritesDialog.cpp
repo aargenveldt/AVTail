@@ -198,6 +198,15 @@ void FavoritesDialog::OnApply() {
     editor_->MarkApplied();
 }
 
+void FavoritesDialog::SetConfigSetName(const std::wstring& name) {
+    if (!hwnd_) {
+        return;
+    }
+    wchar_t title[512]{};
+    swprintf_s(title, LoadStr(IDS_CS_DIALOG_TITLE).c_str(), LoadStr(IDS_FV_TITLE).c_str(), name.c_str());
+    SetWindowTextW(hwnd_, title);
+}
+
 void FavoritesDialog::SwitchConfigSet(const std::wstring& previousName, std::vector<FilterGroup> entries) {
     if (!hwnd_ || !editor_) {
         return;

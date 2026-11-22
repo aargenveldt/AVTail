@@ -5,10 +5,12 @@
 #include <commctrl.h>
 #include <shellapi.h>
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "ConfigSet.h"
 #include "FileTab.h"
 #include "FilterLibrary.h"
 #include "FavoritesDialog.h"
@@ -125,32 +127,55 @@ private:
     RecentFileList recentFiles_;
     std::vector<std::wstring> recentShown_;
 
-    // Text-Highlighting ([10]): die Regeln des Konfigurationssatzes
-    // "[default]" ([12] Phase 10, aus der Registry), kompiliert von allen
-    // Tabs gemeinsam genutzt (nur auf dem UI-Thread, siehe FileTab::Open()).
-    // Eigene Regelsaetze je Datei folgen mit der Konfigurationsschicht.
-    std::vector<HighlightRuleEntry> highlightEntries_;
-    std::shared_ptr<CompiledHighlightRules> highlightRules_;
-    // Uebersetzt `rules` und gibt sie an alle Tabs (auch die Live-Vorschau
-    // des Highlighting-Dialogs).
-    void ApplyHighlightRules(const std::vector<HighlightRule>& rules);
-    // View -> Highlighting Rules..., Strg+H, Symbolleiste (Phase 10).
+    // Konfigurationssaetze ([12] Phase 13; docs/Decisions.md #42): in
+    // Listenreihenfolge, [default] zuerst. Jeder Tab hat seinen Satz
+    // (FileTab::ConfigSetId()); ohne Tab gilt [default].
+    std::vector<ConfigSet> configSets_;
+    // Der Satz zu `id` - [default], wenn es ihn nicht (mehr) gibt.
+    ConfigSet& ConfigSetById(const std::wstring& id);
+    // Satz des aktiven Tabs, ohne Tab [default].
+    std::wstring ActiveConfigSetId() const;
+    // Weist `tab` den Satz `id` zu (Regeln; ist er aktiv, folgen Dialoge und
+    // Favoriten).
+    void SetTabConfigSet(FileTab& tab, const std::wstring& id);
+    // Nach einem Wechsel des aktiven Tabs bzw. seines Satzes: offene
+    // Highlighting-/Favoriten-Dialoge fragen nach ihren Aenderungen am
+    // bisherigen Satz und zeigen dann den neuen ([12] Phase 10A/11), die
+    // Favoriten der Filteransicht wechseln.
+    void SyncActiveConfigSet();
+    std::wstring activeConfigSet_ = kDefaultConfigSetId;
+    // View -> Configuration Set: die Ids in Menuereihenfolge
+    // (ID_VIEW_CONFIG_SET_FIRST + i).
+    std::vector<std::wstring> configSetMenuIds_;
+    void RebuildConfigSetMenu(HMENU menu);
+    // View -> Configuration Sets..., Strg+Umschalt+K, letzter Eintrag der
+    // Satz-Auswahl in der Symbolleiste.
+    void ShowConfigSetsDialog();
+
+    // Text-Highlighting ([10]): die uebersetzten Regeln je Satz, von allen
+    // Tabs des Satzes gemeinsam genutzt (nur auf dem UI-Thread, siehe
+    // FileTab::Open()).
+    std::map<std::wstring, std::shared_ptr<CompiledHighlightRules>> compiledRules_;
+    std::shared_ptr<CompiledHighlightRules> CompiledRulesFor(const std::wstring& setId);
+    // Uebersetzt `rules` fuer den Satz `setId` und gibt sie an dessen Tabs
+    // (auch die Live-Vorschau der Dialoge).
+    void ApplyHighlightRules(const std::wstring& setId, const std::vector<HighlightRule>& rules);
+    // View -> Highlighting Rules..., Strg+H, Symbolleiste (Phase 10) - fuer
+    // den Satz des aktiven Tabs.
     void ShowHighlightDialog();
-    // Der aktive Konfigurationssatz wechselt (von Hand oder mit dem Tab) -
-    // [12] Phase 10A: ein offener Highlighting-Dialog fragt nach seinen
-    // Aenderungen und zeigt dann `entries`, die Regeln des neuen Satzes.
-    // Vorbereitet: es gibt bisher nur "[default]", der Aufruf kommt mit den
-    // Konfigurationssaetzen (docs/ToDo.md).
-    void OnHighlightConfigSetChanged(const std::wstring& previousName, std::vector<HighlightRuleEntry> entries);
     HighlightRulesDialog highlightDialog_;
+    std::wstring highlightDialogSet_;  // Satz, den der Dialog bearbeitet.
     // Verlauf der Suchtexte/-ausdruecke des Dialogs (ohne Favoriten).
     FilterLibrary highlightHistory_;
 
     // Favoriten-Dialog ([12] Phase 11): View -> Filter Favorites...,
     // Strg+Umschalt+D, Favorites... der Filteransicht - auch ohne offene
-    // Datei. OK/Apply schreiben filterLibrary_.favorites und die Registry.
+    // Datei; fuer den Satz des aktiven Tabs. OK/Apply schreiben dessen
+    // Favoriten und die Registry. filterLibrary_.favorites sind immer die
+    // des aktiven Satzes (nur der aktive Tab zeigt seine Filteransicht).
     void ShowFavoritesDialog();
     FavoritesDialog favoritesDialog_;
+    std::wstring favoritesDialogSet_;  // Satz, den der Dialog bearbeitet.
     // Fuer die Eingabe des Dialogs: der Verlauf der Filter-Eingabe, ohne
     // Favoriten (Rueckfrage zu Phase 11).
     FilterLibrary favoritesHistory_;
