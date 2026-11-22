@@ -3978,3 +3978,166 @@ Move up, Copy und Delete, Cancel-Rückfrage mit Anzahl und Rückkehr, Apply
 schreibt die Registry, Display-Vorschau und deren Rücknahme bei Cancel,
 Vorschau von Reset und Rücknahme, Löschen eines benutzten Satzes – der Tab
 zeigt danach [default].
+
+## 43. Referenzen zwischen Konfigurationssätzen (GUI-Phase 14)
+
+**Modell** (`src/Common/ConfigSetReferences.h/.cpp`, Smoke-Test
+"ConfigSetReferences"): `HighlightRuleEntry` und `FilterGroup` erhalten
+`refSet`. Leer bedeutet lokal; sonst ist der Eintrag eine Referenz auf den
+lokalen Eintrag `id` des Satzes `refSet`. Die Ids sind programmweit
+eindeutig, eine Referenz trägt die Id ihres Originals. Referenzen auf
+Referenzen gibt es nicht: Wer eine Referenz übernimmt, bekommt die auf das
+Original (`MakeReference`, `NewReferences`).
+
+- Der Inhalt einer Referenz ist eine Kopie des Originals, nur für Anzeige
+  und Übersetzung. `RefreshReferences()` bringt die Kopien nach jeder
+  Änderung auf den neuen Stand und entfernt Referenzen ohne Original.
+- Vergleiche (`SameContent`, `SameFavorite`, damit `EditableList` und der
+  Stern im Dialog der Sätze) zählen eine Referenz nur über `refSet` und
+  `id`. Ändert sich nur das Original, ist das keine Änderung des
+  referenzierenden Satzes.
+- Weitere Bausteine:
+  - `FindReferences`/`FindReferencesToSet`: Anzahl und Satznamen,
+    alphabetisch ohne Groß-/Kleinschreibung.
+  - `BreakReferences`/`BreakReferencesToSet`: lokale Kopien mit neuer Id an
+    der Position der Referenz.
+  - `DeleteReferences`, `UpdateOriginal`.
+  - `CountOtherChanges`: Änderungen anderer Sätze für die Rückfragen.
+  - `ReferenceSourceOrder`: [default], dann alphabetisch.
+
+**Registry:** Ein Referenz-Unterschlüssel von `HighlightRules` bzw.
+`FilterFavorites` enthält nur `Id` und `RefSet`; der Inhalt steht beim
+Original.
+
+- Beim Start werden doppelte Ids, die durch Kopien aus Phase 13 entstanden
+  sind, neu vergeben (`DeduplicateEntryIds`). Referenzen ohne Original
+  werden mit einer Warnung im Log verworfen. In beiden Fällen werden die
+  Sätze gespeichert.
+- Copy im Dialog der Sätze vergibt den lokalen Einträgen neue Ids
+  (`RenewEntryIds`).
+
+**Hauptfenster:** `MainWindow::compiledSource_` merkt die Regeln, aus denen
+die Regeln eines Satzes übersetzt wurden. `ApplyRulesOf(sets)` übersetzt
+nur Sätze neu, deren aufgelöste Regeln sich geändert haben. So erreicht
+eine Änderung an einem Original auch die Tabs der referenzierenden Sätze,
+in der Vorschau wie nach OK. Die Favoriten der Filteransicht sind die
+aufgelösten des aktiven Satzes. Strg+D vergleicht mit dieser Liste, statt
+neu aus der Registry zu laden; dort hätten Referenzen keinen Inhalt.
+
+Behobene Fehler aus Phase 13:
+
+- `ApplyHighlightRules` fiel bei einem im Dialog neu angelegten Satz auf
+  [default] zurück. Die Vorschau landete so in dessen Tabs und blieb nach
+  Cancel stehen. Jetzt gilt sie nur für vorhandene Sätze.
+- Copy übernahm die Ids der Einträge.
+
+**Anzeige** (`CheckListView`, `GlyphDrawing`):
+
+- Spalte "Ref" zwischen Checkbox und Options, mit Tooltip im Kopf.
+- Referenz: Pfeil nach rechts oben, dunkelblau (`kReferenceGlyphColor`),
+  Zeile hellblau (`kReferenceTint`).
+- Referenziertes Original: Punkt mit drei nach rechts auffächernden
+  Pfeilen, dunkelmagenta (`kReferencedGlyphColor`), Zeile hellmagenta
+  (`kReferencedTint`).
+- Beide Symbole tragen ein ▾ und sehen unter der Maus bzw. gedrückt wie ein
+  Button aus (Theme TOOLBAR). Die Glyphen werden 4fach überabgetastet
+  gezeichnet (`RenderGlyphSmooth`).
+- Die Auswahlfarbe hat Vorrang vor der Tönung.
+- Die Eingabezeile (`SearchInput::SetReferenceMark`) bekommt dieselbe
+  Tönung und links das Symbol, auf dem Platz des Favoriten-Sterns.
+- Tooltip der Zelle: bei einer Referenz der definierende Satz, sonst Anzahl
+  und Namen der referenzierenden Sätze.
+
+**Klappfeld** (`ReferencePopup`): ein aktivierbares `WS_POPUP` unter der
+Zelle. Gibt es darunter keinen Platz, erscheint es darüber, immer im
+Monitor.
+
+- Inhalt: Beschriftung, mehrzeiliges Textfeld (nur lesen, Text markiert),
+  Button "Break Reference" bzw. "Break References". Ab acht Zeilen hat das
+  Textfeld einen Rollbalken.
+- Eigene Nachrichtenschleife mit `IsDialogMessage`: Tab wechselt, Esc
+  schließt. Es schließt sich auch beim Klick daneben (Deaktivierung).
+- Öffnen per Klick auf die Zelle oder mit Alt+↓ in der Liste.
+- "Break References" warnt vorher mit Anzahl und Namen, Cancel ist die
+  Vorgabe (`ConfirmWarning`).
+
+**Rückfragen** (`ChoiceDialog`: `TaskDialogIndirect` mit eigenen Buttons,
+comctl32 v6, ab Windows 7):
+
+- *Update einer Referenz:* Original überschreiben (mit zweiter Warnung, die
+  den definierenden und alle referenzierenden Sätze nennt) / Break
+  Reference / Cancel (Vorgabe).
+- *Update eines Originals:* Overwrite (Vorgabe) / Break References /
+  Cancel.
+- *Update mit Break:* Die Änderung geht in die lokale Fassung. Die
+  Referenz wird zur lokalen Kopie mit der Änderung. Beim Original erhalten
+  die referenzierenden Sätze den Stand vor der Änderung.
+- *Delete/Clear:* Löschen einer Referenz ohne Rückfrage, nur die Referenz.
+  Für referenzierte Originale en bloc mit Gesamtzahlen: Delete with
+  References (zweite Warnung) / Break References / Cancel (Vorgabe).
+- *Add* legt immer einen lokalen Eintrag an.
+
+Die Logik steckt in `ReferenceEditing<Entry, List>` für beide Editoren. Der
+Editor bekommt einen `ReferenceContext` (eigene Satz-Id, alle Sätze,
+Ändern anderer Sätze); ohne Kontext ist alles abgeschaltet.
+
+**Dialog "Add References"** (`AddReferencesDialog`, Button "Add
+References..." in beiden Editoren; Alt+S im Highlighting-, Alt+F im
+Favoriten-Editor): modal mit eigener Klasse.
+
+- Combobox: [default], dann alle anderen Sätze alphabetisch, auch
+  ausgeblendete, ohne den eigenen.
+- Liste wie im Editor, nur lesend, Checkboxen mit dreistufigem Kopf. Die
+  Spalte "Ref" zeigt die Symbole aus Sicht des Quellsatzes.
+- Add References übernimmt die markierten Einträge und hebt die
+  Markierungen auf. OK übernimmt und schließt, Exit schließt nur. Add
+  References und OK nur bei Markierungen.
+- Neue Referenzen kommen hinter den aktuellen Eintrag (`InsertAfterCurrent`,
+  sonst ans Ende). Vorhandene bleiben, wo sie sind.
+
+**Dialoge:**
+
+- *Highlighting- und Favoriten-Dialog:* Arbeitskopie aller Sätze (aus
+  `Callbacks::sets`) samt Ausgangsstand. Änderungen anderer Sätze gehen
+  über den Kontext in die Arbeitskopie.
+  - OK/Apply übergeben alle Sätze. `MainWindow` speichert jeden Satz, dessen
+    Regeln bzw. Favoriten sich geändert haben, frischt die Referenzen auf
+    und übersetzt neu.
+  - Cancel verwirft. Die Vorschau der Regeln wirkt auf alle Sätze
+    (`ApplyRulesOf`); die Rücknahme übersetzt den gespeicherten Stand.
+  - Anzahlen der Rückfragen (Cancel, Satzwechsel, vor dem Dialog der Sätze)
+    = eigene Änderungen + `CountOtherChanges`.
+  - Beim Satzwechsel lädt der Dialog nach einem Commit den frischen Stand
+    (`SwitchConfigSet(name, setId)`).
+  - Strg+D in einen anderen Satz landet in dessen Arbeitskopie und
+    Ausgangsstand.
+- *Dialog der Konfigurationssätze:* Der Kontext der Seiten Highlighting und
+  Favorites arbeitet auf der Liste; andere Sätze werden per `ReplaceAt`
+  ersetzt und bekommen "*". Die Seiten laden ihren Satz mit frischen
+  Referenz-Kopien. Die Vorschau der Regeln gilt allen Sätzen.
+  - Delete bzw. Reset von [default]: Referenzieren andere Sätze seine
+    Einträge, ersetzt eine Warnung mit Anzahl und Namen die gewohnte
+    Rückfrage. OK macht die Referenzen zu lokalen Kopien und löscht dann,
+    Cancel ist die Vorgabe.
+
+*Konzeptlücke geschlossen:* `SameFavorite` unterscheidet jetzt Referenz und
+lokalen Eintrag. Die Prüfung auf nicht übernommene Eingaben vergleicht
+deshalb nur den Inhalt; sonst fragte OK bei einer gewählten Referenz
+jedes Mal nach.
+
+Verifiziert (Win7-x86, nur `PostMessage`/`SendMessage` an die Zielfenster,
+TaskDialog-Buttons per `TDM_CLICK_BUTTON`, Registry gesichert):
+
+- Laden mit aufgelöster Referenz und Verwerfen einer verwaisten.
+- Highlighting-Dialog: Symbole und Tönung beider Seiten, Eingabezeile.
+- Klappfeld per Alt+↓ mit dem Namen des Satzes bzw. der referenzierenden
+  Sätze, Esc, Break.
+- Cancel mit Rückfrage lässt die Registry unverändert, OK speichert die
+  lokale Kopie.
+- Update eines Originals mit Overwrite: der referenzierende Tab zeigt die
+  Änderung. Update einer Referenz mit Break.
+- Favoriten: Add References mit Kopf-Checkbox, Dubletten bei OK entfallen.
+- Reset von [default] mit Warnung: Cancel ändert nichts, OK macht lokale
+  Kopien.
+- Delete with References: Cancel des Dialogs verwirft auch die Änderung des
+  anderen Satzes, OK speichert beide.

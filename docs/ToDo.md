@@ -439,6 +439,16 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   eingetippt 4–99 (`kMinFontSize`/`kMaxFontSize`,
   `DisplayDefaultsEditor.cpp`) – niedrige Priorität.
 
+### Referenzen (GUI Phase 14, Abschnitt 43)
+
+- **Farben der Spalte "Ref":** Symbol der Referenz `kReferenceGlyphColor`
+  (dunkelblau), des referenzierten Originals `kReferencedGlyphColor`
+  (dunkelmagenta), Tönung der Zeilen und der Eingabezeile
+  `kReferenceTint`/`kReferencedTint` (pastell; `GlyphDrawing.h`) –
+  niedrige Priorität.
+- **Größe des Klappfelds:** höchstens 8 Zeilen ohne Rollen, Breite 200–480
+  px bei 96 dpi (`ReferencePopup.cpp`) – niedrige Priorität.
+
 ### Leistung
 
 - **Highlighting sehr langer Zeilen – umgesetzt, siehe Abschnitt 30:** zwei
@@ -489,11 +499,21 @@ Bibliotheken oder Ressourcen gibt es nicht.
 
 ## Zurückgestellte Arbeiten
 
-- **Verweise zwischen Konfigurationssätzen** (Phase 13): ein Satz
-  übernimmt Regeln oder Favoriten eines anderen (statt einer Kopie) –
-  heute nur per Copy. Bei Bedarf als eigene Phase planen.
+- ~~**Verweise zwischen Konfigurationssätzen** (Phase 13)~~ – umgesetzt
+  als Referenzen in GUI-Phase 14 (Abschnitt 43).
 
 ## Offene Prüfungen
+
+- **Referenzen von Hand** (GUI-Phase 14, Abschnitt 43): Klick auf das
+  Symbol (Aussehen unter der Maus und gedrückt), Tooltips von Zelle und
+  Spaltenkopf, Klappfeld schließt beim Klick daneben, Tab und Strg+C im
+  Klappfeld, Alt+S bzw. Alt+F für "Add References...", im Dialog "Add
+  References" einzelne Checkboxen, Wechsel des Quellsatzes und Exit,
+  Referenzen auf den Seiten Highlighting/Favorites des Dialogs der
+  Konfigurationssätze (Stern der anderen Sätze, Vorschau in deren Tabs),
+  Darstellung der Glyphen bei hoher DPI. Die GUI-Tests mit x64 stehen
+  noch aus: beim Test war `build\default\bin\AVTail.exe` von einer
+  laufenden Instanz gesperrt (Compile und Smoke-Tests x64 grün).
 
 - **Highlighting-Dialog von Hand** (GUI-Phase 10, Abschnitt 34): bis auf
   die Größenänderung geprüft. Offen (Nachtrag 1): keine Reste mehr beim

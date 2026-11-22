@@ -1814,6 +1814,18 @@ Das Anfügen von Einträgen läuft wie folgt:
 
 
 
+Ergänzungen und Festlegungen (Rückfragen zu Phase 14):
+
+* Referenz und referenzierter Eintrag teilen sich eine schmale Spalte "Ref" zwischen den Checkboxen und den Options (ein Eintrag ist entweder das eine oder das andere). Die Spaltenüberschrift hat einen Tooltip, der beide Symbole erklärt.
+* Symbol für einen referenzierten Eintrag: ein Punkt, von dem drei Pfeile nach rechts auffächern, in dunklem Magenta. Die Referenz (Pfeil nach rechts oben) ist dunkelblau. Beide Symbole tragen die Dreiecksmarkierung und sehen unter der Maus wie ein Button aus.
+* Tastatur: Alt+Cursor runter in der Liste klappt das Control des aktuellen Eintrags aus, Esc schließt es, Tab wechselt zwischen Textfeld und Button. Beim Öffnen ist der Text markiert (Strg+C kopiert sofort).
+* Löschen eines Konfigurationssatzes bzw. Reset von [default], wenn andere Konfigurationssätze dessen Einträge referenzieren: eine Warnung nennt die Anzahl der Referenzen und die Namen der Konfigurationssätze. OK führt "Break References" aus und löscht dann, Cancel (Standardoption) bricht ab.
+* Highlighting- und Favoriten-Dialog arbeiten auf einer Arbeitskopie aller Konfigurationssätze: Änderungen an anderen Konfigurationssätzen (Break References, Überschreiben des Originals, Löschen mit Referenzen) werden mit OK/Apply wirksam und mit Cancel verworfen; sie zählen bei den Rückfragen mit. Die Vorschau der Highlighting Regeln wirkt sofort in allen betroffenen Tabs. Im Dialog der Konfigurationssätze gilt das für alle Sätze der Liste ("*" auch für die so geänderten Sätze).
+* Update mit "Break Reference(s)": Die Änderung geht in die lokale Fassung. Bei einer Referenz wird diese zur lokalen Kopie mit der Änderung. Bei einem referenzierten Eintrag erhalten die referenzierenden Konfigurationssätze den Stand vor der Änderung als lokale Kopie, der Eintrag selbst wird geändert.
+* Kopieren eines Konfigurationssatzes: Lokale Einträge werden echte Kopien mit neuer Kennung, Referenzen bleiben Referenzen. Schon vorhandene doppelte Kennungen (aus Kopien vor Phase 14) werden beim Laden einmalig neu vergeben.
+* Referenzen, deren Original fehlt (z.B. nach Bearbeitung der Registry von Hand), werden beim Laden entfernt.
+* Umsetzung: Der Button heißt "Add References..." (Highlighting: Alt+S, Favoriten: Alt+F). Strg+D in der Filteransicht erreicht auch die Arbeitskopie eines anderen Konfigurationssatzes im offenen Favoriten-Dialog.
+
 ## Phase Z - Umbauten...
 
 ### Symbolleiste
