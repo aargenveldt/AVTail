@@ -3,6 +3,12 @@
 namespace avtail {
 
 bool SameFavorite(const FilterGroup& a, const FilterGroup& b) {
+    if (a.refSet != b.refSet) {
+        return false;
+    }
+    if (a.IsReference()) {
+        return true;  // der Inhalt einer Referenz zaehlt nicht (Phase 14).
+    }
     if (!a.SameContent(b) || a.name != b.name || a.description != b.description) {
         return false;
     }

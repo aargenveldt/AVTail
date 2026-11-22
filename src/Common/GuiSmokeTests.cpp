@@ -11,6 +11,7 @@
 #include "ActivityMeter.h"
 #include "ClipboardHtml.h"
 #include "ConfigSet.h"
+#include "ConfigSetReferences.h"
 #include "DisplayText.h"
 #include "EncodingChoice.h"
 #include "FavoriteList.h"
@@ -1089,6 +1090,155 @@ bool RunConfigSetSmokeTest(std::vector<std::wstring>& log) {
     expect(L"copy renews ids", dup[1].rules[0].id, L"N3");
 
     log.push_back(ok ? L"  ConfigSet OK" : L"  ConfigSet FAILED");
+    return ok;
+}
+
+bool RunConfigSetReferenceSmokeTest(std::vector<std::wstring>& log) {
+    log.push_back(L"[ConfigSetReferences]");
+    bool ok = true;
+    auto expect = [&](const wchar_t* what, const std::wstring& actual, const std::wstring& expected) {
+        ok &= Expect(log, what, actual, expected);
+    };
+    auto yes = [](bool value) { return std::wstring(value ? L"yes" : L"no"); };
+    auto num = [](int value) { return std::to_wstring(value); };
+    int counter = 0;
+    auto newId = [&counter]() { return L"N" + std::to_wstring(++counter); };
+    auto rule = [](const wchar_t* id, const wchar_t* pattern) {
+        HighlightRuleEntry entry;
+        entry.id = id;
+        entry.rule.pattern = pattern;
+        return entry;
+    };
+    auto ref = [](const wchar_t* id, const wchar_t* set) {
+        HighlightRuleEntry entry;
+        entry.id = id;
+        entry.refSet = set;
+        return entry;
+    };
+    auto set = [](const wchar_t* id, const wchar_t* name) {
+        ConfigSet s;
+        s.id = id;
+        s.name = name;
+        return s;
+    };
+    auto patterns = [](const std::vector<HighlightRuleEntry>& entries) {
+        std::wstring text;
+        for (const HighlightRuleEntry& entry : entries) {
+            text += entry.id + (entry.IsReference() ? L">" + entry.refSet : std::wstring()) + L"=" +
+                    entry.rule.pattern + L" ";
+        }
+        return text;
+    };
+    auto names = [](const ReferenceUsage& usage) {
+        std::wstring text = std::to_wstring(usage.count) + L":";
+        for (const std::wstring& name : usage.setNames) {
+            text += L" " + name;
+        }
+        return text;
+    };
+
+    // [default] definiert R1, R2; "beta" referenziert R1, "Alpha" R1 und R2.
+    std::vector<ConfigSet> sets = {MakeDefaultConfigSet(), set(L"B", L"beta"), set(L"A", L"Alpha")};
+    sets[0].rules = {rule(L"R1", L"error"), rule(L"R2", L"warn")};
+    sets[1].rules = {rule(L"L1", L"local"), ref(L"R1", L"[default]")};
+    sets[2].rules = {ref(L"R2", L"[default]"), ref(L"R1", L"[default]"), ref(L"X", L"[default]")};
+    expect(L"refresh drops dangling", num(RefreshReferences(sets)), L"1");
+    expect(L"refresh copies content", patterns(sets[1].rules), L"L1=local R1>[default]=error ");
+    expect(L"refresh keeps order", patterns(sets[2].rules), L"R2>[default]=warn R1>[default]=error ");
+    expect(L"usage R1", names(FindReferences<HighlightRuleEntry>(sets, L"[default]", {L"R1"})), L"2: Alpha beta");
+    expect(L"usage R1 R2", names(FindReferences<HighlightRuleEntry>(sets, L"[default]", {L"R1", L"R2"})),
+           L"3: Alpha beta");
+    expect(L"usage local", names(FindReferences<HighlightRuleEntry>(sets, L"B", {L"L1"})), L"0:");
+    expect(L"usage set", names(FindReferencesToSet(sets, L"[default]")), L"3: Alpha beta");
+    expect(L"original found", yes(FindOriginal<HighlightRuleEntry>(sets, L"[default]", L"R1") != nullptr), L"yes");
+    expect(L"no original of reference", yes(FindOriginal<HighlightRuleEntry>(sets, L"B", L"R1") != nullptr), L"no");
+
+    // Referenz und Original vergleichen.
+    HighlightRuleEntry changedCopy = sets[1].rules[1];
+    changedCopy.rule.pattern = L"other";
+    expect(L"reference content ignored", yes(changedCopy.SameContent(sets[1].rules[1])), L"yes");
+    expect(L"reference differs from local", yes(rule(L"R1", L"error").SameContent(sets[1].rules[1])), L"no");
+
+    // Update ueber die Referenz: das Original aendert sich, nach dem Refresh
+    // auch alle Kopien.
+    HighlightRuleEntry edited = sets[1].rules[1];
+    edited.rule.pattern = L"fatal";
+    expect(L"update original", yes(UpdateOriginal(sets, edited)), L"yes");
+    RefreshReferences(sets);
+    expect(L"original updated", patterns(sets[0].rules), L"R1=fatal R2=warn ");
+    expect(L"copies updated", patterns(sets[2].rules), L"R2>[default]=warn R1>[default]=fatal ");
+
+    // Add References: nur neue, Referenz auf Referenz -> Original, keine
+    // Referenz auf den eigenen Satz.
+    std::vector<HighlightRuleEntry> added = NewReferences(sets[1].rules, L"B", sets[2], {L"R1", L"R2"});
+    expect(L"new references", patterns(added), L"R2>[default]=warn ");
+    added = NewReferences(sets[0].rules, L"[default]", sets[1], {L"L1", L"R1"});
+    expect(L"no reference to own set", patterns(added), L"L1>B=local ");
+    HighlightRuleList list;
+    list.Reset(sets[2].rules);
+    list.SetCurrent(0);
+    list.InsertAfterCurrent({ref(L"Y", L"B"), ref(L"Z", L"B")});
+    expect(L"insert after current", patterns(list.Entries()), L"R2>[default]=warn Y>B= Z>B= R1>[default]=fatal ");
+    expect(L"last inserted current", num(list.Current()), L"2");
+    list.SetCurrent(-1);
+    list.InsertAfterCurrent({ref(L"W", L"B")});
+    expect(L"insert at end", num(list.IndexOf(L"W")), L"4");
+
+    // Break Reference einzeln (ReplaceAt) und fuer alle.
+    list.Reset(sets[1].rules);
+    list.SetMarked(1, true);
+    list.ReplaceAt(1, MakeLocalCopy(sets[1].rules[1], newId()));
+    expect(L"break one", patterns(list.Entries()), L"L1=local N1=fatal ");
+    expect(L"break keeps mark", yes(list.IsMarked(1)), L"yes");
+    expect(L"break counts", num(list.CountChanges()), L"2");
+    std::vector<ConfigSet> broken = sets;
+    BreakReferences(broken, L"[default]", L"R1", broken[0].rules[0], newId);
+    expect(L"break all beta", patterns(broken[1].rules), L"L1=local N2=fatal ");
+    expect(L"break all Alpha", patterns(broken[2].rules), L"R2>[default]=warn N3=fatal ");
+    expect(L"break all done", names(FindReferences<HighlightRuleEntry>(broken, L"[default]", {L"R1"})), L"0:");
+
+    // Loeschen samt Referenzen.
+    broken = sets;
+    DeleteReferences<HighlightRuleEntry>(broken, L"[default]", {L"R1", L"R2"});
+    expect(L"delete references beta", patterns(broken[1].rules), L"L1=local ");
+    expect(L"delete references Alpha", patterns(broken[2].rules), L"");
+    expect(L"delete keeps original", patterns(broken[0].rules), L"R1=fatal R2=warn ");
+
+    // Satz loeschen: alle Referenzen auf ihn werden lokale Kopien.
+    broken = sets;
+    FilterGroup fav;
+    fav.id = L"F1";
+    fav.entries.push_back(FilterEntry{L"timeout"});
+    broken[1].favorites.push_back(fav);
+    FilterGroup favRef;
+    favRef.id = L"F1";
+    favRef.refSet = L"B";
+    broken[2].favorites.push_back(favRef);
+    RefreshReferences(broken);
+    expect(L"favorite copy", broken[2].favorites[0].entries.empty() ? std::wstring() : broken[2].favorites[0].entries[0].text,
+           L"timeout");
+    expect(L"usage B", names(FindReferencesToSet(broken, L"B")), L"1: Alpha");
+    BreakReferencesToSet(broken, L"B", newId);
+    expect(L"set broken", broken[2].favorites[0].id + broken[2].favorites[0].refSet, L"N4");
+    expect(L"set broken favorite text", broken[2].favorites[0].entries[0].text, L"timeout");
+
+    // Dialog "Add References": [default], dann alphabetisch, ohne den eigenen.
+    auto order = [&](const std::wstring& except) {
+        std::wstring text;
+        for (int index : ReferenceSourceOrder(sets, except)) {
+            text += sets[static_cast<std::size_t>(index)].id + L" ";
+        }
+        return text;
+    };
+    expect(L"source order", order(L"B"), L"[default] A ");
+    expect(L"source order default", order(L"[default]"), L"A B ");
+
+    // Kopie eines Satzes: lokale Eintraege neu, Referenzen bleiben.
+    ConfigSet copy = sets[1];
+    RenewEntryIds(copy, newId);
+    expect(L"copy ids", patterns(copy.rules), L"N5=local R1>[default]=fatal ");
+
+    log.push_back(ok ? L"  ConfigSetReferences OK" : L"  ConfigSetReferences FAILED");
     return ok;
 }
 

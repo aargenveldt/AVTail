@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string>
@@ -127,6 +128,32 @@ public:
         Entry& target = entries_[static_cast<std::size_t>(current_)];
         entry.id = target.id;
         target = std::move(entry);
+    }
+
+    // Eintrag `index` durch `entry` ersetzen - auch mit anderer Id (Phase 14:
+    // Break Reference macht aus der Referenz eine lokale Kopie mit neuer Id;
+    // das zaehlt als Loeschen und Hinzufuegen). Eine Markierung wandert mit.
+    void ReplaceAt(int index, Entry entry) {
+        if (index < 0 || index >= static_cast<int>(entries_.size())) {
+            return;
+        }
+        Entry& target = entries_[static_cast<std::size_t>(index)];
+        if (target.id != entry.id && marked_.erase(target.id) != 0) {
+            marked_.insert(entry.id);
+        }
+        target = std::move(entry);
+    }
+    // Mehrere Eintraege hinter dem aktuellen einfuegen, ohne einen solchen am
+    // Ende (Add References, Phase 14); der letzte eingefuegte wird aktuell.
+    void InsertAfterCurrent(std::vector<Entry> entries) {
+        if (entries.empty()) {
+            return;
+        }
+        const std::size_t at = current_ >= 0 ? static_cast<std::size_t>(current_) + 1 : entries_.size();
+        const std::size_t count = entries.size();
+        entries_.insert(entries_.begin() + static_cast<std::ptrdiff_t>(at), std::make_move_iterator(entries.begin()),
+                        std::make_move_iterator(entries.end()));
+        current_ = static_cast<int>(at + count - 1);
     }
 
     // Delete: mit Markierungen alle markierten Eintraege - danach ist der

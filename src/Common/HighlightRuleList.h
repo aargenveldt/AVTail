@@ -47,8 +47,16 @@ struct HighlightRuleEntry {
     HighlightRule rule;
     std::optional<COLORREF> customForeground;
     std::optional<COLORREF> customBackground;
+    // Phase 14: leer = im Satz definiert; sonst Referenz auf die Regel `id`
+    // des Satzes `refSet` - der Inhalt ist dann eine Kopie des Originals
+    // (nur zur Anzeige, wird nicht gespeichert).
+    std::wstring refSet;
 
-    // Gleiche Regel und gleiche Custom-Farben - die Id zaehlt nicht.
+    bool IsReference() const { return !refSet.empty(); }
+    // Gleiche Regel und gleiche Custom-Farben - die Id zaehlt nicht. Eine
+    // Referenz gleicht nur einer Referenz auf denselben Satz (ihr Inhalt
+    // zaehlt nicht: aendert sich das Original, ist das keine Aenderung der
+    // Referenz).
     bool SameContent(const HighlightRuleEntry& other) const;
 };
 

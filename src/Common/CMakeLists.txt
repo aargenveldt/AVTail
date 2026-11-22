@@ -57,6 +57,8 @@ add_library(AVTailCommon STATIC
     HighlightRuleList.cpp
     ConfigSet.h
     ConfigSet.cpp
+    ConfigSetReferences.h
+    ConfigSetReferences.cpp
     GuiSmokeTests.cpp
 )
 

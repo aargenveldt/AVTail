@@ -39,7 +39,12 @@ struct FilterGroup {
     std::wstring name;
     std::wstring description;
     std::vector<FilterEntry> entries;
+    // Phase 14: leer = im Satz definiert; sonst Referenz auf den Favoriten
+    // `id` des Satzes `refSet` (Inhalt = Kopie des Originals, nur zur
+    // Anzeige). Verlauf und Schnelleintraege sind nie Referenzen.
+    std::wstring refSet;
 
+    bool IsReference() const { return !refSet.empty(); }
     bool IsMulti() const { return entries.size() > 1; }
     // Gleiche Eintraege in gleicher Reihenfolge (Name/Beschreibung zaehlen
     // nicht) - "exakt gleicher Eintrag" fuer Verlauf und Favoriten.

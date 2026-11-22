@@ -105,6 +105,12 @@ bool SameHighlightRule(const HighlightRule& a, const HighlightRule& b) {
 }
 
 bool HighlightRuleEntry::SameContent(const HighlightRuleEntry& other) const {
+    if (refSet != other.refSet) {
+        return false;
+    }
+    if (IsReference()) {
+        return true;
+    }
     return SameHighlightRule(rule, other.rule) && customForeground == other.customForeground &&
            customBackground == other.customBackground;
 }
