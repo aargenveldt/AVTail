@@ -154,7 +154,13 @@ std::shared_ptr<CompiledHighlightRules> MainWindow::CompiledRulesFor(const std::
 }
 
 void MainWindow::ApplyHighlightRules(const std::wstring& setId, const std::vector<HighlightRule>& rules) {
-    const std::wstring id = ConfigSetById(setId).id;
+    // Nur ein vorhandener Satz: ein im Dialog neu angelegter hat noch keine
+    // Tabs (frueher fiel er auf [default] zurueck und ueberschrieb dessen
+    // Vorschau).
+    if (FindConfigSet(configSets_, setId) < 0) {
+        return;
+    }
+    const std::wstring& id = setId;
     auto compiled = std::make_shared<CompiledHighlightRules>(rules, WordBoundaryConfig{});
     compiledRules_[id] = compiled;
     for (const std::unique_ptr<FileTab>& tab : tabs_) {
@@ -290,6 +296,9 @@ bool MainWindow::Create(HINSTANCE instance, int showCommand) {
     // vorher) und der Filter-Verlauf ([12] Phase 9); die Favoriten sind die
     // des aktiven Satzes.
     configSets_ = LoadConfigSets();
+    if (DeduplicateEntryIds(configSets_, NewFilterGroupId)) {
+        SaveConfigSets(configSets_);  // die neuen Ids bleiben.
+    }
     filterLibrary_.history.SetEntries(LoadFilterHistory());
     filterLibrary_.favorites = ConfigSetById(kDefaultConfigSetId).favorites;
 

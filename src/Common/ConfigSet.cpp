@@ -1,6 +1,7 @@
 #include "ConfigSet.h"
 
 #include <algorithm>
+#include <set>
 
 #include "FavoriteList.h"
 #include "Matcher.h"
@@ -246,6 +247,53 @@ std::wstring UniqueConfigSetName(const std::vector<ConfigSet>& sets,
             return name;
         }
     }
+}
+
+namespace {
+
+template <typename Entry>
+bool DeduplicateIds(std::vector<Entry>& entries, std::set<std::wstring>& seen, const NewIdFunction& newId) {
+    bool changed = false;
+    for (Entry& entry : entries) {
+        if (entry.id.empty() || seen.count(entry.id) != 0) {
+            std::wstring id = newId();
+            if (id.empty()) {
+                continue;
+            }
+            entry.id = std::move(id);
+            changed = true;
+        }
+        seen.insert(entry.id);
+    }
+    return changed;
+}
+
+template <typename Entry>
+void RenewIds(std::vector<Entry>& entries, const NewIdFunction& newId) {
+    for (Entry& entry : entries) {
+        std::wstring id = newId();
+        if (!id.empty()) {
+            entry.id = std::move(id);
+        }
+    }
+}
+
+}  // namespace
+
+bool DeduplicateEntryIds(std::vector<ConfigSet>& sets, const NewIdFunction& newId) {
+    std::set<std::wstring> rules;
+    std::set<std::wstring> favorites;
+    bool changed = false;
+    for (ConfigSet& set : sets) {
+        changed = DeduplicateIds(set.rules, rules, newId) || changed;
+        changed = DeduplicateIds(set.favorites, favorites, newId) || changed;
+    }
+    return changed;
+}
+
+void RenewEntryIds(ConfigSet& set, const NewIdFunction& newId) {
+    RenewIds(set.rules, newId);
+    RenewIds(set.favorites, newId);
 }
 
 }  // namespace avtail

@@ -110,6 +110,19 @@ bool ConfigSetNameTaken(const std::vector<ConfigSet>& sets, const std::wstring& 
 std::wstring UniqueConfigSetName(const std::vector<ConfigSet>& sets,
                                  const std::function<std::wstring(int)>& candidate);
 
+// Erzeugt eine neue GUID (im Programm NewFilterGroupId(), in den Tests ein
+// Zaehler).
+using NewIdFunction = std::function<std::wstring()>;
+
+// Die GUID einer Regel bzw. eines Favoriten ist programmweit eindeutig
+// (Phase 14: eine Referenz nennt Satz und Id). Bis Phase 13 uebernahm die
+// Kopie eines Satzes die Ids - beim Laden erhaelt jeder weitere Eintrag mit
+// einer schon vergebenen (oder leeren) Id eine neue. true = etwas geaendert.
+bool DeduplicateEntryIds(std::vector<ConfigSet>& sets, const NewIdFunction& newId);
+// Kopie eines Satzes (Rueckfrage zu Phase 14): die eigenen Eintraege werden
+// echte Kopien mit neuer Id, Referenzen bleiben Referenzen.
+void RenewEntryIds(ConfigSet& set, const NewIdFunction& newId);
+
 // Die Liste im Dialog der Konfigurationssaetze. [default] steht immer an
 // erster Stelle: er laesst sich weder loeschen noch verschieben, und kein
 // Satz kann vor ihn geschoben werden. Markierungen werden nicht genutzt.
