@@ -158,13 +158,15 @@ void DisplayDefaultsEditor::CreateControls() {
     };
     check(kRowFont);
     fontCombo_ = create(WC_COMBOBOXW, L"", listStyle, kIdFont);
-    fontList_.Fill(fontCombo_, uiFont_);
+    fontList_.Fill(fontCombo_, uiFont_, {}, true);
     SendMessageW(fontCombo_, CB_SETMINVISIBLE, 20, 0);
     check(kRowSize);
     sizeCombo_ = create(WC_COMBOBOXW, L"", editStyle, kIdSize);
+    SendMessageW(sizeCombo_, WM_SETREDRAW, FALSE, 0);  // sonst teuer je Eintrag (Abschnitt 42).
     for (int size : kFontSizes) {
         SendMessageW(sizeCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(std::to_wstring(size).c_str()));
     }
+    SendMessageW(sizeCombo_, WM_SETREDRAW, TRUE, 0);
     SendMessageW(sizeCombo_, CB_SETMINVISIBLE, static_cast<WPARAM>(std::size(kFontSizes)), 0);
     check(kRowDecoration);
     for (int i = 0; i < 6; ++i) {
@@ -184,10 +186,12 @@ void DisplayDefaultsEditor::CreateControls() {
     }
     check(kRowEncoding);
     encodingCombo_ = create(WC_COMBOBOXW, L"", editStyle, kIdEncoding);
+    SendMessageW(encodingCombo_, WM_SETREDRAW, FALSE, 0);
     for (EncodingChoice::Kind kind : kEncodingKinds) {
         SendMessageW(encodingCombo_, CB_ADDSTRING, 0,
                      reinterpret_cast<LPARAM>(EncodingChoiceLabel(EncodingChoice{kind, 0}).c_str()));
     }
+    SendMessageW(encodingCombo_, WM_SETREDRAW, TRUE, 0);
 
     textHeight_ = TextHeight(hwnd_, uiFont_);
     RECT rect{};
@@ -448,6 +452,9 @@ void DisplayDefaultsEditor::OnCommand(int id, int code) {
     }
     switch (id) {
         case kIdFont:
+            if (code == CBN_SETFOCUS || code == CBN_DROPDOWN) {
+                fontList_.EnsureFilled();
+            }
             if (code == CBN_SELCHANGE) {
                 const int index = static_cast<int>(SendMessageW(fontCombo_, CB_GETCURSEL, 0, 0));
                 if (index == fontList_.SeparatorIndex()) {

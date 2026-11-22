@@ -4,6 +4,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 namespace avtail {
 
@@ -26,7 +27,13 @@ public:
     // `uiFont`: Grundlage der Vorschau-Schriften (gehoert dem Aufrufer).
     // `leadingEntry` (optional, z.B. "(Default)") steht vor allen Schriften,
     // in der UI-Schrift.
-    void Fill(HWND combo, HFONT uiFont, const std::wstring& leadingEntry = {});
+    // `lazy`: zunaechst nur der Kopf der Liste (Eintrag davor, Standardschrift,
+    // Consolas, Trennzeile); die uebrigen Schriften fuegt EnsureFilled() an -
+    // der Aufrufer ruft es bei CBN_SETFOCUS und CBN_DROPDOWN. Spart beim
+    // Aufbau eines Dialogs die meiste Zeit (docs/Decisions.md #42).
+    void Fill(HWND combo, HFONT uiFont, const std::wstring& leadingEntry = {}, bool lazy = false);
+    // Fuellt eine per `lazy` angelegte Liste auf; die Auswahl bleibt.
+    void EnsureFilled();
     // Index der Trennzeile (-1: keine).
     int SeparatorIndex() const { return separatorIndex_; }
     void Measure(MEASUREITEMSTRUCT& item, HWND combo) const;
@@ -34,8 +41,12 @@ public:
 
 private:
     HFONT PreviewFont(const std::wstring& face);
+    void AddRest();
 
+    HWND combo_ = nullptr;
     HFONT uiFont_ = nullptr;
+    bool filled_ = true;
+    std::vector<std::wstring> rest_;
     int separatorIndex_ = -1;
     int leadingIndex_ = -1;
     std::map<std::wstring, HFONT> previewFonts_;

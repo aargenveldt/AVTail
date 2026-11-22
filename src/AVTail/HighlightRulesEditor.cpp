@@ -275,15 +275,17 @@ void HighlightRulesEditor::CreateControls() {
     fontLabel_ = create(WC_STATICW, LoadStr(IDS_HL_FONT), SS_LEFT, kIdFontLabel);
     fontCheck_ = create(WC_BUTTONW, L"", WS_TABSTOP | BS_AUTOCHECKBOX, kIdFontCheck);
     fontCombo_ = create(WC_COMBOBOXW, L"", fontStyle, kIdFontCombo);
-    fontList_.Fill(fontCombo_, uiFont_);
+    fontList_.Fill(fontCombo_, uiFont_, {}, true);
     SendMessageW(fontCombo_, CB_SETMINVISIBLE, 20, 0);
     sizeLabel_ = create(WC_STATICW, LoadStr(IDS_HL_SIZE), SS_LEFT, kIdSizeLabel);
     sizeCheck_ = create(WC_BUTTONW, L"", WS_TABSTOP | BS_AUTOCHECKBOX, kIdSizeCheck);
     // Eingabe erlaubt: Punktgroessen 4 bis 99 und die Prozentstufen.
     sizeCombo_ = create(WC_COMBOBOXW, L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWN | CBS_AUTOHSCROLL, kIdSizeCombo);
+    SendMessageW(sizeCombo_, WM_SETREDRAW, FALSE, 0);  // sonst teuer je Eintrag (Abschnitt 42).
     for (const std::wstring& choice : FontSizeChoices()) {
         SendMessageW(sizeCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(choice.c_str()));
     }
+    SendMessageW(sizeCombo_, WM_SETREDRAW, TRUE, 0);
     SendMessageW(sizeCombo_, CB_SETMINVISIBLE, 24, 0);
     fontOptions_ = create(WC_BUTTONW, LoadStr(IDS_HL_FONT_OPTIONS), WS_TABSTOP | BS_PUSHBUTTON, kIdFontOptions);
     SelectFontFace(std::nullopt);
@@ -877,6 +879,9 @@ void HighlightRulesEditor::OnCommand(int id, int code, HWND) {
         case kIdFontCheck:
         case kIdSizeCheck: UpdateFontControls(); return;
         case kIdFontCombo:
+            if (code == CBN_SETFOCUS || code == CBN_DROPDOWN) {
+                fontList_.EnsureFilled();
+            }
             // Die Trennzeile ist kein Eintrag.
             if (code == CBN_SELCHANGE &&
                 SendMessageW(fontCombo_, CB_GETCURSEL, 0, 0) == fontList_.SeparatorIndex()) {
