@@ -39,5 +39,10 @@ bool RunConfigSetSmokeTest(std::vector<std::wstring>& log);
 bool RunConfigSetReferenceSmokeTest(std::vector<std::wstring>& log);
 // Kommandozeile und Logging-Einstellungen (CommandLineSmokeTests.cpp).
 bool RunCommandLineSmokeTest(std::vector<std::wstring>& log);
+bool RunLogConfigSmokeTest(std::vector<std::wstring>& log);
+// Startet den Testlaeufer mehrmals selbst ("--log-writer ...").
+bool RunSharedLogSmokeTest(std::vector<std::wstring>& log);
+// Kindprozess von RunSharedLogSmokeTest: args nach "--log-writer".
+int RunLogWriterChild(const std::vector<std::wstring>& args);
 
 }  // namespace avtail

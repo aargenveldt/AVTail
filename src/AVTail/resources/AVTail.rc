@@ -351,6 +351,15 @@ BEGIN
     IDS_CS_REFERENCED_RESET_INSTR "Reset [default] and break %d reference(s) to its entries?"
     IDS_CS_REFERENCED_CONTENT "These configuration sets reference its highlighting rules or search favorites; they get local copies without any relation to it:
 %ls"
+    IDS_CMD_HELP "Usage: AVTail [options] [files or patterns ...]\n\nFiles and patterns\n  file ...\n      Opens each file in its own tab. Wildcards (* ? [ ] **) are expanded.\n  --no-glob\n      Opens the arguments as they are, without expanding wildcards.\n  --fast-open=<group>\n      Opens the files of a Fast Open group (may be repeated).\n  --\n      Every argument after it is a file name.\n\nDiagnostic logging\n  --log\n      Turns logging on (level Inf, default file).\n  --log-level=<level>\n      Err, Wrn, Inf, Dbg, Trc or Vbs (or Error ... Verbose).\n  --log-file=<path>\n      Default: %LOCALAPPDATA%\\Aargenveldt\\AVTail\\AVTail.log\n  --log-maxsize=<size>\n      Maximum file size, e.g. 10MB, 1.5MB, 500KB. Default: 10MB\n  --log-generations=<n>\n      Rotated files to keep, 0..100 (0 = start the file anew). Default: 3\n  --log-overwrite\n      Starts with an empty log file.\n  --no-log\n      No logging for this run, even if it is switched on in the registry.\n\n  --help, /?\n      Shows this overview.\n\nParameters may also start with /, values may then follow a colon\n(/log-level:Dbg)."
+    IDS_CMD_UNKNOWN "Unknown command-line parameters:"
+    IDS_CMD_VALID_PARAMETERS "Valid parameters:\n    --log, --log-level=<level>, --log-file=<path>,\n    --log-maxsize=<size>, --log-generations=<n>, --log-overwrite,\n    --no-log, --fast-open=<group>, --no-glob, --help (/?), --\n\nThe other arguments are processed anyway."
+    IDS_CMD_MISSING_VALUE "%ls: the value is missing."
+    IDS_CMD_UNEXPECTED_VALUE "%ls: this parameter takes no value."
+    IDS_CMD_INVALID_LEVEL "%ls: unknown log level - the default level is used."
+    IDS_CMD_INVALID_GENERATIONS "%ls: invalid number of generations - the default is used."
+    IDS_CMD_INVALID_SIZE "%ls: invalid size - the default is used."
+    IDS_LOG_OPEN_FAILED "Diagnostic logging is off for this run: the log file could not be opened.\n\n%ls"
 END
 
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled

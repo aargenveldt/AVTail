@@ -69,6 +69,8 @@ add_executable(AVTail WIN32
     ReferencePopup.cpp
     ReferenceEditing.cpp
     AddReferencesDialog.cpp
+    Startup.h
+    Startup.cpp
     Settings.h
     Settings.cpp
     TextViewBase.h

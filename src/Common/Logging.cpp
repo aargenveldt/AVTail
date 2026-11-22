@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <cwchar>
 #include <iterator>
 #include <mutex>
@@ -15,9 +16,18 @@ namespace avtail::log {
 
 namespace {
 
+// Innerhalb des Prozesses schuetzt g_mutex den Zustand; zwischen den
+// Prozessen schuetzt g_crossMutex (benannt nach dem Logpfad) das Anhaengen,
+// die Groessenpruefung und die Rotation (docs/Decisions.md #10).
 std::mutex g_mutex;
 HANDLE g_fileHandle = INVALID_HANDLE_VALUE;
+HANDLE g_crossMutex = nullptr;
+Options g_options;
 Level g_minLevel = Level::Err;
+// Nach einer gescheiterten Rotation (z.B. eine Generation ist ohne
+// FILE_SHARE_DELETE geoeffnet) erst ab dieser Groesse erneut versuchen -
+// sonst bei jeder Zeile.
+std::uint64_t g_rotationRetrySize = 0;
 
 const wchar_t* LevelText(Level level) {
     switch (level) {
@@ -53,6 +63,174 @@ void SplitFuncSignature(const char* funcSignature, std::wstring& classPart,
     }
 }
 
+// Name des Mutex: derselbe Pfad (ohne Gross-/Kleinschreibung) ergibt in
+// jeder Instanz denselben Namen. FNV-1a, 64 Bit.
+std::wstring CrossMutexName(const std::wstring& path) {
+    std::wstring upper = path;
+    if (!upper.empty()) {
+        CharUpperBuffW(upper.data(), static_cast<DWORD>(upper.size()));
+    }
+    std::uint64_t hash = 14695981039346656037ull;
+    for (const wchar_t ch : upper) {
+        hash ^= static_cast<std::uint16_t>(ch);
+        hash *= 1099511628211ull;
+    }
+    wchar_t text[32];
+    std::swprintf(text, std::size(text), L"%016llx", static_cast<unsigned long long>(hash));
+    return std::wstring(L"Local\\AVTail.Log.") + text;
+}
+
+class CrossProcessLock {
+public:
+    explicit CrossProcessLock(HANDLE mutex) : mutex_(mutex) {
+        if (mutex_) {
+            const DWORD wait = WaitForSingleObject(mutex_, INFINITE);
+            // WAIT_ABANDONED: eine andere Instanz ist beim Schreiben beendet
+            // worden - der Mutex gehoert jetzt trotzdem uns.
+            held_ = wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED;
+        }
+    }
+    ~CrossProcessLock() {
+        if (held_) {
+            ReleaseMutex(mutex_);
+        }
+    }
+    CrossProcessLock(const CrossProcessLock&) = delete;
+    CrossProcessLock& operator=(const CrossProcessLock&) = delete;
+
+private:
+    HANDLE mutex_;
+    bool held_ = false;
+};
+
+HANDLE OpenForAppend(const std::wstring& path) {
+    return CreateFileW(ToExtendedLengthPath(path).c_str(), GENERIC_WRITE,
+                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
+                       FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+struct FileId {
+    DWORD volume = 0;
+    DWORD high = 0;
+    DWORD low = 0;
+    bool operator==(const FileId& other) const {
+        return volume == other.volume && high == other.high && low == other.low;
+    }
+};
+
+bool GetFileId(HANDLE handle, FileId& id) {
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!GetFileInformationByHandle(handle, &info)) {
+        return false;
+    }
+    id = {info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow};
+    return true;
+}
+
+// Ist unser Handle noch die Datei unter g_options.path? Nach einer Rotation
+// durch eine andere Instanz zeigt es auf AVTail.1.log.
+bool HandleIsCurrentPath() {
+    HANDLE probe = CreateFileW(ToExtendedLengthPath(g_options.path).c_str(), FILE_READ_ATTRIBUTES,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                               FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (probe == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    FileId pathId;
+    FileId handleId;
+    const bool same = GetFileId(probe, pathId) && GetFileId(g_fileHandle, handleId) && pathId == handleId;
+    CloseHandle(probe);
+    return same;
+}
+
+std::uint64_t FileSize(HANDLE handle) {
+    LARGE_INTEGER size{};
+    return GetFileSizeEx(handle, &size) ? static_cast<std::uint64_t>(size.QuadPart) : 0;
+}
+
+void Reopen() {
+    CloseHandle(g_fileHandle);
+    g_fileHandle = OpenForAppend(g_options.path);
+}
+
+bool MoveFileReplacing(const std::wstring& from, const std::wstring& to) {
+    return MoveFileExW(ToExtendedLengthPath(from).c_str(), ToExtendedLengthPath(to).c_str(),
+                       MOVEFILE_REPLACE_EXISTING) != 0;
+}
+
+bool FileExists(const std::wstring& path) {
+    return GetFileAttributesW(ToExtendedLengthPath(path).c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+// Requires g_mutex and the cross-process lock. false = nicht rotiert.
+bool Rotate() {
+    if (g_options.generations <= 0) {
+        // Ohne Generationen neu beginnen; die anderen Instanzen schreiben
+        // ans (neue) Dateiende derselben Datei weiter.
+        LARGE_INTEGER zero{};
+        return SetFilePointerEx(g_fileHandle, zero, nullptr, FILE_BEGIN) && SetEndOfFile(g_fileHandle);
+    }
+
+    CloseHandle(g_fileHandle);
+    g_fileHandle = INVALID_HANDLE_VALUE;
+
+    // Die aelteste Generation erst umbenennen, dann loeschen: unter Windows 7
+    // blockiert eine geloeschte, aber noch von einer anderen Instanz
+    // geoeffnete Datei sonst ihren Namen.
+    const std::wstring oldest = GenerationPath(g_options.path, g_options.generations);
+    if (FileExists(oldest)) {
+        const std::wstring doomed = oldest + L".del-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+                                    std::to_wstring(GetTickCount64());
+        if (MoveFileReplacing(oldest, doomed)) {
+            DeleteFileW(ToExtendedLengthPath(doomed).c_str());
+        } else {
+            DeleteFileW(ToExtendedLengthPath(oldest).c_str());
+        }
+    }
+    for (int generation = g_options.generations - 1; generation >= 1; --generation) {
+        const std::wstring from = GenerationPath(g_options.path, generation);
+        if (FileExists(from)) {
+            MoveFileReplacing(from, GenerationPath(g_options.path, generation + 1));
+        }
+    }
+    const bool moved = MoveFileReplacing(g_options.path, GenerationPath(g_options.path, 1));
+    g_fileHandle = OpenForAppend(g_options.path);
+    return moved;
+}
+
+// Vor dem Schreiben von `lineBytes` Byte: Groessengrenze pruefen, ggf. der
+// Rotation einer anderen Instanz folgen oder selbst rotieren. Requires
+// g_mutex and the cross-process lock.
+void PrepareForWrite(std::uint64_t lineBytes) {
+    if (g_options.maxSizeBytes == 0) {
+        return;
+    }
+    std::uint64_t size = FileSize(g_fileHandle);
+    // Eine einzelne Zeile ueber der Grenze wird trotzdem geschrieben.
+    if (size == 0 || size + lineBytes <= g_options.maxSizeBytes) {
+        return;
+    }
+    if (!HandleIsCurrentPath()) {
+        Reopen();
+        if (g_fileHandle == INVALID_HANDLE_VALUE) {
+            return;
+        }
+        size = FileSize(g_fileHandle);
+        if (size == 0 || size + lineBytes <= g_options.maxSizeBytes) {
+            return;
+        }
+    }
+    if (size < g_rotationRetrySize) {
+        return;
+    }
+    if (Rotate()) {
+        g_rotationRetrySize = 0;
+    } else {
+        const std::uint64_t step = g_options.maxSizeBytes / 8 > 65536 ? g_options.maxSizeBytes / 8 : 65536;
+        g_rotationRetrySize = size + step;
+    }
+}
+
 // Requires g_mutex to already be held by the caller.
 void WriteLocked(Level level, const char* funcSignature, const std::wstring& message) {
     if (g_fileHandle == INVALID_HANDLE_VALUE) {
@@ -72,8 +250,9 @@ void WriteLocked(Level level, const char* funcSignature, const std::wstring& mes
     SplitFuncSignature(funcSignature, classPart, methodPart);
 
     const std::wstring line = std::wstring(timestamp) + L" | " + LevelText(level) + L" | " +
-                               std::to_wstring(GetCurrentThreadId()) + L" | " + classPart +
-                               L" | " + methodPart + L" | " + message + L"\r\n";
+                               std::to_wstring(GetCurrentProcessId()) + L" | " +
+                               std::to_wstring(GetCurrentThreadId()) + L" | " + classPart + L" | " +
+                               methodPart + L" | " + message + L"\r\n";
 
     const int utf8Length = WideCharToMultiByte(CP_UTF8, 0, line.c_str(),
                                                 static_cast<int>(line.size()), nullptr, 0,
@@ -85,6 +264,14 @@ void WriteLocked(Level level, const char* funcSignature, const std::wstring& mes
     WideCharToMultiByte(CP_UTF8, 0, line.c_str(), static_cast<int>(line.size()), utf8Line.data(),
                          utf8Length, nullptr, nullptr);
 
+    CrossProcessLock crossLock(g_crossMutex);
+    PrepareForWrite(utf8Line.size());
+    if (g_fileHandle == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    // Andere Instanzen haengen ebenfalls an - immer ans aktuelle Ende.
+    LARGE_INTEGER zero{};
+    SetFilePointerEx(g_fileHandle, zero, nullptr, FILE_END);
     DWORD written = 0;
     WriteFile(g_fileHandle, utf8Line.data(), static_cast<DWORD>(utf8Line.size()), &written,
               nullptr);
@@ -98,41 +285,121 @@ void WriteLocked(Level level, const char* funcSignature, const std::wstring& mes
     }
 }
 
-}  // namespace
+bool IsPathSeparator(wchar_t ch) { return ch == L'\\' || ch == L'/'; }
 
-bool Initialize(const std::wstring& path, Level minLevel) {
-    std::lock_guard<std::mutex> lock(g_mutex);
-
-    if (g_fileHandle != INVALID_HANDLE_VALUE) {
-        CloseHandle(g_fileHandle);
-        g_fileHandle = INVALID_HANDLE_VALUE;
+// "C:", "C:\", "\\server" oder "\\server\share" - legt niemand an.
+bool IsRootDirectory(std::wstring directory) {
+    while (directory.size() > 1 && IsPathSeparator(directory.back())) {
+        directory.pop_back();
     }
-
-    const std::wstring extendedPath = ToExtendedLengthPath(path);
-    HANDLE handle = CreateFileW(extendedPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                                OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (handle == INVALID_HANDLE_VALUE) {
-        return false;
+    if (directory.size() == 2 && directory[1] == L':') {
+        return true;
     }
-
-    // OPEN_ALWAYS leaves the file pointer at the start even for a file that
-    // already has content - move to the end so we append instead of
-    // overwriting what earlier runs logged.
-    LARGE_INTEGER zero{};
-    SetFilePointerEx(handle, zero, nullptr, FILE_END);
-
-    g_fileHandle = handle;
-    g_minLevel = minLevel;
-    return true;
+    if (directory.size() > 2 && IsPathSeparator(directory[0]) && IsPathSeparator(directory[1])) {
+        int separators = 0;
+        for (std::size_t i = 2; i < directory.size(); ++i) {
+            separators += IsPathSeparator(directory[i]) ? 1 : 0;
+        }
+        return separators < 2;
+    }
+    return directory.size() <= 1;
 }
 
-void Shutdown() {
-    std::lock_guard<std::mutex> lock(g_mutex);
+// Legt `directory` samt fehlender uebergeordneter Verzeichnisse an.
+bool CreateDirectories(const std::wstring& directory) {
+    if (directory.empty()) {
+        return false;
+    }
+    const DWORD attributes = GetFileAttributesW(ToExtendedLengthPath(directory).c_str());
+    if (attributes != INVALID_FILE_ATTRIBUTES) {
+        return (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    }
+    if (IsRootDirectory(directory)) {
+        return false;
+    }
+    const std::size_t slash = directory.find_last_of(L"\\/");
+    if (slash != std::wstring::npos && slash > 0 && !CreateDirectories(directory.substr(0, slash))) {
+        return false;
+    }
+    return CreateDirectoryW(ToExtendedLengthPath(directory).c_str(), nullptr) != 0 ||
+           GetLastError() == ERROR_ALREADY_EXISTS;
+}
+
+void CloseLocked() {
     if (g_fileHandle != INVALID_HANDLE_VALUE) {
         FlushFileBuffers(g_fileHandle);
         CloseHandle(g_fileHandle);
         g_fileHandle = INVALID_HANDLE_VALUE;
     }
+    if (g_crossMutex) {
+        CloseHandle(g_crossMutex);
+        g_crossMutex = nullptr;
+    }
+}
+
+}  // namespace
+
+std::wstring GenerationPath(const std::wstring& path, int generation) {
+    const std::size_t slash = path.find_last_of(L"\\/");
+    const std::size_t nameStart = slash == std::wstring::npos ? 0 : slash + 1;
+    const std::size_t dot = path.find_last_of(L'.');
+    const std::wstring number = L"." + std::to_wstring(generation);
+    if (dot == std::wstring::npos || dot <= nameStart) {
+        return path + number;
+    }
+    return path.substr(0, dot) + number + path.substr(dot);
+}
+
+InitializeResult Initialize(const Options& options) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    CloseLocked();
+
+    InitializeResult result;
+    g_options = options;
+    g_rotationRetrySize = 0;
+
+    const std::size_t slash = options.path.find_last_of(L"\\/");
+    if (slash != std::wstring::npos && slash > 0) {
+        CreateDirectories(options.path.substr(0, slash));  // Ein Fehler zeigt sich beim Oeffnen.
+    }
+
+    g_crossMutex = CreateMutexW(nullptr, FALSE, CrossMutexName(options.path).c_str());
+    CrossProcessLock crossLock(g_crossMutex);
+
+    if (options.overwrite) {
+        // Nur leeren, wenn keine andere Instanz schreibt: deren Handle mit
+        // Schreibzugriff vertraegt sich nicht mit unserer Freigabe nur zum
+        // Lesen (reine Leser stoeren dagegen nicht).
+        HANDLE exclusive = CreateFileW(ToExtendedLengthPath(options.path).c_str(), GENERIC_WRITE,
+                                       FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (exclusive != INVALID_HANDLE_VALUE) {
+            SetEndOfFile(exclusive);  // Position 0 nach dem Oeffnen.
+            CloseHandle(exclusive);
+        } else if (GetLastError() == ERROR_SHARING_VIOLATION) {
+            result.overwriteSkipped = true;
+        }
+    }
+
+    g_fileHandle = OpenForAppend(options.path);
+    if (g_fileHandle == INVALID_HANDLE_VALUE) {
+        result.error = GetLastError();
+        return result;
+    }
+    g_minLevel = options.minLevel;
+    result.ok = true;
+    return result;
+}
+
+bool Initialize(const std::wstring& path, Level minLevel) {
+    Options options;
+    options.path = path;
+    options.minLevel = minLevel;
+    return Initialize(options).ok;
+}
+
+void Shutdown() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    CloseLocked();
 }
 
 bool IsEnabled(Level level) {
@@ -146,6 +413,11 @@ void Write(Level level, const char* funcSignature, const std::wstring& message) 
         return;
     }
     WriteLocked(level, funcSignature, message);
+}
+
+void WriteAlways(const char* funcSignature, const std::wstring& message) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    WriteLocked(Level::Inf, funcSignature, message);
 }
 
 TraceScope::TraceScope(const char* funcSignature)
