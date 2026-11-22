@@ -307,6 +307,15 @@ BEGIN
     IDS_CS_HIDDEN_MARK "(%ls)"
     IDS_CS_FG_TIP "Default foreground color of the set - current: %ls"
     IDS_CS_BG_TIP "Default background color of the set - current: %ls"
+    IDS_CS_TIP_LOCK "[default] cannot be renamed, deleted or moved."
+    IDS_CS_TIP_VISIBLE "Shown in the selection lists (toolbar, View menu)."
+    IDS_CS_TIP_HIDDEN "Not shown in the selection lists (Show in selection lists is off)."
+    IDS_CS_TIP_VISIBLE_DEFAULT "[default] is always shown in the selection lists."
+    IDS_CS_TIP_PATTERN_GLOB "Chosen for files matching the pattern (glob): %ls"
+    IDS_CS_TIP_PATTERN_REGEX "Chosen for files matching the pattern (regular expression): %ls"
+    IDS_CS_TIP_PATTERN_EMPTY "The pattern is switched on but empty - not used."
+    IDS_CS_TIP_PATTERN_OFF "The pattern is not used when a file is opened."
+    IDS_CS_TIP_PATTERN_DEFAULT "[default] has no pattern: it is used for every file no other configuration set matches."
 END
 
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled
