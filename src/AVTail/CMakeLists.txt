@@ -55,6 +55,8 @@ add_executable(AVTail WIN32
     RegistryValues.cpp
     HighlightRulesRegistry.h
     HighlightRulesRegistry.cpp
+    ConfigSetRegistry.h
+    ConfigSetRegistry.cpp
     Settings.h
     Settings.cpp
     TextViewBase.h

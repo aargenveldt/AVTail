@@ -15,7 +15,6 @@ namespace {
 
 constexpr wchar_t kHistoryKey[] = L"Software\\Aargenveldt\\AVTail\\FilterHistory";
 constexpr wchar_t kHighlightHistoryKey[] = L"Software\\Aargenveldt\\AVTail\\HighlightHistory";
-constexpr wchar_t kFavoritesKey[] = L"Software\\Aargenveldt\\AVTail\\FilterFavorites\\[default]";
 
 // Obergrenzen beim Lesen - schuetzen vor einem beschaedigten oder fremd
 // geschriebenen Schluessel.
@@ -138,9 +137,13 @@ void UseInHighlightHistory(FilterLibrary& library, const FilterGroup& group) {
     SaveHighlightHistory(library.history.Entries());
 }
 
-std::vector<FilterGroup> LoadFilterFavorites() { return LoadGroups(kFavoritesKey, kMaxFavorites); }
+std::vector<FilterGroup> LoadFilterFavorites(const std::wstring& favoritesKey) {
+    return LoadGroups(favoritesKey.c_str(), kMaxFavorites);
+}
 
-void SaveFilterFavorites(const std::vector<FilterGroup>& groups) { SaveGroups(kFavoritesKey, groups); }
+void SaveFilterFavorites(const std::wstring& favoritesKey, const std::vector<FilterGroup>& groups) {
+    SaveGroups(favoritesKey.c_str(), groups);
+}
 
 std::wstring NewFilterGroupId() {
     GUID guid{};
@@ -154,9 +157,9 @@ std::wstring NewFilterGroupId() {
     return text;
 }
 
-void LoadFilterLibrary(FilterLibrary& library) {
+void LoadFilterLibrary(FilterLibrary& library, const std::wstring& favoritesKey) {
     library.history.SetEntries(LoadFilterHistory());
-    library.favorites = LoadFilterFavorites();
+    library.favorites = LoadFilterFavorites(favoritesKey);
 }
 
 void UseInFilterHistory(FilterLibrary& library, const FilterGroup& group) {
@@ -165,15 +168,15 @@ void UseInFilterHistory(FilterLibrary& library, const FilterGroup& group) {
     SaveFilterHistory(library.history.Entries());
 }
 
-bool AddToFilterFavorites(FilterLibrary& library, FilterGroup group) {
+bool AddToFilterFavorites(FilterLibrary& library, const std::wstring& favoritesKey, FilterGroup group) {
     if (group.id.empty()) {
         group.id = NewFilterGroupId();
     }
-    library.favorites = LoadFilterFavorites();
+    library.favorites = LoadFilterFavorites(favoritesKey);
     if (!AddFavorite(library.favorites, group)) {
         return false;
     }
-    SaveFilterFavorites(library.favorites);
+    SaveFilterFavorites(favoritesKey, library.favorites);
     return true;
 }
 

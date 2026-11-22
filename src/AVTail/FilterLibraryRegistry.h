@@ -12,7 +12,9 @@ namespace avtail {
 // HKEY_CURRENT_USER\Software\Aargenveldt\AVTail:
 //
 //   FilterHistory\0, 1, ...                Verlauf, zuletzt verwendet zuerst
-//   FilterFavorites\[default]\0, 1, ...    Favoriten des Konfigurationssatzes
+//   ConfigSets\<Id>\FilterFavorites\0, ... Favoriten eines Konfigurationssatzes
+//                                          (ConfigSetFavoritesKey(),
+//                                          ConfigSetRegistry.h)
 //   HighlightHistory\0, 1, ...             Verlauf der Suchtexte/-ausdruecke
 //                                          des Highlighting-Dialogs (Phase 10;
 //                                          global, ohne Favoriten)
@@ -22,13 +24,12 @@ namespace avtail {
 //   Text (REG_SZ), Mode (REG_SZ "Regex" | "Text"), IgnoreCase, WholeWord,
 //   Invert (REG_DWORD 0/1), Description (REG_SZ).
 //
-// Der Verlauf ist immer global ([12] Rueckfrage 4); solange es nur den
-// Konfigurationssatz "[default]" gibt, werden genau dessen Favoriten
-// gespeichert. Mit der Konfigurationsschicht wandert das dorthin
-// (docs/ToDo.md).
+// Der Verlauf ist immer global ([12] Rueckfrage 4), die Favoriten gehoeren
+// zum Konfigurationssatz (Phase 13). `favoritesKey`: Schluessel der
+// Favoriten unterhalb von HKEY_CURRENT_USER.
 //
 // Fehler (Schluessel fehlt, keine Rechte) werden still uebergangen.
-void LoadFilterLibrary(FilterLibrary& library);
+void LoadFilterLibrary(FilterLibrary& library, const std::wstring& favoritesKey);
 
 // Aendern mit Abgleich: vorher frisch aus der Registry lesen (eine parallel
 // laufende AVTail-Instanz kann inzwischen gespeichert haben), aendern,
@@ -36,13 +37,13 @@ void LoadFilterLibrary(FilterLibrary& library);
 void UseInFilterHistory(FilterLibrary& library, const FilterGroup& group);
 // Vergibt einer neuen Gruppe ohne Id eine GUID. true = hinzugefuegt (kein
 // inhaltsgleicher Favorit vorhanden).
-bool AddToFilterFavorites(FilterLibrary& library, FilterGroup group);
+bool AddToFilterFavorites(FilterLibrary& library, const std::wstring& favoritesKey, FilterGroup group);
 
 // Einzeln, fuer Tests und spaetere Aufrufer.
 std::vector<FilterGroup> LoadFilterHistory();
 void SaveFilterHistory(const std::vector<FilterGroup>& groups);
-std::vector<FilterGroup> LoadFilterFavorites();
-void SaveFilterFavorites(const std::vector<FilterGroup>& groups);
+std::vector<FilterGroup> LoadFilterFavorites(const std::wstring& favoritesKey);
+void SaveFilterFavorites(const std::wstring& favoritesKey, const std::vector<FilterGroup>& groups);
 std::wstring NewFilterGroupId();
 
 // Verlauf des Highlighting-Dialogs ([12] Phase 10) - gleiches Format, gleicher

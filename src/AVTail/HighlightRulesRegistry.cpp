@@ -11,8 +11,6 @@ namespace avtail {
 
 namespace {
 
-constexpr wchar_t kRulesKey[] = L"Software\\Aargenveldt\\AVTail\\HighlightRules\\[default]";
-
 // Obergrenze beim Lesen - schuetzt vor einem beschaedigten Schluessel.
 constexpr std::size_t kMaxRules = 10000;
 
@@ -65,10 +63,10 @@ std::optional<HighlightRuleEntry> ReadRule(HKEY key) {
 
 }  // namespace
 
-std::vector<HighlightRuleEntry> LoadHighlightRules() {
+std::vector<HighlightRuleEntry> LoadHighlightRules(const std::wstring& keyPath) {
     std::vector<HighlightRuleEntry> entries;
     HKEY root = nullptr;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRulesKey, 0, KEY_READ, &root) != ERROR_SUCCESS) {
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, keyPath.c_str(), 0, KEY_READ, &root) != ERROR_SUCCESS) {
         return entries;
     }
     // "0", "1", ... bis zum ersten fehlenden - Reihenfolge ueber die Namen,
@@ -88,11 +86,11 @@ std::vector<HighlightRuleEntry> LoadHighlightRules() {
     return entries;
 }
 
-void SaveHighlightRules(const std::vector<HighlightRuleEntry>& entries) {
+void SaveHighlightRules(const std::wstring& keyPath, const std::vector<HighlightRuleEntry>& entries) {
     // Komplett neu schreiben: ueberzaehlige Regeln einer frueher laengeren
     // Liste verschwinden so mit. Der Schluessel bleibt auch leer bestehen.
-    RegDeleteTreeW(HKEY_CURRENT_USER, kRulesKey);
-    const HKEY root = CreateSub(HKEY_CURRENT_USER, kRulesKey);
+    RegDeleteTreeW(HKEY_CURRENT_USER, keyPath.c_str());
+    const HKEY root = CreateSub(HKEY_CURRENT_USER, keyPath);
     if (!root) {
         return;
     }
