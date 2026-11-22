@@ -39,6 +39,10 @@ void DrawGlyphWholeWord(HDC dc, int size);
 void DrawGlyphMatchOnly(HDC dc, int size);
 void DrawGlyphWholeLine(HDC dc, int size);
 
+// Farbkreis (Farbauswahl): Tortenstueck `slice` (0..5) von sechs - jedes
+// als eigene Ebene in seiner Grundfarbe.
+void DrawGlyphPieSlice(HDC dc, int size, int slice);
+
 // Farbe des Follow-Symbols.
 constexpr COLORREF kFollowGlyphColor = RGB(30, 110, 220);
 

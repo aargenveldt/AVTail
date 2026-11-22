@@ -25,10 +25,6 @@ enum : int {
     kIdFont = 120,
     kIdSize,
     kIdDecorationFirst = 130,  // + 0..5
-    kIdForeground = 140,
-    kIdForegroundPick,
-    kIdBackground,
-    kIdBackgroundPick,
     kIdEncoding = 150,
 };
 
@@ -49,10 +45,6 @@ constexpr EncodingChoice::Kind kEncodingKinds[] = {
 constexpr int kFontSizes[] = {8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72};
 constexpr int kMinFontSize = 4;
 constexpr int kMaxFontSize = 99;
-
-// Farbauswahl: "Custom", dann die benannten Farben.
-constexpr int kColorCustom = 0;
-constexpr int kColorNamed = 1;
 
 // Abstaende (Pixel bei 96 dpi).
 constexpr int kMargin = 8;
@@ -182,15 +174,13 @@ void DisplayDefaultsEditor::CreateControls() {
     for (int pass = 0; pass < 2; ++pass) {
         const bool fg = pass == 0;
         check(fg ? kRowForeground : kRowBackground);
-        HWND combo = create(WC_COMBOBOXW, L"", listStyle, fg ? kIdForeground : kIdBackground);
-        SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(LoadStr(IDS_HL_COLOR_CUSTOM).c_str()));
-        for (const NamedColor& color : NamedHighlightColors()) {
-            SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(color.name));
-        }
-        SendMessageW(combo, CB_SETMINVISIBLE, 24, 0);
-        colorCombos_[pass] = combo;
-        colorPicks_[pass] = create(WC_BUTTONW, LoadStr(IDS_CS_PICK_COLOR), WS_TABSTOP | BS_PUSHBUTTON,
-                                   fg ? kIdForegroundPick : kIdBackgroundPick);
+        // Dieselbe Farbauswahl wie im Highlighting-Editor, ohne "Default"
+        // (nicht aktiviert = Standard des Programms).
+        ColorChooser::Options options;
+        options.standard = fg ? TextViewBase::kDefaultTextColor : TextViewBase::kDefaultBackgroundColor;
+        options.tipId = fg ? IDS_CS_FG_TIP : IDS_CS_BG_TIP;
+        colors_[pass].Create(hwnd_, instance_, uiFont_, options);
+        colors_[pass].SetChangedCallback([this] { NotifyChanged(); });
     }
     check(kRowEncoding);
     encodingCombo_ = create(WC_COMBOBOXW, L"", editStyle, kIdEncoding);
@@ -234,7 +224,7 @@ int DisplayDefaultsEditor::Arrange(int width, bool apply) {
     const int margin = MulDiv(kMargin, dpi, 96);
     const int gap = MulDiv(kGap, dpi, 96);
     const int checkHeight = textHeight_ + MulDiv(4, dpi, 96);
-    const int rowHeight = std::max(comboHeight_, checkHeight);
+    const int rowHeight = std::max({comboHeight_, checkHeight, colors_[0].Height()});
     auto place = [apply](HWND hwnd, int x, int y, int w, int h) {
         if (apply) {
             Place(hwnd, x, y, w, h);
@@ -245,7 +235,6 @@ int DisplayDefaultsEditor::Arrange(int width, bool apply) {
     const int fontWidth = std::min(controlWidth, TextWidth(hwnd_, uiFont_, std::wstring(28, L'x')));
     const int smallWidth = TextWidth(hwnd_, uiFont_, std::wstring(6, L'x')) + GetSystemMetrics(SM_CXVSCROLL);
     const int colorWidth = std::min(controlWidth, TextWidth(hwnd_, uiFont_, std::wstring(20, L'x')));
-    const int pickWidth = TextWidth(hwnd_, uiFont_, LoadStr(IDS_CS_PICK_COLOR)) + MulDiv(20, dpi, 96);
     const int encodingWidth = std::min(controlWidth, TextWidth(hwnd_, uiFont_, std::wstring(18, L'x')));
     const int checkOffset = (rowHeight - checkHeight) / 2;
 
@@ -276,8 +265,10 @@ int DisplayDefaultsEditor::Arrange(int width, bool apply) {
     }
     y += checkOffset + 2 * checkHeight + MulDiv(2, dpi, 96) + gap;
     for (int pass = 0; pass < 2; ++pass) {
-        row(pass == 0 ? kRowForeground : kRowBackground, colorCombos_[pass], colorWidth);
-        place(colorPicks_[pass], controlX + colorWidth + gap, y, pickWidth, comboHeight_);
+        row(pass == 0 ? kRowForeground : kRowBackground, nullptr, 0);
+        if (apply) {
+            colors_[pass].SetBounds(controlX, y + (rowHeight - colors_[pass].Height()) / 2, colorWidth);
+        }
         y += rowHeight + gap;
     }
     row(kRowEncoding, encodingCombo_, encodingWidth);
@@ -289,8 +280,8 @@ void DisplayDefaultsEditor::Load(const DisplayDefaults& display, bool isDefault)
     updating_ = true;
     isDefault_ = isDefault;
     shown_ = isDefault ? DisplayDefaults{} : display;
-    custom_[0] = shown_.foreground;
-    custom_[1] = shown_.background;
+    colors_[0].SetCustom(shown_.foreground);
+    colors_[1].SetCustom(shown_.background);
     CheckDlgButton(hwnd_, kIdCheckFirst + kRowFont, shown_.fontFace ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(hwnd_, kIdCheckFirst + kRowSize, shown_.fontPointSize ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(hwnd_, kIdCheckFirst + kRowDecoration, shown_.decoration ? BST_CHECKED : BST_UNCHECKED);
@@ -331,8 +322,7 @@ DisplayDefaults DisplayDefaultsEditor::Get() const {
     }
     for (int pass = 0; pass < 2; ++pass) {
         if (checked(pass == 0 ? kRowForeground : kRowBackground)) {
-            const int index = static_cast<int>(SendMessageW(colorCombos_[pass], CB_GETCURSEL, 0, 0));
-            (pass == 0 ? display.foreground : display.background) = ColorOfItem(index, pass == 0);
+            (pass == 0 ? display.foreground : display.background) = colors_[pass].Get();
         }
     }
     if (checked(kRowEncoding)) {
@@ -368,16 +358,8 @@ void DisplayDefaultsEditor::ShowDecoration(Decoration decoration) {
 }
 
 void DisplayDefaultsEditor::ShowColor(bool foreground, std::optional<COLORREF> color) {
-    const int pass = foreground ? 0 : 1;
-    const COLORREF value =
-        color.value_or(foreground ? TextViewBase::kDefaultTextColor : TextViewBase::kDefaultBackgroundColor);
-    int index = kColorCustom;
-    if (const int named = FindNamedColor(value); named >= 0) {
-        index = kColorNamed + named;
-    } else {
-        custom_[pass] = value;
-    }
-    SendMessageW(colorCombos_[pass], CB_SETCURSEL, static_cast<WPARAM>(index), 0);
+    // nullopt: der Standard des Programms.
+    colors_[foreground ? 0 : 1].Set(color);
 }
 
 void DisplayDefaultsEditor::ShowEncoding(const std::optional<EncodingChoice>& encoding) {
@@ -390,16 +372,6 @@ void DisplayDefaultsEditor::ShowEncoding(const std::optional<EncodingChoice>& en
     }
     SetWindowTextW(encodingCombo_, EncodingChoiceLabel(choice).c_str());
     SendMessageW(encodingCombo_, CB_SETEDITSEL, 0, MAKELPARAM(-1, 0));
-}
-
-COLORREF DisplayDefaultsEditor::ColorOfItem(int index, bool foreground) const {
-    const COLORREF standard = foreground ? TextViewBase::kDefaultTextColor : TextViewBase::kDefaultBackgroundColor;
-    if (index == kColorCustom) {
-        return custom_[foreground ? 0 : 1].value_or(standard);
-    }
-    const std::vector<NamedColor>& colors = NamedHighlightColors();
-    const std::size_t named = static_cast<std::size_t>(index - kColorNamed);
-    return index >= kColorNamed && named < colors.size() ? colors[named].color : standard;
 }
 
 void DisplayDefaultsEditor::UpdateStates() {
@@ -416,8 +388,7 @@ void DisplayDefaultsEditor::UpdateStates() {
     }
     for (int pass = 0; pass < 2; ++pass) {
         const bool on = editable && checked(pass == 0 ? kRowForeground : kRowBackground);
-        enable(colorCombos_[pass], on);
-        enable(colorPicks_[pass], on);
+        colors_[pass].Enable(on);
     }
     enable(encodingCombo_, editable && checked(kRowEncoding));
 }
@@ -440,24 +411,6 @@ void DisplayDefaultsEditor::CommitEncoding() {
         shown_.encoding = *choice;
         NotifyChanged();
     }
-}
-
-void DisplayDefaultsEditor::PickColor(bool foreground) {
-    static COLORREF customColors[16] = {};
-    const int pass = foreground ? 0 : 1;
-    CHOOSECOLORW choose{};
-    choose.lStructSize = sizeof(choose);
-    choose.hwndOwner = GetAncestor(hwnd_, GA_ROOT);
-    choose.rgbResult = ColorOfItem(static_cast<int>(SendMessageW(colorCombos_[pass], CB_GETCURSEL, 0, 0)), foreground);
-    choose.lpCustColors = customColors;
-    choose.Flags = CC_RGBINIT | CC_FULLOPEN;
-    if (!ChooseColorW(&choose)) {
-        return;
-    }
-    custom_[pass] = choose.rgbResult;
-    SendMessageW(colorCombos_[pass], CB_SETCURSEL, kColorCustom, 0);
-    InvalidateRect(colorCombos_[pass], nullptr, TRUE);
-    NotifyChanged();
 }
 
 void DisplayDefaultsEditor::OnCommand(int id, int code) {
@@ -538,47 +491,8 @@ void DisplayDefaultsEditor::OnCommand(int id, int code) {
                 updating_ = false;
             }
             return;
-        case kIdForeground:
-        case kIdBackground:
-            if (code == CBN_SELCHANGE) {
-                NotifyChanged();
-            }
-            return;
-        case kIdForegroundPick:
-        case kIdBackgroundPick:
-            if (code == BN_CLICKED) {
-                PickColor(id == kIdForegroundPick);
-            }
-            return;
         default:
             return;
-    }
-}
-
-void DisplayDefaultsEditor::DrawColorItem(const DRAWITEMSTRUCT& item, bool foreground) {
-    if (item.itemID == static_cast<UINT>(-1)) {
-        return;
-    }
-    HDC dc = item.hDC;
-    RECT rect = item.rcItem;
-    const bool selected = (item.itemState & ODS_SELECTED) != 0;
-    const bool disabled = (item.itemState & ODS_DISABLED) != 0;
-    FillRect(dc, &rect, GetSysColorBrush(selected && !disabled ? COLOR_HIGHLIGHT : COLOR_WINDOW));
-    // Wie im Highlighting-Dialog: umrandetes Kaestchen mit der Farbe, rechts
-    // der Name.
-    const int box = rect.bottom - rect.top - 4;
-    RECT swatch{rect.left + 3, rect.top + 2, rect.left + 3 + box * 3 / 2, rect.bottom - 2};
-    HBRUSH brush = CreateSolidBrush(ColorOfItem(static_cast<int>(item.itemID), foreground));
-    FillRect(dc, &swatch, brush);
-    DeleteObject(brush);
-    FrameRect(dc, &swatch, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, GetSysColor(disabled ? COLOR_GRAYTEXT : selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT));
-    RECT text{swatch.right + 5, rect.top, rect.right - 2, rect.bottom};
-    const std::wstring name = ComboItemText(item.hwndItem, static_cast<int>(item.itemID));
-    DrawTextW(dc, name.c_str(), -1, &text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-    if (item.itemState & ODS_FOCUS) {
-        DrawFocusRect(dc, &item.rcItem);
     }
 }
 
@@ -619,8 +533,6 @@ LRESULT DisplayDefaultsEditor::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             const auto* item = reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
             if (item->CtlID == kIdFont) {
                 fontList_.Draw(*item);
-            } else if (item->CtlID == kIdForeground || item->CtlID == kIdBackground) {
-                DrawColorItem(*item, item->CtlID == kIdForeground);
             }
             return TRUE;
         }

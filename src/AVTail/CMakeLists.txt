@@ -24,6 +24,8 @@ add_executable(AVTail WIN32
     IndicatorDrawing.cpp
     GlyphDrawing.h
     GlyphDrawing.cpp
+    ColorChooser.h
+    ColorChooser.cpp
     FilterPanel.h
     FilterPanel.cpp
     FilterDropDown.h

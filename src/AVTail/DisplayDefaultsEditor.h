@@ -5,6 +5,7 @@
 #include <functional>
 #include <optional>
 
+#include "ColorChooser.h"
 #include "ConfigSet.h"
 #include "FontList.h"
 
@@ -55,9 +56,6 @@ private:
     void ShowEncoding(const std::optional<EncodingChoice>& encoding);
     void CommitSize();
     void CommitEncoding();
-    void PickColor(bool foreground);
-    COLORREF ColorOfItem(int index, bool foreground) const;
-    void DrawColorItem(const DRAWITEMSTRUCT& item, bool foreground);
 
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
@@ -71,14 +69,12 @@ private:
     HWND fontCombo_ = nullptr;
     HWND sizeCombo_ = nullptr;
     HWND decorations_[6] = {};
-    HWND colorCombos_[2] = {};
-    HWND colorPicks_[2] = {};
+    ColorChooser colors_[2];
     HWND encodingCombo_ = nullptr;
     FontComboSupport fontList_;
 
     // Bearbeitungsstand ausserhalb der Steuerelemente.
     DisplayDefaults shown_;
-    std::optional<COLORREF> custom_[2];
 
     int textHeight_ = 16;
     int comboHeight_ = 22;

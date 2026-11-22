@@ -29,9 +29,7 @@ enum : int {
     kIdMoveUp,
     kIdMoveDown,
     kIdFgLabel = 110,
-    kIdFgCombo,
-    kIdBgLabel,
-    kIdBgCombo,
+    kIdBgLabel = 112,
     kIdBold,
     kIdItalic,
     kIdFontLabel,
@@ -41,14 +39,11 @@ enum : int {
     kIdSizeCheck,
     kIdSizeCombo,
     kIdFontOptions,
-    kCmdFgPick = 130,
-    kCmdBgPick,
-    kCmdScope,  // match only <-> whole line, ein Button (Rueckmeldung zu Phase 10).
+    kCmdScope = 132,  // match only <-> whole line, ein Button (Rueckmeldung zu Phase 10).
     kCmdAlways,
 };
 
 enum : int {
-    kImgPie,
     kImgMatchOnly,
     kImgWholeLine,
     kImgAlways,
@@ -63,12 +58,6 @@ constexpr int kOptionGapMax = 30;  // [12]: Darstellungsoptionen "moderat auf ma
 constexpr int kOptionRowGap = 4;
 constexpr int kFontComboWidth = 170;
 constexpr int kSizeComboWidth = 70;
-
-// Eintraege der Farbauswahl: 0 = Default, 1 = Custom, ab 2 die benannten
-// Farben (NamedHighlightColors()).
-constexpr int kColorDefault = 0;
-constexpr int kColorCustom = 1;
-constexpr int kColorNamed = 2;
 
 int TextWidth(HWND hwnd, HFONT font, const std::wstring& text) {
     HDC dc = GetDC(hwnd);
@@ -100,21 +89,6 @@ void Place(HWND hwnd, int x, int y, int width, int height) {
     SetWindowPos(hwnd, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-// Farbkreis: sechs Tortenstuecke in den Grundfarben.
-void DrawPieSlice(HDC dc, int size, int slice) {
-    const double pi = 3.14159265358979;
-    const double from = slice * pi / 3.0;
-    const double to = (slice + 1) * pi / 3.0;
-    const int c = size / 2;
-    const int r = size / 2 - 1;
-    HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(BLACK_BRUSH));
-    HGDIOBJ oldPen = SelectObject(dc, GetStockObject(BLACK_PEN));
-    Pie(dc, c - r, c - r, c + r + 1, c + r + 1, c + static_cast<int>(r * 2 * std::cos(from)),
-        c - static_cast<int>(r * 2 * std::sin(from)), c + static_cast<int>(r * 2 * std::cos(to)),
-        c - static_cast<int>(r * 2 * std::sin(to)));
-    SelectObject(dc, oldPen);
-    SelectObject(dc, oldBrush);
-}
 
 }  // namespace
 
@@ -163,19 +137,11 @@ bool HighlightRulesEditor::Create(HWND parent, HINSTANCE instance, HFONT uiFont,
 }
 
 HIMAGELIST HighlightRulesEditor::BuildImages(COLORREF glyph) const {
-    HIMAGELIST images = ImageList_Create(iconSize_, iconSize_, ILC_COLOR32, 4, 0);
+    HIMAGELIST images = ImageList_Create(iconSize_, iconSize_, ILC_COLOR32, 3, 0);
     auto add = [images](HBITMAP bitmap) {
         ImageList_Add(images, bitmap, nullptr);
         DeleteObject(bitmap);
     };
-    const bool disabled = glyph != RGB(30, 30, 30);
-    const COLORREF pie[6] = {RGB(230, 40, 40), RGB(240, 200, 0), RGB(40, 180, 40),
-                             RGB(0, 190, 210), RGB(40, 80, 230), RGB(200, 40, 200)};
-    std::vector<GlyphLayer> slices;
-    for (int i = 0; i < 6; ++i) {
-        slices.push_back(GlyphLayer{disabled ? glyph : pie[i], [i](HDC dc, int size) { DrawPieSlice(dc, size, i); }});
-    }
-    add(RenderGlyphLayers(iconSize_, slices));
     add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphMatchOnly(dc, size); }));
     add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphWholeLine(dc, size); }));
     add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L"\x2200"); }));
@@ -248,9 +214,8 @@ void HighlightRulesEditor::CreateControls() {
     buttonHeight_ = textHeight + MulDiv(10, dpi, 96);
 
     // Farben.
-    const DWORD colorStyle = WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS;
-    texts_ = {LoadStr(IDS_HL_PICK_COLOR_TIP), LoadStr(IDS_HL_MATCH_ONLY), LoadStr(IDS_HL_WHOLE_LINE),
-              LoadStr(IDS_HL_ALWAYS)};
+    const DWORD fontStyle = WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS;
+    texts_ = {LoadStr(IDS_HL_MATCH_ONLY), LoadStr(IDS_HL_WHOLE_LINE), LoadStr(IDS_HL_ALWAYS)};
     auto button = [](int image, int command, BYTE style, const std::wstring& text, bool showText) {
         TBBUTTON b{};
         b.iBitmap = image;
@@ -264,22 +229,15 @@ void HighlightRulesEditor::CreateControls() {
         const bool fg = pass == 0;
         HWND label = create(WC_STATICW, LoadStr(fg ? IDS_HL_FOREGROUND : IDS_HL_BACKGROUND), SS_RIGHT,
                             fg ? kIdFgLabel : kIdBgLabel);
-        HWND combo = create(WC_COMBOBOXW, L"", colorStyle, fg ? kIdFgCombo : kIdBgCombo);
-        SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(LoadStr(IDS_HL_COLOR_DEFAULT).c_str()));
-        SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(LoadStr(IDS_HL_COLOR_CUSTOM).c_str()));
-        for (const NamedColor& color : NamedHighlightColors()) {
-            SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(color.name));
-        }
-        SendMessageW(combo, CB_SETMINVISIBLE, 24, 0);
-        SendMessageW(combo, CB_SETCURSEL, kColorDefault, 0);
-        HWND pick = CreateToolbar({button(kImgPie, fg ? kCmdFgPick : kCmdBgPick, 0, texts_[0], false)});
+        // "Default" = nicht gesetzt (Rueckfrage 1 zu Phase 10).
+        ColorChooser::Options options;
+        options.withDefault = true;
+        options.standard = GetSysColor(fg ? COLOR_WINDOWTEXT : COLOR_WINDOW);
+        options.tipId = fg ? IDS_HL_FG_TIP : IDS_HL_BG_TIP;
+        (fg ? fgColor_ : bgColor_).Create(hwnd_, instance_, uiFont_, options);
         (fg ? fgLabel_ : bgLabel_) = label;
-        (fg ? fgCombo_ : bgCombo_) = combo;
-        (fg ? fgPick_ : bgPick_) = pick;
     }
-    RECT comboRect{};
-    GetWindowRect(fgCombo_, &comboRect);
-    comboHeight_ = comboRect.bottom - comboRect.top;
+    comboHeight_ = fgColor_.ComboHeight();
 
     // Eingabe des Suchtexts/-ausdrucks - wie in der Filteransicht, mit
     // Verlauf, ohne Favoriten.
@@ -299,10 +257,10 @@ void HighlightRulesEditor::CreateControls() {
     // Darstellungsoptionen.
     // match only und whole line teilen sich einen Button, der bei jedem
     // Klick umschaltet; er ist so breit wie die laengere Beschriftung.
-    const bool matchLonger = TextWidth(hwnd_, uiFont_, texts_[1]) >= TextWidth(hwnd_, uiFont_, texts_[2]);
+    const bool matchLonger = TextWidth(hwnd_, uiFont_, texts_[0]) >= TextWidth(hwnd_, uiFont_, texts_[1]);
     scopeBar_ = CreateToolbar({button(matchLonger ? kImgMatchOnly : kImgWholeLine, kCmdScope, 0,
-                                      texts_[matchLonger ? 1 : 2], true),
-                               button(kImgAlways, kCmdAlways, BTNS_CHECK, texts_[3], true)});
+                                      texts_[matchLonger ? 0 : 1], true),
+                               button(kImgAlways, kCmdAlways, BTNS_CHECK, texts_[2], true)});
     {
         RECT rect{};
         SendMessageW(scopeBar_, TB_GETRECT, kCmdScope, reinterpret_cast<LPARAM>(&rect));
@@ -316,7 +274,7 @@ void HighlightRulesEditor::CreateControls() {
     // fuehrt zur Checkbox.
     fontLabel_ = create(WC_STATICW, LoadStr(IDS_HL_FONT), SS_LEFT, kIdFontLabel);
     fontCheck_ = create(WC_BUTTONW, L"", WS_TABSTOP | BS_AUTOCHECKBOX, kIdFontCheck);
-    fontCombo_ = create(WC_COMBOBOXW, L"", colorStyle, kIdFontCombo);
+    fontCombo_ = create(WC_COMBOBOXW, L"", fontStyle, kIdFontCombo);
     fontList_.Fill(fontCombo_, uiFont_);
     SendMessageW(fontCombo_, CB_SETMINVISIBLE, 20, 0);
     sizeLabel_ = create(WC_STATICW, LoadStr(IDS_HL_SIZE), SS_LEFT, kIdSizeLabel);
@@ -331,12 +289,12 @@ void HighlightRulesEditor::CreateControls() {
     SelectFontFace(std::nullopt);
     SelectFontSize(std::nullopt);
 
-    // Tooltips der Farbauswahl ([12] Phase 10A: mit der aktuellen Farbe) und
-    // der Schriftoptionen - der Text kommt per TTN_GETDISPINFO.
+    // Tooltip der Schriftoptionen - der Text kommt per TTN_GETDISPINFO (die
+    // Farbauswahl hat ihre eigenen).
     tip_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, 0, 0, 0,
                            0, hwnd_, nullptr, instance_, nullptr);
     if (tip_) {
-        for (HWND tool : {fgCombo_, bgCombo_, fontOptions_}) {
+        for (HWND tool : {fontOptions_}) {
             TTTOOLINFOW info{};
             info.cbSize = sizeof(info);
             info.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
@@ -352,20 +310,6 @@ void HighlightRulesEditor::CreateControls() {
     scopeIcons_[1] = ImageList_GetIcon(images_, kImgWholeLine, ILD_TRANSPARENT);
 }
 
-std::wstring HighlightRulesEditor::ColorTipText(bool foreground) const {
-    HWND combo = foreground ? fgCombo_ : bgCombo_;
-    const int index = static_cast<int>(SendMessageW(combo, CB_GETCURSEL, 0, 0));
-    std::wstring current = LoadStr(IDS_HL_COLOR_DEFAULT);
-    if (index != kColorDefault && index >= 0) {
-        const COLORREF color = ColorOfItem(index, foreground);
-        wchar_t text[256]{};
-        swprintf_s(text, LoadStr(IDS_HL_COLOR_RGB).c_str(), ComboItemText(combo, index).c_str(),
-                   static_cast<int>(GetRValue(color)), static_cast<int>(GetGValue(color)),
-                   static_cast<int>(GetBValue(color)));
-        current = text;
-    }
-    return FormatStr(foreground ? IDS_HL_FG_TIP : IDS_HL_BG_TIP, current);
-}
 
 SIZE HighlightRulesEditor::MinSize() {
     const int buttonGap = MulDiv(kButtonGapMin, iconSize_, 16);
@@ -394,7 +338,7 @@ int HighlightRulesEditor::Arrange(int width, int height, bool apply) {
     // --- Hoehen der festen Bereiche.
     // Farben: Beschriftung bei Platz links der Combobox, sonst rechtsbuendig
     // darueber.
-    const SIZE pickSize = ToolbarSize(fgPick_);
+    const SIZE pickSize = fgColor_.PickSize();
     const int labelWidth = std::max(TextWidth(hwnd_, uiFont_, LoadStr(IDS_HL_FOREGROUND)),
                                     TextWidth(hwnd_, uiFont_, LoadStr(IDS_HL_BACKGROUND)));
     const int groupGap = scale(kColorGroupGap);
@@ -403,7 +347,7 @@ int HighlightRulesEditor::Arrange(int width, int height, bool apply) {
     colorComboWidth_ = std::max(scale(60), (minInner - groupGap) / 2 - 2 - static_cast<int>(pickSize.cx));
     const int groupWidth = colorComboWidth_ + 2 + pickSize.cx;
     const bool labelsBeside = 2 * (labelWidth + 4 + groupWidth) + groupGap <= inner;
-    const int colorControlHeight = std::max(comboHeight_, static_cast<int>(pickSize.cy));
+    const int colorControlHeight = fgColor_.Height();
     const int colorRowHeight = labelsBeside ? colorControlHeight : textHeight + 2 + colorControlHeight;
 
     // Eingabe: Optionen rechts daneben, sobald die Eingabezeile ihre
@@ -505,17 +449,14 @@ int HighlightRulesEditor::Arrange(int width, int height, bool apply) {
             SetWindowLongPtrW(label, GWL_STYLE, (style & ~static_cast<LONG_PTR>(SS_TYPEMASK)) | align);
             InvalidateRect(label, nullptr, TRUE);
         }
-        HWND combo = pass == 0 ? fgCombo_ : bgCombo_;
-        HWND pick = pass == 0 ? fgPick_ : bgPick_;
+        ColorChooser& chooser = pass == 0 ? fgColor_ : bgColor_;
         const int comboX = x + labelPart;
         if (labelsBeside) {
             Place(label, x, controlsTop + (colorControlHeight - textHeight) / 2, labelWidth, textHeight);
         } else {
             Place(label, comboX, y, colorComboWidth_, textHeight);
         }
-        Place(combo, comboX, controlsTop + (colorControlHeight - comboHeight_) / 2, colorComboWidth_, scale(300));
-        Place(pick, comboX + colorComboWidth_ + 2, controlsTop + (colorControlHeight - pickSize.cy) / 2, pickSize.cx,
-              pickSize.cy);
+        chooser.SetBounds(comboX, controlsTop, colorComboWidth_);
         x += labelPart + groupWidth + groupGap;
     }
     y += colorRowHeight + gap;
@@ -642,47 +583,6 @@ void HighlightRulesEditor::SelectFontSize(const std::optional<FontSizeSpec>& siz
     CheckDlgButton(hwnd_, kIdSizeCheck, size ? BST_CHECKED : BST_UNCHECKED);
 }
 
-COLORREF HighlightRulesEditor::ColorOfItem(int index, bool foreground) const {
-    const COLORREF standard = GetSysColor(foreground ? COLOR_WINDOWTEXT : COLOR_WINDOW);
-    if (index == kColorDefault) {
-        return standard;
-    }
-    if (index == kColorCustom) {
-        // [12]: ohne explizit definierte Farbe ist "Custom" der Standardwert.
-        return (foreground ? customForeground_ : customBackground_).value_or(standard);
-    }
-    const std::vector<NamedColor>& colors = NamedHighlightColors();
-    const std::size_t named = static_cast<std::size_t>(index - kColorNamed);
-    return named < colors.size() ? colors[named].color : standard;
-}
-
-void HighlightRulesEditor::SelectColor(HWND combo, bool foreground, const std::optional<COLORREF>& color) {
-    int index = kColorDefault;
-    if (color) {
-        const std::optional<COLORREF>& custom = foreground ? customForeground_ : customBackground_;
-        if (custom && *custom == *color) {
-            index = kColorCustom;
-        } else if (const int named = FindNamedColor(*color); named >= 0) {
-            index = kColorNamed + named;
-        } else {
-            (foreground ? customForeground_ : customBackground_) = color;
-            index = kColorCustom;
-        }
-    }
-    SendMessageW(combo, CB_SETCURSEL, index, 0);
-}
-
-std::optional<COLORREF> HighlightRulesEditor::SelectedColor(HWND combo, bool foreground) const {
-    const int index = static_cast<int>(SendMessageW(combo, CB_GETCURSEL, 0, 0));
-    if (index <= kColorDefault) {
-        return std::nullopt;  // Rueckfrage 1: "Default" = nicht gesetzt.
-    }
-    if (index == kColorCustom) {
-        return foreground ? customForeground_ : customBackground_;
-    }
-    return ColorOfItem(index, foreground);
-}
-
 void HighlightRulesEditor::LoadEntry(const HighlightRuleEntry& entry) {
     updating_ = true;
     const HighlightRule& rule = entry.rule;
@@ -699,12 +599,10 @@ void HighlightRulesEditor::LoadEntry(const HighlightRuleEntry& entry) {
     SendMessageW(scopeBar_, TB_CHECKBUTTON, kCmdAlways, MAKELPARAM(rule.highlightAlways, 0));
     alwaysKept_ = false;
     UpdateScopeStates();
-    customForeground_ = entry.customForeground;
-    customBackground_ = entry.customBackground;
-    SelectColor(fgCombo_, true, rule.style.foreground);
-    SelectColor(bgCombo_, false, rule.style.background);
-    InvalidateRect(fgCombo_, nullptr, TRUE);
-    InvalidateRect(bgCombo_, nullptr, TRUE);
+    fgColor_.SetCustom(entry.customForeground);
+    bgColor_.SetCustom(entry.customBackground);
+    fgColor_.Set(rule.style.foreground);
+    bgColor_.Set(rule.style.background);
     const Decoration decoration = rule.style.decoration.value_or(Decoration::None);
     CheckDlgButton(hwnd_, kIdBold, HasDecoration(decoration, Decoration::Bold) ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(hwnd_, kIdItalic, HasDecoration(decoration, Decoration::Italic) ? BST_CHECKED : BST_UNCHECKED);
@@ -728,10 +626,10 @@ HighlightRuleEntry HighlightRulesEditor::BuildEntry() const {
     rule.scope = scope_;
     rule.highlightAlways =
         rule.scope == RuleScope::Matches && SendMessageW(scopeBar_, TB_ISBUTTONCHECKED, kCmdAlways, 0) != 0;
-    rule.style.foreground = SelectedColor(fgCombo_, true);
-    rule.style.background = SelectedColor(bgCombo_, false);
-    entry.customForeground = customForeground_;
-    entry.customBackground = customBackground_;
+    rule.style.foreground = fgColor_.Get();
+    rule.style.background = bgColor_.Get();
+    entry.customForeground = fgColor_.Custom();
+    entry.customBackground = bgColor_.Custom();
     Decoration decoration = extraDecoration_;
     if (IsDlgButtonChecked(hwnd_, kIdBold) == BST_CHECKED) {
         decoration = decoration | Decoration::Bold;
@@ -880,24 +778,6 @@ void HighlightRulesEditor::Clear() {
     NotifyChanged();
 }
 
-void HighlightRulesEditor::PickColor(bool foreground) {
-    static COLORREF customColors[16] = {};
-    HWND combo = foreground ? fgCombo_ : bgCombo_;
-    CHOOSECOLORW choose{};
-    choose.lStructSize = sizeof(choose);
-    choose.hwndOwner = GetAncestor(hwnd_, GA_ROOT);
-    choose.rgbResult = ColorOfItem(static_cast<int>(SendMessageW(combo, CB_GETCURSEL, 0, 0)), foreground);
-    choose.lpCustColors = customColors;
-    choose.Flags = CC_RGBINIT | CC_FULLOPEN;
-    if (!ChooseColorW(&choose)) {
-        return;
-    }
-    // [12]: die explizit definierte Farbe ist ab jetzt "Custom".
-    (foreground ? customForeground_ : customBackground_) = choose.rgbResult;
-    SendMessageW(combo, CB_SETCURSEL, kColorCustom, 0);
-    InvalidateRect(combo, nullptr, TRUE);
-}
-
 void HighlightRulesEditor::ShowFontOptions() {
     FontOptions options;
     options.decoration = extraDecoration_;
@@ -990,8 +870,6 @@ void HighlightRulesEditor::OnCommand(int id, int code, HWND) {
             list_.MoveDown();
             NotifyChanged();
             return;
-        case kCmdFgPick: PickColor(true); return;
-        case kCmdBgPick: PickColor(false); return;
         case kCmdScope:
             SetScope(scope_ == RuleScope::Matches ? RuleScope::WholeLine : RuleScope::Matches);
             return;
@@ -1017,32 +895,6 @@ void HighlightRulesEditor::OnCommand(int id, int code, HWND) {
             return;
         case kIdFontOptions: ShowFontOptions(); return;
         default: return;
-    }
-}
-
-void HighlightRulesEditor::DrawColorItem(const DRAWITEMSTRUCT& item, bool foreground) {
-    if (item.itemID == static_cast<UINT>(-1)) {
-        return;
-    }
-    HDC dc = item.hDC;
-    RECT rect = item.rcItem;
-    const bool selected = (item.itemState & ODS_SELECTED) != 0;
-    const bool disabled = (item.itemState & ODS_DISABLED) != 0;
-    FillRect(dc, &rect, GetSysColorBrush(selected && !disabled ? COLOR_HIGHLIGHT : COLOR_WINDOW));
-    // Schwarz umrandetes Kaestchen mit der Farbe, rechts der Name ([12]).
-    const int box = rect.bottom - rect.top - 4;
-    RECT swatch{rect.left + 3, rect.top + 2, rect.left + 3 + box * 3 / 2, rect.bottom - 2};
-    HBRUSH brush = CreateSolidBrush(ColorOfItem(static_cast<int>(item.itemID), foreground));
-    FillRect(dc, &swatch, brush);
-    DeleteObject(brush);
-    FrameRect(dc, &swatch, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, GetSysColor(disabled ? COLOR_GRAYTEXT : selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT));
-    RECT text{swatch.right + 5, rect.top, rect.right - 2, rect.bottom};
-    const std::wstring name = ComboItemText(item.hwndItem, static_cast<int>(item.itemID));
-    DrawTextW(dc, name.c_str(), -1, &text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-    if (item.itemState & ODS_FOCUS) {
-        DrawFocusRect(dc, &item.rcItem);
     }
 }
 
@@ -1082,8 +934,6 @@ LRESULT HighlightRulesEditor::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             const auto* item = reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
             if (item->CtlID == kIdFontCombo) {
                 fontList_.Draw(*item);
-            } else if (item->CtlID == kIdFgCombo || item->CtlID == kIdBgCombo) {
-                DrawColorItem(*item, item->CtlID == kIdFgCombo);
             }
             return TRUE;
         }
@@ -1092,7 +942,7 @@ LRESULT HighlightRulesEditor::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             if (tip_ && header->hwndFrom == tip_ && header->code == TTN_GETDISPINFOW) {
                 auto* info = reinterpret_cast<NMTTDISPINFOW*>(lParam);
                 const auto tool = reinterpret_cast<HWND>(header->idFrom);
-                tipText_ = tool == fontOptions_ ? LoadStr(IDS_HL_FONT_OPTIONS_TIP) : ColorTipText(tool == fgCombo_);
+                tipText_ = tool == fontOptions_ ? LoadStr(IDS_HL_FONT_OPTIONS_TIP) : std::wstring();
                 info->lpszText = tipText_.data();
                 return 0;
             }
@@ -1112,8 +962,6 @@ LRESULT HighlightRulesEditor::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                 }
                 UINT id = 0;
                 switch (info->iItem) {
-                    case kCmdFgPick:
-                    case kCmdBgPick: id = IDS_HL_PICK_COLOR_TIP; break;
                     case kCmdScope: id = IDS_HL_SCOPE_TIP; break;
                     case kCmdAlways: id = IDS_HL_ALWAYS_TIP; break;
                     default: break;

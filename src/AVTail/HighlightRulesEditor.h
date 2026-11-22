@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "ColorChooser.h"
 #include "FilterLibrary.h"
 #include "FontList.h"
 #include "HighlightRuleList.h"
@@ -103,19 +104,13 @@ private:
     void Apply();
     void Delete();
     void Clear();
-    void PickColor(bool foreground);
     void ShowFontOptions();
     void SetScope(RuleScope scope);
     // Symbol und Text des Umschalt-Buttons (ohne UpdateScopeStates()).
     void ShowScope(RuleScope scope);
     std::wstring SizeText() const;
-    std::wstring ColorTipText(bool foreground) const;
     void ToggleAlways();
 
-    void DrawColorItem(const DRAWITEMSTRUCT& item, bool foreground);
-    COLORREF ColorOfItem(int index, bool foreground) const;
-    void SelectColor(HWND combo, bool foreground, const std::optional<COLORREF>& color);
-    std::optional<COLORREF> SelectedColor(HWND combo, bool foreground) const;
     void SelectFontFace(const std::optional<std::wstring>& face);
     void SelectFontSize(const std::optional<FontSizeSpec>& size);
 
@@ -130,11 +125,9 @@ private:
     HighlightRuleListView listView_;
     HWND buttons_[6] = {};
     HWND fgLabel_ = nullptr;
-    HWND fgCombo_ = nullptr;
-    HWND fgPick_ = nullptr;
+    ColorChooser fgColor_;
     HWND bgLabel_ = nullptr;
-    HWND bgCombo_ = nullptr;
-    HWND bgPick_ = nullptr;
+    ColorChooser bgColor_;
     std::unique_ptr<SearchInput> input_;
     HWND scopeBar_ = nullptr;      // match only/whole line (ein Button), Always.
     RuleScope scope_ = RuleScope::WholeLine;
@@ -152,7 +145,7 @@ private:
     HIMAGELIST images_ = nullptr;
     HIMAGELIST disabledImages_ = nullptr;
     std::vector<std::wstring> texts_;  // muessen fuer die Toolbar-Controls bestehen bleiben.
-    HWND tip_ = nullptr;               // Farbauswahl, Schriftoptionen.
+    HWND tip_ = nullptr;               // Schriftoptionen.
     std::wstring tipText_;
     HICON scopeIcons_[2] = {};         // match only, whole line.
 
@@ -165,8 +158,6 @@ private:
     int height_ = 0;
 
     // Bearbeitungsstand ausserhalb der Steuerelemente.
-    std::optional<COLORREF> customForeground_;
-    std::optional<COLORREF> customBackground_;
     Decoration extraDecoration_ = Decoration::None;  // unterstrichen, durchgestrichen, ... (Schriftoptionen).
     bool alwaysKept_ = false;  // "Always" bei whole line abgehakt, bei match only wieder an.
     bool updating_ = false;
