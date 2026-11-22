@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "FileCollector.h"
 #include "Glob.h"
 #include "SmokeTests.h"
 
@@ -167,6 +168,9 @@ bool RunGlobSmokeTest(std::vector<std::wstring>& log) {
     expect(L"expand double star end", expand(r + L"sub\\**"), L"sub\\c.log|sub\\deep\\d.log|sub\\x.txt");
     expect(L"expand double star twice no duplicates", expand(r + L"sub\\**\\**\\*.log"),
            L"sub\\c.log|sub\\deep\\d.log");
+    expect(L"expand double star literal hidden", expand(r + L"**\\h.log"), L"h.log");
+    expect(L"expand double star dot explicit", expand(r + L"**\\.*.log"), L".dot.log");
+    expect(L"expand double star dir component", expand(r + L"**\\srv*\\app.log"), L"srv1\\app.log|srv2\\app.log");
     expect(L"expand dot dir explicit", expand(r + L".git\\*.log"), L".git\\e.log");
     expect(L"expand hidden dir literal", expand(r + L"hid\\*.log"), L"hid\\f.log");
     expect(L"expand hidden dir wildcard", expand(r + L"h*\\*.log"), L"");
@@ -228,6 +232,135 @@ bool RunGlobSmokeTest(std::vector<std::wstring>& log) {
 
     RemoveTreeGlob(root);
     log.push_back(ok ? L"  Glob OK" : L"  Glob FAILED");
+    return ok;
+}
+
+bool RunFileCollectorSmokeTest(std::vector<std::wstring>& log) {
+    log.push_back(L"[FileCollector]");
+    bool ok = true;
+    auto expect = [&](const wchar_t* what, const std::wstring& actual, const std::wstring& expected) {
+        ok &= Expect(log, what, actual, expected);
+    };
+
+    wchar_t tempBuffer[MAX_PATH + 1];
+    GetTempPathW(MAX_PATH + 1, tempBuffer);
+    const std::wstring root =
+        std::wstring(tempBuffer) + L"AVTail_Collect_" + std::to_wstring(GetCurrentProcessId());
+    RemoveTreeGlob(root);
+    const std::wstring r = root + L"\\";
+    CreateDirectoryW(root.c_str(), nullptr);
+    CreateDirectoryW((r + L"sub").c_str(), nullptr);
+    CreateDirectoryW((r + L"hid").c_str(), nullptr);
+    SetFileAttributesW((r + L"hid").c_str(), FILE_ATTRIBUTE_HIDDEN);
+    for (const wchar_t* file : {L"a.log", L"b.log", L"app10.log", L"app9.log", L"[x].log", L"sub\\c.log",
+                                L"sub\\d.txt", L"hid\\e.log"}) {
+        MakeFile(r + file);
+    }
+
+    auto paths = [&](const CollectResult& result) {
+        std::wstring text;
+        for (const CollectedFile& file : result.files) {
+            if (!text.empty()) {
+                text += L"|";
+            }
+            const std::wstring relative =
+                file.path.compare(0, r.size(), r) == 0 ? file.path.substr(r.size()) : L"<" + file.path + L">";
+            text += relative + (file.fromPattern ? L"*" : L"") + (file.neverReopen ? L"!" : L"");
+        }
+        return text;
+    };
+    auto join = [](const std::vector<std::wstring>& list) {
+        std::wstring text;
+        for (const std::wstring& entry : list) {
+            text += (text.empty() ? L"" : L"|") + entry;
+        }
+        return text;
+    };
+    auto kind = [](const OpenSpec& spec) {
+        return spec.kind == OpenSpec::Kind::Glob ? std::wstring(L"glob") : std::wstring(L"path");
+    };
+
+    // Einordnen.
+    expect(L"classify plain", kind(ClassifyArgument(L"a.log", false, root)), L"path");
+    expect(L"classify star", kind(ClassifyArgument(L"*.log", false, root)), L"glob");
+    expect(L"classify no-glob", kind(ClassifyArgument(L"*.log", true, root)), L"path");
+    expect(L"classify existing bracket", kind(ClassifyArgument(L"[x].log", false, root)), L"path");
+    expect(L"classify missing bracket", kind(ClassifyArgument(L"[y].log", false, root)), L"glob");
+    SetEnvironmentVariableW(L"AVTAIL_COLLECT_TEST", root.c_str());
+    expect(L"classify expands env", ClassifyArgument(L"%AVTAIL_COLLECT_TEST%\\*.log", false, L"").text,
+           r + L"*.log");
+    expect(L"classify path keeps env", ClassifyArgument(L"%AVTAIL_COLLECT_TEST%\\a.log", false, L"").text,
+           L"%AVTAIL_COLLECT_TEST%\\a.log");
+
+    // Reihenfolge der Angaben, natuerlich sortiert je Muster, Dubletten.
+    {
+        const std::vector<OpenSpec> specs = {
+            ClassifyArgument(L"b.log", false, root),
+            ClassifyArgument(L"app*.log", false, root),
+            ClassifyArgument(L"*.log", false, root),
+            ClassifyArgument(L"*.nothing", false, root),
+            ClassifyArgument(L"missing.log", false, root),
+        };
+        const CollectResult result = CollectFiles(specs);
+        expect(L"collect order", paths(result), L"b.log|app9.log*|app10.log*|[x].log*|a.log*|missing.log");
+        expect(L"collect duplicates", join(result.duplicates),
+               r + L"app9.log|" + r + L"app10.log|" + r + L"b.log");
+        expect(L"collect no hits", join(result.patternsWithoutHits), L"*.nothing");
+    }
+    {
+        // Gross-/Kleinschreibung und relative Pfadteile ergeben dieselbe Datei.
+        const std::vector<OpenSpec> specs = {ClassifyArgument(L"A.LOG", false, root),
+                                             ClassifyArgument(L"sub\\..\\a.log", false, root)};
+        expect(L"collect duplicate case", paths(CollectFiles(specs)), L"A.LOG");
+    }
+
+    // Regex (Fast Open): relativ zum Ordner, versteckte Ordner uebergangen.
+    {
+        OpenSpec flat;
+        flat.kind = OpenSpec::Kind::Regex;
+        flat.text = L"^app\\d+\\.log$";
+        flat.folder = root;
+        flat.neverReopen = true;
+        expect(L"regex flat", paths(CollectFiles({flat})), L"app9.log*!|app10.log*!");
+
+        OpenSpec deep;
+        deep.kind = OpenSpec::Kind::Regex;
+        deep.text = L"\\.log$";
+        deep.folder = L"%AVTAIL_COLLECT_TEST%";
+        deep.recursive = true;
+        expect(L"regex recursive", paths(CollectFiles({deep})),
+               L"[x].log*|a.log*|app9.log*|app10.log*|b.log*|sub\\c.log*");
+
+        OpenSpec relative;
+        relative.kind = OpenSpec::Kind::Regex;
+        relative.text = L"^sub\\\\";
+        relative.folder = L".";
+        relative.baseDirectory = root;
+        relative.recursive = true;
+        expect(L"regex relative path", paths(CollectFiles({relative})), L"sub\\c.log*|sub\\d.txt*");
+
+        OpenSpec none;
+        none.kind = OpenSpec::Kind::Regex;
+        none.text = L"\\.nothing$";
+        none.folder = root;
+        const CollectResult result = CollectFiles({none});
+        expect(L"regex no hits", join(result.patternsWithoutHits), r + L" \\.nothing$");
+
+        OpenSpec invalid = none;
+        invalid.text = L"(";
+        expect(L"regex invalid no files", paths(CollectFiles({invalid})), L"");
+    }
+    {
+        CollectOptions options;
+        options.cancelled = []() { return true; };
+        const CollectResult result = CollectFiles({ClassifyArgument(L"**\\*.log", false, root)}, options);
+        expect(L"collect cancelled", Yes(result.cancelled), L"yes");
+        expect(L"collect cancelled no hint", join(result.patternsWithoutHits), L"");
+    }
+    SetEnvironmentVariableW(L"AVTAIL_COLLECT_TEST", nullptr);
+
+    RemoveTreeGlob(root);
+    log.push_back(ok ? L"  FileCollector OK" : L"  FileCollector FAILED");
     return ok;
 }
 

@@ -16,4 +16,16 @@ namespace avtail {
 TabStrip::Position LoadTabPosition();
 void SaveTabPosition(TabStrip::Position position);
 
+// [13] Wildcards beim Oeffnen - unter ...\AVTail\Open (REG_DWORD):
+// - "AskForDuplicates": bereits geoeffnete Treffer eines Musters per
+//   gemeinsamer Rueckfrage ein weiteres Mal oeffnen; Standard 0 = still
+//   uebergehen.
+// - "ConfirmThreshold": ab mehr als so vielen Dateien nachfragen; Standard
+//   50, 0 = nie nachfragen.
+struct OpenSettings {
+    bool askForDuplicates = false;
+    unsigned confirmThreshold = 50;
+};
+OpenSettings LoadOpenSettings();
+
 }  // namespace avtail

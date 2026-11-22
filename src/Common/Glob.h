@@ -36,10 +36,15 @@ bool HasWildcard(const std::wstring& text);
 // Passt `pattern` auf den ganzen `text`? Ungueltig = nie.
 bool Match(const std::wstring& pattern, const std::wstring& text);
 
-// "[" aus fremdem Text (z.B. einer Makro-Expansion) woertlich nehmen.
+// "[", "*" und "?" aus fremdem Text (z.B. einer Makro-Expansion) woertlich
+// nehmen.
 std::wstring EscapeLiteral(const std::wstring& text);
 
 // --- Expansion im Dateisystem ------------------------------------------------
+
+// Absolut machen: relativ zu `baseDirectory` (leer = aktuelles Verzeichnis),
+// "." und ".." aufgeloest, "/" zu "\"; Wildcards bleiben stehen.
+std::wstring MakeAbsolute(const std::wstring& path, const std::wstring& baseDirectory);
 
 struct ExpandOptions {
     // Bezug relativer Muster (leer = aktuelles Verzeichnis).

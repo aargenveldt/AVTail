@@ -22,8 +22,12 @@ log::RegistryValues ReadLoggingRegistry();
 struct LoggingStart {
     log::NoticeStyle noticeStyle = log::NoticeStyle::Dialog;
     // Gesetzt, wenn das Logging eingeschaltet war, die Datei sich aber nicht
-    // oeffnen liess: der Hinweistext (Pfad und Fehlerursache).
-    std::optional<std::wstring> openFailure;
+    // oeffnen liess: Pfad und Fehlerursache.
+    struct OpenFailure {
+        std::wstring path;
+        std::wstring reason;
+    };
+    std::optional<OpenFailure> openFailure;
 };
 
 // Schaltet das Logging ganz am Anfang ein (vor dem Hauptfenster), schreibt
@@ -41,6 +45,6 @@ void ShowCommandLineHelp();
 
 // Nicht-modaler Hinweis im Vordergrund, dass das Logging nicht laeuft -
 // hoechstens einmal je Programmlauf.
-void ShowLogOpenFailureDialog(const std::wstring& text);
+void ShowLogOpenFailureDialog(const LoggingStart::OpenFailure& failure);
 
 }  // namespace avtail

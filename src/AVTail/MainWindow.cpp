@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "AboutDialog.h"
+#include "ChoiceDialog.h"
 #include "DisplayText.h"
 #include "Logging.h"
 #include "LongPath.h"
@@ -18,6 +19,7 @@
 #include "HighlightRulesRegistry.h"
 #include "HighlightRulesDialog.h"
 #include "RecentFilesRegistry.h"
+#include "SearchProgress.h"
 #include "Settings.h"
 #include "ShellActions.h"
 #include "Strings.h"
@@ -406,11 +408,11 @@ bool MainWindow::Create(HINSTANCE instance, int showCommand) {
     return true;
 }
 
-bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail) {
+bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail, bool askIfOpen) {
     const std::wstring path = FullPath(requestedPath);
 
     const int existing = FindTab(path);
-    if (existing >= 0) {
+    if (existing >= 0 && askIfOpen) {
         const int answer = MessageBoxW(hwnd_, FormatStr(IDS_ALREADY_OPEN, FileNameOf(path)).c_str(),
                                        LoadStr(IDS_APP_NAME).c_str(), MB_YESNO | MB_ICONQUESTION);
         if (answer != IDYES) {
@@ -442,6 +444,7 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail) {
         }
     });
     if (!tab->Open(hwnd_, instance_)) {
+        AVTAIL_LOG_WRN(L"Datei nicht zu oeffnen: " + path);
         MessageBoxW(hwnd_, FormatStr(IDS_ERROR_OPEN_FILE, path).c_str(), LoadStr(IDS_APP_NAME).c_str(),
                     MB_OK | MB_ICONERROR);
         return false;
@@ -458,7 +461,111 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail) {
     LayoutChildren();
     ActivateTab(index);
     AddToRecentFiles(path);
+    AVTAIL_LOG_INF(L"Datei geoeffnet: " + path + (existing >= 0 ? L" (weitere Ansicht)" : L""));
     return true;
+}
+
+void MainWindow::OpenFiles(const std::vector<OpenSpec>& specs, bool followTail) {
+    if (specs.empty()) {
+        return;
+    }
+    CollectResult result;
+    auto collect = [&](SearchState* state) {
+        CollectOptions options;
+        if (state) {
+            options.cancelled = [state]() { return state->cancel.load(); };
+            options.progress = [state](std::size_t directories, std::size_t files) {
+                state->directories = directories;
+                state->files = files;
+            };
+        }
+        options.unreadable = [](const std::wstring& directory, DWORD error) {
+            AVTAIL_LOG_WRN(L"Verzeichnis nicht lesbar, uebersprungen: " + directory + L" (Fehler " +
+                           std::to_wstring(error) + L")");
+        };
+        result = CollectFiles(specs, options);
+    };
+    const bool search = std::any_of(specs.begin(), specs.end(),
+                                    [](const OpenSpec& spec) { return spec.kind != OpenSpec::Kind::Path; });
+    if (search) {
+        // Wartecursor, ab einer spuerbaren Dauer ein Dialog mit Abbrechen.
+        if (!RunSearchWithProgress(hwnd_, instance_, [&](SearchState& state) { collect(&state); })) {
+            AVTAIL_LOG_INF(L"Dateisuche abgebrochen");
+            return;
+        }
+    } else {
+        collect(nullptr);
+    }
+
+    for (const std::wstring& duplicate : result.duplicates) {
+        AVTAIL_LOG_VBS(L"Mehrfach angegeben, nur einmal geoeffnet: " + duplicate);
+    }
+    if (!result.patternsWithoutHits.empty()) {
+        for (const std::wstring& pattern : result.patternsWithoutHits) {
+            AVTAIL_LOG_WRN(L"Keine Datei gefunden: " + pattern);
+        }
+        ShowToast(LoadStr(result.patternsWithoutHits.size() == 1 ? IDS_TOAST_NO_MATCH : IDS_TOAST_NO_MATCHES),
+                  result.patternsWithoutHits);
+    }
+
+    // Bereits geoeffnete Treffer eines Musters (Fast Open: nie erneut).
+    // Ausdruecklich genannte Dateien fragt OpenFile() wie bisher einzeln.
+    struct Planned {
+        const CollectedFile* file;
+        bool alreadyOpen;
+    };
+    const OpenSettings settings = LoadOpenSettings();
+    std::vector<Planned> planned;
+    std::size_t alreadyOpenCount = 0;
+    for (const CollectedFile& file : result.files) {
+        const bool alreadyOpen = (file.fromPattern || file.neverReopen) && FindTab(file.path) >= 0;
+        if (alreadyOpen && (file.neverReopen || !settings.askForDuplicates)) {
+            AVTAIL_LOG_VBS(L"Bereits geoeffnet, uebergangen: " + file.path);
+            continue;
+        }
+        alreadyOpenCount += alreadyOpen ? 1 : 0;
+        planned.push_back({&file, alreadyOpen});
+    }
+    if (alreadyOpenCount > 0) {
+        // Eine gemeinsame Rueckfrage statt einer je Datei.
+        wchar_t text[512]{};
+        swprintf_s(text, LoadStr(IDS_ALREADY_OPEN_MANY).c_str(), static_cast<unsigned>(alreadyOpenCount));
+        if (MessageBoxW(hwnd_, text, LoadStr(IDS_APP_NAME).c_str(), MB_YESNO | MB_ICONQUESTION) != IDYES) {
+            planned.erase(std::remove_if(planned.begin(), planned.end(),
+                                         [](const Planned& entry) { return entry.alreadyOpen; }),
+                          planned.end());
+        }
+    }
+
+    // Schutz vor versehentlich grossen Mengen.
+    if (settings.confirmThreshold > 0 && planned.size() > settings.confirmThreshold) {
+        enum { kAll = 100, kFirst = 101 };
+        wchar_t instruction[256]{};
+        swprintf_s(instruction, LoadStr(IDS_OPEN_MANY_INSTRUCTION).c_str(), static_cast<unsigned>(planned.size()));
+        wchar_t all[128]{};
+        swprintf_s(all, LoadStr(IDS_OPEN_MANY_ALL).c_str(), static_cast<unsigned>(planned.size()));
+        wchar_t first[128]{};
+        swprintf_s(first, LoadStr(IDS_OPEN_MANY_FIRST).c_str(), settings.confirmThreshold);
+        const int choice =
+            ShowChoiceDialog(hwnd_, LoadStr(IDS_APP_NAME), instruction, LoadStr(IDS_OPEN_MANY_CONTENT),
+                             {{kAll, all}, {kFirst, first}, {IDCANCEL, LoadStr(IDS_OPEN_MANY_NONE)}}, kFirst, IDCANCEL);
+        if (choice == IDCANCEL) {
+            AVTAIL_LOG_INF(L"Oeffnen von " + std::to_wstring(planned.size()) + L" Dateien abgelehnt");
+            return;
+        }
+        if (choice == kFirst) {
+            planned.resize(settings.confirmThreshold);
+        }
+    }
+
+    for (const Planned& entry : planned) {
+        const CollectedFile& file = *entry.file;
+        OpenFile(file.path, followTail, /*askIfOpen=*/!file.fromPattern && !file.neverReopen);
+    }
+}
+
+void MainWindow::ShowToast(const std::wstring& title, const std::vector<std::wstring>& lines) {
+    toast_.Show(hwnd_, instance_, uiFont_, uiBoldFont_, title, lines);
 }
 
 FileTab* MainWindow::ActiveTab() const {
@@ -547,6 +654,10 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         case WM_SIZE:
             LayoutChildren();
+            toast_.Reposition();
+            return 0;
+        case WM_MOVE:
+            toast_.Reposition();
             return 0;
         case WM_SETFOCUS:
             // The main frame window itself has no use for keyboard input -
@@ -574,6 +685,7 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         case WM_DESTROY:
             KillTimer(hwnd_, kIndicatorTimerId);
+            toast_.Close();
             // Joins every tab's background threads (FileTab::Close()).
             tabs_.clear();
             activeIndex_ = -1;
@@ -1180,9 +1292,13 @@ void MainWindow::ShowOpenDialog() {
     if (!result) {
         return;
     }
+    // [13]: Wildcards wuerden auch hier expandiert (der Dialog selbst liefert
+    // praktisch nie welche).
+    std::vector<OpenSpec> specs;
     for (const std::wstring& path : result->paths) {
-        OpenFile(path, result->followTail);
+        specs.push_back(ClassifyArgument(path, /*noGlob=*/false, std::wstring()));
     }
+    OpenFiles(specs, result->followTail);
 }
 
 void MainWindow::OnDropFiles(HDROP drop) {
@@ -1208,9 +1324,11 @@ void MainWindow::OnDropFiles(HDROP drop) {
     }
     // Der Explorer behaelt sonst den Vordergrund.
     SetForegroundWindow(hwnd_);
+    std::vector<OpenSpec> specs;
     for (const std::wstring& path : paths) {
-        OpenFile(path, kDefaultFollowTail);
+        specs.push_back(ClassifyArgument(path, /*noGlob=*/false, std::wstring()));
     }
+    OpenFiles(specs, kDefaultFollowTail);
 }
 
 void MainWindow::ActivateTab(int index) {

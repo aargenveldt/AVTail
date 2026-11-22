@@ -5,6 +5,7 @@
 #include <shlwapi.h>
 
 #include <algorithm>
+#include <set>
 
 #include "LongPath.h"
 
@@ -150,7 +151,9 @@ bool IsHiddenEntry(const WIN32_FIND_DATAW& data) {
            data.cFileName[0] == L'.';
 }
 
-std::wstring AbsolutePattern(const std::wstring& pattern, const std::wstring& baseDirectory) {
+}  // namespace
+
+std::wstring MakeAbsolute(const std::wstring& pattern, const std::wstring& baseDirectory) {
     std::wstring normalized = pattern;
     std::replace(normalized.begin(), normalized.end(), L'/', L'\\');
     const bool absolute = (normalized.size() >= 2 && normalized[1] == L':') ||
@@ -181,6 +184,8 @@ std::wstring AbsolutePattern(const std::wstring& pattern, const std::wstring& ba
     full.resize(written);
     return full;
 }
+
+namespace {
 
 class Expander {
 public:
@@ -215,8 +220,10 @@ private:
                                        FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
         if (find == INVALID_HANDLE_VALUE) {
             const DWORD error = GetLastError();
+            // Jedes Verzeichnis hoechstens einmal melden ("**\srv*\..." liest
+            // manche Verzeichnisse zweimal).
             if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND && error != ERROR_NO_MORE_FILES &&
-                options_.unreadable) {
+                options_.unreadable && reported_.insert(directory).second) {
                 options_.unreadable(directory, error);
             }
             return;
@@ -239,23 +246,38 @@ private:
         const bool last = index + 1 == components_.size();
 
         if (component == L"**") {
-            // Keine Ebene ...
-            if (last) {
-                ForEachEntry(directory, [&](const WIN32_FIND_DATAW& data) {
-                    if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && !IsHiddenEntry(data)) {
-                        AddFile(directory + data.cFileName);
-                    }
-                });
-            } else {
+            // Der haeufigste Fall "**\*.log": der Dateiname wird in derselben
+            // Aufzaehlung geprueft, die auch die Unterordner liefert - jedes
+            // Verzeichnis wird nur einmal gelesen.
+            const bool fileFollows = index + 2 == components_.size() && components_[index + 1] != L"**";
+            std::wstring fileNormalized;
+            bool fileExplicit = false;
+            if (fileFollows) {
+                const std::wstring& file = components_[index + 1];
+                fileNormalized = Normalize(file);
+                fileExplicit = file[0] == L'.' || !HasWildcard(file);
+            }
+            // Keine Ebene (wenn nicht oben schon mit erledigt) ...
+            if (!last && !fileFollows) {
                 Walk(directory, index + 1);
             }
             // ... oder beliebig viele: rekursiv, ohne Verknuepfungen/
             // Junctions (keine Endlosschleifen) und ohne versteckte Ordner.
             std::vector<std::wstring> subdirectories;
             ForEachEntry(directory, [&](const WIN32_FIND_DATAW& data) {
-                if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 &&
-                    (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 && !IsHiddenEntry(data)) {
-                    subdirectories.push_back(directory + data.cFileName + L"\\");
+                if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                    if ((data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 && !IsHiddenEntry(data)) {
+                        subdirectories.push_back(directory + data.cFileName + L"\\");
+                    }
+                    return;
+                }
+                if (last) {
+                    if (!IsHiddenEntry(data)) {
+                        AddFile(directory + data.cFileName);
+                    }
+                } else if (fileFollows && (fileExplicit || !IsHiddenEntry(data)) &&
+                           Matcher(fileNormalized, Normalize(data.cFileName)).Match()) {
+                    AddFile(directory + data.cFileName);
                 }
             });
             for (const std::wstring& subdirectory : subdirectories) {
@@ -311,6 +333,7 @@ private:
     ExpandResult& result_;
     std::vector<std::wstring> components_;
     std::size_t directories_ = 0;
+    std::set<std::wstring> reported_;
 };
 
 }  // namespace
@@ -384,7 +407,7 @@ ExpandResult Expand(const std::wstring& pattern, const ExpandOptions& options) {
     if (pattern.empty() || Validate(pattern)) {
         return result;
     }
-    const std::wstring absolute = AbsolutePattern(pattern, options.baseDirectory);
+    const std::wstring absolute = MakeAbsolute(pattern, options.baseDirectory);
 
     // Wurzel: Laufwerk "C:\" bzw. Freigabe "\\server\share\".
     std::size_t rootEnd = 0;

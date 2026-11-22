@@ -14,12 +14,14 @@
 #include "FileTab.h"
 #include "FilterLibrary.h"
 #include "FavoritesDialog.h"
+#include "FileCollector.h"
 #include "HighlightRuleList.h"
 #include "HighlightRulesDialog.h"
 #include "Highlighting.h"
 #include "MainToolbar.h"
 #include "RecentFileList.h"
 #include "TabStrip.h"
+#include "Toast.h"
 
 namespace avtail {
 
@@ -48,7 +50,17 @@ public:
     // Datei schon in einem Tab offen, wird zuerst gefragt, ob eine weitere
     // Ansicht geoeffnet werden soll - "Nein" aktiviert den vorhandenen Tab.
     // Meldet einen Fehler selbst (MessageBox) und liefert dann false.
-    bool OpenFile(const std::wstring& path, bool followTail);
+    // `askIfOpen` = false: ohne Rueckfrage eine weitere Ansicht.
+    bool OpenFile(const std::wstring& path, bool followTail, bool askIfOpen = true);
+
+    // [13]: oeffnet Pfade, Muster (Wildcards) und Fast-Open-Eintraege in
+    // der gegebenen Reihenfolge - jede Datei hoechstens einmal. Muster ohne
+    // Treffer meldet ein Toast, mehr als "ConfirmThreshold" Dateien eine
+    // Rueckfrage; bereits geoeffnete Treffer siehe LoadOpenSettings().
+    void OpenFiles(const std::vector<OpenSpec>& specs, bool followTail);
+
+    // Kurzer Hinweis unten rechts ([13], Toast.h).
+    void ShowToast(const std::wstring& title, const std::vector<std::wstring>& lines);
 
     // Der Tab, auf den sich Tastatur-/Menuebefehle beziehen - nullptr, wenn
     // keine Datei geoeffnet ist.
@@ -116,6 +128,7 @@ private:
     GotoLineMemory gotoMemory_;
     MainToolbar toolbar_;
     TabStrip tabStrip_;
+    Toast toast_;
 
     std::vector<std::unique_ptr<FileTab>> tabs_;
     int activeIndex_ = -1;

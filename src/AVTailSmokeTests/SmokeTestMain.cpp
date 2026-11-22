@@ -49,6 +49,7 @@ int wmain(int argc, wchar_t** argv) {
     const bool logConfigOk = avtail::RunLogConfigSmokeTest(log);
     const bool sharedLogOk = avtail::RunSharedLogSmokeTest(log);
     const bool globOk = avtail::RunGlobSmokeTest(log);
+    const bool fileCollectorOk = avtail::RunFileCollectorSmokeTest(log);
     const bool allPassed = longPathOk && fileWindowOk && fileWindowRefreshOk && fileWatchHandlerOk &&
                             textDecoderOk && fileViewManagerOk && truncateRewriteRaceOk &&
                             manualWindowPlannerOk && highlightingOk && filterResultStoreOk &&
@@ -58,7 +59,7 @@ int wmain(int argc, wchar_t** argv) {
                             fileLineScannerOk && clipboardHtmlOk && lineCaretOk &&
                             filterInputModelOk && highlightRuleListOk && favoriteListOk &&
                             configSetOk && configSetReferenceOk && commandLineOk && logConfigOk &&
-                            sharedLogOk && globOk;
+                            sharedLogOk && globOk && fileCollectorOk;
 
     for (const std::wstring& line : log) {
         std::fwprintf(stdout, L"%ls\n", line.c_str());
