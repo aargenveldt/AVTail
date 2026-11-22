@@ -46,7 +46,8 @@ FontComboSupport::~FontComboSupport() {
     }
 }
 
-void FontComboSupport::Fill(HWND combo, HFONT uiFont, const std::wstring& leadingEntry) {
+void FontComboSupport::Fill(HWND combo, HFONT uiFont, const std::wstring& leadingEntry, bool lazy) {
+    combo_ = combo;
     uiFont_ = uiFont;
     if (!leadingEntry.empty()) {
         leadingIndex_ = static_cast<int>(
@@ -67,15 +68,15 @@ void FontComboSupport::Fill(HWND combo, HFONT uiFont, const std::wstring& leadin
     if (!EqualsIgnoreCase(standard, L"Consolas") && faces.count(L"Consolas") && faces[L"Consolas"]) {
         top.push_back(L"Consolas");
     }
-    std::vector<std::wstring> rest;
+    rest_.clear();
     for (const auto& [face, usable] : faces) {
         const bool isTop = std::any_of(top.begin(), top.end(),
                                        [&face](const std::wstring& t) { return EqualsIgnoreCase(t, face); });
         if (usable && !isTop) {
-            rest.push_back(face);
+            rest_.push_back(face);
         }
     }
-    std::sort(rest.begin(), rest.end(), [](const std::wstring& a, const std::wstring& b) {
+    std::sort(rest_.begin(), rest_.end(), [](const std::wstring& a, const std::wstring& b) {
         return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN;
     });
     for (const std::wstring& face : top) {
@@ -84,8 +85,53 @@ void FontComboSupport::Fill(HWND combo, HFONT uiFont, const std::wstring& leadin
     if (!top.empty()) {
         separatorIndex_ = static_cast<int>(SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"")));
     }
-    for (const std::wstring& face : rest) {
-        SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(face.c_str()));
+    filled_ = !lazy;
+    if (filled_) {
+        AddRest();
+    }
+}
+
+void FontComboSupport::AddRest() {
+    // Ohne Neuzeichnen je Eintrag - sonst ein Vielfaches der Zeit (bei einigen
+    // hundert Schriften spuerbar).
+    SendMessageW(combo_, WM_SETREDRAW, FALSE, 0);
+    SendMessageW(combo_, CB_INITSTORAGE, rest_.size(), rest_.size() * 32 * sizeof(wchar_t));
+    for (const std::wstring& face : rest_) {
+        SendMessageW(combo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(face.c_str()));
+    }
+    SendMessageW(combo_, WM_SETREDRAW, TRUE, 0);
+    rest_.clear();
+    rest_.shrink_to_fit();
+}
+
+void FontComboSupport::EnsureFilled() {
+    if (filled_ || !combo_) {
+        return;
+    }
+    filled_ = true;
+    // Bis hierher angefuegte Schriften (Auswahl einer Schrift ausserhalb des
+    // Kopfes) stehen gleich in der vollen Liste - erst entfernen, dann die
+    // Auswahl wiederherstellen.
+    const int selected = static_cast<int>(SendMessageW(combo_, CB_GETCURSEL, 0, 0));
+    const std::wstring face = selected >= 0 ? ComboItemText(combo_, selected) : std::wstring();
+    const int head = separatorIndex_ >= 0 ? separatorIndex_ + 1 : leadingIndex_ + 1;
+    for (int index = static_cast<int>(SendMessageW(combo_, CB_GETCOUNT, 0, 0)) - 1; index >= head; --index) {
+        SendMessageW(combo_, CB_DELETESTRING, static_cast<WPARAM>(index), 0);
+    }
+    AddRest();
+    if (selected >= 0 && selected < head) {
+        SendMessageW(combo_, CB_SETCURSEL, static_cast<WPARAM>(selected), 0);
+        return;
+    }
+    if (selected >= 0) {
+        // Gesucht wird hinter dem Kopf (die Suche beginnt nach `head - 1`
+        // und laeuft sonst am Ende auf den Anfang um).
+        LRESULT index = SendMessageW(combo_, CB_FINDSTRINGEXACT, static_cast<WPARAM>(head - 1),
+                                     reinterpret_cast<LPARAM>(face.c_str()));
+        if (index == CB_ERR || index < head) {
+            index = SendMessageW(combo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(face.c_str()));
+        }
+        SendMessageW(combo_, CB_SETCURSEL, static_cast<WPARAM>(index), 0);
     }
 }
 
