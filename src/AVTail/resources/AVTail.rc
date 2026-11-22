@@ -278,7 +278,6 @@ BEGIN
     IDS_CS_STRIKE "S&trikethrough"
     IDS_CS_DOUBLE_STRIKE "Double stri&kethrough"
     IDS_CS_LETTER_SPACED "Letter-s&paced"
-    IDS_CS_PICK_COLOR "..."
     IDS_CS_TITLE "Configuration Sets"
     IDS_CS_LIST_LABEL "Configuration sets - in the order the patterns are checked:"
     IDS_CS_NEW "Ne&w"
@@ -306,6 +305,8 @@ BEGIN
     IDS_CS_CLOSE_FAVORITES "The Filter Favorites dialog has changes that were not applied yet (changed favorites: %d).\n\nYes: apply the changes\nNo: discard the changes\nCancel: do not open the configuration sets"
     IDS_CS_CHANGED_MARK "%ls  *"
     IDS_CS_HIDDEN_MARK "(%ls)"
+    IDS_CS_FG_TIP "Default foreground color of the set - current: %ls"
+    IDS_CS_BG_TIP "Default background color of the set - current: %ls"
 END
 
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled

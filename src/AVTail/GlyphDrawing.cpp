@@ -187,4 +187,19 @@ void DrawGlyphWholeLine(HDC dc, int size) {
     }
 }
 
+void DrawGlyphPieSlice(HDC dc, int size, int slice) {
+    const double pi = 3.14159265358979;
+    const double from = slice * pi / 3.0;
+    const double to = (slice + 1) * pi / 3.0;
+    const int c = size / 2;
+    const int r = size / 2 - 1;
+    HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(BLACK_BRUSH));
+    HGDIOBJ oldPen = SelectObject(dc, GetStockObject(BLACK_PEN));
+    Pie(dc, c - r, c - r, c + r + 1, c + r + 1, c + static_cast<int>(r * 2 * std::cos(from)),
+        c - static_cast<int>(r * 2 * std::sin(from)), c + static_cast<int>(r * 2 * std::cos(to)),
+        c - static_cast<int>(r * 2 * std::sin(to)));
+    SelectObject(dc, oldPen);
+    SelectObject(dc, oldBrush);
+}
+
 }  // namespace avtail
