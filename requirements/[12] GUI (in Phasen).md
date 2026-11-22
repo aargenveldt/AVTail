@@ -1668,6 +1668,8 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 13):
 * Aufruf des Dialogs: View → "Configuration Sets..." (Strg+Umschalt+K) und der letzte Eintrag der Combobox in der Symbolleiste ("Edit configuration sets...").
 * Migration: Die bisherigen Schlüssel der Highlighting Regeln und Favoriten werden in den [default] Konfigurationssatz übernommen und danach gelöscht.
 * Umsetzung: Die Auszeichnung wird auf der Seite "Display" mit Checkboxen gewählt (statt über den Schriftoptionen Dialog).
+* Rückmeldung zur Umsetzung: Die Farbauswahl ist in allen Dialogen einheitlich (Klappliste mit Farbkreis-Button für den Farbdialog).
+* In der Liste der Konfigurationssätze stehen rechts vom Schloss-Symbol Symbole für "Show in selection lists" und "Use the pattern", jeweils mit Tooltip.
 
 ## Phase Z - Umbauten...
 

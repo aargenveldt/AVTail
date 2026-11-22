@@ -249,6 +249,14 @@ Tasten der jeweiligen Dialoge (oben), sobald der Fokus in der Seite steht.
 | Display: Alt+L / Alt+I / Alt+U / Alt+T / Alt+K / Alt+P | Bold / Italic / Underline / Strikethrough / Double strikethrough / Letter-spaced |
 | ENTER / ESC | OK / Cancel |
 
+Per Tastatur geöffnet sind die Mnemonics sofort unterstrichen, sonst ab
+Alt (auch im Highlighting- und Favoriten-Dialog).
+
+| Maus | Funktion |
+|---|---|
+| über einem Symbol der Liste (Schloss, Auge, Blatt mit Stern) | Tooltip mit der Bedeutung bzw. dem Muster |
+| Farbkreis neben einer Farbauswahl (Highlighting, Display) | Farbdialog; die Farbe wird zu "Custom" |
+
 **Ausklappliste der Filteransicht:** Die Maus über einem Eintrag zeigt
 seinen vollständigen Ausdruck als Tooltip, bei einem Favoriten mit Name
 oder Beschreibung darüber "Name: Beschreibung".

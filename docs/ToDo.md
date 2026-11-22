@@ -492,12 +492,6 @@ Bibliotheken oder Ressourcen gibt es nicht.
 - **Verweise zwischen Konfigurationssätzen** (Phase 13): ein Satz
   übernimmt Regeln oder Favoriten eines anderen (statt einer Kopie) –
   heute nur per Copy. Bei Bedarf als eigene Phase planen.
-- **Eine Farbauswahl für alle Dialoge:** Die Seite Display
-  (`DisplayDefaultsEditor`) hat eine eigene Farb-Combobox; die des
-  `HighlightRulesEditor` herauslösen und beide vereinheitlichen
-  (Abschnitt 42).
-- **Tooltips der Symbole in der Liste der Konfigurationssätze** (Schloss,
-  kein aktives Muster) – heute nur in README/Decisions erklärt.
 
 ## Offene Prüfungen
 
@@ -527,11 +521,16 @@ Bibliotheken oder Ressourcen gibt es nicht.
 
 - **Konfigurationssätze von Hand** (GUI-Phase 13, Abschnitt 42):
   Strg+Umschalt+K (auch ohne offene Datei), Strg+Tab/Strg+Umschalt+Tab
-  zwischen den Seiten, Mnemonics der Seiten General/Display, Größenänderung
-  des Dialogs, Farbdialog ("...") und Schriftauswahl der Seite Display,
-  Rückfrage beim Öffnen mit geändertem Highlighting- bzw. Favoriten-Dialog
-  (Ja/Nein/Abbrechen), Auswahl über View → Configuration Set. Die
-  GUI-Tests können Strg-Kombinationen nicht nachbilden.
+  zwischen den Seiten, Größenänderung
+  des Dialogs, Rückfrage beim Öffnen mit geändertem Highlighting- bzw.
+  Favoriten-Dialog (Ja/Nein/Abbrechen), Auswahl über View → Configuration
+  Set – geprüft. Offen (Nachtrag 1): Mnemonics nach dem Öffnen per
+  Strg+Umschalt+K sofort unterstrichen (per Maus geöffnet erst ab Alt),
+  vereinheitlichte Farbauswahl (Farbkreis) auf den Seiten Highlighting und
+  Display, Symbole Auge/Muster und ihre Tooltips in der Liste,
+  Schriftlisten (füllen sich beim ersten Fokus), spürbar kürzere
+  Öffnungszeit. Die GUI-Tests können Strg-Kombinationen und die zuletzt
+  benutzte Eingabeart nicht nachbilden.
 
 - **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender
