@@ -44,5 +44,7 @@ bool RunLogConfigSmokeTest(std::vector<std::wstring>& log);
 bool RunSharedLogSmokeTest(std::vector<std::wstring>& log);
 // Kindprozess von RunSharedLogSmokeTest: args nach "--log-writer".
 int RunLogWriterChild(const std::vector<std::wstring>& args);
+// Glob (GlobSmokeTests.cpp).
+bool RunGlobSmokeTest(std::vector<std::wstring>& log);
 
 }  // namespace avtail

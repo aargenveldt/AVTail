@@ -10,6 +10,23 @@
 
 namespace avtail {
 
+std::wstring DescribePathPatternProblem(const PathPatternProblem& problem) {
+    wchar_t buffer[1024]{};
+    switch (problem.kind) {
+        case PathPatternProblem::Kind::Regex:
+            swprintf_s(buffer, LoadStr(IDS_CS_PATTERN_REGEX_ERROR).c_str(), problem.regexMessage.c_str());
+            break;
+        case PathPatternProblem::Kind::UnclosedClass:
+            swprintf_s(buffer, LoadStr(IDS_CS_PATTERN_UNCLOSED_CLASS).c_str(), static_cast<int>(problem.offset) + 1);
+            break;
+        case PathPatternProblem::Kind::InvalidCharacter:
+            swprintf_s(buffer, LoadStr(IDS_CS_PATTERN_INVALID_CHAR).c_str(), problem.character,
+                       static_cast<int>(problem.offset) + 1);
+            break;
+    }
+    return buffer;
+}
+
 namespace {
 
 constexpr wchar_t kClassName[] = L"AVTailConfigSetGeneralEditor";
@@ -285,14 +302,7 @@ void ConfigSetGeneralEditor::UpdateStatus() {
         text = LoadStr(IDS_CS_PATTERN_EMPTY);
     } else if (const std::optional<PathPatternProblem> problem = ValidatePathPattern(Mode(), pattern)) {
         error = true;
-        wchar_t buffer[1024]{};
-        if (problem->kind == PathPatternProblem::Kind::Regex) {
-            swprintf_s(buffer, LoadStr(IDS_CS_PATTERN_REGEX_ERROR).c_str(), problem->regexMessage.c_str());
-        } else {
-            swprintf_s(buffer, LoadStr(IDS_CS_PATTERN_INVALID_CHAR).c_str(), problem->character,
-                       static_cast<int>(problem->offset) + 1);
-        }
-        text = buffer;
+        text = DescribePathPatternProblem(*problem);
     } else {
         text = LoadStr(Mode() == PatternMode::Regex ? IDS_CS_REGEX_HELP : IDS_CS_GLOB_HELP);
     }

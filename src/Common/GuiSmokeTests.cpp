@@ -989,6 +989,15 @@ bool RunConfigSetSmokeTest(std::vector<std::wstring>& log) {
     expect(L"glob invalid char", yes(ValidatePathPattern(PatternMode::Glob, L"a|b").has_value()), L"yes");
     expect(L"glob invalid never matches", yes(glob(L"a|b", L"a|b")), L"no");
     expect(L"glob valid", yes(ValidatePathPattern(PatternMode::Glob, L"**\\*.log").has_value()), L"no");
+    // Zeichenklassen ([13], gemeinsame Glob-Implementierung).
+    expect(L"glob class", yes(glob(L"app[0-9].log", L"C:\\x\\app7.log")), L"yes");
+    expect(L"glob class literal bracket", yes(glob(L"[[]x].log", L"C:\\x\\[x].log")), L"yes");
+    {
+        const std::optional<PathPatternProblem> unclosed = ValidatePathPattern(PatternMode::Glob, L"a[b");
+        expect(L"glob unclosed class",
+               yes(unclosed && unclosed->kind == PathPatternProblem::Kind::UnclosedClass && unclosed->offset == 1),
+               L"yes");
+    }
     // Regex: Suche im kompletten Pfad, ohne Gross-/Kleinschreibung.
     expect(L"regex path", yes(regex(L"\\\\services\\\\", L"C:\\logs\\Services\\a.log")), L"yes");
     expect(L"regex anchored", yes(regex(L"^c:\\\\logs", L"C:\\logs\\a.log")), L"yes");
