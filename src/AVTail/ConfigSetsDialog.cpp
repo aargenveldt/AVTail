@@ -47,6 +47,41 @@ std::wstring DisplayName(const ConfigSet& set) {
     return set.IsDefault() ? std::wstring(kDefaultConfigSetId) : set.name;
 }
 
+bool PatternActive(const ConfigSet& set) {
+    return set.patternEnabled && set.pattern.find_first_not_of(L" \t") != std::wstring::npos;
+}
+
+// Kleine Symbole der Liste, mit GDI gezeichnet (keine Ressourcen, skaliert).
+void DrawLock(HDC dc, const RECT& box, COLORREF color, int unit) {
+    const int cx = (box.left + box.right) / 2;
+    const int cy = (box.top + box.bottom) / 2;
+    HPEN pen = CreatePen(PS_SOLID, std::max(1, unit + unit / 2), color);
+    HGDIOBJ oldPen = SelectObject(dc, pen);
+    HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+    RoundRect(dc, cx - 3 * unit, cy - 6 * unit, cx + 3 * unit + 1, cy + 2 * unit, 4 * unit, 4 * unit);
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldPen);
+    DeleteObject(pen);
+    HBRUSH brush = CreateSolidBrush(color);
+    const RECT body{cx - 4 * unit, cy - unit, cx + 4 * unit + 1, cy + 5 * unit};
+    FillRect(dc, &body, brush);
+    DeleteObject(brush);
+}
+
+void DrawNoPattern(HDC dc, const RECT& box, COLORREF color, int unit) {
+    const int cx = (box.left + box.right) / 2;
+    const int cy = (box.top + box.bottom) / 2;
+    HPEN pen = CreatePen(PS_SOLID, std::max(1, unit), color);
+    HGDIOBJ oldPen = SelectObject(dc, pen);
+    HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+    Ellipse(dc, cx - 4 * unit, cy - 4 * unit, cx + 4 * unit + 1, cy + 4 * unit + 1);
+    MoveToEx(dc, cx - 3 * unit, cy + 3 * unit, nullptr);
+    LineTo(dc, cx + 3 * unit, cy - 3 * unit);
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldPen);
+    DeleteObject(pen);
+}
+
 std::wstring Trimmed(const std::wstring& text) {
     const std::size_t first = text.find_first_not_of(L" \t");
     if (first == std::wstring::npos) {
@@ -161,8 +196,10 @@ bool ConfigSetsDialog::Create(HFONT inputFont, FilterLibrary* highlightHistory, 
     };
     // In Tab-Reihenfolge: Liste und ihre Buttons, die Seiten, OK/Apply/Cancel.
     listLabel_ = control(WC_STATICW, LoadStr(IDS_CS_LIST_LABEL), SS_LEFT, -1);
-    listBox_ = control(WC_LISTBOXW, L"", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, kIdList,
-                       WS_EX_CLIENTEDGE);
+    listBox_ = control(WC_LISTBOXW, L"",
+                       WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED |
+                           LBS_HASSTRINGS,
+                       kIdList, WS_EX_CLIENTEDGE);
     newButton_ = control(WC_BUTTONW, LoadStr(IDS_CS_NEW), WS_TABSTOP | BS_PUSHBUTTON, kIdNew);
     copyButton_ = control(WC_BUTTONW, LoadStr(IDS_CS_COPY), WS_TABSTOP | BS_PUSHBUTTON, kIdCopy);
     deleteButton_ = control(WC_BUTTONW, LoadStr(IDS_CS_DELETE), WS_TABSTOP | BS_PUSHBUTTON, kIdDelete);
@@ -212,6 +249,7 @@ bool ConfigSetsDialog::Create(HFONT inputFont, FilterLibrary* highlightHistory, 
     SelectObject(dc, old);
     ReleaseDC(hwnd_, dc);
     textHeight_ = metrics.tmHeight;
+    SendMessageW(listBox_, LB_SETITEMHEIGHT, 0, static_cast<LPARAM>(textHeight_ + Scale(hwnd_, 4)));
     buttonWidth_ = Scale(hwnd_, 80);
     buttonHeight_ = metrics.tmHeight + Scale(hwnd_, 10);
 
@@ -497,6 +535,53 @@ void ConfigSetsDialog::RefreshList() {
     InvalidateRect(listBox_, nullptr, TRUE);
 }
 
+void ConfigSetsDialog::DrawListItem(const DRAWITEMSTRUCT& item) {
+    const std::vector<ConfigSet>& sets = list_.Entries();
+    if (item.itemID == static_cast<UINT>(-1) || item.itemID >= sets.size()) {
+        return;
+    }
+    const ConfigSet& set = sets[item.itemID];
+    HDC dc = item.hDC;
+    RECT rect = item.rcItem;
+    const bool selected = (item.itemState & ODS_SELECTED) != 0;
+    FillRect(dc, &rect, GetSysColorBrush(selected ? COLOR_HIGHLIGHT : COLOR_WINDOW));
+    const bool hidden = !set.IsDefault() && !set.visible;
+    const COLORREF color =
+        GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : hidden ? COLOR_GRAYTEXT : COLOR_WINDOWTEXT);
+    const int unit = std::max(1, Scale(hwnd_, 1));
+    const int iconWidth = Scale(hwnd_, 18);
+    const RECT icon{rect.left + Scale(hwnd_, 2), rect.top, rect.left + iconWidth, rect.bottom};
+    if (set.IsDefault()) {
+        DrawLock(dc, icon, color, unit);
+    } else if (!PatternActive(set)) {
+        DrawNoPattern(dc, icon, selected ? color : GetSysColor(COLOR_GRAYTEXT), unit);
+    }
+    // Der Text wie in RefreshList() (Klammern, Stern).
+    const int length = static_cast<int>(SendMessageW(listBox_, LB_GETTEXTLEN, item.itemID, 0));
+    std::wstring text(static_cast<std::size_t>(std::max(0, length)) + 1, L'\0');
+    SendMessageW(listBox_, LB_GETTEXT, item.itemID, reinterpret_cast<LPARAM>(text.data()));
+    text.resize(static_cast<std::size_t>(std::max(0, length)));
+    HGDIOBJ oldFont = SelectObject(dc, set.IsDefault() && titleFont_ ? titleFont_ : uiFont_);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, color);
+    RECT textRect{rect.left + iconWidth + Scale(hwnd_, 4), rect.top, rect.right - Scale(hwnd_, 2), rect.bottom};
+    DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &textRect,
+              DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SelectObject(dc, oldFont);
+    if (set.IsDefault() && !selected) {
+        // [default] abgesetzt: Linie unter dem Eintrag.
+        HPEN pen = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_3DSHADOW));
+        HGDIOBJ oldPen = SelectObject(dc, pen);
+        MoveToEx(dc, rect.left, rect.bottom - 1, nullptr);
+        LineTo(dc, rect.right, rect.bottom - 1);
+        SelectObject(dc, oldPen);
+        DeleteObject(pen);
+    }
+    if ((item.itemState & ODS_FOCUS) != 0 && (item.itemState & ODS_NOFOCUSRECT) == 0) {
+        DrawFocusRect(dc, &rect);
+    }
+}
+
 void ConfigSetsDialog::UpdateTitle() {
     const ConfigSet* set = list_.CurrentEntry();
     SetWindowTextW(title_, set ? FormatStr(IDS_CS_EDITING, DisplayName(*set)).c_str() : L"");
@@ -714,6 +799,14 @@ LRESULT ConfigSetsDialog::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             info->ptMinTrackSize.x = frame.right - frame.left;
             info->ptMinTrackSize.y = frame.bottom - frame.top;
             return 0;
+        }
+        case WM_DRAWITEM: {
+            const auto* item = reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
+            if (item->hwndItem == listBox_) {
+                DrawListItem(*item);
+                return TRUE;
+            }
+            break;
         }
         case WM_NOTIFY: {
             const auto* header = reinterpret_cast<const NMHDR*>(lParam);
