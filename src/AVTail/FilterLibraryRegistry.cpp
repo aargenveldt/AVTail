@@ -35,9 +35,16 @@ std::optional<FilterEntry> ReadEntry(HKEY key) {
     return entry;
 }
 
-std::optional<FilterGroup> ReadGroup(HKEY key) {
+std::optional<FilterGroup> ReadGroup(HKEY key, bool references) {
     FilterGroup group;
     group.id = ReadString(key, L"Id");
+    if (references) {
+        group.refSet = ReadString(key, L"RefSet");
+        if (group.IsReference()) {
+            // Phase 14: nur der Verweis - den Inhalt liefert das Original.
+            return group.id.empty() ? std::nullopt : std::optional<FilterGroup>(group);
+        }
+    }
     group.name = ReadString(key, L"Name");
     group.description = ReadString(key, L"Description");
     for (std::size_t i = 0; i < kMaxEntriesPerGroup; ++i) {
@@ -60,7 +67,9 @@ std::optional<FilterGroup> ReadGroup(HKEY key) {
 
 // Gruppen "0", "1", ... bis zur ersten fehlenden - Reihenfolge ueber die
 // Namen, nicht ueber RegEnumKeyEx (dessen Reihenfolge ist undefiniert).
-std::vector<FilterGroup> LoadGroups(const wchar_t* path, std::size_t maxGroups) {
+// `references`: Favoriten eines Konfigurationssatzes (Phase 14), nicht der
+// Verlauf.
+std::vector<FilterGroup> LoadGroups(const wchar_t* path, std::size_t maxGroups, bool references = false) {
     std::vector<FilterGroup> groups;
     HKEY root = nullptr;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, path, 0, KEY_READ, &root) != ERROR_SUCCESS) {
@@ -71,7 +80,7 @@ std::vector<FilterGroup> LoadGroups(const wchar_t* path, std::size_t maxGroups) 
         if (!groupKey) {
             break;
         }
-        std::optional<FilterGroup> group = ReadGroup(groupKey);
+        std::optional<FilterGroup> group = ReadGroup(groupKey, references);
         RegCloseKey(groupKey);
         if (group) {
             groups.push_back(std::move(*group));
@@ -81,7 +90,7 @@ std::vector<FilterGroup> LoadGroups(const wchar_t* path, std::size_t maxGroups) 
     return groups;
 }
 
-void SaveGroups(const wchar_t* path, const std::vector<FilterGroup>& groups) {
+void SaveGroups(const wchar_t* path, const std::vector<FilterGroup>& groups, bool references = false) {
     // Komplett neu schreiben: ueberzaehlige Gruppen und Eintraege einer
     // frueher laengeren Liste verschwinden so mit.
     RegDeleteTreeW(HKEY_CURRENT_USER, path);
@@ -96,6 +105,11 @@ void SaveGroups(const wchar_t* path, const std::vector<FilterGroup>& groups) {
             break;
         }
         WriteString(groupKey, L"Id", group.id);
+        if (references && group.IsReference()) {
+            WriteString(groupKey, L"RefSet", group.refSet);  // Phase 14: nur der Verweis.
+            RegCloseKey(groupKey);
+            continue;
+        }
         WriteString(groupKey, L"Name", group.name);
         WriteString(groupKey, L"Description", group.description);
         for (std::size_t e = 0; e < group.entries.size(); ++e) {
@@ -138,11 +152,11 @@ void UseInHighlightHistory(FilterLibrary& library, const FilterGroup& group) {
 }
 
 std::vector<FilterGroup> LoadFilterFavorites(const std::wstring& favoritesKey) {
-    return LoadGroups(favoritesKey.c_str(), kMaxFavorites);
+    return LoadGroups(favoritesKey.c_str(), kMaxFavorites, /*references=*/true);
 }
 
 void SaveFilterFavorites(const std::wstring& favoritesKey, const std::vector<FilterGroup>& groups) {
-    SaveGroups(favoritesKey.c_str(), groups);
+    SaveGroups(favoritesKey.c_str(), groups, /*references=*/true);
 }
 
 std::wstring NewFilterGroupId() {
@@ -172,7 +186,8 @@ bool AddToFilterFavorites(FilterLibrary& library, const std::wstring& favoritesK
     if (group.id.empty()) {
         group.id = NewFilterGroupId();
     }
-    library.favorites = LoadFilterFavorites(favoritesKey);
+    // library.favorites sind die (aufgeloesten) Favoriten des Satzes - frisch
+    // gelesen fehlte Referenzen der Inhalt fuer den Dublettenvergleich.
     if (!AddFavorite(library.favorites, group)) {
         return false;
     }

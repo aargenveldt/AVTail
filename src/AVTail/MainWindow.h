@@ -166,6 +166,13 @@ private:
     // Uebersetzt `rules` fuer den Satz `setId` und gibt sie an dessen Tabs
     // (auch die Live-Vorschau der Dialoge).
     void ApplyHighlightRules(const std::wstring& setId, const std::vector<HighlightRule>& rules);
+    // Die Regeln, aus denen compiledRules_ uebersetzt ist.
+    std::map<std::wstring, std::vector<HighlightRule>> compiledSource_;
+    // Regeln aller vorhandenen Saetze nach dem Stand in `sets` (mit
+    // aufgeloesten Referenzen) - nur, wo sie sich geaendert haben. Vorschau
+    // der Dialoge und Rueckkehr zum gespeicherten Stand (Phase 14: eine
+    // Aenderung wirkt auch in den Saetzen, die den Eintrag referenzieren).
+    void ApplyRulesOf(const std::vector<ConfigSet>& sets);
     // View -> Highlighting Rules..., Strg+H, Symbolleiste (Phase 10) - fuer
     // den Satz des aktiven Tabs.
     void ShowHighlightDialog();

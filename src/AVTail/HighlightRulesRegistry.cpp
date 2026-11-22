@@ -30,6 +30,15 @@ void WriteColor(HKEY key, const wchar_t* name, const std::optional<COLORREF>& co
 
 std::optional<HighlightRuleEntry> ReadRule(HKEY key) {
     HighlightRuleEntry entry;
+    entry.refSet = ReadString(key, L"RefSet");
+    if (entry.IsReference()) {
+        // Phase 14: nur der Verweis - den Inhalt liefert das Original.
+        entry.id = ReadString(key, L"Id");
+        if (entry.id.empty()) {
+            return std::nullopt;
+        }
+        return entry;
+    }
     HighlightRule& rule = entry.rule;
     rule.pattern = ReadString(key, L"Text");
     if (rule.pattern.empty()) {
@@ -102,6 +111,11 @@ void SaveHighlightRules(const std::wstring& keyPath, const std::vector<Highlight
             break;
         }
         WriteString(key, L"Id", entry.id);
+        if (entry.IsReference()) {
+            WriteString(key, L"RefSet", entry.refSet);  // Phase 14: nur der Verweis.
+            RegCloseKey(key);
+            continue;
+        }
         WriteString(key, L"Text", rule.pattern);
         WriteString(key, L"Mode", rule.mode == SearchMode::PlainText ? L"Text" : L"Regex");
         WriteFlag(key, L"IgnoreCase", rule.caseInsensitive);
