@@ -336,10 +336,9 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   (Standard 50, `src/AVTail/FilterLibrary.h`) – in [12] ausdrücklich als
   Konfigurationsoption genannt.
 - **Speicherort von Verlauf und Favoriten:** heute die Registry,
-  `HKCU\Software\Aargenveldt\AVTail\FilterHistory` und
-  `…\FilterFavorites\[default]` (`src/AVTail/FilterLibraryRegistry.cpp`).
-  Der Verlauf bleibt global, die Favoriten ziehen mit der
-  Konfigurationsschicht in den jeweiligen Konfigurationssatz um.
+  `HKCU\Software\Aargenveldt\AVTail\FilterHistory` (global) und
+  `…\ConfigSets\<Id>\FilterFavorites` je Konfigurationssatz (Phase 13,
+  Abschnitt 42; `src/AVTail/FilterLibraryRegistry.cpp`).
 - **Schrift der Eingabezeile:** heute die Monospace-Standardschrift der
   Ansichten (`filterInputFont_`, `MainWindow.cpp`), Größe der
   Oberflächenschrift.
@@ -383,9 +382,8 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   `FilterLibrary::kDefaultHistoryCapacity` (50) – in [12] als
   Konfigurationsoption genannt (eigener Wert denkbar).
 - **Speicherort der Regeln:** heute die Registry
-  (`HighlightRules\[default]`, `HighlightHistory`,
-  `src/AVTail/HighlightRulesRegistry.cpp`) – zieht mit der
-  Konfigurationsschicht in den jeweiligen Konfigurationssatz um.
+  (`ConfigSets\<Id>\HighlightRules` je Konfigurationssatz seit Phase 13,
+  `HighlightHistory` global; `src/AVTail/HighlightRulesRegistry.cpp`).
 - **Anfangsgröße des Dialogs:** "Minimal" (Mindestgröße, Standard) oder
   "Optimiert" (Mindestgröße plus `kExtraWidth`/`kExtraHeight`, 160 × 60 px
   bei 96 dpi) – `kInitialSize` (`HighlightRulesDialog.cpp`), vom
@@ -403,12 +401,8 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   Prozentstufen – niedrige Priorität.
 - **Maximalbreite der Tooltips:** 400 px bei 96 dpi (Regelliste,
   Farbauswahl, Toolbars des Controls; Abschnitt 40) – niedrige Priorität.
-- **Wechsel des Konfigurationssatzes bei offenem Dialog** (Phase 10A,
-  Abschnitt 40): vorbereitet (`MainWindow::OnHighlightConfigSetChanged()`,
-  `HighlightRulesDialog::SwitchConfigSet()`), aber noch nirgends
-  aufgerufen – es gibt nur "[default]". Mit den Konfigurationssätzen beim
-  Umschalten (von Hand und beim Tab-Wechsel) aufrufen; `commit`/`revert`
-  müssen dann den bisherigen Satz treffen.
+- **Wechsel des Konfigurationssatzes bei offenem Dialog:** umgesetzt mit
+  Phase 13 (`MainWindow::SyncActiveConfigSet()`, Abschnitt 42).
 
 ### Favoriten-Dialog (GUI Phase 11, Abschnitt 41)
 
@@ -425,9 +419,25 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   zusammen mit der Option des Highlighting-Dialogs.
 - **Farbe der Fehlermeldung in der Statuszeile:** Dunkelrot
   (`kErrorColor`, `FavoritesEditor.cpp`) – niedrige Priorität.
-- **Wechsel des Konfigurationssatzes bei offenem Dialog:** vorbereitet
-  (`FavoritesDialog::SwitchConfigSet()`), noch nirgends aufgerufen – mit
-  den Konfigurationssätzen zusammen mit dem Highlighting-Dialog anbinden.
+- **Wechsel des Konfigurationssatzes bei offenem Dialog:** umgesetzt mit
+  Phase 13 (Abschnitt 42).
+
+### Konfigurationssätze (GUI Phase 13, Abschnitt 42)
+
+- **Speicherort:** die Registry, `HKCU\Software\Aargenveldt\AVTail\ConfigSets`
+  (`src/AVTail/ConfigSetRegistry.cpp`) – mit einer Konfigurationsdatei
+  dorthin umziehen (Export/Import der Sätze).
+- **Liste im Dialog:** Mindesthöhe `kMinListHeight` (120 px bei 96 dpi),
+  Breite aus drei Buttons (`ConfigSetsDialog.cpp`); Anfangsgröße = die
+  Mindestgröße wie bei den anderen Dialogen (eine Option "Optimiert" wäre
+  zusammen mit `kInitialSize` der anderen Dialoge sinnvoll) – niedrige
+  Priorität.
+- **Farben der Seite General:** Fehler im Muster dunkelrot
+  (`kErrorColor`), "wird gewählt" im Testergebnis grün (`kMatchColor`,
+  `ConfigSetGeneralEditor.cpp`) – niedrige Priorität.
+- **Werte der Größenauswahl auf der Seite Display:** `kFontSizes`,
+  eingetippt 4–99 (`kMinFontSize`/`kMaxFontSize`,
+  `DisplayDefaultsEditor.cpp`) – niedrige Priorität.
 
 ### Leistung
 
@@ -477,6 +487,18 @@ Bibliotheken oder Ressourcen gibt es nicht.
 - `kScrollRangeMax` (Rollbalken-Skalierungsauflösung, Abschnitt 15): rein
   technische Implementierungskonstante ohne sichtbares Nutzerverhalten dahinter.
 
+## Zurückgestellte Arbeiten
+
+- **Verweise zwischen Konfigurationssätzen** (Phase 13): ein Satz
+  übernimmt Regeln oder Favoriten eines anderen (statt einer Kopie) –
+  heute nur per Copy. Bei Bedarf als eigene Phase planen.
+- **Eine Farbauswahl für alle Dialoge:** Die Seite Display
+  (`DisplayDefaultsEditor`) hat eine eigene Farb-Combobox; die des
+  `HighlightRulesEditor` herauslösen und beide vereinheitlichen
+  (Abschnitt 42).
+- **Tooltips der Symbole in der Liste der Konfigurationssätze** (Schloss,
+  kein aktives Muster) – heute nur in README/Decisions erklärt.
+
 ## Offene Prüfungen
 
 - **Highlighting-Dialog von Hand** (GUI-Phase 10, Abschnitt 34): bis auf
@@ -502,6 +524,14 @@ Bibliotheken oder Ressourcen gibt es nicht.
   Tooltips von Statuszeile, Name und Beschreibung. Die GUI-Tests senden
   keine globalen Tasten mehr, Strg-Kombinationen sind deshalb nur von Hand
   prüfbar.
+
+- **Konfigurationssätze von Hand** (GUI-Phase 13, Abschnitt 42):
+  Strg+Umschalt+K (auch ohne offene Datei), Strg+Tab/Strg+Umschalt+Tab
+  zwischen den Seiten, Mnemonics der Seiten General/Display, Größenänderung
+  des Dialogs, Farbdialog ("...") und Schriftauswahl der Seite Display,
+  Rückfrage beim Öffnen mit geändertem Highlighting- bzw. Favoriten-Dialog
+  (Ja/Nein/Abbrechen), Auswahl über View → Configuration Set. Die
+  GUI-Tests können Strg-Kombinationen nicht nachbilden.
 
 - **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender

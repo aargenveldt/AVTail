@@ -3827,3 +3827,126 @@ geändert, in der Filteransicht "fatal.*" hinzugefügt → erscheint als
 letzter Eintrag; Cancel fragt nach genau einer Änderung, die Registry
 behält "fatal.*"; erneut geöffnet, "panic" hinzugefügt, OK → beide
 gespeichert.
+
+## 42. Konfigurationssätze (GUI-Phase 13)
+
+**Modell** (`src/Common/ConfigSet.h/.cpp`, Smoke-Test "ConfigSet"): Ein
+`ConfigSet` hat eine Id ("[default]" oder eine GUID), Name, Beschreibung,
+"Show in selection lists", das Namensmuster (Berücksichtigung an/aus,
+Glob/Regex, Muster), Highlighting-Regeln, Such-Favoriten und optionale
+Anzeige-Standards (`DisplayDefaults`). Dazu `ChooseConfigSet()` (Wahl beim
+Öffnen), `ConfigSetSelectionOrder()` (Auswahllisten), `ConfigSetNameTaken()`/
+`UniqueConfigSetName()` und die Liste des Dialogs `ConfigSetList` auf Basis
+von `EditableList` – der Stern in der Liste ist `EntryChanged()`. Der Name
+eines Satzes darf in der Arbeitsliste vorübergehend leer sein
+(`ConfigSetTraits::Valid()` prüft nur die Id); geprüft wird er im Dialog.
+
+**Namensmuster** (Rückfragen zu Phase 13):
+
+- *Glob:* ohne `\` bzw. `/` wird nur der Dateiname geprüft, mit
+  Trennzeichen der komplette Pfad. `*` passt auf beliebig viele Zeichen
+  außer einem Trennzeichen, `**` auch über Trennzeichen hinweg (`**\` auch
+  auf kein Verzeichnis), `?` auf genau ein Zeichen außer einem
+  Trennzeichen; `\` und `/` gelten als gleich. Nicht erlaubt: `<`, `>`,
+  `"`, `|` und Steuerzeichen (`ValidatePathPattern()`).
+- *Regex:* sucht im kompletten Pfad, nicht verankert (PCRE2).
+- Beide ohne Groß-/Kleinschreibung. Ein leeres oder ungültiges Muster passt
+  nie. Es gilt der erste Treffer in der Reihenfolge der Liste, sonst
+  [default]. Das Beispiel im Konzept (`*\services\*.log`) passte nach
+  diesen Regeln nur eine Verzeichnisebene unter dem Laufwerk und ist in
+  [12] zu `**\services\*.log` korrigiert.
+
+**Registry** (`src/AVTail/ConfigSetRegistry.h`):
+`HKCU\Software\Aargenveldt\AVTail\ConfigSets` mit `Order` (REG_MULTI_SZ,
+die Ids außer [default] in Listenreihenfolge) und je Satz einem
+Unterschlüssel `<Id>`: `Description` (auch bei [default]), `Name`,
+`Visible`, `PatternEnabled`, `PatternMode` ("Glob"/"Regex"), `Pattern`,
+die gesetzten Anzeige-Standards (`FontFace`, `FontSize`, `Decoration`,
+`Foreground`, `Background`, `Encoding`) sowie `HighlightRules` und
+`FilterFavorites` als Unterschlüssel im bisherigen Format. Unbekannte
+Unterschlüssel werden hinten angehängt. Verlauf der Filter-Eingabe und des
+Highlighting-Dialogs bleiben global.
+
+*Migration* (Rückfrage): `HighlightRules\[default]` und
+`FilterFavorites\[default]` von vor Phase 13 werden beim Start nach
+`ConfigSets\[default]` übernommen und danach gelöscht, leere
+Elternschlüssel ebenfalls. `RegCopyTreeW` scheiterte dabei; die Daten
+gehen deshalb über die vorhandenen Lade-/Speicherfunktionen.
+
+**Satz je Tab:** `FileTab::ConfigSetId()`; beim Öffnen per
+`ChooseConfigSet()`. Auswahl über die Combobox der Symbolleiste (links der
+Kodierung; letzter Eintrag "Edit configuration sets..." öffnet den Dialog,
+ohne die Auswahl zu ändern) und View → Configuration Set (Untermenü mit
+Haken). Reihenfolge beider: [default], dann die sichtbaren Sätze
+alphabetisch ohne Groß-/Kleinschreibung; ein ausgeblendeter Satz erscheint
+nur, solange er der des aktiven Tabs ist. Die übersetzten Regeln teilen
+sich alle Tabs eines Satzes (`MainWindow::compiledRules_`). Beim Wechsel
+des Satzes (von Hand oder per Tab-Wechsel) folgen die Favoriten der
+Filteransicht und die offenen Highlighting-/Favoriten-Dialoge
+(`SwitchConfigSet()` mit Rückfrage zu ungespeicherten Änderungen); deren
+Titel nennt den Satz ("Highlighting Rules - Service logs").
+
+**Anzeige-Standards** (Rückfragen): Schrift, Größe, Auszeichnung, Vorder-
+und Hintergrundfarbe und – über [12] hinaus – die Kodierung. Sie gelten
+beim Öffnen, beim Wechsel des Satzes (der Zeilenabstand bleibt) und beim
+Reset der Symbolleiste (Zeilenabstand 0); [default] verwendet immer die
+Standards des Programms. Grundfarben und -auszeichnung setzt
+`TextViewBase::SetBaseStyle()`; weicht die Grundauszeichnung vom Standard
+ab, nehmen die Textansichten den gestylten Zeichenpfad.
+
+*Abweichungen vom Konzept:* Die Auszeichnung wird auf der Seite Display mit
+sechs Checkboxen gewählt statt über den Schriftoptionen-Dialog – sichtbar
+ohne weiteren Dialog im Dialog. Die Farbauswahl ist eine eigene Combobox
+(Custom, benannte Farben, "..." für den Farbdialog), nicht die des
+`HighlightRulesEditor` (Vereinheitlichung in `docs/ToDo.md`).
+
+**Dialog** `ConfigSetsDialog` (View → Configuration Sets..., Strg+Umschalt+K,
+letzter Eintrag der Combobox): modal mit eigener Nachrichtenschleife, das
+Hauptfenster ist gesperrt. Offene Highlighting-/Favoriten-Dialoge fragen
+vorher nach ihren Änderungen (Ja übernimmt, Nein verwirft, Abbrechen
+öffnet den Dialog nicht; `CloseForConfigSets()`) und schließen sich.
+
+- *Liste* (owner-draw): [default] fett mit Schloss-Symbol und Trennlinie,
+  ein durchgestrichener Kreis für Sätze ohne aktives Muster, ausgeblendete
+  grau und in Klammern, "*" für ungespeicherte Änderungen (auch für
+  verschobene Sätze). New legt "New configuration set" (ggf. mit Nummer)
+  am Ende an, Copy "X (Copy)" bzw. "X (Copy 2)" hinter dem Original – die
+  Kopie von [default] ist ein gewöhnlicher Satz. Delete fragt nach; Tabs
+  eines gelöschten Satzes wechseln mit OK/Apply zu [default]. Bei
+  [default] heißt der Button Reset und leert nach Rückfrage Regeln und
+  Favoriten. Move up/down nie vor [default].
+- *Rechts* der Titel und ein Tab-Control mit General, Highlighting,
+  Favorites, Display; die Seiten sind Kinder des Tab-Controls. Die Seite
+  bleibt beim Wechsel des Satzes; New und Copy springen auf General und den
+  Namen. Strg+Tab/Strg+Umschalt+Tab wechseln die Seite.
+- *Prüfungen* beim Verlassen eines Satzes und bei OK/Apply: nicht
+  übernommene Eingaben der Seiten Highlighting/Favorites (wie in deren
+  Dialogen), leerer oder schon vergebener Name (ohne Groß-/Kleinschreibung),
+  ungültiges Muster (auch wenn es nicht berücksichtigt wird) – mit Meldung,
+  die Seite General wird gezeigt.
+- *Vorschau:* Änderungen an Regeln und Anzeige wirken sofort in den Tabs
+  des Satzes. Cancel nimmt nur die Vorschau der betroffenen Sätze zurück –
+  ein Zurücksetzen aller Tabs hätte deren von Hand gewählte Schrift
+  verworfen. OK/Apply speichern alle Sätze (`SaveConfigSets()`),
+  übersetzen die Regeln neu und wenden die Anzeige-Standards nur auf Tabs
+  an, deren Satz andere Standards hat oder gelöscht wurde; Favoriten der
+  Filteransicht und Symbolleiste werden neu gefüllt.
+- *Cancel* fragt ab einer Änderung nach und nennt die Anzahl der
+  geänderten Sätze (`CountChanges()`, gelöschte zählen mit).
+- Die Seite General hat kein `WS_CLIPCHILDREN`: Der Rahmen "File name
+  pattern" zeichnet sein Inneres nicht selbst, dort blieb sonst der
+  Hintergrund des Tab-Controls stehen. `FavoritesEditor` meldet Änderungen
+  jetzt per Callback (für Stern und Vorschau).
+
+Verifiziert (Win7-x86 und x64, nur `PostMessage`/`SendMessage` an die
+Zielfenster, Registry gesichert): Migration der alten Schlüssel; Wahl beim
+Öffnen (Glob auf den Dateinamen, Regex auf den Pfad, ausgeblendeter Satz
+nicht in der Combobox); Umschalten per Combobox mit Live-Highlighting und
+Anzeige-Standards; Highlighting-Dialog folgt dem Satz; Dialog: offener
+Highlighting-Dialog ohne Änderungen schließt sich, Hauptfenster gesperrt,
+alle Seiten, Seite bleibt beim Satzwechsel, Reset bei [default], New mit
+Muster und Testpfad, Meldungen für ungültiges Muster und doppelten Namen,
+Move up, Copy und Delete, Cancel-Rückfrage mit Anzahl und Rückkehr, Apply
+schreibt die Registry, Display-Vorschau und deren Rücknahme bei Cancel,
+Vorschau von Reset und Rücknahme, Löschen eines benutzten Satzes – der Tab
+zeigt danach [default].

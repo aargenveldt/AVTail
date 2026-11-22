@@ -10,7 +10,7 @@ Mausaktionen der Oberfläche.
 > steht in `docs/Decisions.md` (Verweise als `#NN`), die Vorgaben in
 > `requirements/[12] GUI (in Phasen).md`.
 >
-> Stand: 2026-11-21.
+> Stand: 2026-11-22.
 
 **Begriffe:** *Cursortasten* schließt Bild auf/ab (Page Up/Down) ein.
 *Aktuelle Zeile* = die zuletzt angeklickte bzw. bewegte markierte Zeile;
@@ -23,6 +23,7 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 `TextViewBase::OnKeyDown()`/`OnEditKey()`/`OnMouseDown()`;
 `SearchInput::OnEditKeyDown()`; `FilterDropDown::HandleNavigationKey()`;
 `HighlightRulesEditor::HandleKey()`; `FavoritesEditor::HandleKey()`;
+`ConfigSetsDialog::PreTranslateMessage()`;
 `CheckListView` (Listen der Dialoge); `TabStrip`;
 `MainToolbar` (Comboboxen).
 
@@ -42,6 +43,8 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | Alt+Z | Zeilenumbruch der Hauptansicht ein/aus |
 | Ctrl+H | Highlighting-Dialog öffnen bzw. nach vorn holen |
 | Ctrl+Shift+D | Favoriten-Dialog öffnen bzw. nach vorn holen (auch ohne offene Datei; View → Filter Favorites...) |
+| Ctrl+Shift+K | Dialog der Konfigurationssätze (modal; View → Configuration Sets..., #42) |
+| View → Configuration Set → Eintrag | Konfigurationssatz des aktiven Tabs wechseln |
 | ESC | bricht ein laufendes "Goto Line" der Hauptansicht ab (Wartecursor) |
 | Alt+Buchstabe | Menüs per Mnemonic (File, Edit, View, Help) |
 | File → Open Recent Files: 0–9 | Eintrag direkt wählen (auch Ziffernblock) |
@@ -230,6 +233,22 @@ Tastatur selbst; die Hotkeys des Hauptfensters gelten dort nicht.
 | Trenner im Kopf (Name\|Suchtext, Suchtext\|Beschreibung) ziehen | Breite von Name bzw. Beschreibung ändern – nur bis zum Schließen des Dialogs |
 | Doppelklick auf einen Trenner | Standardbreite (6× "W") wiederherstellen |
 
+**Konfigurationssätze (Ctrl+Shift+K, #42):** modal; der Dialog erhält
+seine Tastatur selbst. Auf den Seiten Highlighting und Favorites gelten die
+Tasten der jeweiligen Dialoge (oben), sobald der Fokus in der Seite steht.
+
+| Taste | Funktion |
+|---|---|
+| Ctrl+TAB / Ctrl+Shift+TAB | nächste / vorige Seite (General, Highlighting, Favorites, Display) |
+| Cursor links/rechts auf den Reitern | Seite wechseln |
+| Liste: Cursor hoch/runter, Bild auf/ab, Pos1, Ende | Konfigurationssatz wählen |
+| Alt+W / Alt+Y | New / Copy |
+| General: Alt+N / Alt+D / Alt+S | Name / Description / Show in selection lists |
+| General: Alt+U / Alt+G / Alt+R / Alt+P / Alt+T | Use the pattern / Glob / Regular expression / Pattern / Test path |
+| Display: Alt+F / Alt+Z / Alt+E / Alt+O / Alt+B / Alt+N | Font / Size / Decoration / Foreground / Background / Encoding |
+| Display: Alt+L / Alt+I / Alt+U / Alt+T / Alt+K / Alt+P | Bold / Italic / Underline / Strikethrough / Double strikethrough / Letter-spaced |
+| ENTER / ESC | OK / Cancel |
+
 **Ausklappliste der Filteransicht:** Die Maus über einem Eintrag zeigt
 seinen vollständigen Ausdruck als Tooltip, bei einem Favoriten mit Name
 oder Beschreibung darüber "Name: Beschreibung".
@@ -237,6 +256,10 @@ oder Beschreibung darüber "Name: Beschreibung".
 **Font Options:** Mnemonics Alt+U (Underline), Alt+S (Strikethrough),
 Alt+D (Double strikethrough), Alt+L (Letter-spaced), Alt+F (Font), Alt+Z
 (Size), Alt+A (Defaults); ENTER = OK, ESC = Cancel.
+
+**Auswahl des Konfigurationssatzes (Symbolleiste):** Klappliste – der
+letzte Eintrag "Edit configuration sets..." öffnet den Dialog und lässt die
+Auswahl unverändert.
 
 **Comboboxen der Symbolleiste (Kodierung, Schrift, Größe):** ENTER
 übernimmt die Eingabe, ESC stellt den aktuellen Wert wieder her (bei offener
