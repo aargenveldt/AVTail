@@ -1600,7 +1600,7 @@ Der Dialog vereint zwei Aufgaben: die Verwaltung der Liste der Konfigurationssä
 | | (Old format)       | | | [x] Show in selection lists                         | |
 | |                    | | | --- File name pattern ----------------------------- | |
 | |                    | | | [x] Use for new files  (o) Glob ( ) Regex           | |
-| |                    | | | Pattern [*\services\*.log                         ] | |
+| |                    | | | Pattern [**\services\*.log                        ] | |
 | +--------------------+ | | Test    [C:\logs\services\a.log] -> matches; would  | |
 | [New] [Copy] [Delete]  | |         be chosen (first match)                     | |
 | [Move up] [Move down]  | +-----------------------------------------------------+ |
@@ -1658,6 +1658,16 @@ Ein Titel nennt immer den Konfigurationssatz, der gerade bearbeitet wird. Darunt
 * OK übernimmt die Änderungen aller Konfigurationssätze und schließt den Dialog; Apply übernimmt sie und der Dialog bleibt geöffnet.
 * Cancel (bzw. Schließen) verwirft alle Änderungen seit dem Öffnen bzw. dem letzten Apply und nimmt die Vorschau zurück - ab einer Änderung erst nach einer Warnmeldung, die die Anzahl der geänderten Konfigurationssätze nennt und die Rückkehr zum Dialog ermöglicht.
 * Nicht übernommene Eingaben in einem Bearbeitungscontrol (z.B. ein Suchtext ohne Add/Update) werden beim Wechsel des Konfigurationssatzes oder der Seite sowie bei OK/Apply abgefragt.
+
+Ergänzungen und Festlegungen (Rückfragen zu Phase 13):
+
+* Beim Wechsel des Konfigurationssatzes gelten dessen Standards der Anzeige (bzw. die des Programms) wie beim Reset: Schriftart, -größe, -auszeichnung, Farben und Zeichenkodierung. Der Zeilenabstand bleibt erhalten.
+* Reset in der Symbolleiste setzt die Standards des Konfigurationssatzes und den Zeilenabstand 0.
+* Die Zeichenkodierung gehört zu den Standardeinstellungen der Anzeige eines Konfigurationssatzes.
+* Glob-Muster ohne `\` bzw. `/` prüfen nur den Dateinamen, mit Trennzeichen den kompletten Pfad. `*` passt nicht über Trennzeichen hinweg, `**` schon. Reguläre Ausdrücke suchen im kompletten Pfad. Beide ignorieren Groß-/Kleinschreibung.
+* Aufruf des Dialogs: View → "Configuration Sets..." (Strg+Umschalt+K) und der letzte Eintrag der Combobox in der Symbolleiste ("Edit configuration sets...").
+* Migration: Die bisherigen Schlüssel der Highlighting Regeln und Favoriten werden in den [default] Konfigurationssatz übernommen und danach gelöscht.
+* Umsetzung: Die Auszeichnung wird auf der Seite "Display" mit Checkboxen gewählt (statt über den Schriftoptionen Dialog).
 
 ## Phase Z - Umbauten...
 
