@@ -504,37 +504,9 @@ Bibliotheken oder Ressourcen gibt es nicht.
 
 ## Offene Prüfungen
 
-- **Referenzen von Hand** (GUI-Phase 14, Abschnitt 43): geprüft sind
-  Symbol unter der Maus, Tooltips, Schließen des Klappfelds und die
-  Referenzen auf den Seiten des Dialogs der Konfigurationssätze. Offen:
-  Tab, Strg+C/Strg+A und das Kontextmenü im Klappfeld, Alt+S bzw. Alt+F
-  für "Add References...", im Dialog "Add References" einzelne
-  Checkboxen, Wechsel des Quellsatzes und Exit, Darstellung der Glyphen
-  bei hoher DPI.
-
-- **Highlighting-Dialog von Hand** (GUI-Phase 10, Abschnitt 34): bis auf
-  die Größenänderung geprüft. Offen (Nachtrag 1): keine Reste mehr beim
-  Größenändern, Anfangsgröße "Minimal", Beschriftung der Farben
-  linksbündig darüber, ein Umschalt-Button match only/whole line,
-  Checkbox zwischen Beschriftung und Combobox bei Schrift/Größe,
-  eingetippte Größen (auch im Schriftoptionen-Dialog).
-- **Ergänzungen zum Highlighting-Dialog von Hand** (GUI-Phase 10A,
-  Abschnitt 40): Markieren per Checkbox/Leertaste/Strg+A, Kopf-Checkbox
-  (dreistufig), Delete und Move up/down mit Markierungen, Rückfrage bei
-  mehreren, Tooltips der Liste/Farbauswahl/match only–whole line, Apply
-  des Dialogs. Der Wechsel des Konfigurationssatzes ist mangels Auslöser
-  nur mit einem vorübergehenden Testbefehl geprüft. Dazu (Nachtrag 1):
-  Kopf mit Spaltenüberschriften, beim Rollen immer sichtbar, Anzahl der
-  Markierungen im Tooltip der Kopf-Checkbox.
-
-- **Favoriten-Dialog von Hand** (GUI-Phase 11, Abschnitt 41): Strg+Umschalt+D
-  (mit und ohne offene Datei), Strg+A und Leertaste in der Liste, Alt+S/M/O
-  und Alt+R/T/C/W/I, Enter in Name/Beschreibung, Alt+↓ und Autovervollständigung
-  aus dem Filterverlauf, Esc bei einer Gruppe, Delete/Clear mit
-  Sicherheitsabfrage, Größenänderung (Mindestgröße, Verhältnis 1:3),
-  Tooltips von Statuszeile, Name und Beschreibung. Die GUI-Tests senden
-  keine globalen Tasten mehr, Strg-Kombinationen sind deshalb nur von Hand
-  prüfbar.
+- **Referenzen von Hand** (GUI-Phase 14, Abschnitt 43): bis auf die
+  Darstellung der Glyphen bei hoher DPI geprüft und in Ordnung (siehe
+  "Darstellung bei hoher DPI").
 
 - **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender
@@ -551,3 +523,5 @@ Bibliotheken oder Ressourcen gibt es nicht.
   zur Laufzeit nicht nachgeführt (Abschnitte 7, 24). Die linke Leiste der
   Textansichten (Abschnitt 29) hat feste Pixelmaße aus [12] (12/6/3 px) –
   bei hoher DPI prüfen, ob sie mitskalieren sollen.
+  Dazu die Glyphen und das ▾ der Spalte "Ref" sowie das Klappfeld
+  (GUI-Phase 14, Abschnitt 43).
