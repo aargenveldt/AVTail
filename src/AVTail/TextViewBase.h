@@ -180,6 +180,13 @@ public:
     // Obergrenze fuer den zusaetzlichen Zeilenabstand ([12]).
     int FontLineHeightPx();
 
+    // Grundfarben und Grundauszeichnung des Textes ([12] Phase 13: Standards
+    // der Anzeige eines Konfigurationssatzes). Eine Regel des Highlighting
+    // mit eigener Farbe bzw. Auszeichnung ueberschreibt sie.
+    static constexpr COLORREF kDefaultTextColor = RGB(0, 0, 0);
+    static constexpr COLORREF kDefaultBackgroundColor = RGB(255, 255, 255);
+    void SetBaseStyle(COLORREF text, COLORREF background, Decoration decoration);
+
     // Zeilenumbruch am rechten Rand ([12] GUI, Phase 6; docs/Decisions.md
     // #29): Folgezeilen eingerueckt, kein waagerechter Rollbalken. Standard:
     // aus.
@@ -294,6 +301,8 @@ protected:
     // DisplayLine can reach the rendering/measurement code (see
     // ResolveFont()).
     void EnsureFont();
+    // Verwirft font_ und alles daraus Abgeleitete und zeichnet neu.
+    void ResetFontCaches();
 
     // maxLineWidthPx_ over ActiveLines(), resp. the widest line in `lines`
     // (for an incremental update without rescanning everything).
@@ -389,7 +398,7 @@ private:
     // Text-Highlighting-Rendering (docs/Decisions.md #18): ein Segment-Stil
     // ist weiterhin optional-feldig (siehe StyledSegment) - erst hier, beim
     // tatsaechlichen Zeichnen, werden fehlende Felder gegen font_/
-    // kTextColor/kBackgroundColor aufgeloest. `FontKey` identifiziert eine
+    // textColor_/backgroundColor_ aufgeloest. `FontKey` identifiziert eine
     // konkrete GDI-Schriftart (Familie + Punktgroesse + Dekoration);
     // ResolveFont() erzeugt sie lazy per CreateFontIndirectW() und haelt sie
     // im Cache fuer die Fensterlebensdauer (Freigabe in OnDestroy()) - die
@@ -515,6 +524,11 @@ private:
 
     HFONT font_ = nullptr;
     std::wstring fontFace_;  // leer = DefaultFontFace().
+    COLORREF textColor_ = kDefaultTextColor;
+    COLORREF backgroundColor_ = kDefaultBackgroundColor;
+    Decoration baseDecoration_ = Decoration::None;
+    // Doppelt durchgestrichen/gesperrt gibt es nur im formatierten Pfad.
+    bool baseNeedsStyledPath_ = false;
     int fontPointSize_ = kDefaultFontPointSize;
     int extraLineSpacingPx_ = 0;
     int fontLineHeightPx_ = 0;  // ohne extraLineSpacingPx_.

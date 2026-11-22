@@ -11,8 +11,6 @@ namespace avtail {
 namespace {
 
 constexpr wchar_t kWindowClassName[] = L"AVTailTextView";
-constexpr COLORREF kTextColor = RGB(0, 0, 0);
-constexpr COLORREF kBackgroundColor = RGB(255, 255, 255);
 
 // Markierung ohne Fokus ([12] Phase 7; docs/Decisions.md #31/#35): frueher
 // COLOR_BTNFACE - auf weissem Grund kaum zu sehen. Jetzt die Markierungs-
@@ -36,12 +34,12 @@ COLORREF MixColor(COLORREF color, COLORREF base, int percent) {
 }
 
 // Hinter- und Vordergrund markierter Zeilen bzw. Zeichen.
-COLORREF SelectionBackground(bool focused) {
+COLORREF SelectionBackground(bool focused, COLORREF background) {
     return focused ? GetSysColor(COLOR_HIGHLIGHT)
-                   : MixColor(GetSysColor(COLOR_HIGHLIGHT), kBackgroundColor, kInactiveSelectionPercent);
+                   : MixColor(GetSysColor(COLOR_HIGHLIGHT), background, kInactiveSelectionPercent);
 }
-COLORREF SelectionForeground(bool focused) {
-    return focused ? GetSysColor(COLOR_HIGHLIGHTTEXT) : kTextColor;
+COLORREF SelectionForeground(bool focused, COLORREF text) {
+    return focused ? GetSysColor(COLOR_HIGHLIGHTTEXT) : text;
 }
 
 // Linke Leiste mit den Zeilenanfangs-Markierungen ([12] GUI, Phase 6;
@@ -353,6 +351,11 @@ void TextViewBase::EnsureFont() {
     if (!face.empty()) {
         wcsncpy_s(logFont.lfFaceName, face.c_str(), LF_FACESIZE - 1);
     }
+    // Grundauszeichnung des Konfigurationssatzes (Phase 13).
+    logFont.lfWeight = HasDecoration(baseDecoration_, Decoration::Bold) ? FW_BOLD : FW_NORMAL;
+    logFont.lfItalic = HasDecoration(baseDecoration_, Decoration::Italic) ? TRUE : FALSE;
+    logFont.lfUnderline = HasDecoration(baseDecoration_, Decoration::Underline) ? TRUE : FALSE;
+    logFont.lfStrikeOut = HasDecoration(baseDecoration_, Decoration::Strikethrough) ? TRUE : FALSE;
     font_ = CreateFontIndirectW(&logFont);
 
     HFONT oldFont = static_cast<HFONT>(SelectObject(screenDc, font_));
@@ -380,7 +383,27 @@ void TextViewBase::SetFont(const std::wstring& face, int pointSize, int extraLin
     fontFace_ = face;
     fontPointSize_ = pointSize;
     extraLineSpacingPx_ = std::max(0, extraLineSpacingPx);
+    ResetFontCaches();
+}
 
+void TextViewBase::SetBaseStyle(COLORREF text, COLORREF background, Decoration decoration) {
+    if (text == textColor_ && background == backgroundColor_ && decoration == baseDecoration_) {
+        return;
+    }
+    const bool decorationChanged = decoration != baseDecoration_;
+    textColor_ = text;
+    backgroundColor_ = background;
+    baseDecoration_ = decoration;
+    baseNeedsStyledPath_ = HasDecoration(decoration, Decoration::DoubleStrikethrough) ||
+                           HasDecoration(decoration, Decoration::LetterSpaced);
+    if (decorationChanged && font_) {
+        ResetFontCaches();
+    } else if (hwnd_) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+void TextViewBase::ResetFontCaches() {
     // Alles verwerfen, was aus der alten Schrift abgeleitet war: die
     // Schrift selbst, die Hervorhebungs-Schriften (ihre Basis sind Face und
     // Groesse von font_, siehe ResolveFont()) und je Zeile Hoehe/Grundlinie.
@@ -521,7 +544,7 @@ void TextViewBase::EnsureLineMetricsCached(const DisplayLine& line, HDC dc) cons
     if (line.cachedHeightPx >= 0) {
         return;
     }
-    if (SegmentsOf(line).empty()) {
+    if (SegmentsOf(line).empty() && !baseNeedsStyledPath_) {
         // Fast path - the overwhelming majority of lines: no font other than
         // font_ is ever involved, so its already-known metrics apply
         // directly, no GetTextMetricsW() call needed at all.
@@ -644,7 +667,7 @@ void TextViewBase::EnsureWrapCached(const DisplayLine& line, HDC dc) const {
     HDC ownDc = dc ? nullptr : GetDC(hwnd_);
     HDC measureDc = dc ? dc : ownDc;
     bool fits = false;
-    if (SegmentsOf(line).empty()) {
+    if (SegmentsOf(line).empty() && !baseNeedsStyledPath_) {
         // Der haeufige Fall - eine kurze, unformatierte Zeile: eine einzige
         // Messung genuegt, keine Breite je Zeichen.
         HGDIOBJ oldFont = SelectObject(measureDc, font_);
@@ -670,7 +693,7 @@ std::vector<int> TextViewBase::MeasureCharWidths(const DisplayLine& line, HDC dc
     ForEachRun(line.text, SegmentsOf(line), [&](std::size_t start, std::size_t length, const HighlightStyle& style) {
         SelectObject(dc, ResolveFont(style));
         // Wie DrawStyledRow(): "gesperrt" ueber den Zeichenabstand.
-        const bool letterSpaced = HasDecoration(style.decoration.value_or(Decoration::None), Decoration::LetterSpaced);
+        const bool letterSpaced = HasDecoration(style.decoration.value_or(baseDecoration_), Decoration::LetterSpaced);
         if (letterSpaced) {
             SetTextCharacterExtra(dc, MulDiv(charWidthPx_, 1, 2));
         }
@@ -1174,8 +1197,8 @@ void TextViewBase::OnPaint() {
 
 void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
     HFONT oldFont = static_cast<HFONT>(SelectObject(dc, font_));
-    SetBkColor(dc, kBackgroundColor);
-    SetTextColor(dc, kTextColor);
+    SetBkColor(dc, backgroundColor_);
+    SetTextColor(dc, textColor_);
     SetBkMode(dc, OPAQUE);
 
     // Variable Zeilenhoehe (docs/Decisions.md - Text-Highlighting-Abschnitt,
@@ -1209,8 +1232,8 @@ void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
             // the DC's current colors at whatever its last-drawn run needed -
             // reset explicitly before relying on the ambient DC state here.
             const RECT rowRect{textLeft, y, width, y + lineHeightPx_};
-            SetBkColor(dc, kBackgroundColor);
-            SetTextColor(dc, kTextColor);
+            SetBkColor(dc, backgroundColor_);
+            SetTextColor(dc, textColor_);
             ExtTextOutW(dc, 0, y, ETO_OPAQUE, &rowRect, nullptr, 0, nullptr);
             y += std::max(1, lineHeightPx_);
             ++lineIndex;
@@ -1267,7 +1290,7 @@ void TextViewBase::PaintGutter(HDC dc, int height, const std::vector<int>& marke
     };
     fill(0, kGutterWidthPx, height, kGutterColor);
     fill(kGutterWidthPx, kGutterWidthPx + kGutterLinePx, height, kGutterLineColor);
-    fill(kGutterWidthPx + kGutterLinePx, TextLeftPx(), height, kBackgroundColor);
+    fill(kGutterWidthPx + kGutterLinePx, TextLeftPx(), height, backgroundColor_);
 
     HPEN pen = CreatePen(PS_SOLID, 1, kMarkerBorderColor);
     HBRUSH brush = CreateSolidBrush(kMarkerFillColor);
@@ -2040,8 +2063,8 @@ void TextViewBase::PaintEditOverlay(HDC dc, int lineY, const DisplayLine& line, 
 
     // Markierte Zeichen: je dargestellte Zeile und Bereich die betroffenen
     // Laeufe in ihrer Schrift, in den Markierungsfarben (ohne Fokus heller).
-    const COLORREF background = SelectionBackground(focused);
-    const COLORREF foreground = SelectionForeground(focused);
+    const COLORREF background = SelectionBackground(focused, backgroundColor_);
+    const COLORREF foreground = SelectionForeground(focused, textColor_);
     const int baselineOffset = LineBaselineOffsetPx(line, dc);
     for (int row = 0; row < rows; ++row) {
         const int rowY = lineY + row * rowHeight;
@@ -2072,7 +2095,7 @@ void TextViewBase::PaintEditOverlay(HDC dc, int lineY, const DisplayLine& line, 
                                      ? rowY + baselineOffset - static_cast<int>(metrics.tmAscent)
                                      : rowY + (rowHeight - static_cast<int>(metrics.tmHeight)) / 2;
                 const bool letterSpaced =
-                    HasDecoration(style.decoration.value_or(Decoration::None), Decoration::LetterSpaced);
+                    HasDecoration(style.decoration.value_or(baseDecoration_), Decoration::LetterSpaced);
                 if (letterSpaced) {
                     SetTextCharacterExtra(dc, MulDiv(charWidthPx_, 1, 2));
                 }
@@ -2240,7 +2263,7 @@ HFONT TextViewBase::ResolveFont(const HighlightStyle& style) const {
     FontKey key;
     key.family = style.fontFamily.value_or(std::wstring(baseLogFont.lfFaceName));
     key.pointSizeTenths = static_cast<int>(pointSize * 10.0f + 0.5f);
-    key.decoration = style.decoration.value_or(Decoration::None);
+    key.decoration = style.decoration.value_or(baseDecoration_);
 
     if (auto it = highlightFontCache_.find(key); it != highlightFontCache_.end()) {
         return it->second;
@@ -2266,7 +2289,7 @@ HFONT TextViewBase::ResolveFont(const HighlightStyle& style) const {
 
 // Zeichnet eine Zeile mit mindestens einem Format-Segment ([10] - Text
 // Highlighting). Zwischen/vor/nach den Segmenten liegender Text wird mit
-// einer leeren HighlightStyle (= font_/kTextColor/kBackgroundColor)
+// einer leeren HighlightStyle (= font_/textColor_/backgroundColor_)
 // gezeichnet - das ist exakt das Verhalten des Fast-Path fuer eine ganz
 // unstilisierte Zeile, nur run-weise statt in einem Aufruf.
 //
@@ -2311,8 +2334,8 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
         // Hervorhebungs-Schriften hoeheren) Zeile.
         const bool focused = GetFocus() == hwnd_;
         const RECT rowRect{textLeft, y, width, y + rowHeight};
-        SetBkColor(dc, SelectionBackground(focused));
-        SetTextColor(dc, SelectionForeground(focused));
+        SetBkColor(dc, SelectionBackground(focused, backgroundColor_));
+        SetTextColor(dc, SelectionForeground(focused, textColor_));
         const int baselineY = verticalAlignment_ == VerticalAlignment::SharedBaseline
                                   ? y + LineBaselineOffsetPx(line, dc) - fontAscentPx_
                                   : y + (rowHeight - extraLineSpacingPx_ - fontLineHeightPx_) / 2;
@@ -2320,7 +2343,7 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
                     static_cast<UINT>(end - start), nullptr);
         return;
     }
-    if (SegmentsOf(line).empty() && !LineFillOf(line)) {
+    if (SegmentsOf(line).empty() && !LineFillOf(line) && !baseNeedsStyledPath_) {
         // Fast path (docs/Decisions.md - Text-Highlighting-Abschnitt): the
         // overwhelming majority of lines has no rule hits. Colors are reset
         // explicitly - a styled previous row (DrawStyledRow()) may have left
@@ -2329,8 +2352,8 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
         // keeps the text inside it when horizontalScrollPx_ shifts the draw
         // origin left of the row.
         const RECT rowRect{textLeft, y, width, y + rowHeight};
-        SetBkColor(dc, kBackgroundColor);
-        SetTextColor(dc, kTextColor);
+        SetBkColor(dc, backgroundColor_);
+        SetTextColor(dc, textColor_);
         ExtTextOutW(dc, x, y, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str() + start,
                     static_cast<UINT>(end - start), nullptr);
         return;
@@ -2341,8 +2364,8 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
 // Zeichnet die Zeichen [start, end) einer Zeile mit mindestens einem
 // Format-Segment ([10] - Text Highlighting) ab x - ohne Umbruch die ganze
 // Zeile, mit Umbruch eine Teilzeile. Zwischen/vor/nach den Segmenten
-// liegender Text wird mit einer leeren HighlightStyle (= font_/kTextColor/
-// kBackgroundColor) gezeichnet - das ist exakt das Verhalten des Fast-Path
+// liegender Text wird mit einer leeren HighlightStyle (= font_/textColor_/
+// backgroundColor_) gezeichnet - das ist exakt das Verhalten des Fast-Path
 // fuer eine ganz unstilisierte Zeile, nur run-weise statt in einem Aufruf.
 //
 // Vertikale Ausrichtung (VerticalAlignment, siehe Header) haengt vom
@@ -2366,8 +2389,8 @@ void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, std::si
     const int baselineOffsetPx = LineBaselineOffsetPx(line, dc);
     const int textLeft = TextLeftPx();
     const RECT rowRect{textLeft, y, width, y + rowHeight};
-    SetBkColor(dc, kBackgroundColor);
-    SetTextColor(dc, kTextColor);
+    SetBkColor(dc, backgroundColor_);
+    SetTextColor(dc, textColor_);
     if (x > textLeft) {
         // Einzug einer Folge-Teilzeile.
         const RECT indent{textLeft, rowRect.top, x, rowRect.bottom};
@@ -2391,9 +2414,9 @@ void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, std::si
                               ? rowRect.top + baselineOffsetPx - static_cast<int>(metrics.tmAscent)
                               : rowRect.top + (rowHeight - static_cast<int>(metrics.tmHeight)) / 2;
 
-        SetTextColor(dc, style.foreground.value_or(kTextColor));
-        SetBkColor(dc, style.background.value_or(kBackgroundColor));
-        const Decoration decoration = style.decoration.value_or(Decoration::None);
+        SetTextColor(dc, style.foreground.value_or(textColor_));
+        SetBkColor(dc, style.background.value_or(backgroundColor_));
+        const Decoration decoration = style.decoration.value_or(baseDecoration_);
         const bool letterSpaced = HasDecoration(decoration, Decoration::LetterSpaced);
         if (letterSpaced) {
             // Grobe, aber einfache Nachbildung von "gesperrt" - GDI-Fonts
@@ -2409,7 +2432,7 @@ void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, std::si
 
         if (HasDecoration(decoration, Decoration::DoubleStrikethrough)) {
             const int midY = rowRect.top + rowHeight / 2;
-            HPEN pen = CreatePen(PS_SOLID, 1, style.foreground.value_or(kTextColor));
+            HPEN pen = CreatePen(PS_SOLID, 1, style.foreground.value_or(textColor_));
             HPEN oldPen = static_cast<HPEN>(SelectObject(dc, pen));
             MoveToEx(dc, xPx, midY - 1, nullptr);
             LineTo(dc, xPx + extent.cx, midY - 1);
@@ -2445,11 +2468,11 @@ void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, std::si
         // (e.g. the row ends exactly where a highlighted segment does) -
         // reset to the plain defaults before filling the trailing, unstyled
         // space to the row's right edge.
-        SetBkColor(dc, kBackgroundColor);
-        SetTextColor(dc, kTextColor);
+        SetBkColor(dc, backgroundColor_);
+        SetTextColor(dc, textColor_);
         const RECT remainder{xPx, rowRect.top, width, rowRect.bottom};
         ExtTextOutW(dc, xPx, rowRect.top, ETO_OPAQUE, &remainder, nullptr, 0, nullptr);
     }
 }
 
-}  // namespace avtail
+}  // namespace avtail
