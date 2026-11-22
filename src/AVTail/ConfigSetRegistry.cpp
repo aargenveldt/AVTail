@@ -95,11 +95,11 @@ void WriteMultiString(HKEY key, const wchar_t* name, const std::vector<std::wstr
 ConfigSet ReadSet(HKEY key, const std::wstring& id) {
     ConfigSet set;
     set.id = id;
+    set.description = ReadString(key, L"Description");
     if (set.IsDefault()) {
         set.name = kDefaultConfigSetId;
     } else {
         set.name = ReadString(key, L"Name");
-        set.description = ReadString(key, L"Description");
         set.visible = !ValueExists(key, L"Visible") || ReadFlag(key, L"Visible");
         set.patternEnabled = ReadFlag(key, L"PatternEnabled");
         set.patternMode = ReadString(key, L"PatternMode") == L"Regex" ? PatternMode::Regex : PatternMode::Glob;
@@ -134,9 +134,9 @@ void WriteSet(const ConfigSet& set) {
     if (!key) {
         return;
     }
+    WriteString(key, L"Description", set.description);
     if (!set.IsDefault()) {
         WriteString(key, L"Name", set.name);
-        WriteString(key, L"Description", set.description);
         WriteFlag(key, L"Visible", set.visible);
         WriteFlag(key, L"PatternEnabled", set.patternEnabled);
         WriteString(key, L"PatternMode", set.patternMode == PatternMode::Regex ? L"Regex" : L"Glob");

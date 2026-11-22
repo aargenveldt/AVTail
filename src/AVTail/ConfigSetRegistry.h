@@ -14,7 +14,8 @@ namespace avtail {
 //                                   ausser [default] in Listenreihenfolge
 //   ConfigSets\<Id>                 ein Satz - <Id> ist "[default]" oder
 //                                   eine GUID
-//     Name, Description (REG_SZ), Visible, PatternEnabled (REG_DWORD 0/1),
+//     Description (REG_SZ; auch bei [default]),
+//     Name (REG_SZ), Visible, PatternEnabled (REG_DWORD 0/1),
 //     PatternMode (REG_SZ "Glob" | "Regex"), Pattern (REG_SZ),
 //     Anzeige - jeweils fehlt = nicht gesetzt:
 //       FontFace (REG_SZ), FontSize (REG_DWORD, Punkt),
