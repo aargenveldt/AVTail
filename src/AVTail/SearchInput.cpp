@@ -77,6 +77,11 @@ SearchInput::~SearchInput() {
     if (starIcon_) {
         DestroyIcon(starIcon_);
     }
+    for (HICON icon : referenceIcons_) {
+        if (icon) {
+            DestroyIcon(icon);
+        }
+    }
     if (images_) {
         ImageList_Destroy(images_);
     }
@@ -490,10 +495,20 @@ LRESULT SearchInput::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         }
         case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORSTATIC:  // "Nur lesen" (Gruppe mit mehreren Eintraegen).
             if (reinterpret_cast<HWND>(lParam) == edit_ && flashCount_ > 0 && flashCount_ % 2 == 0) {
                 static HBRUSH flashBrush = CreateSolidBrush(kFlashColor);
                 SetBkColor(reinterpret_cast<HDC>(wParam), kFlashColor);
                 return reinterpret_cast<LRESULT>(flashBrush);
+            }
+            if (reinterpret_cast<HWND>(lParam) == edit_ && referenceMark_ != 0) {
+                // Phase 14: Hintergrund wie die Zeile der Liste.
+                static HBRUSH tints[2] = {CreateSolidBrush(kReferenceTint), CreateSolidBrush(kReferencedTint)};
+                SetBkColor(reinterpret_cast<HDC>(wParam), referenceMark_ == 1 ? kReferenceTint : kReferencedTint);
+                if (msg == WM_CTLCOLORSTATIC) {
+                    SetTextColor(reinterpret_cast<HDC>(wParam), GetSysColor(COLOR_GRAYTEXT));
+                }
+                return reinterpret_cast<LRESULT>(tints[referenceMark_ - 1]);
             }
             return DefWindowProcW(hwnd_, msg, wParam, lParam);
         case WM_TIMER:
@@ -736,14 +751,36 @@ void SearchInput::CloseList() {
 }
 
 void SearchInput::UpdateStar() {
-    // Gelber Stern links in der Eingabezeile fuer einen gewaehlten Favoriten.
-    const int margin = selectedFavorite_ ? iconSize_ + 4 : 1;
+    // Gelber Stern links in der Eingabezeile fuer einen gewaehlten Favoriten
+    // - bzw. das Symbol einer Referenz (Phase 14).
+    const bool shown = selectedFavorite_ || referenceMark_ != 0;
+    SendMessageW(star_, STM_SETICON,
+                 reinterpret_cast<WPARAM>(referenceMark_ != 0 ? referenceIcons_[referenceMark_ - 1] : starIcon_), 0);
+    const int margin = shown ? iconSize_ + 4 : 1;
     SendMessageW(edit_, EM_SETMARGINS, EC_LEFTMARGIN, MAKELPARAM(margin, 0));
     RECT client{};
     GetClientRect(edit_, &client);
     SetWindowPos(star_, nullptr, 1, std::max(0, static_cast<int>(client.bottom) - iconSize_) / 2, iconSize_, iconSize_,
-                 SWP_NOZORDER | SWP_NOACTIVATE | (selectedFavorite_ ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+                 SWP_NOZORDER | SWP_NOACTIVATE | (shown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     InvalidateRect(edit_, nullptr, TRUE);
+}
+
+void SearchInput::SetReferenceMark(int kind) {
+    kind = kind == 1 || kind == 2 ? kind : 0;
+    if (kind != 0 && !referenceIcons_[kind - 1]) {
+        HIMAGELIST list = ImageList_Create(iconSize_, iconSize_, ILC_COLOR32, 1, 0);
+        HBITMAP bitmap = kind == 1 ? RenderGlyphSmooth(iconSize_, kReferenceGlyphColor, DrawGlyphReference)
+                                   : RenderGlyphSmooth(iconSize_, kReferencedGlyphColor, DrawGlyphReferenced);
+        ImageList_Add(list, bitmap, nullptr);
+        DeleteObject(bitmap);
+        referenceIcons_[kind - 1] = ImageList_GetIcon(list, 0, ILD_TRANSPARENT);
+        ImageList_Destroy(list);
+    }
+    if (kind == referenceMark_) {
+        return;
+    }
+    referenceMark_ = kind;
+    UpdateStar();
 }
 
 void SearchInput::OnEscape() {
@@ -943,6 +980,12 @@ LRESULT CALLBACK SearchInput::EditSubclassProc(HWND hwnd, UINT msg, WPARAM wPara
         case WM_CTLCOLORSTATIC:
             if (reinterpret_cast<HWND>(lParam) == self->star_) {
                 // Der Stern auf dem Hintergrund des Eingabefelds.
+                if (self->referenceMark_ != 0) {
+                    static HBRUSH tints[2] = {CreateSolidBrush(kReferenceTint), CreateSolidBrush(kReferencedTint)};
+                    SetBkColor(reinterpret_cast<HDC>(wParam),
+                               self->referenceMark_ == 1 ? kReferenceTint : kReferencedTint);
+                    return reinterpret_cast<LRESULT>(tints[self->referenceMark_ - 1]);
+                }
                 SetBkColor(reinterpret_cast<HDC>(wParam), GetSysColor(COLOR_WINDOW));
                 return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
             }

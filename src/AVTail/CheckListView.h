@@ -29,11 +29,25 @@ namespace avtail {
 //   Klasse benennt (Ziehen aendert die Breite, Doppelklick stellt die
 //   Standardbreite her).
 // - Variable Zeilenhoehe (mindestens die Standardhoehe).
+//
+// Optional die Spalte "Ref" rechts der Checkboxen ([12] Phase 14,
+// docs/Decisions.md #43): je Eintrag ein Symbol fuer eine Referenz bzw. ein
+// referenziertes Original, das wie ein Button wirkt (Klick oder Alt+Pfeil
+// runter melden den Eintrag), dazu eine pastellfarbene Zeile.
 class CheckListView {
 public:
     using SelectCallback = std::function<void(int index)>;
     // Markierung umschalten: `index` = Eintrag, -1 = Kopf-Checkbox.
     using MarkCallback = std::function<void(int index)>;
+    // Symbol der Spalte "Ref" betaetigt: Eintrag und Rechteck des Symbols in
+    // Bildschirmkoordinaten (fuer das Klappfeld).
+    using ReferenceCallback = std::function<void(int index, const RECT& cell)>;
+
+    enum class ReferenceKind { None, Reference, Referenced };
+    struct ReferenceMark {
+        ReferenceKind kind = ReferenceKind::None;
+        std::wstring tip;
+    };
 
     CheckListView() = default;
     virtual ~CheckListView();
@@ -45,6 +59,13 @@ public:
     bool Create(HWND parent, HINSTANCE instance, int id, HFONT uiFont);
     void SetSelectCallback(SelectCallback callback) { onSelect_ = std::move(callback); }
     void SetMarkCallback(MarkCallback callback) { onMark_ = std::move(callback); }
+    // Spalte "Ref" einschalten (vor dem ersten SetRows).
+    void EnableReferenceColumn();
+    void SetReferenceCallback(ReferenceCallback callback) { onReference_ = std::move(callback); }
+    // Je Eintrag (fehlende = keine Referenz); gilt bis zum naechsten Aufruf.
+    void SetReferenceMarks(std::vector<ReferenceMark> marks);
+    // Das Symbol des Eintrags erscheint gedrueckt (Klappfeld offen); -1 = keins.
+    void SetReferencePressed(int index);
 
     HWND Handle() const { return hwnd_; }
     // Standardhoehe eines Eintrags (fuer die Mindestgroesse: zehn Eintraege).
@@ -89,12 +110,13 @@ protected:
     // Nach einer Aenderung der Spaltenbreiten.
     void Relayout();
     // Hintergrund einer Zeile (aktueller Eintrag: Markierungsfarbe, ohne
-    // Fokus hellblau).
-    void FillRowBackground(HDC dc, const RECT& rect, bool selected, bool focused) const;
+    // Fokus hellblau; Referenzen und referenzierte Eintraege pastellfarben).
+    void FillRowBackground(HDC dc, const RECT& rect, int row, bool selected, bool focused) const;
     int Scale(int px) const { return MulDiv(px, dpi_, 96); }
     // Rechte Kante der Zeilen (links vom Rollbalken).
     int RowsRight() const;
-    int ContentLeft() const { return checkColumn_; }
+    // Erste Spalte der abgeleiteten Klasse (rechts von Checkbox und "Ref").
+    int ContentLeft() const { return checkColumn_ + refColumn_; }
 
     HWND hwnd_ = nullptr;
     HINSTANCE instance_ = nullptr;
@@ -105,7 +127,7 @@ protected:
     int current_ = -1;
 
 private:
-    enum class Part { None, MarkAll, Mark, Cell };
+    enum class Part { None, MarkAll, Mark, Cell, Reference, ReferenceHeader };
     struct Hit {
         Part part = Part::None;
         int row = -1;
@@ -136,6 +158,12 @@ private:
     std::wstring MarkAllTip() const;
     // Trenner im Kopf unter `x` (+-4 Pixel), -1 = keiner.
     int SplitterAt(int x, int y) const;
+    ReferenceKind ReferenceOf(int row) const;
+    void PaintReferenceCell(HDC dc, const RECT& cell, int row);
+    // Oberkante der Zeile `row` (sichtbar oder nicht).
+    int RowTop(int row);
+    void FireReference(int row);
+    void SetHotReference(int row);
 
     HWND tip_ = nullptr;
     HWND scroll_ = nullptr;
@@ -143,6 +171,13 @@ private:
     std::wstring tipText_;
     SelectCallback onSelect_;
     MarkCallback onMark_;
+    ReferenceCallback onReference_;
+    std::vector<ReferenceMark> references_;
+    HIMAGELIST referenceImages_ = nullptr;
+    int refColumn_ = 0;  // Breite der Spalte "Ref"; 0 = keine.
+    int hotReference_ = -1;
+    int pressedReference_ = -1;
+    bool trackingLeave_ = false;
     int checkSize_ = 13;
     int checkColumn_ = 20;
     int headerHeight_ = 20;

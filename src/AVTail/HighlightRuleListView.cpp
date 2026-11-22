@@ -156,7 +156,7 @@ std::wstring HighlightRuleListView::CellTip(int row, int x, int top, int bottom,
 void HighlightRuleListView::PaintRow(HDC dc, const RECT& rect, int row, bool selected, bool focused) {
     const HighlightRule& rule = entries_[static_cast<std::size_t>(row)].rule;
     const int demoLeft = static_cast<int>(rect.left) + DemoLeft(static_cast<int>(rect.right - rect.left));
-    FillRowBackground(dc, RECT{rect.left, rect.top, demoLeft - 2, rect.bottom - 1}, selected, focused);
+    FillRowBackground(dc, RECT{rect.left, rect.top, demoLeft - 2, rect.bottom - 1}, row, selected, focused);
     // Trennlinie unter jedem Eintrag.
     const RECT line{rect.left, rect.bottom - 1, rect.right, rect.bottom};
     FillRect(dc, &line, GetSysColorBrush(COLOR_3DLIGHT));

@@ -142,7 +142,7 @@ std::wstring FavoritesListView::EmptyHint() const { return LoadStr(IDS_FV_EMPTY_
 void FavoritesListView::PaintRow(HDC dc, const RECT& rect, int row, bool selected, bool focused) {
     const FilterGroup& group = entries_[static_cast<std::size_t>(row)];
     const Edges e = ColumnEdges(static_cast<int>(rect.right));
-    FillRowBackground(dc, RECT{rect.left, rect.top, rect.right, rect.bottom - 1}, selected, focused);
+    FillRowBackground(dc, RECT{rect.left, rect.top, rect.right, rect.bottom - 1}, row, selected, focused);
     const RECT line{rect.left, rect.bottom - 1, rect.right, rect.bottom};
     FillRect(dc, &line, GetSysColorBrush(COLOR_3DLIGHT));
     if (group.entries.empty()) {

@@ -99,6 +99,10 @@ public:
     bool ShowsMultiGroup() const { return selectedGroup_ && selectedGroup_->IsMulti(); }
     // Beginn einer neuen Editiersitzung (z.B. nach einem Filterstart).
     void BeginSession();
+    // [12] Phase 14: der bearbeitete Eintrag ist eine Referenz (1) bzw. wird
+    // referenziert (2) - pastellfarbener Hintergrund und das Symbol der
+    // Spalte "Ref" links (statt des Sterns); 0 = weder noch.
+    void SetReferenceMark(int kind);
 
 private:
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -147,6 +151,8 @@ private:
     HWND edit_ = nullptr;
     HWND star_ = nullptr;          // gelber Stern im Rand der Eingabezeile (Kind des Edit-Controls).
     HICON starIcon_ = nullptr;
+    HICON referenceIcons_[2] = {};  // Referenz, referenziert (Phase 14).
+    int referenceMark_ = 0;
     HWND inputButtons_ = nullptr;  // (Stift,) Liste.
     HWND modeBar_ = nullptr;       // Regex|Textsearch.
     HWND optionsBar_ = nullptr;    // Ignore Case, Whole word, Invert.

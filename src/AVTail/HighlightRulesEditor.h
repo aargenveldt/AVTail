@@ -15,6 +15,8 @@
 #include "FontList.h"
 #include "HighlightRuleList.h"
 #include "HighlightRuleListView.h"
+#include "ReferenceEditing.h"
+#include "resource.h"
 #include "SearchInput.h"
 
 namespace avtail {
@@ -78,6 +80,10 @@ public:
     bool HandleKey(const MSG& msg);
     void FocusInput() { input_->Focus(); }
 
+    // [12] Phase 14: Referenzen auf Regeln anderer Saetze (Spalte "Ref",
+    // Klappfeld, Rueckfragen, "Add References...") - ohne Kontext gesperrt.
+    void SetReferenceContext(ReferenceContext context);
+
 private:
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);
@@ -104,6 +110,9 @@ private:
     void Apply();
     void Delete();
     void Clear();
+    void AddReferences();
+    void ShowReferencePopup(int row, const RECT& cell);
+    void UpdateReferenceMark();
     void ShowFontOptions();
     void SetScope(RuleScope scope);
     // Symbol und Text des Umschalt-Buttons (ohne UpdateScopeStates()).
@@ -122,8 +131,11 @@ private:
     ChangedCallback onChanged_;
     HighlightRuleList list_;
 
+    // Add, Update, Delete, Clear, Move up, Move down, Add References.
+    static constexpr int kButtonCount = 7;
     HighlightRuleListView listView_;
-    HWND buttons_[6] = {};
+    HWND buttons_[kButtonCount] = {};
+    ReferenceEditing<HighlightRuleEntry, HighlightRuleList> references_{IDS_HL_TITLE};
     HWND fgLabel_ = nullptr;
     ColorChooser fgColor_;
     HWND bgLabel_ = nullptr;

@@ -65,6 +65,10 @@ add_executable(AVTail WIN32
     DisplayDefaultsEditor.cpp
     ConfigSetsDialog.h
     ConfigSetsDialog.cpp
+    ChoiceDialog.cpp
+    ReferencePopup.cpp
+    ReferenceEditing.cpp
+    AddReferencesDialog.cpp
     Settings.h
     Settings.cpp
     TextViewBase.h

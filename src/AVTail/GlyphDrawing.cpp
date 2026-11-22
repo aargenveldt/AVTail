@@ -62,6 +62,122 @@ HBITMAP RenderGlyphLayers(int size, const std::vector<GlyphLayer>& layers) {
     return bitmap;
 }
 
+HBITMAP RenderGlyphSmooth(int size, COLORREF color, const GlyphDraw& draw) {
+    constexpr int kFactor = 4;
+    const int big = size * kFactor;
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = big;
+    info.bmiHeader.biHeight = -big;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* bigBits = nullptr;
+    HDC screen = GetDC(nullptr);
+    HBITMAP bigBitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bigBits, nullptr, 0);
+    info.bmiHeader.biWidth = size;
+    info.bmiHeader.biHeight = -size;
+    void* bits = nullptr;
+    HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HDC dc = CreateCompatibleDC(screen);
+    ReleaseDC(nullptr, screen);
+    if (!bigBitmap || !bitmap || !dc) {
+        if (dc) {
+            DeleteDC(dc);
+        }
+        if (bigBitmap) {
+            DeleteObject(bigBitmap);
+        }
+        return bitmap;
+    }
+    HGDIOBJ old = SelectObject(dc, bigBitmap);
+    const RECT all{0, 0, big, big};
+    FillRect(dc, &all, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+    draw(dc, big);
+    GdiFlush();
+    SelectObject(dc, old);
+    DeleteDC(dc);
+    const auto* source = static_cast<const std::uint8_t*>(bigBits);
+    auto* target = static_cast<std::uint8_t*>(bits);
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            int coverage = 0;
+            for (int dy = 0; dy < kFactor; ++dy) {
+                const std::uint8_t* row = source + (static_cast<std::size_t>(y * kFactor + dy) * big + x * kFactor) * 4;
+                for (int dx = 0; dx < kFactor; ++dx) {
+                    coverage += 255 - (row[dx * 4] + row[dx * 4 + 1] + row[dx * 4 + 2]) / 3;
+                }
+            }
+            const int alpha = coverage / (kFactor * kFactor);
+            std::uint8_t* p = target + (static_cast<std::size_t>(y) * size + x) * 4;
+            p[0] = static_cast<std::uint8_t>(GetBValue(color) * alpha / 255);
+            p[1] = static_cast<std::uint8_t>(GetGValue(color) * alpha / 255);
+            p[2] = static_cast<std::uint8_t>(GetRValue(color) * alpha / 255);
+            p[3] = static_cast<std::uint8_t>(alpha);
+        }
+    }
+    DeleteObject(bigBitmap);
+    return bitmap;
+}
+
+namespace {
+
+// Gefuellte Flaeche und dicke Linie in Schwarz (fuer RenderGlyphSmooth).
+void FillPolygon(HDC dc, const POINT* points, int count) {
+    HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(BLACK_BRUSH));
+    HGDIOBJ oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
+    Polygon(dc, points, count);
+    SelectObject(dc, oldPen);
+    SelectObject(dc, oldBrush);
+}
+
+void ThickLine(HDC dc, int x1, int y1, int x2, int y2, int width) {
+    LOGBRUSH brush{BS_SOLID, RGB(0, 0, 0), 0};
+    HPEN pen = ExtCreatePen(PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND, std::max(1, width), &brush, 0, nullptr);
+    HGDIOBJ old = SelectObject(dc, pen);
+    MoveToEx(dc, x1, y1, nullptr);
+    LineTo(dc, x2, y2);
+    SelectObject(dc, old);
+    DeleteObject(pen);
+}
+
+int Part(int size, double fraction) { return static_cast<int>(std::lround(size * fraction)); }
+
+}  // namespace
+
+void DrawGlyphReference(HDC dc, int size) {
+    // Pfeil nach rechts oben: Schaft von links unten, gefuellte Spitze.
+    const int margin = Part(size, 0.14);
+    const int right = size - margin;
+    const int top = margin;
+    const int head = Part(size, 0.46);
+    const POINT tip[3] = {POINT{right, top}, POINT{right - head, top}, POINT{right, top + head}};
+    FillPolygon(dc, tip, 3);
+    ThickLine(dc, margin + Part(size, 0.04), size - margin - Part(size, 0.04), right - head / 3, top + head / 3,
+              Part(size, 0.14));
+}
+
+void DrawGlyphReferenced(HDC dc, int size) {
+    // Punkt links, drei Pfeile nach rechts (oben, mitte, unten).
+    const int cx = Part(size, 0.19);
+    const int cy = size / 2;
+    const int radius = Part(size, 0.14);
+    HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(BLACK_BRUSH));
+    HGDIOBJ oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
+    Ellipse(dc, cx - radius, cy - radius, cx + radius + 1, cy + radius + 1);
+    SelectObject(dc, oldPen);
+    SelectObject(dc, oldBrush);
+    const int tipX = size - Part(size, 0.05);
+    const int length = Part(size, 0.30);
+    const int half = Part(size, 0.14);
+    for (const double fraction : {0.17, 0.5, 0.83}) {
+        const int y = Part(size, fraction);
+        const POINT head[3] = {POINT{tipX, y}, POINT{tipX - length, y - half}, POINT{tipX - length, y + half}};
+        FillPolygon(dc, head, 3);
+        ThickLine(dc, cx, cy, tipX - length + Part(size, 0.04), y, Part(size, 0.10));
+    }
+}
+
 // Ein von der Anwendung gezeichnetes Symbol ([12] Rueckfrage 10: Text-
 // Symbole und Dreiecke): schwarz auf weiss gezeichnet (Schrift mit
 // Graustufen-Glaettung), daraus ein vormultiplizierter Alphakanal - so
