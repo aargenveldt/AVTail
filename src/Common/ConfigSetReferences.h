@@ -97,6 +97,13 @@ template <typename Entry>
 std::vector<Entry> NewReferences(const std::vector<Entry>& target, const std::wstring& targetSetId,
                                  const ConfigSet& source, const std::vector<std::wstring>& ids);
 
+// Highlighting-/Favoriten-Dialog: veraenderte, hinzugefuegte und geloeschte
+// Eintraege in allen Saetzen ausser `exceptId` zwischen `before` und `after`
+// (Referenzen zaehlen ohne ihren Inhalt; neue Saetze mit allen Eintraegen).
+template <typename Entry>
+int CountOtherChanges(const std::vector<ConfigSet>& before, const std::vector<ConfigSet>& after,
+                      const std::wstring& exceptId);
+
 // Reihenfolge der Auswahl im Dialog "Add References": [default] zuerst, dann
 // alle anderen (auch ausgeblendete) alphabetisch - ohne `exceptId`. Indizes
 // in `sets`.

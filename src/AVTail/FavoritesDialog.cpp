@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cwchar>
 
+#include "ConfigSetReferences.h"
 #include "Strings.h"
 #include "resource.h"
 
@@ -41,7 +42,7 @@ FavoritesDialog::~FavoritesDialog() {
 }
 
 void FavoritesDialog::Show(HINSTANCE instance, HWND owner, HFONT uiFont, HFONT inputFont, FilterLibrary* history,
-                                std::vector<FilterGroup> entries, Callbacks callbacks) {
+                                const std::wstring& setId, Callbacks callbacks) {
     if (hwnd_) {
         if (IsIconic(hwnd_)) {
             ShowWindow(hwnd_, SW_RESTORE);
@@ -76,7 +77,17 @@ void FavoritesDialog::Show(HINSTANCE instance, HWND owner, HFONT uiFont, HFONT i
 
     editor_ = std::make_unique<FavoritesEditor>();
     editor_->Create(hwnd_, instance_, uiFont, inputFont, history);
-    editor_->SetFavorites(std::move(entries));
+    // Phase 14: die Referenzen arbeiten auf der Arbeitskopie aller Saetze.
+    ReferenceContext context;
+    context.ownSetId = [this]() { return setId_; };
+    context.sets = [this]() { return sets_; };
+    context.changeOthers = [this](const std::function<void(std::vector<ConfigSet>&)>& change) {
+        std::vector<ConfigSet> all = editor_->Workspace();
+        change(all);
+        sets_ = std::move(all);
+    };
+    editor_->SetReferenceContext(std::move(context));
+    Load(setId);
     auto button = [this](UINT textId, int id, DWORD style) {
         HWND hwnd = CreateWindowExW(0, WC_BUTTONW, LoadStr(textId).c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | style,
                                     0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), instance_,
@@ -165,6 +176,44 @@ bool FavoritesDialog::PreTranslateMessage(MSG& msg) {
     return IsDialogMessageW(hwnd_, &msg) != FALSE;
 }
 
+void FavoritesDialog::Load(const std::wstring& setId) {
+    sets_ = callbacks_.sets ? callbacks_.sets() : std::vector<ConfigSet>{};
+    baseline_ = sets_;
+    setId_ = setId;
+    const int index = FindConfigSet(sets_, setId);
+    editor_->SetFavorites(index >= 0 ? sets_[static_cast<std::size_t>(index)].favorites : std::vector<FilterGroup>{});
+}
+
+int FavoritesDialog::CountChanges() const {
+    return editor_->List().CountChanges() + CountOtherChanges<FilterGroup>(baseline_, sets_, setId_);
+}
+
+void FavoritesDialog::Commit() {
+    sets_ = editor_->Workspace();
+    if (callbacks_.commit) {
+        callbacks_.commit(sets_);
+    }
+    baseline_ = sets_;
+    editor_->MarkApplied();
+}
+
+void FavoritesDialog::AppendSavedFavorite(const std::wstring& setId, const FilterGroup& group) {
+    if (!editor_) {
+        return;
+    }
+    if (setId == setId_) {
+        editor_->AppendSavedFavorite(group);
+        return;
+    }
+    // Ein anderer Satz: schon gespeichert - in Arbeitskopie und Ausgangsstand.
+    for (std::vector<ConfigSet>* sets : {&sets_, &baseline_}) {
+        const int index = FindConfigSet(*sets, setId);
+        if (index >= 0) {
+            (*sets)[static_cast<std::size_t>(index)].favorites.push_back(group);
+        }
+    }
+}
+
 bool FavoritesDialog::ResolveUnappliedEdits() {
     // Nicht uebernommene Eingaben: nachfragen (Rueckfrage 5).
     if (!editor_->HasUnappliedEdits()) {
@@ -184,9 +233,7 @@ void FavoritesDialog::OnOk() {
     if (!ResolveUnappliedEdits()) {
         return;
     }
-    if (callbacks_.commit) {
-        callbacks_.commit(editor_->List().Entries());
-    }
+    Commit();
     Close();
 }
 
@@ -195,10 +242,7 @@ void FavoritesDialog::OnApply() {
     if (!ResolveUnappliedEdits()) {
         return;
     }
-    if (callbacks_.commit) {
-        callbacks_.commit(editor_->List().Entries());
-    }
-    editor_->MarkApplied();
+    Commit();
 }
 
 void FavoritesDialog::SetConfigSetName(const std::wstring& name) {
@@ -210,28 +254,26 @@ void FavoritesDialog::SetConfigSetName(const std::wstring& name) {
     SetWindowTextW(hwnd_, title);
 }
 
-void FavoritesDialog::SwitchConfigSet(const std::wstring& previousName, std::vector<FilterGroup> entries) {
+void FavoritesDialog::SwitchConfigSet(const std::wstring& previousName, const std::wstring& setId) {
     if (!hwnd_ || !editor_) {
         return;
     }
-    const int changes = editor_->List().CountChanges();
+    const int changes = CountChanges();
     if (changes > 0) {
         wchar_t text[1024]{};
         swprintf_s(text, LoadStr(IDS_FV_SET_SWITCH).c_str(), previousName.c_str(), changes, previousName.c_str());
         if (MessageBoxW(hwnd_, text, LoadStr(IDS_FV_TITLE).c_str(), MB_YESNO | MB_ICONQUESTION) == IDYES) {
-            if (callbacks_.commit) {
-                callbacks_.commit(editor_->List().Entries());
-            }
+            Commit();
         }
     }
-    editor_->SetFavorites(std::move(entries));
+    Load(setId);  // nach dem Commit: der gespeicherte Stand.
 }
 
 void FavoritesDialog::OnCancel() {
     // Rueckfrage zu Phase 11: schon ab einem veraenderten, hinzugefuegten
     // oder geloeschten Favoriten mit Rueckfrage, die die Rueckkehr zum Dialog
     // erlaubt.
-    const int changes = editor_->List().CountChanges();
+    const int changes = CountChanges();
     if (changes >= 1) {
         wchar_t text[512]{};
         swprintf_s(text, LoadStr(IDS_FV_CANCEL_CONFIRM).c_str(), changes);
@@ -247,7 +289,7 @@ bool FavoritesDialog::CloseForConfigSets() {
     if (!hwnd_ || !editor_) {
         return true;
     }
-    const int changes = editor_->List().CountChanges();
+    const int changes = CountChanges();
     if (changes > 0 || editor_->HasUnappliedEdits()) {
         wchar_t text[1024]{};
         swprintf_s(text, LoadStr(IDS_CS_CLOSE_FAVORITES).c_str(), changes);
@@ -259,9 +301,7 @@ bool FavoritesDialog::CloseForConfigSets() {
             if (!ResolveUnappliedEdits()) {
                 return false;
             }
-            if (callbacks_.commit) {
-                callbacks_.commit(editor_->List().Entries());
-            }
+            Commit();
         }
     }
     Close();

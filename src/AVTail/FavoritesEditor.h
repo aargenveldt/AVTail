@@ -83,6 +83,9 @@ public:
     // [12] Phase 14: Referenzen auf Favoriten anderer Saetze (Spalte "Ref",
     // Klappfeld, Rueckfragen, "Add References...") - ohne Kontext gesperrt.
     void SetReferenceContext(ReferenceContext context);
+    // Alle Saetze des Kontexts, der eigene mit der Liste des Editors, die
+    // Kopien der Referenzen frisch.
+    std::vector<ConfigSet> Workspace() const { return references_.Workspace(list_); }
     void FocusInput() { input_->Focus(); }
 
 private:

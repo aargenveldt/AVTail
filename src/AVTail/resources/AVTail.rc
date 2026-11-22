@@ -347,7 +347,10 @@ BEGIN
     IDS_AR_ADD "&Add References"
     IDS_AR_OK "OK"
     IDS_AR_EXIT "Exit"
-    IDS_AR_EMPTY "The configuration set has no entries of this kind."
+    IDS_CS_REFERENCED_DELETE_INSTR "Delete ""%ls"" and break %d reference(s) to its entries?"
+    IDS_CS_REFERENCED_RESET_INSTR "Reset [default] and break %d reference(s) to its entries?"
+    IDS_CS_REFERENCED_CONTENT "These configuration sets reference its highlighting rules or search favorites; they get local copies without any relation to it:
+%ls"
 END
 
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled

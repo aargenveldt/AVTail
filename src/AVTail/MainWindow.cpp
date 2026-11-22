@@ -13,6 +13,7 @@
 #include "ConfigSetReferences.h"
 #include "ConfigSetRegistry.h"
 #include "ConfigSetsDialog.h"
+#include "FavoriteList.h"
 #include "FilterLibraryRegistry.h"
 #include "HighlightRulesRegistry.h"
 #include "HighlightRulesDialog.h"
@@ -125,6 +126,20 @@ std::vector<HighlightRule> RulesOf(const std::vector<HighlightRuleEntry>& entrie
     return list.Rules();
 }
 
+// Gleiche Eintraege (Id und Inhalt; eine Referenz zaehlt ohne ihren Inhalt)?
+template <typename Entry, typename Same>
+bool SameEntries(const std::vector<Entry>& a, const std::vector<Entry>& b, Same same) {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (a[i].id != b[i].id || !same(a[i], b[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool SameRuleList(const std::vector<HighlightRule>& a, const std::vector<HighlightRule>& b) {
     if (a.size() != b.size()) {
         return false;
@@ -235,13 +250,13 @@ void MainWindow::SyncActiveConfigSet() {
     // Zuerst die Dialoge: ihr commit gilt noch dem bisherigen Satz.
     if (highlightDialog_.IsOpen() && highlightDialogSet_ != id) {
         const std::wstring previousName = ConfigSetById(highlightDialogSet_).name;
-        highlightDialog_.SwitchConfigSet(previousName, ConfigSetById(id).rules);
+        highlightDialog_.SwitchConfigSet(previousName, ConfigSetById(id).id);
         highlightDialogSet_ = id;
         highlightDialog_.SetConfigSetName(ConfigSetById(id).name);
     }
     if (favoritesDialog_.IsOpen() && favoritesDialogSet_ != id) {
         const std::wstring previousName = ConfigSetById(favoritesDialogSet_).name;
-        favoritesDialog_.SwitchConfigSet(previousName, ConfigSetById(id).favorites);
+        favoritesDialog_.SwitchConfigSet(previousName, ConfigSetById(id).id);
         favoritesDialogSet_ = id;
         favoritesDialog_.SetConfigSetName(ConfigSetById(id).name);
     }
@@ -261,24 +276,33 @@ void MainWindow::ShowHighlightDialog() {
     if (!highlightDialog_.IsOpen()) {
         highlightDialogSet_ = ActiveConfigSetId();
     }
+    // Phase 14: der Dialog arbeitet auf allen Saetzen (Referenzen) - die
+    // Vorschau gilt allen betroffenen Tabs, OK/Apply speichert jeden
+    // geaenderten Satz.
     HighlightRulesDialog::Callbacks callbacks;
-    callbacks.preview = [this](const std::vector<HighlightRule>& rules) {
-        ApplyHighlightRules(highlightDialogSet_, rules);
-    };
-    callbacks.commit = [this](const std::vector<HighlightRuleEntry>& entries) {
-        ConfigSet& set = ConfigSetById(highlightDialogSet_);
-        set.rules = entries;
-        SaveHighlightRules(ConfigSetRulesKey(set.id), set.rules);
+    callbacks.sets = [this]() { return configSets_; };
+    callbacks.preview = [this](const std::vector<ConfigSet>& sets) { ApplyRulesOf(sets); };
+    callbacks.commit = [this](const std::vector<ConfigSet>& sets) {
+        for (const ConfigSet& changed : sets) {
+            const int index = FindConfigSet(configSets_, changed.id);
+            if (index < 0) {
+                continue;
+            }
+            ConfigSet& set = configSets_[static_cast<std::size_t>(index)];
+            if (SameEntries(set.rules, changed.rules,
+                            [](const HighlightRuleEntry& a, const HighlightRuleEntry& b) { return a.SameContent(b); })) {
+                continue;
+            }
+            set.rules = changed.rules;
+            SaveHighlightRules(ConfigSetRulesKey(set.id), set.rules);
+        }
         RefreshReferences(configSets_);
         ApplyRulesOf(configSets_);
     };
-    callbacks.revert = [this]() {
-        const ConfigSet& set = ConfigSetById(highlightDialogSet_);
-        ApplyHighlightRules(set.id, RulesOf(set.rules));
-    };
+    callbacks.revert = [this]() { ApplyRulesOf(configSets_); };
     HFONT uiFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
     highlightDialog_.Show(instance_, hwnd_, uiFont, filterInputFont_ ? filterInputFont_ : uiFont, &highlightHistory_,
-                          ConfigSetById(highlightDialogSet_).rules, std::move(callbacks));
+                          ConfigSetById(highlightDialogSet_).id, std::move(callbacks));
     highlightDialog_.SetConfigSetName(ConfigSetById(highlightDialogSet_).name);
 }
 
@@ -288,10 +312,21 @@ void MainWindow::ShowFavoritesDialog() {
         favoritesDialogSet_ = ActiveConfigSetId();
     }
     FavoritesDialog::Callbacks callbacks;
-    callbacks.commit = [this](const std::vector<FilterGroup>& favorites) {
-        ConfigSet& set = ConfigSetById(favoritesDialogSet_);
-        set.favorites = favorites;
-        SaveFilterFavorites(ConfigSetFavoritesKey(set.id), set.favorites);
+    callbacks.sets = [this]() { return configSets_; };
+    callbacks.commit = [this](const std::vector<ConfigSet>& sets) {
+        // Phase 14: jeder geaenderte Satz (Referenzen).
+        for (const ConfigSet& changed : sets) {
+            const int index = FindConfigSet(configSets_, changed.id);
+            if (index < 0) {
+                continue;
+            }
+            ConfigSet& set = configSets_[static_cast<std::size_t>(index)];
+            if (SameEntries(set.favorites, changed.favorites, SameFavorite)) {
+                continue;
+            }
+            set.favorites = changed.favorites;
+            SaveFilterFavorites(ConfigSetFavoritesKey(set.id), set.favorites);
+        }
         RefreshReferences(configSets_);
         // Auch ein anderer aktiver Satz kann die Favoriten referenzieren.
         filterLibrary_.favorites = ConfigSetById(activeConfigSet_).favorites;
@@ -301,7 +336,7 @@ void MainWindow::ShowFavoritesDialog() {
     };
     HFONT uiFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
     favoritesDialog_.Show(instance_, hwnd_, uiFont, filterInputFont_ ? filterInputFont_ : uiFont, &favoritesHistory_,
-                          ConfigSetById(favoritesDialogSet_).favorites, std::move(callbacks));
+                          ConfigSetById(favoritesDialogSet_).id, std::move(callbacks));
     favoritesDialog_.SetConfigSetName(ConfigSetById(favoritesDialogSet_).name);
 }
 
@@ -402,8 +437,8 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail) {
         // dessen Favoriten samt dem neuen).
         ConfigSet& set = ConfigSetById(owner->ConfigSetId());
         set.favorites = filterLibrary_.favorites;
-        if (favoritesDialog_.IsOpen() && favoritesDialogSet_ == set.id) {
-            favoritesDialog_.AppendSavedFavorite(group);
+        if (favoritesDialog_.IsOpen()) {
+            favoritesDialog_.AppendSavedFavorite(set.id, group);
         }
     });
     if (!tab->Open(hwnd_, instance_)) {
@@ -1036,9 +1071,7 @@ void MainWindow::ShowConfigSetsDialog() {
     favoritesHistory_.history.SetEntries(filterLibrary_.history.Entries());
 
     ConfigSetsDialog::Callbacks callbacks;
-    callbacks.previewRules = [this](const std::wstring& id, const std::vector<HighlightRule>& rules) {
-        ApplyHighlightRules(id, rules);
-    };
+    callbacks.previewRules = [this](const std::vector<ConfigSet>& sets) { ApplyRulesOf(sets); };
     callbacks.previewDisplay = [this](const std::wstring& id, const DisplayDefaults& display) {
         for (const std::unique_ptr<FileTab>& tab : tabs_) {
             if (tab->ConfigSetId() == id) {
@@ -1048,11 +1081,11 @@ void MainWindow::ShowConfigSetsDialog() {
     };
     callbacks.revert = [this](const std::set<std::wstring>& ids) {
         // Der gespeicherte Stand der Saetze mit Vorschau.
+        ApplyRulesOf(configSets_);
         for (const std::wstring& id : ids) {
             if (FindConfigSet(configSets_, id) < 0) {
                 continue;
             }
-            ApplyHighlightRules(id, RulesOf(ConfigSetById(id).rules));
             for (const std::unique_ptr<FileTab>& tab : tabs_) {
                 if (tab->ConfigSetId() == id) {
                     ApplyDisplayDefaults(*tab, tab->ExtraLineSpacingPx());

@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "ConfigSet.h"
 #include "FilterLibrary.h"
 #include "HighlightRuleList.h"
 #include "HighlightRulesEditor.h"
@@ -27,11 +28,21 @@ namespace avtail {
 // Regeln mit Rueckfrage. Apply uebernimmt wie OK, der Dialog bleibt offen
 // ([12] Phase 10A); Cancel verwirft danach nur noch, was seitdem geaendert
 // wurde.
+//
+// Phase 14 (Referenzen): der Dialog haelt eine Arbeitskopie aller Saetze -
+// Break References, Ueberschreiben eines Originals und das Loeschen von
+// Referenzen aendern auch andere Saetze. Vorschau, OK/Apply und Cancel
+// gelten fuer alle; die Anzahl der Aenderungen zaehlt sie mit.
 class HighlightRulesDialog {
 public:
     struct Callbacks {
-        std::function<void(const std::vector<HighlightRule>& rules)> preview;
-        std::function<void(const std::vector<HighlightRuleEntry>& entries)> commit;
+        // Alle Saetze im gespeicherten Stand (beim Oeffnen, nach dem
+        // Wechsel des Satzes).
+        std::function<std::vector<ConfigSet>()> sets;
+        // Alle Saetze im Stand des Dialogs, die Kopien der Referenzen frisch.
+        std::function<void(const std::vector<ConfigSet>& sets)> preview;
+        std::function<void(const std::vector<ConfigSet>& sets)> commit;
+        // Die Vorschau zuruecknehmen (gespeicherter Stand aller Saetze).
         std::function<void()> revert;
     };
 
@@ -41,10 +52,10 @@ public:
     HighlightRulesDialog(const HighlightRulesDialog&) = delete;
     HighlightRulesDialog& operator=(const HighlightRulesDialog&) = delete;
 
-    // Oeffnet den Dialog mit `entries` - ist er schon offen, kommt er nur
-    // nach vorn.
+    // Oeffnet den Dialog mit den Regeln des Satzes `setId` - ist er schon
+    // offen, kommt er nur nach vorn.
     void Show(HINSTANCE instance, HWND owner, HFONT uiFont, HFONT inputFont, FilterLibrary* history,
-              std::vector<HighlightRuleEntry> entries, Callbacks callbacks);
+              const std::wstring& setId, Callbacks callbacks);
     bool IsOpen() const { return hwnd_ != nullptr; }
     // Der Titel nennt den bearbeiteten Konfigurationssatz (Phase 13).
     void SetConfigSetName(const std::wstring& name);
@@ -58,10 +69,8 @@ public:
     // offen ist ([12] Phase 10A): liegen Aenderungen vor, fragt ein modaler
     // Dialog (Name von `previousName`, Anzahl der geaenderten Regeln), ob sie
     // in den bisherigen Satz uebernommen (`commit`) oder verworfen (`revert`)
-    // werden; danach zeigt der Dialog `entries`, die Regeln des neuen Satzes.
-    // Der Aufrufer muss das vor dem Umschalten seiner eigenen Regeln tun -
-    // `commit` gilt noch dem bisherigen Satz.
-    void SwitchConfigSet(const std::wstring& previousName, std::vector<HighlightRuleEntry> entries);
+    // werden; danach zeigt der Dialog die Regeln des Satzes `setId`.
+    void SwitchConfigSet(const std::wstring& previousName, const std::wstring& setId);
 
     // Vor dem Oeffnen des Dialogs der Konfigurationssaetze (Phase 13):
     // liegen Aenderungen vor, fragt ein modaler Dialog, ob sie uebernommen
@@ -75,6 +84,13 @@ private:
 
     void Layout();
     SIZE MinClientSize();
+    // Arbeitskopie aus `callbacks_.sets`, der Editor mit den Regeln von
+    // `setId`.
+    void Load(const std::wstring& setId);
+    // Veraenderte, hinzugefuegte und geloeschte Regeln aller Saetze.
+    int CountChanges() const;
+    // OK/Apply: alle Saetze uebernehmen.
+    void Commit();
     // Nicht uebernommene Eingaben: nachfragen und ggf. uebernehmen; false =
     // zurueck zum Dialog.
     bool ResolveUnappliedEdits();
@@ -92,6 +108,11 @@ private:
     HWND cancel_ = nullptr;
     std::unique_ptr<HighlightRulesEditor> editor_;
     Callbacks callbacks_;
+    // Arbeitskopie aller Saetze (der eigene veraltet - seine Liste steht im
+    // Editor) und ihr Stand beim Oeffnen bzw. letzten Apply.
+    std::vector<ConfigSet> sets_;
+    std::vector<ConfigSet> baseline_;
+    std::wstring setId_;
     int buttonWidth_ = 80;
     int buttonHeight_ = 24;
 };

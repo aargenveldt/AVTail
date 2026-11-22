@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cwchar>
 
+#include "ConfigSetReferences.h"
 #include "Strings.h"
 #include "resource.h"
 
@@ -41,7 +42,7 @@ HighlightRulesDialog::~HighlightRulesDialog() {
 }
 
 void HighlightRulesDialog::Show(HINSTANCE instance, HWND owner, HFONT uiFont, HFONT inputFont, FilterLibrary* history,
-                                std::vector<HighlightRuleEntry> entries, Callbacks callbacks) {
+                                const std::wstring& setId, Callbacks callbacks) {
     if (hwnd_) {
         if (IsIconic(hwnd_)) {
             ShowWindow(hwnd_, SW_RESTORE);
@@ -76,10 +77,20 @@ void HighlightRulesDialog::Show(HINSTANCE instance, HWND owner, HFONT uiFont, HF
 
     editor_ = std::make_unique<HighlightRulesEditor>();
     editor_->Create(hwnd_, instance_, uiFont, inputFont, history);
-    editor_->SetRules(std::move(entries));
+    // Phase 14: die Referenzen arbeiten auf der Arbeitskopie aller Saetze.
+    ReferenceContext context;
+    context.ownSetId = [this]() { return setId_; };
+    context.sets = [this]() { return sets_; };
+    context.changeOthers = [this](const std::function<void(std::vector<ConfigSet>&)>& change) {
+        std::vector<ConfigSet> all = editor_->Workspace();
+        change(all);
+        sets_ = std::move(all);
+    };
+    editor_->SetReferenceContext(std::move(context));
+    Load(setId);
     editor_->SetChangedCallback([this]() {
         if (callbacks_.preview) {
-            callbacks_.preview(editor_->List().Rules());
+            callbacks_.preview(editor_->Workspace());
         }
     });
     auto button = [this](UINT textId, int id, DWORD style) {
@@ -170,6 +181,27 @@ bool HighlightRulesDialog::PreTranslateMessage(MSG& msg) {
     return IsDialogMessageW(hwnd_, &msg) != FALSE;
 }
 
+void HighlightRulesDialog::Load(const std::wstring& setId) {
+    sets_ = callbacks_.sets ? callbacks_.sets() : std::vector<ConfigSet>{};
+    baseline_ = sets_;
+    setId_ = setId;
+    const int index = FindConfigSet(sets_, setId);
+    editor_->SetRules(index >= 0 ? sets_[static_cast<std::size_t>(index)].rules : std::vector<HighlightRuleEntry>{});
+}
+
+int HighlightRulesDialog::CountChanges() const {
+    return editor_->List().CountChanges() + CountOtherChanges<HighlightRuleEntry>(baseline_, sets_, setId_);
+}
+
+void HighlightRulesDialog::Commit() {
+    sets_ = editor_->Workspace();
+    if (callbacks_.commit) {
+        callbacks_.commit(sets_);
+    }
+    baseline_ = sets_;
+    editor_->MarkApplied();
+}
+
 bool HighlightRulesDialog::ResolveUnappliedEdits() {
     // Nicht uebernommene Eingaben: nachfragen (Rueckfrage 5).
     if (!editor_->HasUnappliedEdits()) {
@@ -189,9 +221,7 @@ void HighlightRulesDialog::OnOk() {
     if (!ResolveUnappliedEdits()) {
         return;
     }
-    if (callbacks_.commit) {
-        callbacks_.commit(editor_->List().Entries());
-    }
+    Commit();
     Close();
 }
 
@@ -200,10 +230,7 @@ void HighlightRulesDialog::OnApply() {
     if (!ResolveUnappliedEdits()) {
         return;
     }
-    if (callbacks_.commit) {
-        callbacks_.commit(editor_->List().Entries());
-    }
-    editor_->MarkApplied();
+    Commit();
 }
 
 void HighlightRulesDialog::SetConfigSetName(const std::wstring& name) {
@@ -215,29 +242,27 @@ void HighlightRulesDialog::SetConfigSetName(const std::wstring& name) {
     SetWindowTextW(hwnd_, title);
 }
 
-void HighlightRulesDialog::SwitchConfigSet(const std::wstring& previousName, std::vector<HighlightRuleEntry> entries) {
+void HighlightRulesDialog::SwitchConfigSet(const std::wstring& previousName, const std::wstring& setId) {
     if (!hwnd_ || !editor_) {
         return;
     }
-    const int changes = editor_->List().CountChanges();
+    const int changes = CountChanges();
     if (changes > 0) {
         wchar_t text[1024]{};
         swprintf_s(text, LoadStr(IDS_HL_SET_SWITCH).c_str(), previousName.c_str(), changes, previousName.c_str());
         if (MessageBoxW(hwnd_, text, LoadStr(IDS_HL_TITLE).c_str(), MB_YESNO | MB_ICONQUESTION) == IDYES) {
-            if (callbacks_.commit) {
-                callbacks_.commit(editor_->List().Entries());
-            }
+            Commit();
         } else if (callbacks_.revert) {
             callbacks_.revert();
         }
     }
-    editor_->SetRules(std::move(entries));
+    Load(setId);  // nach dem Commit: der gespeicherte Stand.
 }
 
 void HighlightRulesDialog::OnCancel() {
     // [12]: ab zwei veraenderten, hinzugefuegten oder geloeschten Regeln mit
     // Rueckfrage, die die Rueckkehr zum Dialog erlaubt.
-    const int changes = editor_->List().CountChanges();
+    const int changes = CountChanges();
     if (changes >= 2) {
         wchar_t text[512]{};
         swprintf_s(text, LoadStr(IDS_HL_CANCEL_CONFIRM).c_str(), changes);
@@ -246,7 +271,8 @@ void HighlightRulesDialog::OnCancel() {
             return;
         }
     }
-    if (changes > 0 && callbacks_.revert) {
+    // Auch ohne gezaehlte Aenderung: eine Vorschau kann noch stehen.
+    if (callbacks_.revert) {
         callbacks_.revert();
     }
     Close();
@@ -256,7 +282,7 @@ bool HighlightRulesDialog::CloseForConfigSets() {
     if (!hwnd_ || !editor_) {
         return true;
     }
-    const int changes = editor_->List().CountChanges();
+    const int changes = CountChanges();
     if (changes > 0 || editor_->HasUnappliedEdits()) {
         wchar_t text[1024]{};
         swprintf_s(text, LoadStr(IDS_CS_CLOSE_HIGHLIGHT).c_str(), changes);
@@ -268,9 +294,7 @@ bool HighlightRulesDialog::CloseForConfigSets() {
             if (!ResolveUnappliedEdits()) {
                 return false;
             }
-            if (callbacks_.commit) {
-                callbacks_.commit(editor_->List().Entries());
-            }
+            Commit();
         } else if (changes > 0 && callbacks_.revert) {
             callbacks_.revert();
         }
