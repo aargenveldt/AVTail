@@ -249,6 +249,33 @@ void HighlightRulesDialog::OnCancel() {
     Close();
 }
 
+bool HighlightRulesDialog::CloseForConfigSets() {
+    if (!hwnd_ || !editor_) {
+        return true;
+    }
+    const int changes = editor_->List().CountChanges();
+    if (changes > 0 || editor_->HasUnappliedEdits()) {
+        wchar_t text[1024]{};
+        swprintf_s(text, LoadStr(IDS_CS_CLOSE_HIGHLIGHT).c_str(), changes);
+        const int answer = MessageBoxW(hwnd_, text, LoadStr(IDS_HL_TITLE).c_str(), MB_YESNOCANCEL | MB_ICONQUESTION);
+        if (answer == IDCANCEL) {
+            return false;
+        }
+        if (answer == IDYES) {
+            if (!ResolveUnappliedEdits()) {
+                return false;
+            }
+            if (callbacks_.commit) {
+                callbacks_.commit(editor_->List().Entries());
+            }
+        } else if (changes > 0 && callbacks_.revert) {
+            callbacks_.revert();
+        }
+    }
+    Close();
+    return true;
+}
+
 void HighlightRulesDialog::Close() {
     // Den Fokus vor dem Zerstoeren an das Hauptfenster - sonst landet er
     // irgendwo.

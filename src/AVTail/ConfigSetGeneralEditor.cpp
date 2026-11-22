@@ -92,7 +92,10 @@ bool ConfigSetGeneralEditor::Create(HWND parent, HINSTANCE instance, HFONT uiFon
         RegisterClassExW(&wc);
         registered = true;
     }
-    CreateWindowExW(WS_EX_CONTROLPARENT, kClassName, L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0, 0, 0,
+    // Ohne WS_CLIPCHILDREN: der Rahmen "File name pattern" zeichnet sein
+    // Inneres nicht selbst - sonst bliebe dort der Hintergrund des
+    // Tab-Controls stehen.
+    CreateWindowExW(WS_EX_CONTROLPARENT, kClassName, L"", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
                     parent, nullptr, instance, this);
     if (!hwnd_) {
         return false;
@@ -205,6 +208,11 @@ int ConfigSetGeneralEditor::Arrange(int width, bool apply) {
     place(result_, innerEditX, y, std::max(20, innerRight - innerEditX), statusHeight_);
     y += statusHeight_ + margin;
     place(group_, margin, groupTop, width - 2 * margin, y - groupTop);
+    if (apply) {
+        // Ohne WS_CLIPCHILDREN (siehe Create()) blieben sonst Reste der
+        // Beschriftungen an ihrer alten Position stehen.
+        RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    }
     return y + margin;
 }
 

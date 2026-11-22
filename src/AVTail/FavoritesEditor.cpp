@@ -282,6 +282,9 @@ void FavoritesEditor::RefreshList() {
         marked[i] = list_.IsMarked(static_cast<int>(i));
     }
     listView_.SetEntries(list_.Entries(), list_.Current(), std::move(marked));
+    if (changed_) {
+        changed_();
+    }
 }
 
 void FavoritesEditor::SelectEntry(int index) {

@@ -61,6 +61,8 @@ add_executable(AVTail WIN32
     ConfigSetGeneralEditor.cpp
     DisplayDefaultsEditor.h
     DisplayDefaultsEditor.cpp
+    ConfigSetsDialog.h
+    ConfigSetsDialog.cpp
     Settings.h
     Settings.cpp
     TextViewBase.h
