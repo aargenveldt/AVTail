@@ -240,6 +240,31 @@ void FavoritesDialog::OnCancel() {
     Close();
 }
 
+bool FavoritesDialog::CloseForConfigSets() {
+    if (!hwnd_ || !editor_) {
+        return true;
+    }
+    const int changes = editor_->List().CountChanges();
+    if (changes > 0 || editor_->HasUnappliedEdits()) {
+        wchar_t text[1024]{};
+        swprintf_s(text, LoadStr(IDS_CS_CLOSE_FAVORITES).c_str(), changes);
+        const int answer = MessageBoxW(hwnd_, text, LoadStr(IDS_FV_TITLE).c_str(), MB_YESNOCANCEL | MB_ICONQUESTION);
+        if (answer == IDCANCEL) {
+            return false;
+        }
+        if (answer == IDYES) {
+            if (!ResolveUnappliedEdits()) {
+                return false;
+            }
+            if (callbacks_.commit) {
+                callbacks_.commit(editor_->List().Entries());
+            }
+        }
+    }
+    Close();
+    return true;
+}
+
 void FavoritesDialog::Close() {
     // Den Fokus vor dem Zerstoeren an das Hauptfenster - sonst landet er
     // irgendwo.

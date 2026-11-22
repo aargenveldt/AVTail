@@ -63,6 +63,12 @@ public:
     // `commit` gilt noch dem bisherigen Satz.
     void SwitchConfigSet(const std::wstring& previousName, std::vector<HighlightRuleEntry> entries);
 
+    // Vor dem Oeffnen des Dialogs der Konfigurationssaetze (Phase 13):
+    // liegen Aenderungen vor, fragt ein modaler Dialog, ob sie uebernommen
+    // (Ja) oder verworfen (Nein) werden, dann schliesst sich der Dialog.
+    // false = Abbrechen (der Dialog bleibt offen).
+    bool CloseForConfigSets();
+
 private:
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);

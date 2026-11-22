@@ -114,7 +114,9 @@ std::wstring UniqueConfigSetName(const std::vector<ConfigSet>& sets,
 // erster Stelle: er laesst sich weder loeschen noch verschieben, und kein
 // Satz kann vor ihn geschoben werden. Markierungen werden nicht genutzt.
 struct ConfigSetTraits {
-    static bool Valid(const ConfigSet& set) { return !set.name.empty(); }
+    // Der Name wird im Dialog geprueft - auch ein (noch) leerer Name muss
+    // sich per Apply() in die Liste uebernehmen lassen.
+    static bool Valid(const ConfigSet& set) { return !set.id.empty(); }
     static bool Same(const ConfigSet& a, const ConfigSet& b) { return a.SameContent(b); }
 };
 

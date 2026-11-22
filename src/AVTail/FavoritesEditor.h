@@ -45,6 +45,10 @@ public:
     // `uiFont`/`inputFont` gehoeren dem Aufrufer; `history`: Verlauf der
     // Filter-Eingabe (Favoriten bleiben leer).
     bool Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT inputFont, FilterLibrary* history);
+    // Nach jeder Aenderung der Liste (auch nach SetFavorites() und dem
+    // Wechsel des aktuellen Eintrags) - fuer den Dialog der
+    // Konfigurationssaetze (Phase 13).
+    void SetChangedCallback(std::function<void()> callback) { changed_ = std::move(callback); }
 
     HWND Handle() const { return hwnd_; }
     // Mindestgroesse: Breite aus der Buttonleiste, Hoehe aus dem Bedarf und
@@ -108,6 +112,7 @@ private:
     HFONT uiFont_ = nullptr;
     HFONT inputFont_ = nullptr;
     FilterLibrary* history_ = nullptr;
+    std::function<void()> changed_;
     FavoriteList list_;
 
     FavoritesListView listView_;

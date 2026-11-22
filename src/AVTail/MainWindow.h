@@ -148,6 +148,7 @@ private:
     // beim Wechsel des Satzes (Zeilenabstand bleibt) und beim Reset
     // (Zeilenabstand 0; Rueckfrage zu Phase 13).
     void ApplyDisplayDefaults(FileTab& tab, int spacing);
+    void ApplyDisplayDefaults(FileTab& tab, int spacing, const DisplayDefaults& display);
     std::wstring activeConfigSet_ = kDefaultConfigSetId;
     // View -> Configuration Set: die Ids in Menuereihenfolge
     // (ID_VIEW_CONFIG_SET_FIRST + i).

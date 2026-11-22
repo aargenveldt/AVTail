@@ -10,6 +10,7 @@
 #include "LongPath.h"
 #include "OpenFileDialog.h"
 #include "ConfigSetRegistry.h"
+#include "ConfigSetsDialog.h"
 #include "FilterLibraryRegistry.h"
 #include "HighlightRulesRegistry.h"
 #include "HighlightRulesDialog.h"
@@ -177,7 +178,10 @@ void MainWindow::SetTabConfigSet(FileTab& tab, const std::wstring& id) {
 }
 
 void MainWindow::ApplyDisplayDefaults(FileTab& tab, int spacing) {
-    const DisplayDefaults& display = ConfigSetById(tab.ConfigSetId()).display;
+    ApplyDisplayDefaults(tab, spacing, ConfigSetById(tab.ConfigSetId()).display);
+}
+
+void MainWindow::ApplyDisplayDefaults(FileTab& tab, int spacing, const DisplayDefaults& display) {
     std::wstring face = display.fontFace.value_or(std::wstring());
     if (face == TextViewBase::DefaultFontFace()) {
         face.clear();  // die Standardschrift wird als "Standard" (leer) gemerkt.
@@ -975,7 +979,74 @@ void MainWindow::RebuildConfigSetMenu(HMENU viewMenu) {
 }
 
 void MainWindow::ShowConfigSetsDialog() {
-    // Folgt mit dem Dialog der Konfigurationssaetze (Phase 13).
+    // Modal (Rueckfrage zu Phase 13): offene Highlighting-/Favoriten-Dialoge
+    // fragen nach ihren Aenderungen und schliessen sich - so arbeiten nie
+    // zwei Dialoge auf denselben Daten.
+    if (highlightDialog_.IsOpen() && !highlightDialog_.CloseForConfigSets()) {
+        return;
+    }
+    if (favoritesDialog_.IsOpen() && !favoritesDialog_.CloseForConfigSets()) {
+        return;
+    }
+    highlightHistory_.history.SetEntries(LoadHighlightHistory());
+    favoritesHistory_.history.SetEntries(filterLibrary_.history.Entries());
+
+    ConfigSetsDialog::Callbacks callbacks;
+    callbacks.previewRules = [this](const std::wstring& id, const std::vector<HighlightRule>& rules) {
+        ApplyHighlightRules(id, rules);
+    };
+    callbacks.previewDisplay = [this](const std::wstring& id, const DisplayDefaults& display) {
+        for (const std::unique_ptr<FileTab>& tab : tabs_) {
+            if (tab->ConfigSetId() == id) {
+                ApplyDisplayDefaults(*tab, tab->ExtraLineSpacingPx(), display);
+            }
+        }
+    };
+    callbacks.revert = [this](const std::set<std::wstring>& ids) {
+        // Der gespeicherte Stand der Saetze mit Vorschau.
+        for (const std::wstring& id : ids) {
+            if (FindConfigSet(configSets_, id) < 0) {
+                continue;
+            }
+            ApplyHighlightRules(id, RulesOf(ConfigSetById(id).rules));
+            for (const std::unique_ptr<FileTab>& tab : tabs_) {
+                if (tab->ConfigSetId() == id) {
+                    ApplyDisplayDefaults(*tab, tab->ExtraLineSpacingPx());
+                }
+            }
+        }
+    };
+    callbacks.commit = [this](const std::vector<ConfigSet>& sets) {
+        const std::vector<ConfigSet> previous = configSets_;
+        configSets_ = sets;
+        SaveConfigSets(configSets_);
+        compiledRules_.clear();
+        for (const std::unique_ptr<FileTab>& tab : tabs_) {
+            // Tabs geloeschter Saetze wechseln zu [default].
+            const int before = FindConfigSet(previous, tab->ConfigSetId());
+            if (FindConfigSet(configSets_, tab->ConfigSetId()) < 0) {
+                tab->SetConfigSetId(kDefaultConfigSetId);
+            }
+            const ConfigSet& set = ConfigSetById(tab->ConfigSetId());
+            tab->SetHighlightRules(CompiledRulesFor(set.id));
+            const int now = FindConfigSet(previous, set.id);
+            if (before < 0 || now < 0 || previous[static_cast<std::size_t>(before)].id != set.id ||
+                previous[static_cast<std::size_t>(now)].display != set.display) {
+                ApplyDisplayDefaults(*tab, tab->ExtraLineSpacingPx());
+            }
+        }
+        // Favoriten der Filteransicht, Satz-Auswahl der Symbolleiste.
+        activeConfigSet_ = ActiveConfigSetId();
+        filterLibrary_.favorites = ConfigSetById(activeConfigSet_).favorites;
+        if (FileTab* tab = ActiveTab()) {
+            tab->RefreshFilterList();
+        }
+        UpdateToolbar();
+    };
+    HFONT uiFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    ConfigSetsDialog dialog;
+    dialog.Run(instance_, hwnd_, uiFont, filterInputFont_ ? filterInputFont_ : uiFont, &highlightHistory_,
+               &favoritesHistory_, configSets_, ActiveConfigSetId(), std::move(callbacks));
 }
 
 // [12] "Open Recent Files": zuletzt geoeffnete Datei zuerst, nur noch
