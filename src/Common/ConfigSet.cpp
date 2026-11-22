@@ -255,6 +255,9 @@ template <typename Entry>
 bool DeduplicateIds(std::vector<Entry>& entries, std::set<std::wstring>& seen, const NewIdFunction& newId) {
     bool changed = false;
     for (Entry& entry : entries) {
+        if (entry.IsReference()) {
+            continue;  // nennt die Id des Originals.
+        }
         if (entry.id.empty() || seen.count(entry.id) != 0) {
             std::wstring id = newId();
             if (id.empty()) {
@@ -271,6 +274,9 @@ bool DeduplicateIds(std::vector<Entry>& entries, std::set<std::wstring>& seen, c
 template <typename Entry>
 void RenewIds(std::vector<Entry>& entries, const NewIdFunction& newId) {
     for (Entry& entry : entries) {
+        if (entry.IsReference()) {
+            continue;
+        }
         std::wstring id = newId();
         if (!id.empty()) {
             entry.id = std::move(id);

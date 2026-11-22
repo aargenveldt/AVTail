@@ -78,6 +78,7 @@ void FilterHistory::Use(const FilterGroup& group) {
                                   [&](const FilterGroup& existing) { return existing.SameContent(group); }),
                    entries_.end());
     entries_.insert(entries_.begin(), group);
+    entries_.front().refSet.clear();  // der Verlauf haelt den Inhalt selbst.
     if (entries_.size() > capacity_) {
         entries_.resize(capacity_);
     }
