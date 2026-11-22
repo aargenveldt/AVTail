@@ -519,19 +519,6 @@ Bibliotheken oder Ressourcen gibt es nicht.
   keine globalen Tasten mehr, Strg-Kombinationen sind deshalb nur von Hand
   prüfbar.
 
-- **Konfigurationssätze von Hand** (GUI-Phase 13, Abschnitt 42):
-  Strg+Umschalt+K (auch ohne offene Datei), Strg+Tab/Strg+Umschalt+Tab
-  zwischen den Seiten, Größenänderung
-  des Dialogs, Rückfrage beim Öffnen mit geändertem Highlighting- bzw.
-  Favoriten-Dialog (Ja/Nein/Abbrechen), Auswahl über View → Configuration
-  Set – geprüft. Offen (Nachtrag 1): Mnemonics nach dem Öffnen per
-  Strg+Umschalt+K sofort unterstrichen (per Maus geöffnet erst ab Alt),
-  vereinheitlichte Farbauswahl (Farbkreis) auf den Seiten Highlighting und
-  Display, Symbole Auge/Muster und ihre Tooltips in der Liste,
-  Schriftlisten (füllen sich beim ersten Fokus), spürbar kürzere
-  Öffnungszeit. Die GUI-Tests können Strg-Kombinationen und die zuletzt
-  benutzte Eingabeart nicht nachbilden.
-
 - **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender
   Datei mit eingeschaltetem Umbruch (Folgen, Rollen nach Teilzeilen,
