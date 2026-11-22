@@ -83,6 +83,9 @@ private:
     void Select(int index);
 
     void RefreshList();
+    // Liste (owner-draw): [default] fett mit Schloss und Trennlinie, ein
+    // Symbol fuer Saetze ohne aktives Muster, ausgeblendete grau.
+    void DrawListItem(const DRAWITEMSTRUCT& item);
     void UpdateTitle();
     void UpdateButtons();
     ConfigSetGeneralEditor::Choice Choose(const std::wstring& path);
