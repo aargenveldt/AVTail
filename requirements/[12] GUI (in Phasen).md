@@ -1671,6 +1671,149 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 13):
 * Rückmeldung zur Umsetzung: Die Farbauswahl ist in allen Dialogen einheitlich (Klappliste mit Farbkreis-Button für den Farbdialog).
 * In der Liste der Konfigurationssätze stehen rechts vom Schloss-Symbol Symbole für "Show in selection lists" und "Use the pattern", jeweils mit Tooltip.
 
+## Phase 14 - Referenzen für Highlighting Regeln und Such Favoriten
+
+Nachdem in Phase 13 die Verwaltung von Konfigurationssätzen umgesetzt wurde, sind mehr Konfigurationssätze als nur [default] möglich. In dieser Phase erfolgt die Umsetzung der Referenzen für Highlighting Regeln und Such Favoriten.
+
+Wie in [A1] beschrieben sollen sowohl Highlighting Regeln als auch Such-Favoriten aus anderen Konfigurationssätzen als Referenz übernommen werden können. Dies soll es ermöglichen, dass ein einheitlicher Satz von Einträgen erstellt und ggf. global wirksam verändert werden kann.
+
+Für den Konfigurationssatz, der eine Referenz übernimmt, gilt:
+
+* In der Liste wird ein zusätzliches Symbol angezeigt, dass den Eintrag als Referenz kennzeichnet
+
+  Das Symbol erscheint in einer eigenen Spalte zwischen den Checkboxen und den Options.
+
+  Spaltenüberschrift ist [...Diskussion folgt...]
+
+  Das Symbol ist ein nach rechts oben weisender Pfeil.
+
+  Das Symbol ist ein Button mit einer nach unten weisenden Dreiecksmarkierung. Bei Betätigung klappt ein Control mit folgender Funktionalität aus:
+
+  * ein Textfeld im Nur-Lesen Modus, das den Namen des Konfigurationssatzes zeigt, der den Eintrag definiert. Der Text kann in die Zwischenablage übernommen werden.
+
+  * Ein Button "Break Reference"
+
+    Bei Betätigung wird statt der Referenz eine lokale Kopie des referenzierten Eintrags angelegt; dieser hat keinen Bezug mehr zu dem ursprgl. Eintrag.
+
+  Die Zeile in der Listbox erhält eine pastell-hellblaue Hervorhebung.
+
+  Der Tooltip nennt den Konfigurationssatz, der den Eintrag definiert.
+
+* Der Eintrag verhält sich bzgl. der Listenposition so, als ob er lokal definiert worden wäre
+
+  Kann also hoch/runter geschoben werden etc.
+
+* Wird der Eintrag gelöscht, wird nur die Referenz gelöscht.
+
+  Im Herkunftskonfigurationssatz bleibt der Eintrag bestehen.
+
+  * analog dazu bei einem Clear der Liste
+
+* Der Eintrag kann als aktiver Eintrag angewählt werden
+
+  Das Textfeld zur Bearbeitung des Ausdrucks erhält dann den gleichen hellblauen Hintergrund und zeigt links das Symbol für die Referenz an.
+
+* Der Eintrag kann editiert werden
+
+  * Bei "Add" wird ein neuer lokaler Eintrag erzeugt, der keinen Bezug mehr zum ursprgl. referenzierten Eintrag hat
+
+  * Bei "Update" erscheint ein Hinweis-Dialog
+
+    Der Hinweis weist auf die Referenz hin und nennt den definierenden Konfigurationssatz.
+
+    Er erlaubt das Überschreiben des definierenden Eintrags selbst. Es erscheint ein weiterer Hinweisdialog, der nochmals auf die Referenz hinweist - und alle Konfigurationssätze auflistet, die von der Änderung betroffen sind.
+
+    Alternativ besteht die Möglichkeit ein "Break Reference" auszuführen.
+
+    Dritte Option ist der Abbruch der Aktion (keine Übernahme der Änderungen).
+
+* Ein zusätzlicher Button "Add References..." ermöglicht das Hinzufügen von Referenzen
+
+  Beschreibung des Dialogs folgt weiter unten.
+
+
+
+Für den Konfigurationssatz, in dem ein von einem anderen Konfigurationssatz referenzierter Eintrag definiert wird, gilt:
+
+* In der Liste wird ein zusätzliches Symbol angezeigt, dass den Eintrag als referenziert kennzeichnet
+
+  Das Symbol erscheint in einer eigenen Spalte zwischen den Checkboxen und den Options.
+
+  Das Symbol ist [...Diskussion folgt...]
+
+  Spaltenüberschrift ist [...Diskussion folgt...].
+
+  Das Symbol ist ein Button mit einer nach unten weisenden Dreiecksmarkierung. Bei Betätigung klappt ein Control mit folgender Funktionalität aus:
+
+  * ein Textfeld im Nur-Lesen Modus, das die Namen aller Konfigurationssätze zeigt, die den Eintrag definieren. Ein Eintrag pro Zeile. Alphabetisch aufsteigend sortiert. Der Text kann in die Zwischenablage übernommen werden.
+
+  * Ein Button "Break References"
+
+    Bei Betätigung wird in jedem referenzierendem Konfigurationssatz statt der Referenz eine lokale Kopie des referenzierten Eintrags angelegt; dieser hat keinen Bezug mehr zu dem ursprgl. Eintrag. Vorab erfolgt eine Warnung, die die Anzahl der refernzierenden Konfigurationssätze und deren Namen nennt. Mit OK wird die Operation ausgeführt. Mit Cancel abgebrochen. Cancel ist die Standardoption.
+
+  Die Zeile in der Listbox erhält eine pastell-hellmagenta Hervorhebung.
+
+  Der Tooltip nennt die Anzahl und die Konfigurationssätze (Name), die den Eintrag referenzieren.
+
+* Der Eintrag verhält sich bzgl. der Listenposition normal
+
+  Kann also hoch/runter geschoben werden etc.
+
+* Wird der Eintrag gelöscht:
+
+  * Anzeige eines Hinweis Dialogs, der auf die Referenzierung hinweist, die Anzahl der Referenzen und die Namen der referenzierenden Konfigurationssätze nennt; der Hinweisdialog erlaubt folgende Operationen:
+    * Löschen des Eintrags und aller Referenzen - es erfolgt eine weitere Warnmeldung, die nochmal den Abbruch erlaubt.
+    * "Break References" für alle Referenzen (d.h. es wird in den betroffenen Konfigurationssätzen eine lokale Kopie angelegt)
+    * Abbruch der Operation (dies ist die Standardoption)
+
+  * analog dazu bei einem Clear der Liste für alle referenzierten Einträge
+
+    Nicht für jeden referenzierten Eintrag einzeln, sondern en bloc für alle. Genannt werden die Gesamtanzahlen der Referenzen und die Gesamtliste der referenzierenden Konfigurationssätze
+
+* Der Eintrag kann als aktiver Eintrag angewählt werden
+
+  Das Textfeld zur Bearbeitung des Ausdrucks erhält dann den gleichen Hellmagenta Hintergrund und zeigt links das Symbol für die Referenzierungen an.
+
+* Der Eintrag kann editiert werden
+
+  * Bei "Add" wird einfach ein neuer lokaler Eintrag erzeugt
+
+  * Bei "Update" erscheint ein Hinweis-Dialog
+
+    Der Hinweis weist auf die Referenzen hin und nennt die referenzierenden Konfigurationssätze.
+
+    Er erlaubt das Überschreiben des Eintrags (kein weiterer Hinweis); dies ist die Standardoption.
+
+    Alternativ besteht die Möglichkeit ein "Break References" auszuführen.
+
+    Dritte Option ist der Abbruch der Aktion (keine Übernahme der Änderungen).
+
+
+
+### Dialog für Add References
+
+In dem Dialog kann über eine Combobox ein beliebiger Konfigurationssatz ausgewählt werden. Die Liste umfasst wirklich alle Konfigurationssätze - auch jene, die ansonsten von Listenanzeigen ausgeschlossen sind. Der aktuelle Konfigurationssatz ist in der Liste nicht enthalten. [default] ist der erste Listeneintrag (falls der aktuelle Konfigurationssatz nicht selber [default] ist) - alle anderen folgen alphabetisch aufsteigend.
+
+In einer Listbox werden dann alle Einträge (also entweder Highlighting oder Such-Favoriten) mit ihren Optionen (Symbole etc.) angezeigt (wie in der Liste des zugehörigen Controls selber). Dies beinhaltet auch Einträge, die im jeweiligen Quell-Konfigurationssatz als Referenz eingebunden sind. Links von den Einträgen eine Checkbox zur Auswahl. Im Kopf eine Checkbox zur An-/Abwahl aller Einträge (mit Tristate Anzeige bei Teilauswahl).
+
+Mit "Add References" werden alle ausgewählten Einträge als Referenz in die lokale Liste übernommen - der Dialog bleibt geöffnet, alle ausgewählten Einträge werden abgewählt. OK funktioniert analog zu "Add References" aber schließt den Dialog. "OK" und "Add References" sind nur wählbar, wenn mindestens ein Eintrag ausgewählt wurde. Mit Exit wird der Dialog geschlossen - etwa ausgewählte Einträge werden nicht mehr angefügt.
+
+Das Anfügen von Einträgen läuft wie folgt:
+
+* Die Einträge werden hinter dem aktiven Eintrag eingefügt
+
+  * ist kein Eintrag ausgewählt, dann am Ende der Liste angefügt
+
+* Es werden nur neue Referenzen eingefügt
+
+  In der Liste bereits vorhandene Referenzen werden nicht gedoppelt - und verbleiben an der Listenposition, an der sie sich aktuell befinden.
+
+* Wurde ein Eintrag ausgewählt, der schon in der Quelle eine Referenz ist, dann wird die Originalreferenz übernommen
+
+  Das ergibt sich auch aus der eindeutigen Kennung per ID und definierendem Konfigurationssatz (keine Referenzen auf Referenzen bilden).
+
+
+
 ## Phase Z - Umbauten...
 
 ### Symbolleiste
