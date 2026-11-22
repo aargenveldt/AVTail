@@ -9,7 +9,12 @@
 
 #include "SmokeTests.h"
 
-int main() {
+int wmain(int argc, wchar_t** argv) {
+    // Kindprozess des Tests der gemeinsamen Logdatei.
+    if (argc >= 2 && std::wstring(argv[1]) == L"--log-writer") {
+        return avtail::RunLogWriterChild(std::vector<std::wstring>(argv + 2, argv + argc));
+    }
+
     std::vector<std::wstring> log;
 
     const bool longPathOk = avtail::RunLongPathSmokeTest(log);
@@ -41,6 +46,8 @@ int main() {
     const bool configSetOk = avtail::RunConfigSetSmokeTest(log);
     const bool configSetReferenceOk = avtail::RunConfigSetReferenceSmokeTest(log);
     const bool commandLineOk = avtail::RunCommandLineSmokeTest(log);
+    const bool logConfigOk = avtail::RunLogConfigSmokeTest(log);
+    const bool sharedLogOk = avtail::RunSharedLogSmokeTest(log);
     const bool allPassed = longPathOk && fileWindowOk && fileWindowRefreshOk && fileWatchHandlerOk &&
                             textDecoderOk && fileViewManagerOk && truncateRewriteRaceOk &&
                             manualWindowPlannerOk && highlightingOk && filterResultStoreOk &&
@@ -49,7 +56,8 @@ int main() {
                             tabStripModelOk && textWrapOk && lineSelectionOk &&
                             fileLineScannerOk && clipboardHtmlOk && lineCaretOk &&
                             filterInputModelOk && highlightRuleListOk && favoriteListOk &&
-                            configSetOk && configSetReferenceOk && commandLineOk;
+                            configSetOk && configSetReferenceOk && commandLineOk && logConfigOk &&
+                            sharedLogOk;
 
     for (const std::wstring& line : log) {
         std::fwprintf(stdout, L"%ls\n", line.c_str());

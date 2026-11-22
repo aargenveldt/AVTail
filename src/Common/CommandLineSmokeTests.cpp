@@ -1,8 +1,12 @@
 // Smoke-Tests der Kommandozeile und der Logging-Einstellungen ([13]).
+#include <windows.h>
+
+#include <cstdint>
 #include <string>
 #include <vector>
 
 #include "CommandLine.h"
+#include "LogConfig.h"
 #include "LogOptions.h"
 #include "SmokeTests.h"
 
@@ -211,6 +215,426 @@ bool RunCommandLineSmokeTest(std::vector<std::wstring>& log) {
     }
 
     log.push_back(ok ? L"  CommandLine OK" : L"  CommandLine FAILED");
+    return ok;
+}
+
+}  // namespace avtail
+
+// ---------------------------------------------------------------------------
+// Logging-Konfiguration und gemeinsame Logdatei ([13], docs/Decisions.md #10)
+// ---------------------------------------------------------------------------
+
+namespace avtail {
+
+namespace {
+
+std::wstring TempDirectory() {
+    wchar_t buffer[MAX_PATH + 1];
+    const DWORD length = GetTempPathW(MAX_PATH + 1, buffer);
+    return std::wstring(buffer, length);
+}
+
+bool ReadAll(const std::wstring& path, std::string& contents) {
+    contents.clear();
+    HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    char buffer[65536];
+    DWORD read = 0;
+    while (ReadFile(handle, buffer, sizeof(buffer), &read, nullptr) && read > 0) {
+        contents.append(buffer, read);
+    }
+    CloseHandle(handle);
+    return true;
+}
+
+void WriteAllText(const std::wstring& path, const std::string& text) {
+    HANDLE handle = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    DWORD written = 0;
+    WriteFile(handle, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+    CloseHandle(handle);
+}
+
+std::uint64_t SizeOf(const std::wstring& path) {
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) {
+        return 0;
+    }
+    return (static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+}
+
+bool Exists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+// Loescht das Verzeichnis samt Inhalt (eine Ebene Unterverzeichnisse reicht
+// hier nicht - rekursiv).
+void RemoveTree(const std::wstring& directory) {
+    WIN32_FIND_DATAW data{};
+    HANDLE find = FindFirstFileW((directory + L"\\*").c_str(), &data);
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            const std::wstring name = data.cFileName;
+            if (name == L"." || name == L"..") {
+                continue;
+            }
+            const std::wstring full = directory + L"\\" + name;
+            if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                RemoveTree(full);
+            } else {
+                DeleteFileW(full.c_str());
+            }
+        } while (FindNextFileW(find, &data));
+        FindClose(find);
+    }
+    RemoveDirectoryW(directory.c_str());
+}
+
+std::size_t CountOf(const std::string& text, const std::string& needle) {
+    std::size_t count = 0;
+    for (std::size_t pos = text.find(needle); pos != std::string::npos; pos = text.find(needle, pos + 1)) {
+        ++count;
+    }
+    return count;
+}
+
+// Hat jede Zeile die sieben Felder und endet mit CRLF?
+bool AllLinesComplete(const std::string& text, std::size_t& lines) {
+    std::size_t start = 0;
+    while (start < text.size()) {
+        const std::size_t end = text.find("\r\n", start);
+        if (end == std::string::npos) {
+            return false;
+        }
+        const std::string line = text.substr(start, end - start);
+        if (CountOf(line, " | ") < 6) {
+            return false;
+        }
+        ++lines;
+        start = end + 2;
+    }
+    return true;
+}
+
+}  // namespace
+
+int RunLogWriterChild(const std::vector<std::wstring>& args) {
+    // args: Pfad, Kind-Nummer, Zeilen, maxSize, Generationen.
+    if (args.size() < 5) {
+        return 2;
+    }
+    log::Options options;
+    options.path = args[0];
+    options.minLevel = log::Level::Vbs;
+    options.maxSizeBytes = std::stoull(args[3]);
+    options.generations = std::stoi(args[4]);
+    if (!log::Initialize(options).ok) {
+        return 3;
+    }
+    const int lines = std::stoi(args[2]);
+    for (int i = 0; i < lines; ++i) {
+        log::Write(log::Level::Inf, "Child::Run",
+                   L"child " + args[1] + L" line " + std::to_wstring(i) + L" end " + std::wstring(40, L'x'));
+    }
+    log::Shutdown();
+    return 0;
+}
+
+bool RunLogConfigSmokeTest(std::vector<std::wstring>& log) {
+    log.push_back(L"[LogConfig]");
+    bool ok = true;
+    auto expect = [&](const wchar_t* what, const std::wstring& actual, const std::wstring& expected) {
+        ok &= Expect(log, what, actual, expected);
+    };
+    auto source = [](log::ActivationSource value) {
+        switch (value) {
+            case log::ActivationSource::None: return std::wstring(L"none");
+            case log::ActivationSource::CommandLine: return std::wstring(L"cmd");
+            case log::ActivationSource::Registry: return std::wstring(L"reg");
+        }
+        return std::wstring(L"?");
+    };
+
+    const std::wstring defaultPath = log::DefaultLogPath();
+    expect(L"default path suffix",
+           Yes(defaultPath.size() > 30 &&
+               defaultPath.compare(defaultPath.size() - 30, 30, L"\\Aargenveldt\\AVTail\\AVTail.log") == 0),
+           L"yes");
+    expect(L"default path expanded", Yes(defaultPath.find(L'%') == std::wstring::npos), L"yes");
+
+    {
+        const log::Config c = log::ResolveConfig(CommandLineOptions{}, log::RegistryValues{});
+        expect(L"nothing disabled", Yes(c.enabled), L"no");
+        expect(L"nothing defaults level", log::LevelName(c.options.minLevel), L"Inf");
+        expect(L"nothing defaults path", c.options.path, defaultPath);
+        expect(L"nothing defaults size", std::to_wstring(c.options.maxSizeBytes), L"10485760");
+        expect(L"nothing defaults generations", std::to_wstring(c.options.generations), L"3");
+        expect(L"nothing no warnings", std::to_wstring(c.warnings.size()), L"0");
+    }
+    {
+        log::RegistryValues r;
+        r.enabled = 1;
+        r.level = L"debug";
+        r.file = L"%TEMP%\\reg.log";
+        r.generations = 500;
+        r.maxSize = L"2MB";
+        r.overwrite = 1;
+        r.openErrorNotice = L"toast";
+        const log::Config c = log::ResolveConfig(CommandLineOptions{}, r);
+        expect(L"registry enabled", Yes(c.enabled), L"yes");
+        expect(L"registry source", source(c.source), L"reg");
+        expect(L"registry level", log::LevelName(c.options.minLevel), L"Dbg");
+        expect(L"registry path expanded",
+               Yes(c.options.path.find(L'%') == std::wstring::npos && c.options.path.size() > 8 &&
+                   c.options.path.compare(c.options.path.size() - 8, 8, L"\\reg.log") == 0),
+               L"yes");
+        expect(L"registry generations clamped", std::to_wstring(c.options.generations), L"100");
+        expect(L"registry size", std::to_wstring(c.options.maxSizeBytes), L"2097152");
+        expect(L"registry overwrite", Yes(c.options.overwrite), L"yes");
+        expect(L"registry toast", Yes(c.openErrorNotice == log::NoticeStyle::Toast), L"yes");
+        expect(L"registry no warnings", std::to_wstring(c.warnings.size()), L"0");
+
+        // Kommandozeile vor Registry, Wert fuer Wert.
+        const CommandLineOptions cmd = ParseCommandLine({L"--log-level=err", L"--log-maxsize=1KB"});
+        const log::Config m = log::ResolveConfig(cmd, r);
+        expect(L"merge source", source(m.source), L"cmd");
+        expect(L"merge level from cmd", log::LevelName(m.options.minLevel), L"Err");
+        expect(L"merge size from cmd", std::to_wstring(m.options.maxSizeBytes), L"1024");
+        expect(L"merge generations from reg", std::to_wstring(m.options.generations), L"100");
+
+        // Ungueltiger Level auf der Kommandozeile: Registry-Wert gilt.
+        const log::Config inv = log::ResolveConfig(ParseCommandLine({L"--log-level=loud"}), r);
+        expect(L"invalid cmd level falls back", log::LevelName(inv.options.minLevel), L"Dbg");
+
+        const log::Config off = log::ResolveConfig(ParseCommandLine({L"--log", L"--no-log"}), r);
+        expect(L"no-log wins", Yes(off.enabled), L"no");
+    }
+    {
+        log::RegistryValues r;
+        r.enabled = 0;
+        const log::Config c = log::ResolveConfig(ParseCommandLine({L"--log-file=rel\\x.log"}), r);
+        expect(L"cmd enables despite registry 0", Yes(c.enabled), L"yes");
+        expect(L"relative path resolved", c.options.path, log::ResolveLogPath(L"rel\\x.log"));
+        expect(L"relative path absolute", Yes(c.options.path.size() > 2 && c.options.path[1] == L':'), L"yes");
+    }
+    {
+        log::RegistryValues r;
+        r.enabled = 1;
+        r.level = L"loud";
+        r.maxSize = L"huge";
+        r.generationsInvalid = true;
+        r.openErrorNotice = L"popup";
+        r.file = L"  ";
+        const log::Config c = log::ResolveConfig(CommandLineOptions{}, r);
+        expect(L"invalid registry warnings", std::to_wstring(c.warnings.size()), L"4");
+        expect(L"invalid registry level default", log::LevelName(c.options.minLevel), L"Inf");
+        expect(L"invalid registry size default", std::to_wstring(c.options.maxSizeBytes), L"10485760");
+        expect(L"invalid registry generations default", std::to_wstring(c.options.generations), L"3");
+        expect(L"blank registry file default", c.options.path, defaultPath);
+        expect(L"invalid notice dialog", Yes(c.openErrorNotice == log::NoticeStyle::Dialog), L"yes");
+
+        // Von der Kommandozeile ueberschriebene ungueltige Werte warnen nicht.
+        const log::Config m =
+            log::ResolveConfig(ParseCommandLine({L"--log-level=inf", L"--log-maxsize=1MB", L"--log-generations=1"}), r);
+        expect(L"overridden values no warning", std::to_wstring(m.warnings.size()), L"1");
+    }
+
+    log.push_back(ok ? L"  LogConfig OK" : L"  LogConfig FAILED");
+    return ok;
+}
+
+bool RunSharedLogSmokeTest(std::vector<std::wstring>& log) {
+    log.push_back(L"[SharedLog]");
+    bool ok = true;
+    auto expect = [&](const wchar_t* what, const std::wstring& actual, const std::wstring& expected) {
+        ok &= Expect(log, what, actual, expected);
+    };
+
+    const std::wstring root = TempDirectory() + L"AVTail_SharedLog_" + std::to_wstring(GetCurrentProcessId());
+    RemoveTree(root);
+
+    expect(L"generation path", log::GenerationPath(L"C:\\x.y\\AVTail.log", 2), L"C:\\x.y\\AVTail.2.log");
+    expect(L"generation path no ext", log::GenerationPath(L"C:\\x.y\\AVTail", 1), L"C:\\x.y\\AVTail.1");
+
+    // --- Mehrere Prozesse schreiben gleichzeitig, mit Rotation. Fehlende
+    // Verzeichnisse legt Initialize() an.
+    {
+        const std::wstring path = root + L"\\a\\b\\shared.log";
+        constexpr int kChildren = 3;
+        constexpr int kLines = 1500;
+        constexpr std::uint64_t kMaxSize = 32 * 1024;
+        constexpr int kGenerations = 60;  // Genug, dass nichts verloren geht.
+
+        wchar_t self[MAX_PATH];
+        GetModuleFileNameW(nullptr, self, MAX_PATH);
+        std::vector<HANDLE> processes;
+        for (int child = 0; child < kChildren; ++child) {
+            std::wstring commandLine = L"\"" + std::wstring(self) + L"\" --log-writer \"" + path + L"\" " +
+                                       std::to_wstring(child) + L" " + std::to_wstring(kLines) + L" " +
+                                       std::to_wstring(kMaxSize) + L" " + std::to_wstring(kGenerations);
+            STARTUPINFOW startup{};
+            startup.cb = sizeof(startup);
+            PROCESS_INFORMATION info{};
+            if (CreateProcessW(nullptr, commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup,
+                               &info)) {
+                CloseHandle(info.hThread);
+                processes.push_back(info.hProcess);
+            }
+        }
+        expect(L"children started", std::to_wstring(processes.size()), std::to_wstring(kChildren));
+        bool allExited = true;
+        for (HANDLE process : processes) {
+            DWORD exitCode = 1;
+            allExited &= WaitForSingleObject(process, 60000) == WAIT_OBJECT_0;
+            GetExitCodeProcess(process, &exitCode);
+            allExited &= exitCode == 0;
+            CloseHandle(process);
+        }
+        expect(L"children exit 0", Yes(allExited), L"yes");
+
+        std::string all;
+        std::size_t lines = 0;
+        bool complete = true;
+        bool sizesOk = true;
+        int files = 0;
+        for (int generation = 0; generation <= kGenerations; ++generation) {
+            const std::wstring file = generation == 0 ? path : log::GenerationPath(path, generation);
+            std::string contents;
+            if (!ReadAll(file, contents)) {
+                continue;
+            }
+            ++files;
+            complete &= AllLinesComplete(contents, lines);
+            sizesOk &= SizeOf(file) <= kMaxSize;
+            all += contents;
+        }
+        expect(L"shared all lines complete", Yes(complete), L"yes");
+        expect(L"shared line count", std::to_wstring(lines), std::to_wstring(kChildren * kLines));
+        expect(L"shared rotated", Yes(files > 1), L"yes");
+        expect(L"shared sizes within limit", Yes(sizesOk), L"yes");
+        bool everyLineOnce = true;
+        for (int child = 0; child < kChildren && everyLineOnce; ++child) {
+            for (int i = 0; i < kLines; ++i) {
+                const std::string needle = "child " + std::to_string(child) + " line " + std::to_string(i) + " end";
+                if (CountOf(all, needle) != 1) {
+                    everyLineOnce = false;
+                    log.push_back(L"  missing/duplicate: child " + std::to_wstring(child) + L" line " +
+                                  std::to_wstring(i));
+                    break;
+                }
+            }
+        }
+        expect(L"shared every line once", Yes(everyLineOnce), L"yes");
+    }
+
+    // --- Rotation mit wenigen Generationen: die aelteste faellt weg, keine
+    // Reste der Umbenennung.
+    {
+        const std::wstring path = root + L"\\rot.log";
+        log::Options options;
+        options.path = path;
+        options.maxSizeBytes = 2048;
+        options.generations = 2;
+        expect(L"rotation init", Yes(log::Initialize(options).ok), L"yes");
+        for (int i = 0; i < 200; ++i) {
+            log::Write(log::Level::Inf, "Rot::Run", L"line " + std::to_wstring(i) + std::wstring(60, L'y'));
+        }
+        log::Shutdown();
+        expect(L"rotation gen 1", Yes(Exists(log::GenerationPath(path, 1))), L"yes");
+        expect(L"rotation gen 2", Yes(Exists(log::GenerationPath(path, 2))), L"yes");
+        expect(L"rotation no gen 3", Yes(Exists(log::GenerationPath(path, 3))), L"no");
+        WIN32_FIND_DATAW data{};
+        HANDLE find = FindFirstFileW((root + L"\\*.del-*").c_str(), &data);
+        expect(L"rotation no leftovers", Yes(find == INVALID_HANDLE_VALUE), L"yes");
+        if (find != INVALID_HANDLE_VALUE) {
+            FindClose(find);
+        }
+        std::string contents;
+        ReadAll(path, contents);
+        expect(L"rotation newest in current", Yes(contents.find("line 199") != std::string::npos), L"yes");
+    }
+
+    // --- 0 Generationen: an der Grenze neu beginnen.
+    {
+        const std::wstring path = root + L"\\zero.log";
+        log::Options options;
+        options.path = path;
+        options.maxSizeBytes = 4096;
+        options.generations = 0;
+        log::Initialize(options);
+        for (int i = 0; i < 300; ++i) {
+            log::Write(log::Level::Inf, "Zero::Run", L"line " + std::to_wstring(i) + std::wstring(60, L'z'));
+        }
+        log::Shutdown();
+        std::string contents;
+        ReadAll(path, contents);
+        expect(L"zero generations within limit", Yes(SizeOf(path) <= 4096), L"yes");
+        expect(L"zero generations keeps newest", Yes(contents.find("line 299") != std::string::npos), L"yes");
+        expect(L"zero generations dropped oldest", Yes(contents.find("line 0z") == std::string::npos), L"yes");
+        expect(L"zero generations no gen 1", Yes(Exists(log::GenerationPath(path, 1))), L"no");
+    }
+
+    // --- Ueberschreiben nur, wenn keine andere Instanz schreibt.
+    {
+        const std::wstring path = root + L"\\over.log";
+        WriteAllText(path, "OLD CONTENT\r\n");
+        HANDLE other = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                   nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        log::Options options;
+        options.path = path;
+        options.overwrite = true;
+        const log::InitializeResult busy = log::Initialize(options);
+        log::WriteAlways("Over::Run", L"second");
+        log::Shutdown();
+        CloseHandle(other);
+        std::string contents;
+        ReadAll(path, contents);
+        expect(L"overwrite busy ok", Yes(busy.ok), L"yes");
+        expect(L"overwrite busy skipped", Yes(busy.overwriteSkipped), L"yes");
+        expect(L"overwrite busy appended", Yes(contents.find("OLD CONTENT") == 0), L"yes");
+
+        const log::InitializeResult free = log::Initialize(options);
+        log::WriteAlways("Over::Run", L"third");
+        log::Shutdown();
+        ReadAll(path, contents);
+        expect(L"overwrite free not skipped", Yes(free.overwriteSkipped), L"no");
+        expect(L"overwrite free cleared", Yes(contents.find("OLD CONTENT") == std::string::npos), L"yes");
+        expect(L"overwrite free has new", Yes(contents.find("Over | Run | third") != std::string::npos), L"yes");
+    }
+
+    // --- WriteAlways schreibt unabhaengig vom Level; PID-Spalte.
+    {
+        const std::wstring path = root + L"\\header.log";
+        log::Options options;
+        options.path = path;
+        options.minLevel = log::Level::Err;
+        log::Initialize(options);
+        log::WriteAlways("Head::Run", L"header line");
+        log::Write(log::Level::Inf, "Head::Run", L"filtered");
+        log::Shutdown();
+        std::string contents;
+        ReadAll(path, contents);
+        const std::string pid = " | INF | " + std::to_string(GetCurrentProcessId()) + " | ";
+        expect(L"header always written", Yes(contents.find("header line") != std::string::npos), L"yes");
+        expect(L"header level filter still applies", Yes(contents.find("filtered") == std::string::npos), L"yes");
+        expect(L"pid column", Yes(contents.find(pid) != std::string::npos), L"yes");
+    }
+
+    // --- Nicht oeffenbar: der Pfad liegt "unter" einer Datei.
+    {
+        const std::wstring blocker = root + L"\\blocker";
+        WriteAllText(blocker, "x");
+        log::Options options;
+        options.path = blocker + L"\\x.log";
+        const log::InitializeResult result = log::Initialize(options);
+        expect(L"unopenable fails", Yes(result.ok), L"no");
+        expect(L"unopenable error set", Yes(result.error != ERROR_SUCCESS), L"yes");
+        expect(L"unopenable logging off", Yes(log::IsEnabled(log::Level::Err)), L"no");
+        log::Shutdown();
+    }
+
+    RemoveTree(root);
+    log.push_back(ok ? L"  SharedLog OK" : L"  SharedLog FAILED");
     return ok;
 }
 

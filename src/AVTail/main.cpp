@@ -7,28 +7,14 @@
 #include <string>
 #include <vector>
 
+#include "CommandLine.h"
+#include "Logging.h"
 #include "MainWindow.h"
+#include "Startup.h"
+#include "Strings.h"
+#include "resource.h"
 
 namespace {
-
-// Every command-line argument is a file to open, one tab each ([12] GUI,
-// Phase 1 - Rueckfrage 6). CommandLineToArgvW (rather than wWinMain's own
-// pCmdLine) so a path containing spaces, passed quoted, is split correctly.
-std::vector<std::wstring> GetPathsFromCommandLine() {
-    std::vector<std::wstring> paths;
-    int argc = 0;
-    wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (!argv) {
-        return paths;
-    }
-    for (int i = 1; i < argc; ++i) {
-        if (argv[i][0] != L'\0') {
-            paths.emplace_back(argv[i]);
-        }
-    }
-    LocalFree(argv);
-    return paths;
-}
 
 // DPI_AWARENESS_CONTEXT and its PerMonitorV2 value only exist in the Windows
 // SDK headers when _WIN32_WINNT targets Windows 10 1607+; the x86 build
@@ -61,6 +47,16 @@ void EnablePerMonitorV2DpiAwareness() {
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     EnablePerMonitorV2DpiAwareness();
 
+    // [13]: Parameter beginnen mit "--" oder "/", alles andere wird
+    // geoeffnet ([12] Phase 1 - Rueckfrage 6: ein Tab je Datei).
+    const avtail::CommandLineOptions commandLine = avtail::ParseCommandLine(avtail::GetCommandLineArguments());
+    if (commandLine.help) {
+        avtail::ShowCommandLineHelp();
+        return 0;
+    }
+    // Ganz am Anfang, damit auch das Laden der Konfiguration im Log landet.
+    const avtail::LoggingStart logging = avtail::StartDiagnosticLogging(commandLine);
+
     // Fuer den Oeffnen-Dialog (IFileOpenDialog, OpenFileDialog.cpp) - ein
     // Shell-Dialog verlangt ein Single-Threaded Apartment.
     const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -71,8 +67,21 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         // [12] Phase 10).
         avtail::MainWindow mainWindow;
         if (mainWindow.Create(hInstance, nCmdShow)) {
-            for (const std::wstring& path : GetPathsFromCommandLine()) {
-                mainWindow.OpenFile(path, /*followTail=*/true);
+            if (logging.openFailure) {
+                avtail::ShowLogOpenFailureDialog(*logging.openFailure);
+            }
+            const std::wstring message = avtail::CommandLineMessage(commandLine);
+            if (!message.empty()) {
+                MessageBoxW(mainWindow.Handle(), message.c_str(), avtail::LoadStr(IDS_APP_NAME).c_str(),
+                            MB_OK | MB_ICONWARNING);
+            }
+            for (const avtail::OpenItem& item : commandLine.items) {
+                if (item.kind == avtail::OpenItem::Kind::File) {
+                    mainWindow.OpenFile(item.value, /*followTail=*/true);
+                } else {
+                    // Fast-Open-Gruppen folgen in [13] Phase 8.
+                    AVTAIL_LOG_WRN(L"Unbekannte Fast-Open-Gruppe: " + item.value);
+                }
             }
 
             MSG msg{};
@@ -90,5 +99,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     if (SUCCEEDED(comResult)) {
         CoUninitialize();
     }
+    AVTAIL_LOG_INF(L"AVTail beendet, Exit-Code " + std::to_wstring(exitCode));
+    avtail::log::Shutdown();
     return exitCode;
 }

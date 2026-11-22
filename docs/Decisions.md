@@ -405,9 +405,72 @@ Lesezugriff ohne Sperren).
 **Umsetzungsstand:** Das Modul (Level-Filterung, Zeilenformat,
 Thread-Sicherheit, TRC-Scope-Helfer) ist implementiert und per Smoke-Test
 (`src/SmokeTests.cpp`, über `AVTailSmokeTests.exe`/`ctest`) verifiziert.
-**Noch offen:** die eigentliche Aktivierung – ob/wohin geloggt wird, ist
-aktuell nirgends fest verdrahtet und wird erst über eine spätere
-Konfigurations- und/oder Kommandozeilenparameter-Anbindung eingeschaltet.
+
+### Aktivierung über Kommandozeile und Registry ([13], 2026-11-22)
+
+**Einschalten:** `main.cpp` wertet die Kommandozeile aus
+(`src/Common/CommandLine.*`) und startet das Logging ganz am Anfang, vor
+dem Hauptfenster (`src/AVTail/Startup.*`) – so landen auch Meldungen beim
+Laden der Konfiguration im Log. Die Werte kommen einzeln aus Kommandozeile,
+Registry (`HKCU\Software\Aargenveldt\AVTail\Logging`) oder Standard, in
+dieser Reihenfolge (`log::ResolveConfig()`, `src/Common/LogConfig.*`). Eine
+ungültige Angabe auf der Kommandozeile zählt als nicht angegeben (dann gilt
+der Registry-Wert); `--no-log` schlägt alles. Ungültige Registry-Werte, die
+tatsächlich zum Tragen kommen, schreibt AVTail als Warnung ins Log.
+
+**Zeilenformat, ab jetzt mit Prozess-Id:**
+`yyyy-MM-dd HH:mm:ss,fff | LEVEL | PID | TID | Klasse | Methode | Text`.
+Beim Start schreibt `log::WriteAlways()` unabhängig vom Level eine
+Kopfzeile (Version, Plattform, PID, Quelle der Aktivierung), die
+Einstellungen und die Kommandozeile.
+
+**Mehrere Instanzen, eine Datei (Diskussionspunkt aus [13]):** Alle
+Instanzen schreiben in dieselbe Datei – ein Log, chronologisch, nach PID
+filterbar. Verworfen: eine Datei je Instanz (verstreute Dateien ohne
+Aufräumen) und „nur die erste Instanz loggt“ (gerade im Fehlerfall mit
+mehreren Instanzen fehlt dann das Log).
+- Die Datei ist mit Freigabe für Lesen, Schreiben und Löschen geöffnet.
+- Ein benannter Mutex `Local\AVTail.Log.<FNV-1a des Pfads in
+  Großbuchstaben>` umschließt jedes Schreiben: ans aktuelle Dateiende
+  springen, Größe prüfen, ggf. rotieren, Zeile schreiben. Ein verlassener
+  Mutex (`WAIT_ABANDONED`, eine Instanz ist beim Schreiben beendet worden)
+  gilt als erhalten.
+- **Rotation durch eine andere Instanz:** Danach zeigt das eigene Handle
+  auf `AVTail.1.log`, und diese Datei ist voll. Nur in diesem Fall
+  vergleicht die Instanz die File-Id ihres Handles mit der unter dem Pfad;
+  ist sie verschieden, öffnet sie neu, statt selbst zu rotieren. Die
+  Zusatzkosten fallen also nur bei vollem Handle an.
+- **Älteste Generation:** wird vor dem Löschen umbenannt
+  (`*.del-<PID>-<Ticks>`). Unter Windows 7 blockiert eine gelöschte, aber
+  noch von einer anderen Instanz geöffnete Datei sonst ihren Namen.
+- **Gescheiterte Rotation** (eine Generation ist ohne `FILE_SHARE_DELETE`
+  geöffnet): Die Datei wächst weiter; der nächste Versuch erst nach einem
+  Achtel der Maximalgröße (mindestens 64 KB), nicht bei jeder Zeile.
+- **0 Generationen:** Die Datei wird an der Grenze geleert; die anderen
+  Instanzen schreiben ans neue Ende derselben Datei weiter.
+- **Überschreiben beim Start** (`--log-overwrite`, `Overwrite`): nur, wenn
+  keine andere Instanz die Datei zum Schreiben offen hat (Probe: Öffnen mit
+  Freigabe nur zum Lesen); sonst wird angehängt und das in der Kopfzeile
+  vermerkt. Reine Leser (z.B. AVTail, das die eigene Logdatei anzeigt)
+  stören nicht.
+- Eine einzelne Zeile über der Grenze wird trotzdem geschrieben.
+
+**Nicht öffenbar:** AVTail läuft ohne Logging weiter. Der Hinweis mit Pfad
+und Fehlerursache ist eine `MessageBox` mit `MB_TOPMOST` in einem eigenen
+Thread – damit nicht-modal gegenüber dem Hauptfenster, und höchstens einmal
+je Lauf. Ob stattdessen ein Toast erscheint, wird Konfigurationsoption
+(`OpenErrorNotice`, siehe docs/ToDo.md).
+
+**Verifikation:** Smoke-Tests `[CommandLine]`, `[LogConfig]`, `[SharedLog]`.
+`[SharedLog]` startet den Testläufer dreimal als Schreiber
+(`AVTailSmokeTests.exe --log-writer …`), die gleichzeitig 3×1500 Zeilen mit
+32 KB Grenze schreiben; geprüft wird, dass jede Zeile genau einmal und
+vollständig vorkommt und keine Datei die Grenze überschreitet. Dazu Rotation
+mit wenigen Generationen, 0 Generationen, Überschreiben bei belegter und
+freier Datei, nicht öffenbarer Pfad. In der Anwendung (x86) geprüft: zwei
+Instanzen in dieselbe Datei, Anlegen fehlender Verzeichnisse, Registry mit
+ungültigen Werten, `--no-log`, Hilfe, Meldung zu unbekannten Parametern,
+Hinweis bei nicht öffenbarer Datei (im Vordergrund).
 
 ## 11. FileWatchHandler: Hintergrund-Thread über FileWindow
 

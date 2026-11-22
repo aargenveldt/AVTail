@@ -485,9 +485,17 @@ Bibliotheken oder Ressourcen gibt es nicht.
 
 ### Diagnose
 
-- **Logging – Mindest-Level und Zieldatei:** Modul (`avtail::log`) ist
-  implementiert (Abschnitt 10), aber Aktivierung/Konfiguration (ob überhaupt
-  geloggt wird, wohin, ab welchem Level) ist nirgends verdrahtet.
+- **Diagnose-Logging – Konfigurationsdialog** ([13], Abschnitt 10): Die
+  Aktivierung über Kommandozeile und Registry ist umgesetzt
+  (`HKCU\Software\Aargenveldt\AVTail\Logging`: `Enabled`, `Level`,
+  `File`, `Generations`, `MaxSize`, `Overwrite`, `OpenErrorNotice`). Der
+  Bereich „Diagnose-Logging“ im künftigen Konfigurationsdialog fehlt noch
+  (Checkbox, Level-Combobox mit Kurzbeschreibung, Datei mit „…“ und „Ordner
+  öffnen“, Generationen 0..100, Größe mit Einheit; beim Einschalten die Wahl
+  „sofort“ oder „beim nächsten Start“, Abschalten sofort).
+- **Hinweis „Logdatei nicht öffenbar“ – Dialog oder Toast:** Registry-Wert
+  `Logging\OpenErrorNotice` (`Dialog`/`Toast`, Standard `Dialog`). Bis der
+  Toast existiert ([13] Phase 4), erscheint immer der Dialog.
 
 ### Nicht als Kandidat vorgesehen (bewusst)
 

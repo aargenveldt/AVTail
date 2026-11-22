@@ -1,0 +1,217 @@
+#include "Startup.h"
+
+#include <shellapi.h>
+
+#include <thread>
+
+#include "AVTailVersion.h"
+#include "LogOptions.h"
+#include "Logging.h"
+#include "Strings.h"
+#include "resource.h"
+
+namespace avtail {
+
+namespace {
+
+constexpr wchar_t kLoggingKey[] = L"Software\\Aargenveldt\\AVTail\\Logging";
+
+#ifdef _WIN64
+constexpr wchar_t kPlatform[] = L"x64";
+#else
+constexpr wchar_t kPlatform[] = L"x86";
+#endif
+
+// Wert lesen samt Typpruefung: nullopt = fehlt; invalid = falscher Typ.
+template <typename T>
+void ReadValue(HKEY key, const wchar_t* name, std::optional<T>& value, bool& invalid);
+
+template <>
+void ReadValue<DWORD>(HKEY key, const wchar_t* name, std::optional<DWORD>& value, bool& invalid) {
+    DWORD type = 0;
+    DWORD data = 0;
+    DWORD bytes = sizeof(data);
+    const LSTATUS status = RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<BYTE*>(&data), &bytes);
+    if (status == ERROR_FILE_NOT_FOUND) {
+        return;
+    }
+    if (status != ERROR_SUCCESS || type != REG_DWORD) {
+        invalid = true;
+        return;
+    }
+    value = data;
+}
+
+template <>
+void ReadValue<std::wstring>(HKEY key, const wchar_t* name, std::optional<std::wstring>& value, bool& invalid) {
+    DWORD type = 0;
+    DWORD bytes = 0;
+    LSTATUS status = RegQueryValueExW(key, name, nullptr, &type, nullptr, &bytes);
+    if (status == ERROR_FILE_NOT_FOUND) {
+        return;
+    }
+    if (status != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ)) {
+        invalid = true;
+        return;
+    }
+    std::wstring text(bytes / sizeof(wchar_t) + 1, L'\0');
+    bytes = static_cast<DWORD>(text.size() * sizeof(wchar_t));
+    status = RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<BYTE*>(text.data()), &bytes);
+    if (status != ERROR_SUCCESS) {
+        invalid = true;
+        return;
+    }
+    text.resize(wcsnlen(text.c_str(), text.size()));  // Nicht garantiert nullterminiert.
+    value = text;
+}
+
+std::wstring SystemErrorText(DWORD error) {
+    wchar_t* buffer = nullptr;
+    const DWORD length = FormatMessageW(
+        FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, error,
+        0, reinterpret_cast<wchar_t*>(&buffer), 0, nullptr);
+    std::wstring text = length > 0 ? std::wstring(buffer, length) : std::wstring();
+    if (buffer) {
+        LocalFree(buffer);
+    }
+    while (!text.empty() && (text.back() == L'\n' || text.back() == L'\r' || text.back() == L' ')) {
+        text.pop_back();
+    }
+    return text + L" (" + std::to_wstring(error) + L")";
+}
+
+const wchar_t* SourceText(log::ActivationSource source) {
+    switch (source) {
+        case log::ActivationSource::CommandLine: return L"Kommandozeile";
+        case log::ActivationSource::Registry: return L"Registry";
+        case log::ActivationSource::None: break;
+    }
+    return L"-";
+}
+
+UINT ProblemStringId(CommandLineProblem::Kind kind) {
+    switch (kind) {
+        case CommandLineProblem::Kind::MissingValue: return IDS_CMD_MISSING_VALUE;
+        case CommandLineProblem::Kind::UnexpectedValue: return IDS_CMD_UNEXPECTED_VALUE;
+        case CommandLineProblem::Kind::InvalidLevel: return IDS_CMD_INVALID_LEVEL;
+        case CommandLineProblem::Kind::InvalidGenerations: return IDS_CMD_INVALID_GENERATIONS;
+        case CommandLineProblem::Kind::InvalidSize: return IDS_CMD_INVALID_SIZE;
+    }
+    return IDS_CMD_MISSING_VALUE;
+}
+
+}  // namespace
+
+std::vector<std::wstring> GetCommandLineArguments() {
+    std::vector<std::wstring> args;
+    int argc = 0;
+    wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv) {
+        return args;
+    }
+    for (int i = 1; i < argc; ++i) {
+        args.emplace_back(argv[i]);
+    }
+    LocalFree(argv);
+    return args;
+}
+
+log::RegistryValues ReadLoggingRegistry() {
+    log::RegistryValues values;
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kLoggingKey, 0, KEY_READ, &key) != ERROR_SUCCESS) {
+        return values;
+    }
+    ReadValue(key, L"Enabled", values.enabled, values.enabledInvalid);
+    ReadValue(key, L"Level", values.level, values.levelInvalid);
+    ReadValue(key, L"File", values.file, values.fileInvalid);
+    ReadValue(key, L"Generations", values.generations, values.generationsInvalid);
+    ReadValue(key, L"MaxSize", values.maxSize, values.maxSizeInvalid);
+    ReadValue(key, L"Overwrite", values.overwrite, values.overwriteInvalid);
+    ReadValue(key, L"OpenErrorNotice", values.openErrorNotice, values.openErrorNoticeInvalid);
+    RegCloseKey(key);
+    return values;
+}
+
+LoggingStart StartDiagnosticLogging(const CommandLineOptions& commandLine) {
+    const log::Config config = log::ResolveConfig(commandLine, ReadLoggingRegistry());
+    LoggingStart start;
+    start.noticeStyle = config.openErrorNotice;
+    if (!config.enabled) {
+        return start;
+    }
+
+    const log::InitializeResult result = log::Initialize(config.options);
+    if (!result.ok) {
+        start.openFailure = config.options.path + L"\n\n" + SystemErrorText(result.error);
+        return start;
+    }
+
+    const log::Options& options = config.options;
+    log::WriteAlways(__FUNCTION__, L"AVTail " AVTAIL_VERSION_WSTRING L" (" + std::wstring(kPlatform) + L"), PID " +
+                                       std::to_wstring(GetCurrentProcessId()) + L", Logging aktiviert ueber " +
+                                       SourceText(config.source));
+    log::WriteAlways(__FUNCTION__, L"Level " + std::wstring(log::LevelName(options.minLevel)) + L", Datei " +
+                                       options.path + L", max. " + std::to_wstring(options.maxSizeBytes) +
+                                       L" Byte, " + std::to_wstring(options.generations) + L" Generation(en)" +
+                                       (options.overwrite ? L", ueberschreiben" : L""));
+    if (result.overwriteSkipped) {
+        log::WriteAlways(__FUNCTION__,
+                         L"Ueberschreiben uebersprungen: die Datei wird von einer anderen Instanz verwendet");
+    }
+    log::WriteAlways(__FUNCTION__, L"Kommandozeile: " + std::wstring(GetCommandLineW()));
+    for (const std::wstring& warning : config.warnings) {
+        AVTAIL_LOG_WRN(warning);
+    }
+    for (const std::wstring& unknown : commandLine.unknown) {
+        AVTAIL_LOG_WRN(L"Unbekannter Parameter: " + unknown);
+    }
+    for (const CommandLineProblem& problem : commandLine.problems) {
+        AVTAIL_LOG_WRN(L"Ungueltige Angabe: " + problem.argument);
+    }
+    return start;
+}
+
+std::wstring CommandLineMessage(const CommandLineOptions& commandLine) {
+    std::wstring text;
+    if (!commandLine.unknown.empty()) {
+        text += LoadStr(IDS_CMD_UNKNOWN);
+        for (const std::wstring& unknown : commandLine.unknown) {
+            text += L"\n    " + unknown;
+        }
+        text += L"\n\n";
+    }
+    for (const CommandLineProblem& problem : commandLine.problems) {
+        text += FormatStr(ProblemStringId(problem.kind), problem.argument) + L"\n";
+    }
+    if (text.empty()) {
+        return text;
+    }
+    if (!commandLine.problems.empty()) {
+        text += L"\n";
+    }
+    text += LoadStr(IDS_CMD_VALID_PARAMETERS);
+    return text;
+}
+
+void ShowCommandLineHelp() {
+    MessageBoxW(nullptr, LoadStr(IDS_CMD_HELP).c_str(), LoadStr(IDS_APP_NAME).c_str(), MB_OK | MB_ICONINFORMATION);
+}
+
+void ShowLogOpenFailureDialog(const std::wstring& text) {
+    static bool shown = false;
+    if (shown) {
+        return;
+    }
+    shown = true;
+    // Eine Meldung im eigenen Thread ist gegenueber dem Hauptfenster
+    // nicht-modal; MB_TOPMOST haelt sie im Vordergrund. Beim Programmende
+    // verschwindet sie mit dem Prozess.
+    const std::wstring message = FormatStr(IDS_LOG_OPEN_FAILED, text);
+    const std::wstring caption = LoadStr(IDS_APP_NAME);
+    std::thread([message, caption]() {
+        MessageBoxW(nullptr, message.c_str(), caption.c_str(), MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
+    }).detach();
+}
+
+}  // namespace avtail
