@@ -60,6 +60,11 @@ add_library(AVTailCommon STATIC
     ConfigSetReferences.h
     ConfigSetReferences.cpp
     GuiSmokeTests.cpp
+    LogOptions.h
+    LogOptions.cpp
+    CommandLine.h
+    CommandLine.cpp
+    CommandLineSmokeTests.cpp
 )
 
 target_include_directories(AVTailCommon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
