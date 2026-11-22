@@ -35,5 +35,6 @@ bool RunLineCaretSmokeTest(std::vector<std::wstring>& log);
 bool RunFilterInputModelSmokeTest(std::vector<std::wstring>& log);
 bool RunHighlightRuleListSmokeTest(std::vector<std::wstring>& log);
 bool RunFavoriteListSmokeTest(std::vector<std::wstring>& log);
+bool RunConfigSetSmokeTest(std::vector<std::wstring>& log);
 
 }  // namespace avtail

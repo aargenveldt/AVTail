@@ -55,6 +55,8 @@ add_library(AVTailCommon STATIC
     FavoriteList.cpp
     HighlightRuleList.h
     HighlightRuleList.cpp
+    ConfigSet.h
+    ConfigSet.cpp
     GuiSmokeTests.cpp
 )
 

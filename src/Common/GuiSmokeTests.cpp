@@ -10,6 +10,7 @@
 
 #include "ActivityMeter.h"
 #include "ClipboardHtml.h"
+#include "ConfigSet.h"
 #include "DisplayText.h"
 #include "EncodingChoice.h"
 #include "FavoriteList.h"
@@ -948,6 +949,129 @@ bool RunFavoriteListSmokeTest(std::vector<std::wstring>& log) {
     expect(L"tip group", FilterListTipText(multi, true), L"Pair\na\nb");
 
     log.push_back(ok ? L"  FavoriteList OK" : L"  FavoriteList FAILED");
+    return ok;
+}
+
+bool RunConfigSetSmokeTest(std::vector<std::wstring>& log) {
+    log.push_back(L"[ConfigSet]");
+    bool ok = true;
+    auto expect = [&](const wchar_t* what, const std::wstring& actual, const std::wstring& expected) {
+        ok &= Expect(log, what, actual, expected);
+    };
+    auto yes = [](bool value) { return std::wstring(value ? L"yes" : L"no"); };
+    auto num = [](int value) { return std::to_wstring(value); };
+    auto glob = [](const wchar_t* pattern, const wchar_t* path) {
+        return PathPatternMatches(PatternMode::Glob, pattern, path);
+    };
+    auto regex = [](const wchar_t* pattern, const wchar_t* path) {
+        return PathPatternMatches(PatternMode::Regex, pattern, path);
+    };
+
+    // Glob ohne Trennzeichen: der Dateiname.
+    expect(L"glob name", yes(glob(L"*.log", L"C:\\logs\\a.log")), L"yes");
+    expect(L"glob name ignores case", yes(glob(L"*.LOG", L"C:\\logs\\a.log")), L"yes");
+    expect(L"glob name not dir", yes(glob(L"logs*", L"C:\\logs\\a.txt")), L"no");
+    expect(L"glob question", yes(glob(L"a?.log", L"C:\\x\\ab.log")), L"yes");
+    expect(L"glob question one char", yes(glob(L"a?.log", L"C:\\x\\a.log")), L"no");
+    expect(L"glob literal", yes(glob(L"a.log", L"C:\\x\\a.log")), L"yes");
+    expect(L"glob literal whole name", yes(glob(L"a.log", L"C:\\x\\ba.log")), L"no");
+    // Mit Trennzeichen: der komplette Pfad, "*" nicht ueber Trennzeichen.
+    expect(L"glob path", yes(glob(L"C:\\logs\\*.log", L"c:\\LOGS\\a.log")), L"yes");
+    expect(L"glob path slash", yes(glob(L"C:/logs/*.log", L"C:\\logs\\a.log")), L"yes");
+    expect(L"glob star no separator", yes(glob(L"C:\\*.log", L"C:\\logs\\a.log")), L"no");
+    expect(L"glob star prefix", yes(glob(L"*\\services\\*.log", L"C:\\logs\\services\\a.log")), L"no");
+    expect(L"glob double star", yes(glob(L"**\\services\\*.log", L"C:\\logs\\services\\a.log")), L"yes");
+    expect(L"glob double star zero dirs", yes(glob(L"C:\\logs\\**\\*.log", L"C:\\logs\\a.log")), L"yes");
+    expect(L"glob double star dirs", yes(glob(L"C:\\logs\\**\\*.log", L"C:\\logs\\x\\y\\a.log")), L"yes");
+    expect(L"glob double star end", yes(glob(L"C:\\logs\\**", L"C:\\logs\\x\\a.txt")), L"yes");
+    expect(L"glob empty", yes(glob(L"", L"C:\\a.log")), L"no");
+    expect(L"glob invalid char", yes(ValidatePathPattern(PatternMode::Glob, L"a|b").has_value()), L"yes");
+    expect(L"glob invalid never matches", yes(glob(L"a|b", L"a|b")), L"no");
+    expect(L"glob valid", yes(ValidatePathPattern(PatternMode::Glob, L"**\\*.log").has_value()), L"no");
+    // Regex: Suche im kompletten Pfad, ohne Gross-/Kleinschreibung.
+    expect(L"regex path", yes(regex(L"\\\\services\\\\", L"C:\\logs\\Services\\a.log")), L"yes");
+    expect(L"regex anchored", yes(regex(L"^c:\\\\logs", L"C:\\logs\\a.log")), L"yes");
+    expect(L"regex no match", yes(regex(L"\\.txt$", L"C:\\logs\\a.log")), L"no");
+    expect(L"regex invalid", yes(ValidatePathPattern(PatternMode::Regex, L"(a").has_value()), L"yes");
+    expect(L"regex invalid never matches", yes(regex(L"(a", L"(a")), L"no");
+
+    // Auswahl beim Oeffnen: erster passender in Listenreihenfolge.
+    auto set = [](const wchar_t* id, const wchar_t* name, const wchar_t* pattern, bool enabled = true,
+                  bool visible = true) {
+        ConfigSet s;
+        s.id = id;
+        s.name = name;
+        s.pattern = pattern;
+        s.patternEnabled = enabled;
+        s.visible = visible;
+        return s;
+    };
+    std::vector<ConfigSet> sets = {MakeDefaultConfigSet(), set(L"A", L"zeta", L"*.log"),
+                                   set(L"B", L"Alpha", L"a*.log"), set(L"C", L"beta", L"*.txt", false),
+                                   set(L"D", L"Gamma", L"", true, false)};
+    expect(L"choose first match", num(ChooseConfigSet(sets, L"C:\\x\\a.log")), L"1");
+    expect(L"choose disabled skipped", num(ChooseConfigSet(sets, L"C:\\x\\a.txt")), L"0");
+    expect(L"choose fallback", num(ChooseConfigSet(sets, L"C:\\x\\a.csv")), L"0");
+    std::swap(sets[1], sets[2]);
+    expect(L"choose order counts", num(ChooseConfigSet(sets, L"C:\\x\\a.log")), L"1");
+    expect(L"choose default pattern ignored", num(ChooseConfigSet({MakeDefaultConfigSet()}, L"a.log")), L"0");
+
+    // Auswahllisten: [default], dann sichtbare alphabetisch.
+    auto order = [&](const std::wstring& current) {
+        std::wstring text;
+        for (int index : ConfigSetSelectionOrder(sets, current)) {
+            text += sets[static_cast<std::size_t>(index)].id + L" ";
+        }
+        return text;
+    };
+    expect(L"selection order", order(L"A"), L"[default] B C A ");
+    expect(L"selection includes hidden current", order(L"D"), L"[default] B C D A ");
+
+    // Namen.
+    expect(L"name taken ignores case", yes(ConfigSetNameTaken(sets, L" ALPHA ", L"")), L"yes");
+    expect(L"name taken except self", yes(ConfigSetNameTaken(sets, L"alpha", L"B")), L"no");
+    expect(L"default name taken", yes(ConfigSetNameTaken(sets, L"[Default]", L"")), L"yes");
+    auto copyName = [](int n) {
+        return n == 1 ? std::wstring(L"Alpha (Copy)") : L"Alpha (Copy " + std::to_wstring(n) + L")";
+    };
+    expect(L"unique copy name", UniqueConfigSetName(sets, copyName), L"Alpha (Copy)");
+    sets.push_back(set(L"E", L"Alpha (copy)", L""));
+    expect(L"unique copy name 2", UniqueConfigSetName(sets, copyName), L"Alpha (Copy 2)");
+
+    // Liste im Dialog: [default] bleibt vorn.
+    ConfigSetList list;
+    list.Reset(sets);
+    list.SetCurrent(0);
+    expect(L"default not deletable", yes(list.CanDeleteSet()), L"no");
+    expect(L"default not movable", yes(list.CanMoveSetDown()), L"no");
+    list.SetCurrent(1);
+    expect(L"not before default", yes(list.CanMoveSetUp()), L"no");
+    expect(L"second movable down", yes(list.CanMoveSetDown()), L"yes");
+    list.MoveDown();
+    expect(L"moved counts", num(list.CountChanges()), L"1");
+    expect(L"moved marked changed", yes(list.EntryChanged(2)), L"yes");
+    expect(L"other not changed", yes(list.EntryChanged(1)), L"no");
+    list.MoveUp();
+    expect(L"moved back", num(list.CountChanges()), L"0");
+    expect(L"moved back not changed", yes(list.EntryChanged(1)), L"no");
+    ConfigSet renamed = list.Entries()[3];
+    renamed.display.fontPointSize = 12;
+    list.SetCurrent(3);
+    list.Apply(renamed);
+    expect(L"display change counts", num(list.CountChanges()), L"1");
+    expect(L"display change marked", yes(list.EntryChanged(3)), L"yes");
+    list.AddAtEnd(set(L"F", L"New", L""));
+    expect(L"new at end", list.Entries().back().id, L"F");
+    expect(L"new is current", num(list.Current()), num(static_cast<int>(list.Entries().size()) - 1));
+    expect(L"new counts", num(list.CountChanges()), L"2");
+    ConfigSet withRule = list.Entries()[1];
+    HighlightRuleEntry rule;
+    rule.id = L"R1";
+    rule.rule.pattern = L"error";
+    withRule.rules.push_back(rule);
+    expect(L"rules count as content", yes(withRule.SameContent(list.Entries()[1])), L"no");
+
+    log.push_back(ok ? L"  ConfigSet OK" : L"  ConfigSet FAILED");
     return ok;
 }
 
