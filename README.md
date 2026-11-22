@@ -182,7 +182,7 @@ Die Smoke-Tests lassen sich in Visual Studio über den **Test-Explorer** (CTest-
 
 ## Tests
 
-`AVTailSmokeTests.exe` führt alle Smoke-Tests der gemeinsamen Logikschicht aus (Dateifenster inkl. Offsets > 4 GiB, Dateiüberwachung, Dekodierung, Management-Ebene, Truncate-/Rewrite-Rennen, manuelle Navigation, Highlighting, Filter-Ergebnisliste, Filter-Engine, Filter-Zeilenleser, Logging, GUI-Hilfsfunktionen wie Größenformat/Pfadkürzung, Recent-Liste, Aktivitätsanzeige, Eingabe der Filteransicht und Bearbeitungsmodelle der Highlighting-Regeln und Konfigurationssätze samt Namensmuster) und meldet je Prüfung `PASS`/`FAIL`, am Ende `ALL SMOKE TESTS PASSED` bzw. `SMOKE TESTS FAILED` mit entsprechendem Exit-Code:
+`AVTailSmokeTests.exe` führt alle Smoke-Tests der gemeinsamen Logikschicht aus (Dateifenster inkl. Offsets > 4 GiB, Dateiüberwachung, Dekodierung, Management-Ebene, Truncate-/Rewrite-Rennen, manuelle Navigation, Highlighting, Filter-Ergebnisliste, Filter-Engine, Filter-Zeilenleser, Logging, GUI-Hilfsfunktionen wie Größenformat/Pfadkürzung, Recent-Liste, Aktivitätsanzeige, Eingabe der Filteransicht und Bearbeitungsmodelle der Highlighting-Regeln und Konfigurationssätze samt Namensmuster, Kommandozeile, Log-Konfiguration und gemeinsame Logdatei mehrerer Instanzen, Glob, Makros, Fast-Open-Gruppen) und meldet je Prüfung `PASS`/`FAIL`, am Ende `ALL SMOKE TESTS PASSED` bzw. `SMOKE TESTS FAILED` mit entsprechendem Exit-Code:
 
 ```bat
 build\default\bin\AVTailSmokeTests.exe
@@ -197,8 +197,60 @@ Das ist der einzige Ort, an dem die Smoke-Tests laufen – `AVTail.exe` führt s
 ## Anwendung starten
 
 ```bat
-build\default\bin\AVTail.exe ["D:\Pfad\zur\datei.log" ...]
+build\default\bin\AVTail.exe [Optionen] [Dateien oder Muster ...]
 ```
+
+### Kommandozeile
+
+Parameter beginnen mit `--` oder `/` (Wert dann mit `=` bzw. `:`, z.B. `--log-level=Dbg` oder `/log-level:Dbg`); alles andere wird geöffnet. `AVTail --help` (oder `/?`) zeigt die Übersicht.
+
+| Parameter | Wirkung |
+|---|---|
+| `datei …` | Jede Datei in einem eigenen Tab. Wildcards `*`, `?`, `[abc]`/`[a-z]`/`[!a]` und `**` (über Ordner hinweg) werden aufgelöst; ein wörtliches `[` schreibt man `[[]` |
+| `--no-glob` | Argumente unverändert öffnen, ohne Wildcards aufzulösen |
+| `--fast-open=<Gruppe>` | Dateien einer Fast-Open-Gruppe öffnen (wiederholbar; Name ohne Groß-/Kleinschreibung) |
+| `--` | Alle folgenden Argumente sind Dateinamen |
+| `--log` | Diagnose-Logging einschalten (Level Inf, Standarddatei) |
+| `--log-level=<Level>` | `Err`, `Wrn`, `Inf`, `Dbg`, `Trc` oder `Vbs` (auch `Error` … `Verbose`) |
+| `--log-file=<Pfad>` | Standard: `%LOCALAPPDATA%\Aargenveldt\AVTail\AVTail.log` |
+| `--log-maxsize=<Größe>` | z.B. `10MB`, `1.5MB`, `500KB`; Standard 10MB |
+| `--log-generations=<n>` | Aufbewahrte rotierte Dateien, 0..100 (0 = Datei neu beginnen); Standard 3 |
+| `--log-overwrite` | Mit leerer Logdatei beginnen (nur, wenn keine andere Instanz hineinschreibt) |
+| `--no-log` | Kein Logging für diesen Lauf, auch wenn es in der Registry eingeschaltet ist |
+
+Muster ohne Treffer und nicht gefundene Dateien meldet ein Toast unten rechts im Fenster; bei vielen Treffern (ab 50) fragt AVTail vorher nach. Jede `--log-…`-Angabe schaltet das Logging ein. Alle Instanzen schreiben in dieselbe Datei (jede Zeile mit Prozess-Id). Werte der Kommandozeile haben Vorrang vor der Registry; ungültige Angaben meldet ein Hinweis, die übrigen Argumente werden trotzdem verarbeitet. Details: `docs/Decisions.md` §10 und §44.
+
+Logging dauerhaft einschalten (`.reg`-Datei, alle Werte optional):
+
+```reg
+Windows Registry Editor Version 5.00
+
+[HKEY_CURRENT_USER\Software\Aargenveldt\AVTail\Logging]
+"Enabled"=dword:00000001
+"Level"="Dbg"
+"File"="D:\\Logs\\AVTail.log"
+"MaxSize"="20MB"
+"Generations"=dword:00000005
+"Overwrite"=dword:00000000
+"OpenErrorNotice"="Dialog"
+```
+
+`OpenErrorNotice` legt fest, wie AVTail meldet, dass die Logdatei nicht geöffnet werden kann: `Dialog` (Standard) oder `Toast`.
+
+### Fast Open
+
+Eine **Fast-Open-Gruppe** öffnet mehrere Dateien auf einmal: über **File → Fast Open → <Gruppe>** (nur aktive Gruppen; Tooltip mit der Beschreibung) oder `--fast-open=<Gruppe>`. Schon offene Dateien werden nicht erneut geöffnet. Gruppen pflegt man im Dialog **File → Fast Open Groups...**:
+
+- Links die Liste der Gruppen mit New, Copy, Delete und Clear.
+- Rechts Name, Beschreibung, aktiv und Basisordner.
+- Unten die Einträge der Gruppe:
+  - Glob-Muster, relativ zum Basisordner oder absolut.
+  - Regulärer Ausdruck auf den Dateinamen, mit Ordner und optional mit Unterordnern.
+- Ein Testpfad zeigt, ob ein Eintrag auf eine Datei passt. **Preview** listet die Dateien, die jetzt geöffnet würden.
+
+Pfade und Muster dürfen Umgebungsvariablen (`%TEMP%`) und Makros für Datum und Uhrzeit enthalten, etwa `{x:DATE}` (heute, `yyyy-MM-dd`), `{x:DATE:-1:yyyyMMdd}` (gestern), `{x:TIMESTAMP:-01:00:00:yyyyMMdd-HH}` (vor einer Stunde) oder `{x:TIMESTAMPUTC::HH}` (Format wie bei .NET). Ein relativer Basisordner bezieht sich auf das Startverzeichnis von AVTail. Gespeichert wird unter `HKCU\Software\Aargenveldt\AVTail\FastOpen` (Details: `docs/Decisions.md` §44, Tasten: `docs/Tastenbelegung.md`).
+
+### Bedienung
 
 Die vollständige Tastenbelegung steht in [`docs/Tastenbelegung.md`](docs/Tastenbelegung.md); die Tabelle unten zeigt nur das Wichtigste.
 

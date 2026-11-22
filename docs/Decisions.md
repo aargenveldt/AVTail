@@ -4220,6 +4220,16 @@ TaskDialog-Buttons per `TDM_CLICK_BUTTON`, Registry gesichert):
 Das Diagnose-Logging aus [13] steht bei Abschnitt 10 ("Aktivierung über
 Kommandozeile und Registry").
 
+**Umfang (2026-11-22, Commits `e343086` … `922ab59`):** Kommandozeile
+(`--`/`/`-Parameter, `--no-glob`, `--fast-open`, `--`), Logging-Aktivierung,
+eine gemeinsame Glob-Implementierung mit Zeichenklassen, Wildcards beim
+Öffnen mit Toast statt Fehlermeldungen, Makros für Datum und Uhrzeit,
+Fast-Open-Gruppen mit Dialog und Menü. Bedienung: README „Kommandozeile“
+und „Fast Open“, Tasten: `docs/Tastenbelegung.md`. Offen (siehe
+docs/ToDo.md): die Bereiche Logging und Öffnen im künftigen
+Konfigurationsdialog; der „...“-Button des Basisordners ist nicht
+automatisch getestet.
+
 ### Eine Glob-Implementierung (`src/Common/Glob.*`)
 
 **Entscheidung:** Der Musterabgleich der Konfigurationssätze (Abschnitt 42)
