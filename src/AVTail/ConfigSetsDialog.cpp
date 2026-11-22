@@ -133,6 +133,9 @@ void ConfigSetsDialog::Run(HINSTANCE instance, HWND owner, HFONT uiFont, HFONT i
 
     // Modal: das Hauptfenster gesperrt, eigene Nachrichtenschleife.
     EnableWindow(owner_, FALSE);
+    // Wie DialogBox: Tastatur-Hinweise (unterstrichene Mnemonics, Fokusrahmen)
+    // nach der letzten Eingabe - per Tastatur geoeffnet sofort sichtbar.
+    SendMessageW(hwnd_, WM_CHANGEUISTATE, MAKEWPARAM(UIS_INITIALIZE, 0), 0);
     ShowWindow(hwnd_, SW_SHOW);
     SetFocus(listBox_);
     running_ = true;

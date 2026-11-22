@@ -123,6 +123,9 @@ void HighlightRulesDialog::Show(HINSTANCE instance, HWND owner, HFONT uiFont, HF
                                                                   static_cast<int>(work.bottom) - height));
     SetWindowPos(hwnd_, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
     Layout();
+    // Wie DialogBox: Tastatur-Hinweise (unterstrichene Mnemonics, Fokusrahmen)
+    // nach der letzten Eingabe - per Tastatur geoeffnet sofort sichtbar.
+    SendMessageW(hwnd_, WM_CHANGEUISTATE, MAKEWPARAM(UIS_INITIALIZE, 0), 0);
     ShowWindow(hwnd_, SW_SHOW);
     editor_->FocusInput();
 }
