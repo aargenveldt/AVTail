@@ -1,0 +1,62 @@
+#pragma once
+
+#include <windows.h>
+
+#include <cstddef>
+#include <optional>
+#include <string>
+
+namespace avtail::macros {
+
+// Makros in Pfaden, Glob-Mustern und regulaeren Ausdruecken ([13] "Fast
+// Open", Makroexpansion): {x:NAME[:Param][:Format]}, expandiert bevor die
+// Angabe weiter ausgewertet wird.
+// - DATE: lokales Datum; Param = Offset in Tagen ("-1"); Format aus d, dd,
+//   M, MM, MMM (JAN), MMMM (January), yy, yyyy, "." (Datumstrenner des
+//   Betriebssystems), "\" (naechstes Zeichen woertlich), sonst woertlich.
+//   Standard "yyyy-MM-dd".
+// - TIMESTAMP (lokal), TIMESTAMPUTC: Param = TimeSpan
+//   "[+|-][d.]HH:mm:ss[.fff]"; Format wie benutzerdefinierte .NET-Formate
+//   (Invariant Culture, ":" und "/" woertlich). Standard "yyyyMMdd-HHmmss".
+// Param wird nach der Grammatik des Makros gelesen (der TimeSpan enthaelt
+// Doppelpunkte); Format ist der Rest bis zum ersten "}" ohne "\" davor.
+// Makronamen und das Praefix "x" ohne Gross-/Kleinschreibung.
+
+struct Problem {
+    enum class Kind {
+        Unclosed,       // "{x:DATE" ohne "}".
+        UnknownMacro,   // detail = Name.
+        InvalidParam,   // offset = Beginn des Param.
+        InvalidFormat,  // offset = die beanstandete Stelle im Format.
+    };
+    Kind kind = Kind::Unclosed;
+    std::size_t offset = 0;  // 0-basiert im ganzen Text.
+    std::wstring detail;
+};
+
+// Wie der expandierte Wert in den umgebenden Text eingefuegt wird.
+enum class Target {
+    Plain,  // unveraendert (Pfade, Ordner).
+    Glob,   // "[", "*", "?" woertlich (glob::EscapeLiteral).
+    Regex,  // Metazeichen mit "\" (z.B. "." im Datum).
+};
+
+struct ExpandResult {
+    std::wstring text;
+    std::optional<Problem> problem;  // Gesetzt: `text` ist unbrauchbar.
+};
+
+// Enthaelt `text` ein Makro ("{x:")?
+bool ContainsMacro(const std::wstring& text);
+
+ExpandResult Expand(const std::wstring& text, Target target, const FILETIME& nowUtc);
+// Mit der aktuellen Zeit.
+ExpandResult Expand(const std::wstring& text, Target target);
+
+// Nur die Syntax (fuer die laufende Rueckmeldung im Dialog).
+std::optional<Problem> Validate(const std::wstring& text);
+
+// Regulaere Metazeichen mit "\" schuetzen.
+std::wstring EscapeRegex(const std::wstring& text);
+
+}  // namespace avtail::macros

@@ -71,6 +71,9 @@ add_library(AVTailCommon STATIC
     GlobSmokeTests.cpp
     FileCollector.h
     FileCollector.cpp
+    PathMacros.h
+    PathMacros.cpp
+    PathMacrosSmokeTests.cpp
     CommandLineSmokeTests.cpp
 )
 
