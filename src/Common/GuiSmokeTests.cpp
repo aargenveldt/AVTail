@@ -1071,6 +1071,23 @@ bool RunConfigSetSmokeTest(std::vector<std::wstring>& log) {
     withRule.rules.push_back(rule);
     expect(L"rules count as content", yes(withRule.SameContent(list.Entries()[1])), L"no");
 
+    // Eintrags-Ids programmweit eindeutig (Phase 14).
+    int counter = 0;
+    auto newId = [&counter]() { return L"N" + std::to_wstring(++counter); };
+    std::vector<ConfigSet> dup = {MakeDefaultConfigSet(), set(L"A", L"a", L""), set(L"B", L"b", L"")};
+    dup[0].rules.push_back(rule);
+    dup[1].rules.push_back(rule);  // gleiche Id wie in [default] (Kopie bis Phase 13).
+    FilterGroup fav;
+    fav.entries.push_back(FilterEntry{L"x"});
+    dup[2].favorites.push_back(fav);  // ohne Id.
+    expect(L"dedupe changed", yes(DeduplicateEntryIds(dup, newId)), L"yes");
+    expect(L"dedupe keeps first", dup[0].rules[0].id, L"R1");
+    expect(L"dedupe renews second", dup[1].rules[0].id, L"N1");
+    expect(L"dedupe fills empty", dup[2].favorites[0].id, L"N2");
+    expect(L"dedupe stable", yes(DeduplicateEntryIds(dup, newId)), L"no");
+    RenewEntryIds(dup[1], newId);
+    expect(L"copy renews ids", dup[1].rules[0].id, L"N3");
+
     log.push_back(ok ? L"  ConfigSet OK" : L"  ConfigSet FAILED");
     return ok;
 }

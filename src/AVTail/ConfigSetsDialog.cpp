@@ -823,6 +823,7 @@ void ConfigSetsDialog::OnCopy() {
         // Die Kopie von [default] ist ein gewoehnlicher Satz.
         set.visible = true;
     }
+    RenewEntryIds(set, NewFilterGroupId);  // eigene Eintraege: echte Kopien (Phase 14).
     list_.Add(std::move(set));  // hinter dem Original.
     Select(list_.Current());
     ShowPage(kPageGeneral);
