@@ -1478,6 +1478,186 @@ Ergänzungen und Festlegungen (Prüfung der Phase 11):
 
 * Wird in der Filteransicht ein Favorit hinzugefügt (Strg+D bzw. Button "Add"), wird er wie bisher an die Liste der Favoriten angefügt. Ist der Favoriten-Dialog dabei offen, erscheint der Eintrag dort ebenfalls als letzter Eintrag der Liste.
 
+## Phase 13
+
+Diese Phase ermöglicht es dem Benutzer, Konfigurationssätze zu verwalten. Alle Stellen, die prinzipiell mit mehreren Konfigurationssätzen umgehen können sollen (es aber aktuell nicht müssen, weil nur der [default] Satz existiert), müssen geprüft werden bzw. muss dort die Integration erfolgen.
+
+Das System der Konfigurationssätze soll wie folgt funktionieren:
+
+* Es können beliebig viele Konfigurationssätze definiert werden.
+
+  * Der Konfigurationssatz "[default]" existiert immer und kann vom Benutzer zwar geändert aber nicht gelöscht oder umbenannt werden.
+
+* Für jede Ansicht (Datei in einem Tab) ist ein Konfigurationssatz individuell gewählt bzw. wählbar
+
+  Das gilt auch für Tabs, die dieselbe Datei beinhalten (es können unterschiedliche Konfigurationssätze gewählt sein).
+
+* Ein Konfigurationssatz besteht aus
+
+  * spezifischen Einstellungen zum Konfigurationssatz
+
+    * ein eindeutiger Name (Pflicht)
+
+    * eine Beschreibung (optional)
+
+    * ein Kennzeichen, ob der Konfigurationssatz in Auswahllisten verfügbar sein soll
+
+      * der [default] Konfigurationssatz ist immer verfügbar
+
+    * ein Namensmuster, dass beim Öffnen einer Datei herangezogen wird, und, falls es passt, den betreffenden Konfigurationssatz initial für diese Datei auswählt.
+
+      Optional kann die Berücksichtigung eines Konfigurationssatzes explizit abgewählt werden.
+
+      Der erste Treffer wird verwendet.
+
+      Das Namensmuster kann ein Glob-Muster oder regulärer Ausdruck sein.
+
+      Erfolgt keine Angabe, dann wird der entsprechende Konfigurationssatz beim Öffnen einer Datei ignoriert.
+
+  * Highlighting Regeln (Liste kann leer sein)
+
+  * Suchtext/-ausdruck Favoriten (Liste kann leer sein)
+
+  * Optional: Standardeinstellungen für die Anzeige (Schriftart, -größe, -auszeichnung, Vorder- und Hintergrundfarbe)
+
+    Die Einstellungen für die Anzeige müssen jeweils aktiviert werden. Sie kommen dann statt der Standardeinstellungen des Programms zur Anwendung. Für eine nicht aktivierte explizite Einstellung kommt der betreffende Standardwert zum Einsatz.
+
+    Der [default] Konfigurationssatz verwendet immer die Standardeinstellungen. Hier kann nicht übersteuert werden.
+
+* Konfigurationssätze werden in einer Liste verwaltet
+
+  Der Benutzer kann die Position eines Konfigurationssatzes in der Liste manuell festlegen. Dies dient der Festlegung der Reihenfolge, in der die Konfigurationssätze zur Auswahl beim Öffnen einer Datei bewertet werden.
+
+  * Mit Ausnahme des [default] Konfigurationssatzes, der als Sonderfall immer auf dem ersten Listenplatz angezeigt wird.
+
+  * Wird dem Benutzer eine Auswahlliste für Konfigurationssätze präsentiert, dann
+
+    * werden dort nur Einträge angezeigt, für die die Anzeige nicht abgewählt wurde
+
+    * wird der [default] Konfigurationssatz immer an erster Stelle angezeigt
+
+    * die restlichen Listeneinträge so vorhanden alphabetisch aufsteigend
+
+      Explizit nicht in der Reihenfolge, die der Benutzer festgelegt hat.
+
+      Groß-/Kleinschreibung wird ignoriert.
+
+* Beim Öffnen einer Datei (egal auf welche Art) wird ein initialer Konfigurationssatz ausgewählt
+
+  * Die Auswahl erfolgt an Hand des hinterlegten Musters für den Namen/Pfad der Datei.
+
+  * Sie beginnt mit dem zweiten Eintrag der Liste der Konfigurationssätze
+
+    Der erste ist der [default] Eintrag.
+
+  * Ist die Berücksichtigung eines Konfigurationsatzes explizit abgewählt oder kein Muster oder Ausdruck angegeben, dann wird der betreffende Konfigurationssatz bei der Suche übersprungen.
+
+  * Ergibt sich kein Suchtreffer, dann wird der [default] Konfigurationssatz gewählt.
+
+* Der Benutzer kann jederzeit einen anderen Konfigurationssatz wählen
+
+  Die Parameter des neu gewählten Konfigurationssatzes werden dann direkt wirksam
+
+  * das betrifft u.a. das Highlighting und die Favoritenliste der Suchtexte/-ausdrücke
+
+    Die Listen aktualisieren sich direkt - ggf. auch die offenen Dialoge.
+
+    Sind in den Dialogen ungespeicherte Änderungen vorhanden, dann erfolgt eine Hinweismeldung, die das Speichern erlaubt (im Hinweistext erscheint der Name der betreffenden Konfiguration, auf die sich das Speichern bezieht) - oder zum Verwerfen der Änderungen führt. Der Hinweistext nennt auch die Anzahl der Änderungen.
+
+  * die Anzeige muss aktualisiert werden
+
+    Wegen des mglw. geänderten Highlightings und/oder abweichenden Standardwerten zur Darstellung.
+
+  Eine laufende Filteroperation bleibt vom Wechsel des Konfigurationssatzes unberührt.
+
+* Für die Auswahl eines Konfigurationssatzes durch den Benutzer:
+
+  * Ein Menüeintrag im View Menü, der die für die Auswahl freigegebenen Konfigurationssätze als Untermenüpunkte enthält
+
+    Reihenfolge wie bei Listenansicht.
+
+  * Eine Combobox in der Symbolleiste
+
+    Position: Links von der Combobox zur Auswahl der Zeichenkodierung
+
+    Die Combobox zeigt immer den aktuell aktiven Konfigurationssatz an (wichtig bei Wechsel des Tabs, da für jeden Tab ein eigener Konfigurationssatz gewählt sein kann)
+
+* Wählt der Benutzer das Zurücksetzen der Darstellungsoptionen auf die Standardwerte, kommen die Standardwerte des aktuell  ausgewählten Konfigurationssatzes zum Zuge.
+
+* Änderungen am Highlighting oder den Such-Favoriten beziehen sich immer auf den aktuellen Konfigurationssatz im aktiven Tab.
+
+### Bearbeitungsdialog für Konfigurationssätze
+
+Der Dialog vereint zwei Aufgaben: die Verwaltung der Liste der Konfigurationssätze und die Bearbeitung eines einzelnen Konfigurationssatzes. Dazu ist er als Master-Detail-Dialog aufgebaut: links die Liste der Konfigurationssätze, rechts der in der Liste gewählte Konfigurationssatz. Darunter mittig zentriert die Buttons OK, Apply und Cancel.
+
+```
++- Configuration Sets -------------------------------------------------------------+
+| Sets                   | Configuration set "Service logs"                        |
+| +--------------------+ | [General] [Highlighting] [Favorites] [Display]          |
+| | [default]          | | +-----------------------------------------------------+ |
+| | Service logs   *   | | | Name         [Service logs                        ] | |
+| | IIS                | | | Description  [Logs of the backend services       ] | |
+| | (Old format)       | | | [x] Show in selection lists                         | |
+| |                    | | | --- File name pattern ----------------------------- | |
+| |                    | | | [x] Use for new files  (o) Glob ( ) Regex           | |
+| |                    | | | Pattern [*\services\*.log                         ] | |
+| +--------------------+ | | Test    [C:\logs\services\a.log] -> matches; would  | |
+| [New] [Copy] [Delete]  | |         be chosen (first match)                     | |
+| [Move up] [Move down]  | +-----------------------------------------------------+ |
+|------------------------+---------------------------------------------------------|
+|                            [ OK ]  [ Apply ]  [ Cancel ]                         |
++----------------------------------------------------------------------------------+
+```
+
+Der Dialog ist modal. Sind beim Aufruf der Highlighting Dialog und/oder der Favoriten Dialog geöffnet, dann fragen diese zuvor nach ungespeicherten Änderungen (übernehmen, verwerfen oder den Aufruf abbrechen) und werden geschlossen. So bearbeiten nie zwei Dialoge gleichzeitig dieselben Daten.
+
+Das Dialogfenster kann in der Größe verändert werden. Die Minimalgröße ergibt sich aus der Breite der Liste plus der Minimalbreite des breitesten Bearbeitungscontrols (Highlighting) und der Minimalhöhe des höchsten Bearbeitungscontrols. Die Größenänderung wird nicht persistiert.
+
+#### Liste der Konfigurationssätze (links)
+
+* Der [default] Konfigurationssatz steht immer an erster Stelle, optisch abgesetzt und mit einem Schloss-Symbol.
+* Die übrigen Konfigurationssätze stehen in der vom Benutzer festgelegten Reihenfolge - das ist die Reihenfolge, in der beim Öffnen einer Datei die Namensmuster geprüft werden (nicht alphabetisch). Ein kurzer Hinweis über der Liste erklärt das.
+* Kennzeichen in der Liste:
+  * ein Stern (*) für Konfigurationssätze mit ungespeicherten Änderungen
+  * grau bzw. in Klammern: Konfigurationssätze, die nicht in Auswahllisten angezeigt werden
+  * ein Symbol für Konfigurationssätze ohne aktives Namensmuster
+* Buttons unter der Liste:
+  * "New" - legt einen neuen, leeren Konfigurationssatz an (am Ende der Liste) und wählt ihn aus.
+  * "Copy" - legt eine Kopie des gewählten Konfigurationssatzes an (auch von [default]), direkt hinter dem Original; der Name erhält einen eindeutigen Zusatz.
+  * "Delete" - löscht den gewählten Konfigurationssatz nach Sicherheitsabfrage.
+
+    Ist der [default] Konfigurationssatz gewählt, dann ändert der Button seine Beschriftung zu "Reset". Reset verwirft die Highlighting Regeln und die Suchtext/-ausdruck Favoriten des [default] Konfigurationssatzes - ebenfalls erst nach einer Sicherheitsabfrage.
+  * "Move up" / "Move down" - verschieben den gewählten Konfigurationssatz in der Liste. Für [default] nicht möglich; ein Konfigurationssatz kann nicht vor [default] geschoben werden.
+* Umbenannt wird über das Namensfeld auf der Seite "General".
+
+#### Bearbeitung des gewählten Konfigurationssatzes (rechts)
+
+Ein Titel nennt immer den Konfigurationssatz, der gerade bearbeitet wird. Darunter ein Tab-Control mit vier Seiten. Die gewählte Seite bleibt beim Wechsel des Konfigurationssatzes erhalten.
+
+* "General" - die spezifischen Einstellungen des Konfigurationssatzes (neues Control)
+  * Name (Pflicht; eindeutig, Groß-/Kleinschreibung wird ignoriert)
+  * Beschreibung (optional)
+  * Checkbox "Show in selection lists"
+  * Namensmuster:
+    * Checkbox, ob das Muster beim Öffnen einer Datei berücksichtigt wird
+    * explizite Wahl Glob-Muster oder regulärer Ausdruck (Umschalter wie im Eingabebereich der Suchansicht); Standard ist Glob
+    * Eingabe des Musters mit fortwährender Syntaxprüfung (Status-/Fehleranzeige wie im Favoriten Dialog)
+    * Testfeld: Für einen eingegebenen Pfad wird angezeigt, ob das Muster passt - und welcher Konfigurationssatz beim Öffnen tatsächlich gewählt würde (erster Treffer gemäß Reihenfolge der Liste)
+  * Beim [default] Konfigurationssatz sind Name, Checkbox und Namensmuster gesperrt; ein Hinweis erklärt warum.
+* "Highlighting" - das Control zur Definition der Highlighting Regeln (Phase 10/10A)
+* "Favorites" - das Control zur Bearbeitung der Suchtext/-ausdruck Favoriten (Phase 11)
+* "Display" - die optionalen Standardeinstellungen für die Anzeige (neues Control)
+  * je Einstellung eine Checkbox zum Aktivieren und das zugehörige Steuerelement: Schriftart, Schriftgröße, Auszeichnung (über den Schriftoptionen Dialog), Vorder- und Hintergrundfarbe (Farbauswahl wie im Highlighting Control)
+  * eine nicht aktivierte Einstellung ist ausgegraut und zeigt den Standardwert des Programms
+  * beim [default] Konfigurationssatz ist die Seite gesperrt - mit dem Hinweis, dass er immer die Standardeinstellungen des Programms verwendet
+
+#### Übernehmen und Verwerfen
+
+* Änderungen werden je Konfigurationssatz gesammelt (Stern in der Liste).
+* Änderungen an den Highlighting Regeln und den Einstellungen der Anzeige wirken sofort (Vorschau) in allen Tabs, die den bearbeiteten Konfigurationssatz verwenden.
+* OK übernimmt die Änderungen aller Konfigurationssätze und schließt den Dialog; Apply übernimmt sie und der Dialog bleibt geöffnet.
+* Cancel (bzw. Schließen) verwirft alle Änderungen seit dem Öffnen bzw. dem letzten Apply und nimmt die Vorschau zurück - ab einer Änderung erst nach einer Warnmeldung, die die Anzahl der geänderten Konfigurationssätze nennt und die Rückkehr zum Dialog ermöglicht.
+* Nicht übernommene Eingaben in einem Bearbeitungscontrol (z.B. ein Suchtext ohne Add/Update) werden beim Wechsel des Konfigurationssatzes oder der Seite sowie bei OK/Apply abgefragt.
 
 ## Phase Z - Umbauten...
 
