@@ -4335,3 +4335,40 @@ Suche über `C:\Windows\**` mit Fortschrittsdialog und Abbrechen, nicht
 lesbare Verzeichnisse je einmal im Log. Nicht in der GUI geprüft:
 Drag & Drop mit Mustern und `AskForDuplicates` = 1 (beides derselbe Code
 wie geprüft, nur ein anderer Auslöser).
+
+### Makros (`src/Common/PathMacros.*`)
+
+**Entscheidung:** `{x:NAME[:Param][:Format]}` wird vor der weiteren
+Auswertung expandiert (Glob-Muster, Regex, Ordner, Basisordner). Präfix
+`x` und Name ohne Groß-/Kleinschreibung; anderer Text mit `{`/`}` bleibt
+unberührt (`{x}`, `{y:DATE}`), damit bestehende Muster keine Bedeutung
+verlieren. Param wird nach der Grammatik des Makros gelesen – der TimeSpan
+von TIMESTAMP enthält selbst Doppelpunkte –, danach muss `:` oder `}`
+folgen. Format ist der Rest bis zum ersten `}` ohne `\` davor.
+
+- **DATE**: lokales Datum, Param = Tage (`-1`, höchstens ±100 000). Das
+  Format kennt nur die in [13] genannten Bezeichner (d, dd, M–MMMM, yy,
+  yyyy, `.` = Datumstrenner des Benutzers, `\`); andere Längen (`ddd`,
+  `yyy`) sind ein Fehler mit Position, damit Tippfehler nicht still ein
+  falsches Datum liefern. `MMM` in Großbuchstaben (`JAN`), wie in [13]
+  beschrieben.
+- **TIMESTAMP / TIMESTAMPUTC**: Param = `[+|-][d.]HH:mm:ss[.f…]`, Format als
+  Teilmenge der benutzerdefinierten .NET-Formate (Invariant Culture, also
+  englische Namen; `:` und `/` wörtlich, Literale in `'…'`/`"…"`, `%`,
+  `\`). Nachsichtig wie .NET: zu lange Folgen (`hhh`) gelten als die
+  längste Form; nur `f`/`F` über 7 Stellen sind ein Fehler.
+  Zeitrechnung: Offset auf den UTC-Zeitpunkt, dann (TIMESTAMP) in lokale
+  Zeit mit der Sommerzeitregel jenes Zeitpunkts. DATE dagegen addiert
+  Kalendertage zum heutigen lokalen Datum (kein 23-/25-Stunden-Effekt).
+- Standardformate: DATE `yyyy-MM-dd`, TIMESTAMP `yyyyMMdd-HHmmss`.
+- **Einfügen:** Der Wert wird für das Ziel geschützt – im Glob `[`, `*`,
+  `?` als `[[]` usw., im Regex die Metazeichen mit `\` (sonst wäre der
+  Punkt aus `dd.MM` ein beliebiges Zeichen), in Pfaden unverändert.
+- `Validate` prüft nur die Syntax (für die laufende Rückmeldung im
+  Dialog); ein Fehler macht die ganze Angabe ungültig, statt das Makro
+  wörtlich stehen zu lassen.
+
+**Verifikation:** Smoke-Test mit festem Zeitpunkt (TIMESTAMPUTC exakt;
+DATE gegen dieselbe Windows-API gerechnet, weil die Zeitzone der
+Testmaschine offen ist), Fehlerarten mit Positionen, Escaping für Glob und
+Regex.

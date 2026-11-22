@@ -47,5 +47,7 @@ int RunLogWriterChild(const std::vector<std::wstring>& args);
 // Glob (GlobSmokeTests.cpp).
 bool RunGlobSmokeTest(std::vector<std::wstring>& log);
 bool RunFileCollectorSmokeTest(std::vector<std::wstring>& log);
+// Makros in Pfaden und Mustern (PathMacrosSmokeTests.cpp).
+bool RunPathMacrosSmokeTest(std::vector<std::wstring>& log);
 
 }  // namespace avtail
