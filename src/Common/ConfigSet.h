@@ -69,14 +69,15 @@ ConfigSet MakeDefaultConfigSet();
 
 // Fehler eines Namensmusters fuer die laufende Syntaxpruefung.
 struct PathPatternProblem {
-    enum class Kind { InvalidCharacter, Regex };
+    enum class Kind { InvalidCharacter, UnclosedClass, Regex };
     Kind kind = Kind::InvalidCharacter;
     wchar_t character = 0;      // InvalidCharacter.
     std::wstring regexMessage;  // Regex (PCRE2, mit Position).
     std::size_t offset = 0;     // 0-basiert.
 };
 // Leer = gueltig. Ein leeres Muster ist gueltig (es passt nur nie).
-// Glob: "<", ">", "\"", "|" und Steuerzeichen sind nicht erlaubt.
+// Glob (src/Common/Glob.h): "<", ">", "\"", "|", Steuerzeichen und eine
+// nicht geschlossene Zeichenklasse sind nicht erlaubt.
 std::optional<PathPatternProblem> ValidatePathPattern(PatternMode mode, const std::wstring& pattern);
 
 // Passt `pattern` auf `path` (Rueckfrage zu Phase 13)? Immer ohne Gross-/
@@ -84,7 +85,8 @@ std::optional<PathPatternProblem> ValidatePathPattern(PatternMode mode, const st
 // - Glob ohne Trennzeichen prueft den Dateinamen, mit Trennzeichen den
 //   kompletten Pfad. "*" passt auf beliebig viele Zeichen ausser einem
 //   Trennzeichen, "**" auch ueber Trennzeichen hinweg ("**\" auch auf kein
-//   Verzeichnis), "?" auf genau ein Zeichen ausser einem Trennzeichen.
+//   Verzeichnis), "?" auf genau ein Zeichen ausser einem Trennzeichen,
+//   "[abc]"/"[a-z]"/"[!abc]" auf ein Zeichen der Klasse bzw. ausserhalb.
 // - Regex sucht im kompletten Pfad (nicht verankert).
 // Ein leeres oder ungueltiges Muster passt nie.
 bool PathPatternMatches(PatternMode mode, const std::wstring& pattern, const std::wstring& path);

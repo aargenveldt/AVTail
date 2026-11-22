@@ -9,6 +9,10 @@
 
 namespace avtail {
 
+// Text der Syntaxrueckmeldung zu einem ungueltigen Namensmuster (auch im
+// Fast-Open-Dialog).
+std::wstring DescribePathPatternProblem(const PathPatternProblem& problem);
+
 // Seite "General" des Dialogs der Konfigurationssaetze ([12] GUI (in
 // Phasen).md, Phase 13; docs/Decisions.md #42): Name, Beschreibung, "Show in
 // selection lists" und das Namensmuster (Checkbox, Glob/Regex, Muster mit

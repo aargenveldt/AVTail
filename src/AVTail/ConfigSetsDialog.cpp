@@ -8,6 +8,7 @@
 
 #include "ChoiceDialog.h"
 #include "ConfigSetReferences.h"
+#include "ConfigSetGeneralEditor.h"
 #include "FilterLibraryRegistry.h"
 #include "ReferenceEditing.h"
 #include "Strings.h"
@@ -589,15 +590,7 @@ bool ConfigSetsDialog::ValidateCurrent() {
         problem = FormatStr(IDS_CS_NAME_TAKEN, name);
     } else if (const auto error = ValidatePathPattern(set->patternMode, set->pattern)) {
         nameProblem = false;
-        std::wstring detail;
-        if (error->kind == PathPatternProblem::Kind::InvalidCharacter) {
-            wchar_t text[256]{};
-            swprintf_s(text, LoadStr(IDS_CS_PATTERN_INVALID_CHAR).c_str(), error->character,
-                       static_cast<int>(error->offset) + 1);
-            detail = text;
-        } else {
-            detail = FormatStr(IDS_CS_PATTERN_REGEX_ERROR, error->regexMessage);
-        }
+        const std::wstring detail = DescribePathPatternProblem(*error);
         std::vector<wchar_t> text(LoadStr(IDS_CS_PATTERN_INVALID).size() + name.size() + detail.size() + 1);
         swprintf_s(text.data(), text.size(), LoadStr(IDS_CS_PATTERN_INVALID).c_str(), name.c_str(), detail.c_str());
         problem = text.data();

@@ -4,6 +4,7 @@
 #include <set>
 
 #include "FavoriteList.h"
+#include "Glob.h"
 #include "Matcher.h"
 
 namespace avtail {
@@ -33,83 +34,6 @@ bool SameFavorites(const std::vector<FilterGroup>& a, const std::vector<FilterGr
     }
     return true;
 }
-
-bool IsSeparator(wchar_t ch) { return ch == L'\\' || ch == L'/'; }
-
-// "/" -> "\", Grossbuchstaben (Vergleich ohne Gross-/Kleinschreibung).
-std::wstring NormalizeForGlob(const std::wstring& text) {
-    std::wstring result = text;
-    for (wchar_t& ch : result) {
-        if (ch == L'/') {
-            ch = L'\\';
-        }
-    }
-    if (!result.empty()) {
-        CharUpperBuffW(result.data(), static_cast<DWORD>(result.size()));
-    }
-    return result;
-}
-
-class GlobMatcher {
-public:
-    GlobMatcher(const std::wstring& pattern, const std::wstring& text)
-        : p_(pattern), t_(text), memo_((p_.size() + 1) * (t_.size() + 1), -1) {}
-
-    bool Match() { return Match(0, 0); }
-
-private:
-    bool Match(std::size_t pi, std::size_t ti) {
-        signed char& cached = memo_[pi * (t_.size() + 1) + ti];
-        if (cached < 0) {
-            cached = Compute(pi, ti) ? 1 : 0;
-        }
-        return cached != 0;
-    }
-
-    bool Compute(std::size_t pi, std::size_t ti) {
-        if (pi == p_.size()) {
-            return ti == t_.size();
-        }
-        const wchar_t ch = p_[pi];
-        if (ch == L'*' && pi + 1 < p_.size() && p_[pi + 1] == L'*') {
-            std::size_t next = pi + 2;
-            while (next < p_.size() && p_[next] == L'*') {
-                ++next;
-            }
-            // "**\" auch auf kein Verzeichnis.
-            if (next < p_.size() && p_[next] == L'\\' && Match(next + 1, ti)) {
-                return true;
-            }
-            for (std::size_t k = ti; k <= t_.size(); ++k) {
-                if (Match(next, k)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        if (ch == L'*') {
-            for (std::size_t k = ti;; ++k) {
-                if (Match(pi + 1, k)) {
-                    return true;
-                }
-                if (k == t_.size() || t_[k] == L'\\') {
-                    return false;
-                }
-            }
-        }
-        if (ti == t_.size()) {
-            return false;
-        }
-        if (ch == L'?') {
-            return t_[ti] != L'\\' && Match(pi + 1, ti + 1);
-        }
-        return ch == t_[ti] && Match(pi + 1, ti + 1);
-    }
-
-    const std::wstring& p_;
-    const std::wstring& t_;
-    std::vector<signed char> memo_;
-};
 
 std::wstring Trimmed(const std::wstring& text) {
     const std::size_t first = text.find_first_not_of(L" \t");
@@ -154,17 +78,16 @@ std::optional<PathPatternProblem> ValidatePathPattern(PatternMode mode, const st
         problem.offset = offset;
         return problem;
     }
-    for (std::size_t i = 0; i < pattern.size(); ++i) {
-        const wchar_t ch = pattern[i];
-        if (ch < 0x20 || ch == L'<' || ch == L'>' || ch == L'"' || ch == L'|') {
-            PathPatternProblem problem;
-            problem.kind = PathPatternProblem::Kind::InvalidCharacter;
-            problem.character = ch;
-            problem.offset = i;
-            return problem;
-        }
+    const std::optional<glob::Problem> globProblem = glob::Validate(pattern);
+    if (!globProblem) {
+        return std::nullopt;
     }
-    return std::nullopt;
+    PathPatternProblem problem;
+    problem.kind = globProblem->kind == glob::Problem::Kind::UnclosedClass ? PathPatternProblem::Kind::UnclosedClass
+                                                                           : PathPatternProblem::Kind::InvalidCharacter;
+    problem.character = globProblem->character;
+    problem.offset = globProblem->offset;
+    return problem;
 }
 
 bool PathPatternMatches(PatternMode mode, const std::wstring& pattern, const std::wstring& path) {
@@ -177,15 +100,14 @@ bool PathPatternMatches(PatternMode mode, const std::wstring& pattern, const std
         const WordBoundaryClassifier boundaries{WordBoundaryConfig{}};
         return matcher.IsValid() && matcher.HasMatch(path, boundaries);
     }
-    const std::wstring glob = NormalizeForGlob(pattern);
-    std::wstring text = NormalizeForGlob(path);
-    if (glob.find(L'\\') == std::wstring::npos) {
-        const std::size_t slash = text.find_last_of(L'\\');
+    std::wstring text = path;
+    if (pattern.find_first_of(L"\\/") == std::wstring::npos) {
+        const std::size_t slash = text.find_last_of(L"\\/");
         if (slash != std::wstring::npos) {
             text.erase(0, slash + 1);  // nur der Dateiname.
         }
     }
-    return GlobMatcher(glob, text).Match();
+    return glob::Match(pattern, text);
 }
 
 int ChooseConfigSet(const std::vector<ConfigSet>& sets, const std::wstring& path) {

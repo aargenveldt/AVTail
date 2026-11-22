@@ -66,6 +66,9 @@ add_library(AVTailCommon STATIC
     CommandLine.cpp
     LogConfig.h
     LogConfig.cpp
+    Glob.h
+    Glob.cpp
+    GlobSmokeTests.cpp
     CommandLineSmokeTests.cpp
 )
 
@@ -77,7 +80,8 @@ find_package(PCRE2 CONFIG REQUIRED)
 # representation), so a 16-bit-code-unit PCRE2 build is the correct target,
 # not the 8-bit/UTF-8 one. PUBLIC because Highlighting.h is included by
 # AVTail's own code, which therefore needs the same PCRE2 include path.
-target_link_libraries(AVTailCommon PUBLIC PCRE2::16BIT)
+# shlwapi: StrCmpLogicalW (natuerliche Sortierung, Glob.cpp).
+target_link_libraries(AVTailCommon PUBLIC PCRE2::16BIT shlwapi)
 
 target_compile_definitions(AVTailCommon PUBLIC
     UNICODE

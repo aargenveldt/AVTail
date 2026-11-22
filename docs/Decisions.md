@@ -4214,3 +4214,58 @@ TaskDialog-Buttons per `TDM_CLICK_BUTTON`, Registry gesichert):
   Kopien.
 - Delete with References: Cancel des Dialogs verwirft auch die Änderung des
   anderen Satzes, OK speichert beide.
+
+## 44. Wildcards, Fast Open und Kommandozeile ([13])
+
+Das Diagnose-Logging aus [13] steht bei Abschnitt 10 ("Aktivierung über
+Kommandozeile und Registry").
+
+### Eine Glob-Implementierung (`src/Common/Glob.*`)
+
+**Entscheidung:** Der Musterabgleich der Konfigurationssätze (Abschnitt 42)
+und die Expansion beim Öffnen nutzen dieselbe Implementierung
+(`glob::Match`, `glob::Validate`, `glob::Expand`). Sie kennt jetzt auch
+Zeichenklassen: `[abc]`, `[a-z]`, `[!abc]`; ein `]` direkt nach `[` bzw.
+`[!` gehört zur Klasse, eine Klasse passt nie auf ein Pfadtrennzeichen.
+
+**Bedeutungsänderung von `[` in bestehenden Mustern (Rückfrage zu [13]):**
+Ein `[` in einem gespeicherten Namensmuster eines Konfigurationssatzes war
+bisher ein gewöhnliches Zeichen und beginnt jetzt eine Klasse. Bestehende
+Muster werden bewusst **nicht** umgeschrieben; ein wörtliches `[` schreibt
+man `[[]`. Eine nicht geschlossene Klasse (`[abc`) ist ein Syntaxfehler und
+erscheint in der Syntaxrückmeldung des General-Tabs
+(`IDS_CS_PATTERN_UNCLOSED_CLASS`) – ein so betroffenes altes Muster fällt
+also sichtbar auf, statt still anders zu passen. Verworfen: jedes `[` beim
+Laden einmalig zu `[[]` umschreiben (ändert Benutzerdaten ohne Rückfrage),
+Zeichenklassen nur beim Öffnen (zwei Glob-Dialekte im Programm).
+
+**Expansion:** Das Muster wird gegen das Bezugsverzeichnis absolut gemacht
+(`GetFullPathNameW` löst `.`/`..` auf und lässt Wildcards stehen) und ab
+der Wurzel (Laufwerk bzw. `\server\share\`) Bestandteil für Bestandteil
+abgearbeitet: wörtliche Bestandteile per `GetFileAttributesW`, solche mit
+Wildcards per `FindFirstFileExW` (`FindExInfoBasic`,
+`FIND_FIRST_EX_LARGE_FETCH`), alles mit `\?\`-Pfaden (lange Pfade).
+- `**` als eigener Bestandteil: keine Ebene oder rekursiv beliebig viele;
+  Ordner mit `FILE_ATTRIBUTE_REPARSE_POINT` (Junctions, symbolische
+  Verknüpfungen) werden dabei nicht betreten – keine Endlosschleifen.
+  Ein `srv*`-Bestandteil, der eine Junction trifft, folgt ihr dagegen (eine
+  Ebene, keine Schleifengefahr).
+- **Versteckt** sind Einträge mit Hidden- oder System-Attribut und Namen,
+  die mit `.` beginnen. Sie zählen nur, wenn der Bestandteil wörtlich ist
+  oder selbst mit `.` beginnt; versteckte Ordner betritt `**` nicht.
+- Ergebnis: nur Dateien, volle Pfade ohne `\?\`, ohne Dubletten (`**\**`),
+  sortiert nach vollem Pfad mit `StrCmpLogicalW` (ohne Groß-/
+  Kleinschreibung, Zahlen natürlich: `app2` vor `app10`; daher neu
+  `shlwapi` in `AVTailCommon`).
+- Abbrechen wird je Verzeichnis abgefragt, der Fortschritt je Verzeichnis
+  gemeldet; ein nicht lesbares Verzeichnis meldet `unreadable` (z.B.
+  `ERROR_ACCESS_DENIED`), fehlende Pfade nicht.
+- `glob::EscapeLiteral()` nimmt `[`, `*` und `?` aus fremdem Text (Makros)
+  wörtlich (`[[]`, `[*]`, `[?]`).
+
+**Verifikation:** Smoke-Test `[Glob]` (Abgleich mit Klassen, Prüfung,
+natürliche Sortierung, Expansion in einem Verzeichnisbaum mit versteckten
+Dateien/Ordnern, Punkt-Namen, Ordner mit Endung, relativen Mustern, `..`,
+Abbruch, Fortschritt, einer Junction auf die Wurzel und einem Pfad über
+MAX_PATH); `[ConfigSet]` um Klassen und die nicht geschlossene Klasse
+ergänzt.
