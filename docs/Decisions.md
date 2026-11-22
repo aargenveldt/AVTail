@@ -3896,9 +3896,15 @@ ab, nehmen die Textansichten den gestylten Zeichenpfad.
 
 *Abweichungen vom Konzept:* Die Auszeichnung wird auf der Seite Display mit
 sechs Checkboxen gewählt statt über den Schriftoptionen-Dialog – sichtbar
-ohne weiteren Dialog im Dialog. Die Farbauswahl ist eine eigene Combobox
-(Custom, benannte Farben, "..." für den Farbdialog), nicht die des
-`HighlightRulesEditor` (Vereinheitlichung in `docs/ToDo.md`).
+ohne weiteren Dialog im Dialog.
+
+*Farbauswahl* `ColorChooser` (Rückmeldung zu Phase 13: vereinheitlicht):
+ein Control aus Klappliste (Farbkästchen und Name; "Default" optional,
+"Custom", die benannten Farben), Farbkreis-Button für den Farbdialog und
+Tooltip mit der aktuellen Farbe. Der `HighlightRulesEditor` nutzt es mit
+"Default" (= nicht gesetzt), die Seite Display ohne (nicht aktiviert =
+Standard des Programms). Die eigenen Farben des Farbdialogs teilen sich
+alle Farbauswahlen.
 
 **Dialog** `ConfigSetsDialog` (View → Configuration Sets..., Strg+Umschalt+K,
 letzter Eintrag der Combobox): modal mit eigener Nachrichtenschleife, das
@@ -3906,8 +3912,12 @@ Hauptfenster ist gesperrt. Offene Highlighting-/Favoriten-Dialoge fragen
 vorher nach ihren Änderungen (Ja übernimmt, Nein verwirft, Abbrechen
 öffnet den Dialog nicht; `CloseForConfigSets()`) und schließen sich.
 
-- *Liste* (owner-draw): [default] fett mit Schloss-Symbol und Trennlinie,
-  ein durchgestrichener Kreis für Sätze ohne aktives Muster, ausgeblendete
+- *Liste* (owner-draw): links drei Symbolspalten – Schloss ([default]),
+  Auge (in den Auswahllisten; [default] immer), Blatt mit Stern (das Muster
+  wirkt beim Öffnen: eingeschaltet und nicht leer) –, jede Zelle mit
+  Tooltip (Zustand, beim Muster Art und Text; ein Werkzeug, dessen
+  Rechteck der Zelle unter der Maus folgt). [default] fett mit
+  Trennlinie, ausgeblendete Sätze
   grau und in Klammern, "*" für ungespeicherte Änderungen (auch für
   verschobene Sätze). New legt "New configuration set" (ggf. mit Nummer)
   am Ende an, Copy "X (Copy)" bzw. "X (Copy 2)" hinter dem Original – die
@@ -3937,6 +3947,24 @@ vorher nach ihren Änderungen (Ja übernimmt, Nein verwirft, Abbrechen
   pattern" zeichnet sein Inneres nicht selbst, dort blieb sonst der
   Hintergrund des Tab-Controls stehen. `FavoritesEditor` meldet Änderungen
   jetzt per Callback (für Stern und Vorschau).
+- *Aufbauzeit* (Rückmeldung: merkliche Verzögerung beim Öffnen): Der
+  Dialog legt alle vier Seiten mit ihren Controls an. Gemessen bis zur
+  Anzeige ~860 ms, davon ein vermeidbarer Teil: Jedes `CB_ADDSTRING`
+  zeichnet und berechnet die Liste neu (mit `WS_VSCROLL` etwa viermal so
+  teuer). Die Listen werden jetzt mit `WM_SETREDRAW FALSE` (und
+  `CB_INITSTORAGE`) gefüllt; die Schriftlisten der Seiten Highlighting und
+  Display enthalten zunächst nur ihren Kopf (Standardschrift, Consolas,
+  Trennzeile) und füllen sich beim ersten Fokus bzw. Aufklappen
+  (`FontComboSupport::Fill(..., lazy)`, `EnsureFilled()`; eine schon
+  gewählte Schrift bleibt gewählt). Danach ~440 ms; der Rest ist das
+  Anlegen der Controls (je einige ms mit Theme). Nicht umgesetzt:
+  Seiten erst beim ersten Zeigen anlegen – die Mindestgröße des Dialogs
+  hängt von allen Seiten ab.
+- *Tastatur-Hinweise:* Die eigenen Dialogklassen (Konfigurationssätze,
+  Highlighting, Favoriten) erhalten vor dem Zeigen
+  `WM_CHANGEUISTATE(UIS_INITIALIZE)` wie ein `DialogBox`: per Tastatur
+  geöffnet sind die Mnemonics sofort unterstrichen, sonst ab Alt (der
+  Zustand erreicht auch die Seiten unter dem Tab-Control).
 
 Verifiziert (Win7-x86 und x64, nur `PostMessage`/`SendMessage` an die
 Zielfenster, Registry gesichert): Migration der alten Schlüssel; Wahl beim
