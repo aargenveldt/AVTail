@@ -300,7 +300,50 @@ public:
         return changes;
     }
 
+    // Gehoert der Eintrag `index` zu CountChanges() (neu, inhaltlich
+    // geaendert oder verschoben)? Fuer das Aenderungskennzeichen der Liste
+    // (Stern im Dialog der Konfigurationssaetze).
+    bool EntryChanged(int index) const {
+        if (index < 0 || index >= static_cast<int>(entries_.size())) {
+            return false;
+        }
+        const Entry& entry = entries_[static_cast<std::size_t>(index)];
+        const Entry* original = nullptr;
+        for (const Entry& candidate : baseline_) {
+            if (candidate.id == entry.id) {
+                original = &candidate;
+                break;
+            }
+        }
+        if (original == nullptr || !Traits::Same(entry, *original)) {
+            return true;
+        }
+        return moved_.count(entry.id) != 0 && Reordered();
+    }
+
 private:
+    bool Reordered() const {
+        std::set<std::wstring> originalIds;
+        for (const Entry& entry : baseline_) {
+            originalIds.insert(entry.id);
+        }
+        std::set<std::wstring> present;
+        std::vector<std::wstring> after;
+        for (const Entry& entry : entries_) {
+            present.insert(entry.id);
+            if (originalIds.count(entry.id) != 0) {
+                after.push_back(entry.id);
+            }
+        }
+        std::vector<std::wstring> before;
+        for (const Entry& entry : baseline_) {
+            if (present.count(entry.id) != 0) {
+                before.push_back(entry.id);
+            }
+        }
+        return before != after;
+    }
+
     std::wstring CurrentId() const {
         return current_ >= 0 ? entries_[static_cast<std::size_t>(current_)].id : std::wstring();
     }
