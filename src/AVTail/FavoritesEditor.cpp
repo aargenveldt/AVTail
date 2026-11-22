@@ -438,6 +438,7 @@ bool FavoritesEditor::HasUnappliedEdits() const {
     }
     // Vergleich mit den wirksamen Optionen (ganzes Wort nur bei Textsuche).
     FilterGroup stored = *current;
+    stored.refSet.clear();  // nur der Inhalt (eine Referenz ist sonst nie gleich).
     for (FilterEntry& entry : stored.entries) {
         entry.wholeWord = entry.wholeWord && entry.mode == SearchMode::PlainText;
     }
