@@ -512,6 +512,11 @@ int HighlightRulesEditor::Arrange(int width, int height, bool apply) {
 
 void HighlightRulesEditor::SetRules(std::vector<HighlightRuleEntry> entries) {
     list_.Reset(std::move(entries));
+    // Ohne aktuellen Eintrag eine leere Eingabe - sonst galt der Text eines
+    // vorher gewaehlten Eintrags danach als "nicht hinzugefuegt" und loeste
+    // bei jedem Satz- oder Tab-Wechsel die Rueckfrage aus (Rueckmeldung zu
+    // Phase 14; wie FavoritesEditor::SetFavorites).
+    LoadEntry(HighlightRuleEntry{});
     RefreshList();
     UpdateButtons();
 }

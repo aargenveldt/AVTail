@@ -4060,6 +4060,10 @@ Monitor.
 - Öffnen per Klick auf die Zelle oder mit Alt+↓ in der Liste.
 - "Break References" warnt vorher mit Anzahl und Namen, Cancel ist die
   Vorgabe (`ConfirmWarning`).
+- Das Textfeld hat ein eigenes Kontextmenü mit Copy und Select All
+  (Subclass; Strg+A markiert alles). Das Standardmenü des Edit-Controls
+  zeigte im Nur-Lesen-Modus lauter deaktivierte Punkte und die
+  Unicode-Steuerzeichen, die dort nichts bewirken (Rückmeldung zu Phase 14).
 
 **Rückfragen** (`ChoiceDialog`: `TaskDialogIndirect` mit eigenen Buttons,
 comctl32 v6, ab Windows 7):
@@ -4120,12 +4124,18 @@ Favoriten-Editor): modal mit eigener Klasse.
     Rückfrage. OK macht die Referenzen zu lokalen Kopien und löscht dann,
     Cancel ist die Vorgabe.
 
+*Rückmeldung zu Phase 14:* `HighlightRulesEditor::SetRules` leert jetzt
+die Eingabe, wie es `FavoritesEditor::SetFavorites` schon tat. Vorher
+blieb der Text eines gewählten Eintrags nach dem Wechsel des Satzes
+stehen. Ohne aktuellen Eintrag galt er dann als "nicht hinzugefügt", und
+jeder weitere Satz- oder Tab-Wechsel fragte nach.
+
 *Konzeptlücke geschlossen:* `SameFavorite` unterscheidet jetzt Referenz und
 lokalen Eintrag. Die Prüfung auf nicht übernommene Eingaben vergleicht
 deshalb nur den Inhalt; sonst fragte OK bei einer gewählten Referenz
 jedes Mal nach.
 
-Verifiziert (Win7-x86, nur `PostMessage`/`SendMessage` an die Zielfenster,
+Verifiziert (Win7-x86 und x64, nur `PostMessage`/`SendMessage` an die Zielfenster,
 TaskDialog-Buttons per `TDM_CLICK_BUTTON`, Registry gesichert):
 
 - Laden mit aufgelöster Referenz und Verwerfen einer verwaisten.
