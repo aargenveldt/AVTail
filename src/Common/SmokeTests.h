@@ -37,5 +37,7 @@ bool RunHighlightRuleListSmokeTest(std::vector<std::wstring>& log);
 bool RunFavoriteListSmokeTest(std::vector<std::wstring>& log);
 bool RunConfigSetSmokeTest(std::vector<std::wstring>& log);
 bool RunConfigSetReferenceSmokeTest(std::vector<std::wstring>& log);
+// Kommandozeile und Logging-Einstellungen (CommandLineSmokeTests.cpp).
+bool RunCommandLineSmokeTest(std::vector<std::wstring>& log);
 
 }  // namespace avtail
