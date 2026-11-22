@@ -1826,6 +1826,11 @@ Ergänzungen und Festlegungen (Rückfragen zu Phase 14):
 * Referenzen, deren Original fehlt (z.B. nach Bearbeitung der Registry von Hand), werden beim Laden entfernt.
 * Umsetzung: Der Button heißt "Add References..." (Highlighting: Alt+S, Favoriten: Alt+F). Strg+D in der Filteransicht erreicht auch die Arbeitskopie eines anderen Konfigurationssatzes im offenen Favoriten-Dialog.
 
+Ergänzungen und Festlegungen (Prüfung der Phase 14):
+
+* Das ausklappende Control ("Defined in" / "Referenced by") hat ein eigenes Kontextmenü nur mit Copy und Select All.
+* Nach dem Wechsel des Konfigurationssatzes ist die Eingabezeile der Highlighting Regeln leer; ein vorher gewählter Eintrag löst keine Rückfrage "nicht hinzugefügt" mehr aus.
+
 ## Phase Z - Umbauten...
 
 ### Symbolleiste

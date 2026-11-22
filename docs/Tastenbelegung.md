@@ -245,9 +245,13 @@ bzw. die referenzierenden Konfigurationssätze.
 | Taste | Funktion |
 |---|---|
 | TAB / Shift+TAB | zwischen Textfeld und Button "Break Reference(s)" wechseln |
-| Ctrl+C | markierten Text kopieren (beim Öffnen ist alles markiert) |
+| Ctrl+C / Ctrl+A | markierten Text kopieren (beim Öffnen ist alles markiert) / alles markieren |
 | ENTER auf dem Button, Leertaste | Break Reference(s) |
 | ESC, Klick daneben | schließen |
+
+| Maus (Klappfeld) | Funktion |
+|---|---|
+| Rechtsklick ins Textfeld | Kontextmenü nur mit Copy und Select All |
 
 **Add References (Phase 14, #43):** modal.
 

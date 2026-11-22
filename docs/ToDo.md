@@ -504,16 +504,13 @@ Bibliotheken oder Ressourcen gibt es nicht.
 
 ## Offene Prüfungen
 
-- **Referenzen von Hand** (GUI-Phase 14, Abschnitt 43): Klick auf das
-  Symbol (Aussehen unter der Maus und gedrückt), Tooltips von Zelle und
-  Spaltenkopf, Klappfeld schließt beim Klick daneben, Tab und Strg+C im
-  Klappfeld, Alt+S bzw. Alt+F für "Add References...", im Dialog "Add
-  References" einzelne Checkboxen, Wechsel des Quellsatzes und Exit,
-  Referenzen auf den Seiten Highlighting/Favorites des Dialogs der
-  Konfigurationssätze (Stern der anderen Sätze, Vorschau in deren Tabs),
-  Darstellung der Glyphen bei hoher DPI. Die GUI-Tests mit x64 stehen
-  noch aus: beim Test war `build\default\bin\AVTail.exe` von einer
-  laufenden Instanz gesperrt (Compile und Smoke-Tests x64 grün).
+- **Referenzen von Hand** (GUI-Phase 14, Abschnitt 43): geprüft sind
+  Symbol unter der Maus, Tooltips, Schließen des Klappfelds und die
+  Referenzen auf den Seiten des Dialogs der Konfigurationssätze. Offen:
+  Tab, Strg+C/Strg+A und das Kontextmenü im Klappfeld, Alt+S bzw. Alt+F
+  für "Add References...", im Dialog "Add References" einzelne
+  Checkboxen, Wechsel des Quellsatzes und Exit, Darstellung der Glyphen
+  bei hoher DPI.
 
 - **Highlighting-Dialog von Hand** (GUI-Phase 10, Abschnitt 34): bis auf
   die Größenänderung geprüft. Offen (Nachtrag 1): keine Reste mehr beim

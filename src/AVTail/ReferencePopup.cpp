@@ -1,9 +1,13 @@
 #include "ReferencePopup.h"
 
 #include <commctrl.h>
+#include <windowsx.h>
 
 #include <algorithm>
 #include <vector>
+
+#include "Strings.h"
+#include "resource.h"
 
 namespace avtail {
 
@@ -66,6 +70,54 @@ LRESULT CALLBACK PopupProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
+// Textfeld: eigenes Kontextmenue nur mit Copy und Select All - das des
+// Edit-Controls bot im Nur-Lesen-Modus lauter deaktivierte Punkte und die
+// Unicode-Steuerzeichen (Rueckmeldung zu Phase 14). Strg+A markiert alles.
+LRESULT CALLBACK TextSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR) {
+    switch (msg) {
+        case WM_CONTEXTMENU: {
+            constexpr UINT kCmdCopy = 1;
+            constexpr UINT kCmdSelectAll = 2;
+            DWORD start = 0;
+            DWORD end = 0;
+            SendMessageW(hwnd, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
+            HMENU menu = CreatePopupMenu();
+            AppendMenuW(menu, MF_STRING | (start == end ? MF_GRAYED : 0), kCmdCopy,
+                        LoadStr(IDS_FP_MENU_COPY).c_str());
+            AppendMenuW(menu, MF_STRING | (GetWindowTextLengthW(hwnd) == 0 ? MF_GRAYED : 0), kCmdSelectAll,
+                        LoadStr(IDS_FP_MENU_SELECT_ALL).c_str());
+            POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            if (lParam == -1) {  // per Tastatur (Umschalt+F10, Kontextmenue-Taste).
+                RECT rect{};
+                GetWindowRect(hwnd, &rect);
+                point = POINT{rect.left + 8, rect.top + 8};
+            }
+            SetFocus(hwnd);
+            const UINT command = static_cast<UINT>(
+                TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd, nullptr));
+            DestroyMenu(menu);
+            if (command == kCmdCopy) {
+                SendMessageW(hwnd, WM_COPY, 0, 0);
+            } else if (command == kCmdSelectAll) {
+                SendMessageW(hwnd, EM_SETSEL, 0, -1);
+            }
+            return 0;
+        }
+        case WM_CHAR:
+            if (wParam == 1) {  // Strg+A
+                SendMessageW(hwnd, EM_SETSEL, 0, -1);
+                return 0;
+            }
+            break;
+        case WM_NCDESTROY:
+            RemoveWindowSubclass(hwnd, &TextSubclassProc, id);
+            break;
+        default:
+            break;
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
 SIZE TextExtent(HWND hwnd, HFONT font, const std::wstring& text) {
     HDC dc = GetDC(hwnd);
     HGDIOBJ old = SelectObject(dc, font);
@@ -123,6 +175,7 @@ bool ReferencePopup::Run(HINSTANCE instance, HWND owner, HFONT uiFont, const REC
                             (std::count(text.begin(), text.end(), L'\n') >= 8 ? WS_VSCROLL : 0),
                         kIdText, WS_EX_CLIENTEDGE);
     HWND button = control(WC_BUTTONW, buttonText, WS_TABSTOP | BS_PUSHBUTTON, kIdButton, 0);
+    SetWindowSubclass(edit, &TextSubclassProc, 1, 0);
 
     const int margin = scale(6);
     const int gap = scale(4);
