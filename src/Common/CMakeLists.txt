@@ -88,6 +88,9 @@ add_library(AVTailCommon STATIC
     TomlFormat.h
     TomlFormat.cpp
     ConfigTreeSmokeTests.cpp
+    ConfigExchange.h
+    ConfigExchange.cpp
+    ConfigExchangeSmokeTests.cpp
 )
 
 target_include_directories(AVTailCommon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
