@@ -1,7 +1,13 @@
 #include "TomlFormat.h"
 
-#include <sstream>
+#include <cmath>
+#include <cstdio>
 
+// Nur der Parser wird gebraucht (geschrieben wird mit dem eigenen Writer):
+// header-only ohne Formatierer spart deren Code und die Ryu-Tabellen von
+// std::to_chars (src/Common/CMakeLists.txt).
+#define TOML_HEADER_ONLY 1
+#define TOML_ENABLE_FORMATTERS 0
 #include <toml++/toml.hpp>
 
 namespace avtail::cfg {
@@ -241,6 +247,61 @@ Position PositionOf(const toml::source_region& region) {
 
 std::wstring Wide(std::string_view text) { return Utf8ToWide(text); }
 
+// Gleitkomma- und Datum/Zeit-Werte nur als Text (die Konfiguration hat
+// keine Gleitkommawerte; das Datum zeigt der Importdialog) - in
+// TOML-Schreibweise, ohne die Formatierer von toml++.
+std::wstring FloatText(double value) {
+    if (std::isnan(value)) {
+        return L"nan";
+    }
+    if (std::isinf(value)) {
+        return value < 0 ? L"-inf" : L"inf";
+    }
+    wchar_t buffer[40]{};
+    std::swprintf(buffer, std::size(buffer), L"%.17g", value);
+    return buffer;
+}
+
+std::wstring DateText(const toml::date& date) {
+    wchar_t buffer[16]{};
+    std::swprintf(buffer, std::size(buffer), L"%04u-%02u-%02u", static_cast<unsigned>(date.year),
+                  static_cast<unsigned>(date.month), static_cast<unsigned>(date.day));
+    return buffer;
+}
+
+std::wstring TimeText(const toml::time& time) {
+    wchar_t buffer[32]{};
+    std::swprintf(buffer, std::size(buffer), L"%02u:%02u:%02u", static_cast<unsigned>(time.hour),
+                  static_cast<unsigned>(time.minute), static_cast<unsigned>(time.second));
+    std::wstring text = buffer;
+    if (time.nanosecond != 0) {
+        std::swprintf(buffer, std::size(buffer), L".%09u", static_cast<unsigned>(time.nanosecond));
+        std::wstring fraction = buffer;
+        while (fraction.back() == L'0') {
+            fraction.pop_back();
+        }
+        text += fraction;
+    }
+    return text;
+}
+
+std::wstring DateTimeText(const toml::date_time& value) {
+    std::wstring text = DateText(value.date) + L"T" + TimeText(value.time);
+    if (value.offset) {
+        const int minutes = value.offset->minutes;
+        if (minutes == 0) {
+            text += L"Z";
+        } else {
+            const int magnitude = minutes < 0 ? -minutes : minutes;
+            wchar_t buffer[16]{};
+            std::swprintf(buffer, std::size(buffer), L"%c%02d:%02d", minutes < 0 ? L'-' : L'+', magnitude / 60,
+                          magnitude % 60);
+            text += buffer;
+        }
+    }
+    return text;
+}
+
 Node Convert(const toml::node& value) {
     Node node;
     node.position = PositionOf(value.source());
@@ -267,14 +328,16 @@ Node Convert(const toml::node& value) {
         node.boolean = flag->get();
     } else if (const auto* number = value.as_floating_point()) {
         node.type = NodeType::Float;
-        std::ostringstream stream;
-        stream << *number;
-        node.text = Wide(stream.str());
+        node.text = FloatText(number->get());
     } else {
         node.type = NodeType::DateTime;
-        std::ostringstream stream;
-        value.visit([&stream](const auto& item) { stream << item; });
-        node.text = Wide(stream.str());
+        if (const auto* dateTime = value.as_date_time()) {
+            node.text = DateTimeText(dateTime->get());
+        } else if (const auto* date = value.as_date()) {
+            node.text = DateText(date->get());
+        } else if (const auto* time = value.as_time()) {
+            node.text = TimeText(time->get());
+        }
     }
     return node;
 }
