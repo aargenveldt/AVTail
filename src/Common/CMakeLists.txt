@@ -79,6 +79,9 @@ add_library(AVTailCommon STATIC
     FastOpen.h
     FastOpen.cpp
     FastOpenSmokeTests.cpp
+    SettingsModel.h
+    SettingsModel.cpp
+    SettingsSmokeTests.cpp
     CommandLineSmokeTests.cpp
 )
 

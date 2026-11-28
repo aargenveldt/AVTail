@@ -1,0 +1,144 @@
+#include "AppSettings.h"
+
+#include <climits>
+
+#include "SettingsCatalog.h"
+
+namespace avtail {
+
+namespace {
+
+// Wert einer Option - fehlt er oder ist er ungueltig, der Standard.
+std::wstring Value(const SettingsValues& values, const wchar_t* key) {
+    const OptionDef* option = FindOption(key);
+    if (!option) {
+        return {};
+    }
+    const auto it = values.find(key);
+    if (it == values.end() || ValidateOptionValue(*option, it->second)) {
+        return option->defaultValue;
+    }
+    return NormalizeOptionValue(*option, it->second);
+}
+
+bool Flag(const SettingsValues& values, const wchar_t* key) {
+    return Value(values, key) == L"1";
+}
+
+long long Number(const SettingsValues& values, const wchar_t* key) {
+    return ParseIntInRange(Value(values, key), LLONG_MIN / 2, LLONG_MAX / 2).value_or(0);
+}
+
+// Index des Werts in der Auswahlliste der Option.
+int ChoiceIndex(const SettingsValues& values, const wchar_t* key) {
+    const OptionDef* option = FindOption(key);
+    const std::wstring value = Value(values, key);
+    if (option) {
+        for (std::size_t i = 0; i < option->choices.size(); ++i) {
+            if (value == option->choices[i].value) {
+                return static_cast<int>(i);
+            }
+        }
+    }
+    return 0;
+}
+
+std::optional<COLORREF> Color(const SettingsValues& values, const wchar_t* key) {
+    if (const auto color = ParseColorText(Value(values, key))) {
+        return static_cast<COLORREF>(*color);
+    }
+    return std::nullopt;
+}
+
+ButtonLabel Label(const SettingsValues& values, const wchar_t* key) {
+    return ParseButtonLabel(Value(values, key)).value_or(ButtonLabel::IconAndText);
+}
+
+// Funktionslokal: der Katalog ist selbst ein statisches Objekt einer anderen
+// Datei (Reihenfolge der Initialisierung).
+AppSettings& Settings() {
+    static AppSettings settings;
+    return settings;
+}
+
+SettingsValues& Values() {
+    static SettingsValues values = DefaultSettingsValues();
+    return values;
+}
+
+}  // namespace
+
+AppSettings ToAppSettings(const SettingsValues& values) {
+    AppSettings s;
+    s.tabPosition = ChoiceIndex(values, L"TabPosition");
+    s.tabNameMaxChars = static_cast<int>(Number(values, L"TabNameMaxChars"));
+    s.middleClickClosesTab = Flag(values, L"MiddleClickClosesTab");
+    s.recentFilesCount = static_cast<int>(Number(values, L"RecentFilesCount"));
+    s.recentPathMaxChars = static_cast<int>(Number(values, L"RecentPathMaxChars"));
+    s.dialogsOptimizedSize = ChoiceIndex(values, L"DialogInitialSize") == 1;
+
+    s.followTailOnOpen = Flag(values, L"FollowTailOnOpen");
+    s.askForDuplicates = Flag(values, L"AskForDuplicates");
+    s.confirmThreshold = static_cast<unsigned>(Number(values, L"ConfirmThreshold"));
+
+    s.fontFace = Value(values, L"FontFace");
+    s.fontPointSize = static_cast<int>(Number(values, L"FontSize"));
+    s.lineSpacingPx = static_cast<int>(Number(values, L"LineSpacing"));
+    s.textColor = Color(values, L"TextColor");
+    s.backgroundColor = Color(values, L"BackgroundColor");
+    s.wordWrap = Flag(values, L"WordWrap");
+    s.filterWordWrap = Flag(values, L"FilterWordWrap");
+    s.wrapIndentChars = static_cast<int>(Number(values, L"WrapIndent"));
+    s.wholeLineToEdge = Flag(values, L"WholeLineToEdge");
+    s.verticalCentered = ChoiceIndex(values, L"VerticalAlignment") == 1;
+
+    s.followColor = Color(values, L"FollowColor").value_or(s.followColor);
+    s.pausedColor = Color(values, L"PausedColor").value_or(s.pausedColor);
+    s.pausedBanner = Flag(values, L"PausedBanner");
+    s.pausedTabMarker = Flag(values, L"PausedTabMarker");
+    s.followFilterTail = ChoiceIndex(values, L"FollowFilterTail");
+
+    s.toolbar = ParseToolbarLayout(Value(values, L"ToolbarLayout")).value_or(DefaultToolbarLayout());
+    s.filterHeaderLabels = Label(values, L"FilterHeaderLabels");
+    s.filterInputLabels = Label(values, L"FilterInputLabels");
+
+    s.filterHistorySize = static_cast<int>(Number(values, L"FilterHistorySize"));
+    s.filterSyncContextLines = static_cast<int>(Number(values, L"FilterSyncContext"));
+    s.collapsedKeepsHeader = Flag(values, L"CollapsedKeepsHeader");
+    s.pausedChangeHighlightsRestart = Flag(values, L"PausedChangeHighlightsRestart");
+    s.filterMaxResultsMiB = static_cast<int>(Number(values, L"FilterMaxResultsMiB"));
+
+    s.highlightHistorySize = static_cast<int>(Number(values, L"HighlightHistorySize"));
+    // Tabulator und Zeilenwechsel trennen immer (sie lassen sich in der
+    // Textbox nicht eingeben) - wie im bisherigen Standard.
+    s.wordBoundaries.separatorChars = Value(values, L"WordSeparators") + L"\t\n\r\f\v";
+    s.wordBoundaries.includeWhitespaceClass = Flag(values, L"SeparatorWhitespace");
+    s.wordBoundaries.includePunctuationClass = Flag(values, L"SeparatorPunctuation");
+    s.wordBoundaries.includeControlClass = Flag(values, L"SeparatorControl");
+
+    s.defaultEncoding = ParseEncodingChoice(Value(values, L"DefaultEncoding")).value_or(EncodingChoice{});
+    s.fallbackUtf8 = ChoiceIndex(values, L"FallbackEncoding") == 1;
+    s.ansiCodePage = static_cast<unsigned>(Number(values, L"AnsiCodePage"));
+    s.lineEnding = ChoiceIndex(values, L"LineEnding");
+
+    s.copyConfirmBytes = static_cast<std::int64_t>(Number(values, L"CopyConfirmMB")) << 20;
+    s.copyHtmlMaxChars = static_cast<std::size_t>(Number(values, L"CopyHtmlMaxMB")) << 20;
+
+    s.crashDump = Flag(values, L"CrashDump");
+    return s;
+}
+
+const AppSettings& CurrentSettings() {
+    return Settings();
+}
+
+const SettingsValues& CurrentSettingsValues() {
+    return Values();
+}
+
+void SetCurrentSettings(const SettingsValues& values) {
+    Values() = values;
+    Settings() = ToAppSettings(values);
+}
+
+}  // namespace avtail
