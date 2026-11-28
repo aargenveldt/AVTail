@@ -352,9 +352,9 @@ BEGIN
     IDS_CS_REFERENCED_RESET_INSTR "Reset [default] and break %d reference(s) to its entries?"
     IDS_CS_REFERENCED_CONTENT "These configuration sets reference its highlighting rules or search favorites; they get local copies without any relation to it:
 %ls"
-    IDS_CMD_HELP "Usage: AVTail [options] [files or patterns ...]\n\nFiles and patterns\n  file ...\n      Opens each file in its own tab. Wildcards (* ? [ ] **) are expanded.\n  --no-glob\n      Opens the arguments as they are, without expanding wildcards.\n  --fast-open=<group>\n      Opens the files of a Fast Open group (may be repeated).\n  --\n      Every argument after it is a file name.\n\nDiagnostic logging\n  --log\n      Turns logging on (level Inf, default file).\n  --log-level=<level>\n      Err, Wrn, Inf, Dbg, Trc or Vbs (or Error ... Verbose).\n  --log-file=<path>\n      Default: %LOCALAPPDATA%\\Aargenveldt\\AVTail\\AVTail.log\n  --log-maxsize=<size>\n      Maximum file size, e.g. 10MB, 1.5MB, 500KB. Default: 10MB\n  --log-generations=<n>\n      Rotated files to keep, 0..100 (0 = start the file anew). Default: 3\n  --log-overwrite\n      Starts with an empty log file.\n  --no-log\n      No logging for this run, even if it is switched on in the registry.\n\n  --help, /?\n      Shows this overview.\n\nParameters may also start with /, values may then follow a colon\n(/log-level:Dbg)."
+    IDS_CMD_HELP "Usage: AVTail [options] [files or patterns ...]\n\nFiles and patterns\n  file ...\n      Opens each file in its own tab. Wildcards (* ? [ ] **) are expanded.\n  --no-glob\n      Opens the arguments as they are, without expanding wildcards.\n  --fast-open=<group>\n      Opens the files of a Fast Open group (may be repeated).\n  --\n      Every argument after it is a file name.\n\nConfiguration\n  --export-config=<file>\n      Exports the complete configuration (with explanations) and exits.\n  --import-config=<file>\n      Opens the import dialog for this file after the start.\n\nDiagnostic logging\n  --log\n      Turns logging on (level Inf, default file).\n  --log-level=<level>\n      Err, Wrn, Inf, Dbg, Trc or Vbs (or Error ... Verbose).\n  --log-file=<path>\n      Default: %LOCALAPPDATA%\\Aargenveldt\\AVTail\\AVTail.log\n  --log-maxsize=<size>\n      Maximum file size, e.g. 10MB, 1.5MB, 500KB. Default: 10MB\n  --log-generations=<n>\n      Rotated files to keep, 0..100 (0 = start the file anew). Default: 3\n  --log-overwrite\n      Starts with an empty log file.\n  --no-log\n      No logging for this run, even if it is switched on in the registry.\n\n  --help, /?\n      Shows this overview.\n\nParameters may also start with /, values may then follow a colon\n(/log-level:Dbg)."
     IDS_CMD_UNKNOWN "Unknown command-line parameters:"
-    IDS_CMD_VALID_PARAMETERS "Valid parameters:\n    --log, --log-level=<level>, --log-file=<path>,\n    --log-maxsize=<size>, --log-generations=<n>, --log-overwrite,\n    --no-log, --fast-open=<group>, --no-glob, --help (/?), --\n\nThe other arguments are processed anyway."
+    IDS_CMD_VALID_PARAMETERS "Valid parameters:\n    --log, --log-level=<level>, --log-file=<path>,\n    --log-maxsize=<size>, --log-generations=<n>, --log-overwrite,\n    --no-log, --fast-open=<group>, --no-glob,\n    --export-config=<file>, --import-config=<file>, --help (/?), --\n\nThe other arguments are processed anyway."
     IDS_CMD_MISSING_VALUE "%ls: the value is missing."
     IDS_CMD_UNEXPECTED_VALUE "%ls: this parameter takes no value."
     IDS_CMD_INVALID_LEVEL "%ls: unknown log level - the default level is used."
@@ -865,6 +865,9 @@ BEGIN
     POPUP "T&ools"
     BEGIN
         MENUITEM "&Options...", ID_TOOLS_OPTIONS
+        MENUITEM SEPARATOR
+        MENUITEM "&Export Configuration...", ID_TOOLS_EXPORT_CONFIG
+        MENUITEM "&Import Configuration...", ID_TOOLS_IMPORT_CONFIG
     END
     POPUP "&Help"
     BEGIN
@@ -974,6 +977,79 @@ BEGIN
     PUSHBUTTON "Def&aults", IDC_FO_DEFAULTS, 7, 107, 50, 14
     DEFPUSHBUTTON "OK", IDOK, 109, 107, 50, 14
     PUSHBUTTON "Cancel", IDCANCEL, 163, 107, 50, 14
+END
+
+// [15] Export und Import der Konfiguration.
+STRINGTABLE
+BEGIN
+    IDS_CX_ALLOWED "Allowed values: %ls"
+    IDS_CX_COLOR_FORMAT "Format: ""#RRGGBB"""
+    IDS_CX_OPT_COLOR_FORMAT "Format: ""#RRGGBB"", """" = system color"
+    IDS_CX_FILE_TOO_LARGE "The file is too large (more than 64 MB)."
+    IDS_CX_FILTER_CONFIG "AVTail configuration (*.toml)"
+    IDS_CX_EXPORT_TITLE "Export Configuration"
+    IDS_CX_IMPORT_TITLE "Import Configuration"
+    IDS_CX_READ_FAILED "The file could not be read:\n%ls"
+    IDS_CX_POSITION "Line %d, column %d:"
+    IDS_CX_SYNTAX "The file is not a valid TOML file - nothing was imported:\n%ls"
+    IDS_CX_INVALID "The file cannot be imported - nothing was imported:\n%ls"
+    IDS_CX_MODE_MERGE "Merge - add to the existing entries"
+    IDS_CX_MODE_REPLACE "Replace - remove the existing entries"
+    IDS_CX_AREA_OPTIONS "Configuration options"
+    IDS_CX_AREA_OPTIONS_N "Configuration options (%d in the file)"
+    IDS_CX_AREA_SETS "Configuration sets"
+    IDS_CX_AREA_FASTOPEN "Fast Open groups"
+    IDS_CX_IMPORT_INFO "File: %ls\nChoose what to import:"
+    IDS_CX_IMPORT_NOTE "Configuration options are taken over one by one - options missing in the file keep their value."
+    IDS_CX_EXPORT_INFO "Choose what to export:"
+    IDS_CX_EXPORT_NOTE "Histories, the recent files list and window states are not exported."
+    IDS_CX_NOTHING "Nothing is selected."
+    IDS_CX_DEFAULT_NAME "AVTail-config.toml"
+    IDS_CX_WRITE_FAILED "The configuration could not be written:\n%ls"
+    IDS_CX_EXPORTED "Configuration exported:"
+    IDS_CX_EXPORTED_CLI "The configuration was exported to:\n%ls"
+    IDS_CX_REPLACE_Q "Replace the existing entries?"
+    IDS_CX_REPLACE_CONTENT "The existing %ls are removed and replaced by the selected entries of the file. This cannot be undone - export the current configuration first if you may need it again."
+    IDS_CX_SETS_LOWER "configuration sets"
+    IDS_CX_GROUPS_LOWER "Fast Open groups"
+    IDS_CX_SETS_AND_GROUPS_LOWER "configuration sets and Fast Open groups"
+    IDS_CX_CONFLICT_SET "A configuration set named ""%ls"" already exists."
+    IDS_CX_CONFLICT_GROUP "A Fast Open group named ""%ls"" already exists."
+    IDS_CX_CONFLICT_CONTENT "Overwrite replaces the existing entry with the imported one, Rename imports it under a new name, Skip leaves it out."
+    IDS_CX_OVERWRITE "&Overwrite"
+    IDS_CX_RENAME "&Rename"
+    IDS_CX_SKIP "&Skip"
+    IDS_CX_CANCEL "Cancel Import"
+    IDS_CX_FOR_ALL "Apply to all further conflicts"
+    IDS_CX_RENAME_1 "%ls (Import)"
+    IDS_CX_RENAME_N "%ls (Import %d)"
+    IDS_CX_DONE "Configuration imported"
+    IDS_CX_SUMMARY_OPTIONS "Configuration options: %d changed"
+    IDS_CX_SUMMARY_SETS "Configuration sets: %d added, %d overwritten, %d renamed, %d skipped"
+    IDS_CX_SUMMARY_GROUPS "Fast Open groups: %d added, %d overwritten, %d renamed, %d skipped"
+    IDS_CX_SUMMARY_REPLACED_SETS "Configuration sets: replaced, now %d set(s)"
+    IDS_CX_SUMMARY_REPLACED_GROUPS "Fast Open groups: replaced, now %d group(s)"
+    IDS_CX_SUMMARY_WARNINGS "%d warning(s) - see the details."
+    IDS_CX_SUMMARY_NO_WARNINGS "No warnings."
+    IDS_CX_MORE "... and %d more (diagnostic log at level Dbg)"
+END
+
+// [15]: what to export/import - tree with checkboxes (ConfigExchangeDialog.cpp).
+IDD_CONFIG_EXCHANGE DIALOGEX 0, 0, 290, 238
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Export Configuration"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    LTEXT "", IDC_CX_INFO, 7, 7, 276, 20, SS_PATHELLIPSIS
+    CONTROL "", IDC_CX_TREE, "SysTreeView32", TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 7, 29, 276, 126
+    LTEXT "Configuration &sets:", IDC_CX_SETS_LABEL, 7, 163, 82, 10
+    COMBOBOX IDC_CX_SETS_MODE, 92, 161, 191, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "&Fast Open groups:", IDC_CX_FO_LABEL, 7, 181, 82, 10
+    COMBOBOX IDC_CX_FO_MODE, 92, 179, 191, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    AUTOCHECKBOX "Export with &explanations (comments)", IDC_CX_COMMENTS, 7, 163, 276, 10
+    LTEXT "", IDC_CX_NOTE, 7, 198, 276, 18
+    DEFPUSHBUTTON "OK", IDOK, 179, 217, 50, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 233, 217, 50, 14
 END
 
 IDR_ACCELERATORS ACCELERATORS

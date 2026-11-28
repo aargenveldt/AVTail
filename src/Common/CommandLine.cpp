@@ -149,6 +149,14 @@ CommandLineOptions ParseCommandLine(const std::vector<std::wstring>& args) {
                     problem(CommandLineProblem::Kind::InvalidSize);
                 }
             }
+        } else if (name == L"export-config") {
+            if (needsValue()) {
+                options.exportConfig = *value;
+            }
+        } else if (name == L"import-config") {
+            if (needsValue()) {
+                options.importConfig = *value;
+            }
         } else if (name == L"fast-open") {
             if (needsValue()) {
                 options.items.push_back({OpenItem::Kind::FastOpen, *value});

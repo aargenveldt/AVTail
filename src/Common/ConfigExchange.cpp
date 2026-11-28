@@ -788,8 +788,9 @@ cfg::Node BuildExportTree(const ExportContent& content, const std::vector<Option
             sets.comment = AreaComment(Area::ConfigSets);
         }
         if (sets.children.empty()) {
-            // Eine leere Liste von Tabellen gibt es in TOML nur als "[]".
-            sets.compact = true;
+            // Eine leere Liste von Tabellen gaebe es in TOML nur als "[]" vor
+            // allen Tabellen - der Bereich steht dann nur in "sections".
+            root.children.pop_back();
         }
     }
     if (content.fastOpen) {
@@ -802,7 +803,7 @@ cfg::Node BuildExportTree(const ExportContent& content, const std::vector<Option
             groups.comment = AreaComment(Area::FastOpen);
         }
         if (groups.children.empty()) {
-            groups.compact = true;
+            root.children.pop_back();
         }
     }
     return root;
@@ -830,7 +831,21 @@ bool ParseImport(const cfg::Node& source, const std::vector<OptionSpec>& specs, 
         if (const Node* exported = fields.Raw(L"exported")) {
             data.exported = exported->text;
         }
-        fields.List(L"sections");  // nur zur Information.
+        // Bereiche ohne Eintraege stehen nur hier (BuildExportTree).
+        if (const Node* sections = fields.List(L"sections")) {
+            for (const Node& item : sections->children) {
+                if (item.type != NodeType::String) {
+                    continue;
+                }
+                if (item.text == AreaKey(Area::ConfigSets)) {
+                    data.hasConfigSets = true;
+                } else if (item.text == AreaKey(Area::FastOpen)) {
+                    data.hasFastOpen = true;
+                } else if (item.text == AreaKey(Area::Options)) {
+                    data.hasOptions = true;
+                }
+            }
+        }
         fields.Finish();
     }
     if (data.formatVersion == 0) {

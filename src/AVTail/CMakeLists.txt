@@ -78,6 +78,10 @@ add_executable(AVTail WIN32
     Toast.cpp
     SearchProgress.h
     SearchProgress.cpp
+    ConfigTransfer.h
+    ConfigTransfer.cpp
+    ConfigExchangeDialog.h
+    ConfigExchangeDialog.cpp
     AppSettings.h
     AppSettings.cpp
     SettingsCatalog.h

@@ -18,7 +18,9 @@
 #include "OpenFileDialog.h"
 #include "ConfigSetReferences.h"
 #include "ConfigSetRegistry.h"
+#include "ConfigExchangeDialog.h"
 #include "ConfigSetsDialog.h"
+#include "ConfigTransfer.h"
 #include "OptionsDialog.h"
 #include "FastOpenDialog.h"
 #include "FastOpenRegistry.h"
@@ -52,6 +54,9 @@ constexpr std::size_t kRecentNumberedEntries = 10;
 
 // Takt, in dem die Reiter-Anzeigen (Aktivitaet, Filtersymbol) aktualisiert
 // werden. Neu gezeichnet werden nur Reiter, deren Anzeige sich geaendert hat.
+// [15] --import-config: der Import-Dialog nach dem Start.
+constexpr UINT kImportConfigMessage = WM_APP + 40;
+
 constexpr UINT_PTR kIndicatorTimerId = 1;
 
 // Die Schrift, die Windows selbst fuer Dialoge/Meldungen verwendet
@@ -719,6 +724,10 @@ LRESULT CALLBACK MainWindow::StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, L
 
 LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
+        case kImportConfigMessage:
+            ImportConfiguration(std::move(pendingImport_));
+            pendingImport_.clear();
+            return 0;
         case WM_CREATE:
             CreateUiFonts();
             CreateTabStrip();
@@ -991,6 +1000,12 @@ void MainWindow::OnCommand(int id) {
             break;
         case ID_TOOLS_OPTIONS:
             ShowOptionsDialog();
+            break;
+        case ID_TOOLS_EXPORT_CONFIG:
+            ExportConfiguration();
+            break;
+        case ID_TOOLS_IMPORT_CONFIG:
+            ImportConfiguration(std::wstring());
             break;
         case ID_HELP_DIAGNOSTIC_STATE:
             WriteDiagnosticState();
@@ -1315,6 +1330,53 @@ void MainWindow::RebuildConfigSetMenu(HMENU viewMenu) {
     }
 }
 
+// Uebernimmt neue Konfigurationssaetze (Dialog, Import [15]): speichern,
+// Tabs und Symbolleiste auf den neuen Stand.
+void MainWindow::CommitConfigSets(const std::vector<ConfigSet>& sets) {
+    const std::vector<ConfigSet> previous = configSets_;
+    configSets_ = sets;
+    RefreshReferences(configSets_);
+    SaveConfigSets(configSets_);
+    AVTAIL_LOG_INF(L"Config sets saved: " + std::to_wstring(configSets_.size()) + L" set(s)");
+    for (const ConfigSet& set : configSets_) {
+        const int old = FindConfigSet(previous, set.id);
+        if (old < 0) {
+            AVTAIL_LOG_DBG(L"  new set " + DescribeConfigSet(set));
+        } else if (!previous[static_cast<std::size_t>(old)].SameContent(set)) {
+            AVTAIL_LOG_DBG(L"  changed set " + DescribeConfigSet(set));
+        }
+    }
+    for (const ConfigSet& set : previous) {
+        if (FindConfigSet(configSets_, set.id) < 0) {
+            AVTAIL_LOG_DBG(L"  deleted set " + log::Quote(set.name) + L" (id " + set.id + L")");
+        }
+    }
+    compiledRules_.clear();
+    compiledSource_.clear();
+    for (const std::unique_ptr<FileTab>& tab : tabs_) {
+        // Tabs geloeschter Saetze wechseln zu [default].
+        const int before = FindConfigSet(previous, tab->ConfigSetId());
+        if (FindConfigSet(configSets_, tab->ConfigSetId()) < 0) {
+            AVTAIL_LOG_INF(tab->LogTag() + L"Config set deleted, view switches to the default set");
+            tab->SetConfigSetId(kDefaultConfigSetId);
+        }
+        const ConfigSet& set = ConfigSetById(tab->ConfigSetId());
+        tab->SetHighlightRules(CompiledRulesFor(set.id));
+        const int now = FindConfigSet(previous, set.id);
+        if (before < 0 || now < 0 || previous[static_cast<std::size_t>(before)].id != set.id ||
+            previous[static_cast<std::size_t>(now)].display != set.display) {
+            ApplyDisplayDefaults(*tab, tab->ExtraLineSpacingPx());
+        }
+    }
+    // Favoriten der Filteransicht, Satz-Auswahl der Symbolleiste.
+    activeConfigSet_ = ActiveConfigSetId();
+    filterLibrary_.favorites = ConfigSetById(activeConfigSet_).favorites;
+    if (FileTab* tab = ActiveTab()) {
+        tab->RefreshFilterList();
+    }
+    UpdateToolbar();
+}
+
 void MainWindow::ShowConfigSetsDialog() {
     // Modal (Rueckfrage zu Phase 13): offene Highlighting-/Favoriten-Dialoge
     // fragen nach ihren Aenderungen und schliessen sich - so arbeiten nie
@@ -1351,50 +1413,7 @@ void MainWindow::ShowConfigSetsDialog() {
             }
         }
     };
-    callbacks.commit = [this](const std::vector<ConfigSet>& sets) {
-        const std::vector<ConfigSet> previous = configSets_;
-        configSets_ = sets;
-        RefreshReferences(configSets_);
-        SaveConfigSets(configSets_);
-        AVTAIL_LOG_INF(L"Config sets saved: " + std::to_wstring(configSets_.size()) + L" set(s)");
-        for (const ConfigSet& set : configSets_) {
-            const int old = FindConfigSet(previous, set.id);
-            if (old < 0) {
-                AVTAIL_LOG_DBG(L"  new set " + DescribeConfigSet(set));
-            } else if (!previous[static_cast<std::size_t>(old)].SameContent(set)) {
-                AVTAIL_LOG_DBG(L"  changed set " + DescribeConfigSet(set));
-            }
-        }
-        for (const ConfigSet& set : previous) {
-            if (FindConfigSet(configSets_, set.id) < 0) {
-                AVTAIL_LOG_DBG(L"  deleted set " + log::Quote(set.name) + L" (id " + set.id + L")");
-            }
-        }
-        compiledRules_.clear();
-        compiledSource_.clear();
-        for (const std::unique_ptr<FileTab>& tab : tabs_) {
-            // Tabs geloeschter Saetze wechseln zu [default].
-            const int before = FindConfigSet(previous, tab->ConfigSetId());
-            if (FindConfigSet(configSets_, tab->ConfigSetId()) < 0) {
-                AVTAIL_LOG_INF(tab->LogTag() + L"Config set deleted, view switches to the default set");
-                tab->SetConfigSetId(kDefaultConfigSetId);
-            }
-            const ConfigSet& set = ConfigSetById(tab->ConfigSetId());
-            tab->SetHighlightRules(CompiledRulesFor(set.id));
-            const int now = FindConfigSet(previous, set.id);
-            if (before < 0 || now < 0 || previous[static_cast<std::size_t>(before)].id != set.id ||
-                previous[static_cast<std::size_t>(now)].display != set.display) {
-                ApplyDisplayDefaults(*tab, tab->ExtraLineSpacingPx());
-            }
-        }
-        // Favoriten der Filteransicht, Satz-Auswahl der Symbolleiste.
-        activeConfigSet_ = ActiveConfigSetId();
-        filterLibrary_.favorites = ConfigSetById(activeConfigSet_).favorites;
-        if (FileTab* tab = ActiveTab()) {
-            tab->RefreshFilterList();
-        }
-        UpdateToolbar();
-    };
+    callbacks.commit = [this](const std::vector<ConfigSet>& sets) { CommitConfigSets(sets); };
     HFONT uiFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
     ConfigSetsDialog dialog;
     dialog.Run(instance_, hwnd_, uiFont, filterInputFont_ ? filterInputFont_ : uiFont, &highlightHistory_,
@@ -2122,6 +2141,258 @@ void MainWindow::OnToolbarEvent(const MainToolbar::Event& event) {
     if (refocus) {
         tab->Focus();
     }
+}
+
+// --- [15] Export und Import der Konfiguration ---
+
+namespace {
+
+std::wstring Formatted(UINT id, int a, int b = 0, int c = 0, int d = 0) {
+    wchar_t buffer[512]{};
+    swprintf_s(buffer, LoadStr(id).c_str(), a, b, c, d);
+    return buffer;
+}
+
+std::wstring StatsLine(UINT id, const exchange::ApplyStats& stats) {
+    return Formatted(id, stats.added, stats.overwritten, stats.renamed, stats.skipped);
+}
+
+std::wstring StatsLog(const exchange::ApplyStats& stats) {
+    return std::to_wstring(stats.added) + L" added, " + std::to_wstring(stats.overwritten) + L" overwritten, " +
+           std::to_wstring(stats.renamed) + L" renamed, " + std::to_wstring(stats.skipped) + L" skipped, " +
+           std::to_wstring(stats.newIds) + L" new id(s)";
+}
+
+}  // namespace
+
+void MainWindow::ScheduleConfigImport(const std::wstring& path) {
+    pendingImport_ = AbsolutePath(path, startDirectory_);
+    PostMessageW(hwnd_, kImportConfigMessage, 0, 0);
+}
+
+void MainWindow::ExportConfiguration() {
+    // Fast Open frisch (eine andere Instanz kann gespeichert haben).
+    fastOpenGroups_ = LoadFastOpenGroups();
+    const std::optional<ExchangeSelection> selection =
+        ShowExportSelection(instance_, hwnd_, configSets_, fastOpenGroups_);
+    if (!selection) {
+        return;
+    }
+    const std::optional<std::wstring> path = ShowConfigSaveDialog(hwnd_, LoadStr(IDS_CX_DEFAULT_NAME));
+    if (!path) {
+        return;
+    }
+    const std::string text = BuildExportText(CurrentSettingsValues(), configSets_, fastOpenGroups_, *selection);
+    std::wstring error;
+    if (!WriteTextFileAtomic(*path, text, error)) {
+        AVTAIL_LOG_ERR(L"Configuration export to " + log::Quote(*path) + L" failed: " + error);
+        ShowChoiceDialog(hwnd_, LoadStr(IDS_CX_EXPORT_TITLE), FormatStr(IDS_CX_WRITE_FAILED, *path), error,
+                         {{IDOK, LoadStr(IDS_HL_OK)}}, IDOK, IDOK, true);
+        return;
+    }
+    std::wstring areas;
+    if (selection->options) {
+        areas += L"options";
+    }
+    if (selection->configSets) {
+        areas += (areas.empty() ? L"" : L", ") + std::to_wstring(selection->setIds.size()) + L" config set(s)";
+    }
+    if (selection->fastOpen) {
+        areas += (areas.empty() ? L"" : L", ") + std::to_wstring(selection->groupIds.size()) + L" Fast Open group(s)";
+    }
+    AVTAIL_LOG_INF(L"Configuration exported to " + log::Quote(*path) + L": " + areas + L", explanations " +
+                   log::OnOff(selection->comments) + L", " + log::Bytes(text.size()));
+    for (const ConfigSet& set : configSets_) {
+        if (selection->configSets && selection->setIds.count(set.id) != 0) {
+            AVTAIL_LOG_DBG(L"  exported set " + DescribeConfigSet(set));
+        }
+    }
+    ShowToast(LoadStr(IDS_CX_EXPORTED), {*path});
+}
+
+void MainWindow::ImportConfiguration(std::wstring path) {
+    if (path.empty()) {
+        const std::optional<std::wstring> chosen = ShowConfigOpenDialog(hwnd_, IDS_CX_IMPORT_TITLE);
+        if (!chosen) {
+            return;
+        }
+        path = *chosen;
+    }
+    const std::wstring title = LoadStr(IDS_CX_IMPORT_TITLE);
+    exchange::ImportData data;
+    std::wstring error;
+    if (!LoadImportFile(path, data, error)) {
+        ShowChoiceDialog(hwnd_, title, error, std::wstring(), {{IDOK, LoadStr(IDS_HL_OK)}}, IDOK, IDOK, true);
+        return;
+    }
+    const std::optional<ExchangeSelection> selection = ShowImportSelection(instance_, hwnd_, path, data);
+    if (!selection) {
+        AVTAIL_LOG_INF(L"Configuration import cancelled");
+        return;
+    }
+    using exchange::ImportMode;
+    const bool replaceSets = selection->configSets && selection->setsMode == ImportMode::Replace;
+    const bool replaceGroups = selection->fastOpen && selection->fastOpenMode == ImportMode::Replace;
+    if (replaceSets || replaceGroups) {
+        const UINT what = replaceSets && replaceGroups ? IDS_CX_SETS_AND_GROUPS_LOWER
+                          : replaceSets               ? IDS_CX_SETS_LOWER
+                                                      : IDS_CX_GROUPS_LOWER;
+        if (!ConfirmWarning(hwnd_, title, LoadStr(IDS_CX_REPLACE_Q), FormatStr(IDS_CX_REPLACE_CONTENT, LoadStr(what)))) {
+            AVTAIL_LOG_INF(L"Configuration import cancelled (replace not confirmed)");
+            return;
+        }
+    }
+    // Wie beim Dialog der Konfigurationssaetze: offene Dialoge auf denselben
+    // Daten fragen nach ihren Aenderungen und schliessen sich.
+    if (selection->configSets) {
+        if (highlightDialog_.IsOpen() && !highlightDialog_.CloseForConfigSets()) {
+            return;
+        }
+        if (favoritesDialog_.IsOpen() && !favoritesDialog_.CloseForConfigSets()) {
+            return;
+        }
+    }
+
+    // Namenskonflikte: einzeln oder "fuer alle weiteren" je Bereich.
+    bool cancelled = false;
+    std::optional<exchange::ConflictChoice> forAll[2];
+    const exchange::ConflictResolver resolve = [&](exchange::Area area, const std::wstring& name) {
+        const int slot = area == exchange::Area::ConfigSets ? 0 : 1;
+        if (cancelled) {
+            return exchange::ConflictChoice::Skip;
+        }
+        if (forAll[slot]) {
+            return *forAll[slot];
+        }
+        constexpr int kOverwrite = 100;
+        constexpr int kRename = 101;
+        constexpr int kSkip = 102;
+        constexpr int kCancel = 103;
+        bool all = false;
+        const int choice = ShowChoiceDialogWithCheck(
+            hwnd_, title, FormatStr(slot == 0 ? IDS_CX_CONFLICT_SET : IDS_CX_CONFLICT_GROUP, name),
+            LoadStr(IDS_CX_CONFLICT_CONTENT),
+            {{kOverwrite, LoadStr(IDS_CX_OVERWRITE)},
+             {kRename, LoadStr(IDS_CX_RENAME)},
+             {kSkip, LoadStr(IDS_CX_SKIP)},
+             {kCancel, LoadStr(IDS_CX_CANCEL)}},
+            kRename, kCancel, LoadStr(IDS_CX_FOR_ALL), all, true);
+        exchange::ConflictChoice result = exchange::ConflictChoice::Skip;
+        if (choice == kCancel) {
+            cancelled = true;
+            return result;
+        }
+        result = choice == kOverwrite ? exchange::ConflictChoice::Overwrite
+                 : choice == kRename  ? exchange::ConflictChoice::Rename
+                                      : exchange::ConflictChoice::Skip;
+        if (all) {
+            forAll[slot] = result;
+        }
+        return result;
+    };
+    const exchange::RenameFunction rename = [](const std::wstring& name, int n) {
+        if (n <= 1) {
+            return FormatStr(IDS_CX_RENAME_1, name);
+        }
+        wchar_t buffer[1024]{};
+        swprintf_s(buffer, LoadStr(IDS_CX_RENAME_N).c_str(), name.c_str(), n);
+        return std::wstring(buffer);
+    };
+
+    // Erst alles auf Kopien - bei Abbruch bleibt der Stand unveraendert.
+    SettingsValues values = CurrentSettingsValues();
+    int changedOptions = 0;
+    if (selection->options) {
+        changedOptions = exchange::ApplyOptions(values, data.options);
+    }
+    std::vector<ConfigSet> sets = configSets_;
+    exchange::ApplyStats setStats;
+    if (selection->configSets) {
+        std::vector<ConfigSet> chosen;
+        for (const ConfigSet& set : data.configSets) {
+            if (selection->setIds.count(set.id) != 0) {
+                chosen.push_back(set);
+            }
+        }
+        setStats = exchange::ApplyConfigSets(sets, std::move(chosen), selection->setsMode, resolve, rename,
+                                             NewFilterGroupId);
+    }
+    std::vector<FastOpenGroup> groups = LoadFastOpenGroups();
+    exchange::ApplyStats groupStats;
+    if (selection->fastOpen && !cancelled) {
+        std::vector<FastOpenGroup> chosen;
+        for (const FastOpenGroup& group : data.fastOpen) {
+            if (selection->groupIds.count(group.id) != 0) {
+                chosen.push_back(group);
+            }
+        }
+        groupStats = exchange::ApplyFastOpenGroups(groups, std::move(chosen), selection->fastOpenMode, resolve,
+                                                   rename, NewFilterGroupId);
+    }
+    if (cancelled) {
+        AVTAIL_LOG_INF(L"Configuration import cancelled at a name conflict - nothing changed");
+        return;
+    }
+
+    // Uebernehmen.
+    if (selection->options && changedOptions > 0) {
+        const SettingsValues before = CurrentSettingsValues();
+        const bool saved = SaveSettingsValues(values);
+        SetCurrentSettings(values);
+        OnSettingsApplied(before, values);
+        if (!saved) {
+            ShowChoiceDialog(hwnd_, title, LoadStr(IDS_OPTDLG_SAVE_FAILED), std::wstring(),
+                             {{IDOK, LoadStr(IDS_HL_OK)}}, IDOK, IDOK, true);
+        }
+    }
+    if (selection->configSets) {
+        CommitConfigSets(sets);
+    }
+    if (selection->fastOpen) {
+        fastOpenGroups_ = std::move(groups);
+        SaveFastOpenGroups(fastOpenGroups_);
+        LogFastOpenGroups(L"imported");
+    }
+
+    // Zusammenfassung.
+    std::vector<std::wstring> warnings = data.warnings;
+    warnings.insert(warnings.end(), setStats.warnings.begin(), setStats.warnings.end());
+    warnings.insert(warnings.end(), groupStats.warnings.begin(), groupStats.warnings.end());
+    std::wstring content;
+    std::wstring logLine = L"Configuration imported from " + log::Quote(path) + L":";
+    if (selection->options) {
+        content += Formatted(IDS_CX_SUMMARY_OPTIONS, changedOptions);
+        logLine += L" options " + std::to_wstring(changedOptions) + L" changed;";
+    }
+    if (selection->configSets) {
+        content += (content.empty() ? L"" : L"\n") +
+                   (replaceSets ? Formatted(IDS_CX_SUMMARY_REPLACED_SETS, static_cast<int>(configSets_.size()))
+                                : StatsLine(IDS_CX_SUMMARY_SETS, setStats));
+        logLine += std::wstring(L" config sets (") + (replaceSets ? L"replace" : L"merge") + L") " +
+                   StatsLog(setStats) + L";";
+    }
+    if (selection->fastOpen) {
+        content += (content.empty() ? L"" : L"\n") +
+                   (replaceGroups ? Formatted(IDS_CX_SUMMARY_REPLACED_GROUPS, static_cast<int>(fastOpenGroups_.size()))
+                                  : StatsLine(IDS_CX_SUMMARY_GROUPS, groupStats));
+        logLine += std::wstring(L" Fast Open groups (") + (replaceGroups ? L"replace" : L"merge") + L") " +
+                   StatsLog(groupStats) + L";";
+    }
+    content += L"\n\n" + (warnings.empty() ? LoadStr(IDS_CX_SUMMARY_NO_WARNINGS)
+                                           : Formatted(IDS_CX_SUMMARY_WARNINGS, static_cast<int>(warnings.size())));
+    AVTAIL_LOG_INF(logLine + L" " + std::to_wstring(warnings.size()) + L" warning(s)");
+    for (std::size_t i = data.warnings.size(); i < warnings.size(); ++i) {
+        AVTAIL_LOG_WRN(L"Configuration import: " + warnings[i]);
+    }
+    constexpr std::size_t kShownWarnings = 30;
+    std::wstring details;
+    for (std::size_t i = 0; i < warnings.size() && i < kShownWarnings; ++i) {
+        details += (details.empty() ? L"" : L"\n") + warnings[i];
+    }
+    if (warnings.size() > kShownWarnings) {
+        details += L"\n" + Formatted(IDS_CX_MORE, static_cast<int>(warnings.size() - kShownWarnings));
+    }
+    ShowDetailsDialog(hwnd_, title, LoadStr(IDS_CX_DONE), content, details, !warnings.empty());
 }
 
 }  // namespace avtail

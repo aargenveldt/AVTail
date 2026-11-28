@@ -213,6 +213,15 @@ bool RunCommandLineSmokeTest(std::vector<std::wstring>& log) {
         expect(L"fast-open missing", ProblemsText(o.problems), L"missing:--fast-open");
         expect(L"fast-open no log", Yes(o.logRequested), L"no");
     }
+    {
+        // [15] Export/Import der Konfiguration.
+        const CommandLineOptions o =
+            ParseCommandLine({L"--export-config=C:\\x y\\a.toml", L"/import-config:b.toml", L"--import-config"});
+        expect(L"export-config", o.exportConfig.value_or(L"-"), L"C:\\x y\\a.toml");
+        expect(L"import-config", o.importConfig.value_or(L"-"), L"b.toml");
+        expect(L"import-config missing", ProblemsText(o.problems), L"missing:--import-config");
+        expect(L"config no items", std::to_wstring(o.items.size()), L"0");
+    }
 
     log.push_back(ok ? L"  CommandLine OK" : L"  CommandLine FAILED");
     return ok;

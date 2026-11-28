@@ -45,6 +45,9 @@ public:
     MainWindow& operator=(const MainWindow&) = delete;
 
     bool Create(HINSTANCE instance, int showCommand);
+    // [15] --import-config: oeffnet den Import-Dialog, sobald die
+    // Nachrichtenschleife laeuft (relativ zum Startverzeichnis).
+    void ScheduleConfigImport(const std::wstring& path);
     HWND Handle() const { return hwnd_; }
 
     // Oeffnet `path` in einem neuen Tab am Ende und aktiviert ihn. Ist die
@@ -205,6 +208,11 @@ private:
     // View -> Configuration Sets..., Strg+Umschalt+K, letzter Eintrag der
     // Satz-Auswahl in der Symbolleiste.
     void ShowConfigSetsDialog();
+    void CommitConfigSets(const std::vector<ConfigSet>& sets);
+    // [15] Tools > Export/Import Configuration. `path` leer: Datei-Dialog.
+    void ExportConfiguration();
+    void ImportConfiguration(std::wstring path);
+    std::wstring pendingImport_;  // --import-config, nach dem Start.
     // [14] Tools > Options und das Uebernehmen geaenderter Einstellungen.
     void ShowOptionsDialog();
     void OnSettingsApplied(const SettingsValues& before, const SettingsValues& after);
