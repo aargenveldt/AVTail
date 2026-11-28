@@ -308,7 +308,8 @@ Eingaben wirken sofort auf die gewählte Gruppe bzw. den gewählten Eintrag.
 |---|---|
 | über einer Gruppe | Tooltip mit Name und Beschreibung |
 | über einem Eintrag | Tooltip mit Art (`*?` Glob, `.*` Regex) und vollständigem Eintrag |
-| über "...", Preview, Glob, Regex | Tooltip mit der Bedeutung |
+| über "..." (Base folder bzw. Folder), Preview, Glob, Regex | Tooltip mit der Bedeutung |
+| Klick auf "..." neben Folder (nur Regex) | Ordnerauswahl; im Basisordner wird der Ordner relativ eingetragen |
 | über "Insert" | Tooltip mit dem Zielfeld |
 | über der Makro-Combobox oder dem Info-Button (i) | Tooltip mit Parametern, Formatelementen und live expandierten Beispielen des gewählten Makros |
 | Klick auf den Info-Button (i) | dieselbe Information in einem nicht modalen Fenster |
