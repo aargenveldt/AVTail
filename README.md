@@ -29,7 +29,7 @@ Technische Eckdaten: C++20 mit rohem Win32-API (kein GUI-Framework), PCRE2 (16 B
 | `requirements/[01]` … `[11]` | Anforderungsdokumente je Projektbestandteil (siehe Tabelle unten) | **verbindlich** für das *Was* |
 | `docs/Decisions.md` | Architektur- und Technologieentscheidungen mit Begründung (*Warum* und *warum so und nicht anders*), verworfene Alternativen, Stolpersteine, Umsetzungsstand und "Noch offen" je Thema. Nummerierte Abschnitte, wird bei einer Revidierung aktualisiert, nicht nur ergänzt | **verbindlich** für das *Wie/Warum* |
 | `docs/Tastenbelegung.md` | Durchgängige Übersicht aller Tasten, Hotkeys, Shortcuts und Mausaktionen der Oberfläche | **wird kontinuierlich aktuell gehalten** – jede Änderung an einer Taste/Mausaktion ergänzt es im selben Commit |
-| `docs/ToDo.md` | Zurückgestellte Arbeiten und die vollständige Liste aller künftigen Konfigurationskandidaten (heute noch feste Konstanten im Code, jeweils mit Fundstelle) | gepflegt |
+| `docs/ToDo.md` | Zurückgestellte Arbeiten und die vollständige Liste der Konfigurationskandidaten (mit Fundstelle; die mit [14] umgesetzten sind markiert) | gepflegt |
 | `requirements/_summaries/` | Zusammenfassungen früherer Arbeitssitzungen, jeweils zum Sitzungsende eingefroren | **historisch**, nicht verbindlich (siehe `requirements/_summaries/README.md`) |
 | Quelltext-Kommentare | Das *Was* einer Klasse/Methode und lokale Begründungen; verweisen auf die Abschnitte in `docs/Decisions.md` | gepflegt |
 
@@ -264,7 +264,7 @@ Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffn
 | Strg+W / Strg+F4, Mittelklick auf Reiter | Tab schließen (weitere Close-Varianten im File-Menü) |
 | Maus über einem Reiter | Vollständiger Pfad als Tooltip |
 | Dateien aus dem Explorer auf das Fenster ziehen | Öffnen wie über File → Open… (jede in einem eigenen Tab; Ordner werden übergangen; `docs/Decisions.md` §39) |
-| Symbolleiste | Open, Close, Follow Tail (an/aus), Filter (Trefferansicht ein/aus), Word Wrap (Umbruch der Hauptansicht an/aus), Highlighting, Konfigurationssatz, Kodierung (auch Codepage-Nummer), Schrift, Schriftgröße, Schrift ±, Zeilenabstand ±, Reset (Standards des Konfigurationssatzes); rechts Pfad und Größe der Datei – alles bezogen auf den aktiven Tab (`docs/Decisions.md` §27) |
+| Symbolleiste | Standard: Open, Close, Follow Tail (grün "Following" / bernstein "Paused", Strg+T), Filter (Trefferansicht ein/aus), Word Wrap (Umbruch der Hauptansicht an/aus), Highlighting, Konfigurationssatz, Kodierung (auch Codepage-Nummer), Schrift ±, Zeilenabstand ±, Reset (Standards des Konfigurationssatzes); rechts Pfad und Größe der Datei – alles bezogen auf den aktiven Tab. Inhalt und Reihenfolge (auch Schrift- und Größenauswahl) unter Tools → Options, Seite Toolbar (`docs/Decisions.md` §27, §45) |
 | ◀ / ● / ▶ am Ende der Reiterleiste (▲ / ● / ▼ bei Position links/rechts; nur bei vielen Tabs) | Reiter zurück rollen / aktiven Tab mittig zeigen / vorwärts rollen (`docs/Decisions.md` §26, §28) |
 | Reiter mit der Maus ziehen | Tab-Reihenfolge ändern; Einfügemarke zeigt das Ziel, Escape bricht ab (`docs/Decisions.md` §28) |
 | Alt+Z, View → Word Wrap / Word Wrap in Filter Results | Zeilenumbruch am rechten Rand für Haupt- bzw. Trefferansicht des aktiven Tabs ein/aus; Folgezeilen eingerückt. Die Leiste links markiert jeden Zeilenanfang (`docs/Decisions.md` §29) |
@@ -330,6 +330,8 @@ Favoriten werden im Dialog **Filter Favorites** verwaltet (Button "Favorites..."
 | Strg+Tab / Strg+Umschalt+Tab | Nächste / vorige Seite |
 | Alt+W / Alt+Y | New / Copy |
 | Alt + unterstrichener Buchstabe | Felder der Seiten General und Display |
+
+**Einstellungen** stehen im Dialog **Tools → Options…** (Alt+O, O): links die Gruppen (General, Opening Files, Display, Follow Tail, Toolbar, Filter, Highlighting & Search, Encoding & Line Endings, Copy, Diagnostic Logging), rechts die Optionen der Gruppe mit Bereich, "Info" (Beschreibung in eigenem Fenster) und "Reset" (Standardwert). Das Suchfeld (Strg+F) findet Optionen über alle Gruppen; die Gruppenliste zeigt die Trefferzahl. Ungültige Werte erscheinen rot und verhindern OK/Apply; Reset/Undo gibt es je Seite und für alles. Auf der Seite Toolbar wird die Symbolleiste zusammengestellt (Buttons, Trenner, Anzeigeart Symbol/Text/beides, Breite des Pfadfelds). Die meisten Optionen wirken sofort; Schrift, Farben, Kodierung und Zeilenumbruch gelten als Programmstandard für neu geöffnete Dateien (soweit der Konfigurationssatz nichts anderes vorgibt). Gespeichert unter `HKCU\Software\Aargenveldt\AVTail\Settings` (das Logging weiter unter `…\Logging`, das Öffnen mit Wildcards unter `…\Open`); ein Wert gleich dem Standard wird nicht gespeichert (Details: `docs/Decisions.md` §45).
 
 Das Anwendungs-Icon wird von `tools/make_icon.py` erzeugt (reines Python ohne Zusatzpakete): `python tools/make_icon.py` schreibt `src/AVTail/resources/AVTail.ico` neu. Die Symbole der Symbolleiste stammen aus den [Fugue Icons](https://p.yusukekamiyamane.com/) von Yusuke Kamiyamane (CC BY 3.0, Quellen und Lizenz in `third_party/fugue-icons/`); `python tools/make_toolbar_icons.py` erzeugt daraus `src/AVTail/resources/toolbar/*.ico`.
 

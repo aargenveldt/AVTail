@@ -4609,3 +4609,137 @@ Testpfad, Preview, leerer/doppelter Name, ungültiger Regex, Apply
 (Registry, Namen getrimmt), Cancel mit Rückfrage, New, Delete ohne
 Rückfrage. Der „...“-Button (Shell-Dialog) wurde von Hand geprüft
 (2026-11-28, in Ordnung).
+
+## 45. Konfigurationsdialog ([14])
+
+**Umfang (2026-11-28, Commits `80dc3fc` … `ed4b1d8`, eine Phase je
+Commit):** Hervorhebung von „Follow Tail“, Schriftauswahl mit Gruppen,
+der Dialog Tools → Options mit den Optionen der Stufen A und B aus
+`docs/Konfigurationsgruppen.md`, der Editor der Symbolleiste und die
+Verdrahtung aller Optionen. Die Stufe C (Gruppe „Advanced“: Puffer, Takte,
+Farben von Leiste und Markern) folgt getrennt. Tasten:
+`docs/Tastenbelegung.md`; erledigte Kandidaten sind in `docs/ToDo.md` als
+„Umgesetzt mit [14]“ markiert.
+
+### Einstellungsmodell (`SettingsCatalog.*`, `AppSettings.*`, `src/Common/SettingsModel.*`)
+
+**Entscheidung:** Ein Katalog beschreibt jede Option einmal: Schlüssel,
+Registry-Unterschlüssel, Art (Bool, Int, Choice, Color, OptColor, Font,
+Encoding, Text, LogFile, ByteSize, Toolbar), Gruppen, Standard, Grenzen
+und Einheit, Texte (`IDS_OPT_*`). Dialog, Laden, Speichern, Prüfen und
+Hilfetexte arbeiten nur mit dem Katalog.
+
+- **Werte als Text:** `SettingsValues` (Schlüssel → Text) ist die gemeinsame
+  Form für Registry, Dialog und Vergleich; `ToAppSettings()` macht daraus
+  die typisierte Struktur, die das Programm liest (`CurrentSettings()`,
+  nur auf dem UI-Thread).
+- **Registry:** `HKCU\Software\Aargenveldt\AVTail\Settings`, die
+  bisherigen Werte bleiben an ihrem Ort (`Open\AskForDuplicates`,
+  `Open\ConfirmThreshold`, `Logging\*`, `Settings\TabPosition`) – keine
+  Migration nötig. Ein Wert gleich dem Standard wird gelöscht, damit ein
+  späterer anderer Standard greift. Ungültige Werte ergeben den Standard
+  (WRN im Log).
+- **Option „in mehreren Gruppen“:** eine Option kann auf mehreren Seiten
+  stehen (z. B. Follow Tail on open unter Opening und Follow Tail); sie hat
+  trotzdem nur einen Wert.
+
+### Der Dialog (`OptionsDialog.*`)
+
+**Entscheidung:** ein eigenes modales Fenster (kein Dialog-Template), links
+die Gruppen, rechts eine rollbare Seite mit einer Zeile je Option: Titel,
+Control, Bereich/Einheit, Buttons „Info“ und „Reset“, darunter rot der
+Fehlertext. Die Zeilen werden bei jedem Gruppenwechsel neu aufgebaut; die
+Werte (auch ungültige Eingaben) liegen in `values_`, der zuletzt
+übernommene Stand in `applied_`.
+
+- **Suche:** über alle Gruppen in Titel, Hilfe und Werten; Modi „Any word“,
+  „All words“, „Exact phrase“; Anzeige „nur Treffer“ oder „übrige
+  ausgegraut“. Die Gruppenliste zeigt die Trefferzahl, ohne Treffer auf der
+  aktuellen Seite wird zur ersten Gruppe mit Treffern gewechselt. Modus und
+  Anzeige werden gemerkt (`OptionsSearchMode`, `OptionsHideNonMatches`;
+  Rückfrage 3).
+- **Reset/Undo:** je Option (Reset auf den Standard), je Seite und für alles;
+  Seite und alles mit Rückfrage samt Anzahl der betroffenen Optionen.
+- **OK/Apply:** erst prüfen – bei ungültigen Werten Hinweis und Sprung zur
+  ersten fehlerhaften Option; dann speichern, `SetCurrentSettings()`, und
+  das Hauptfenster übernimmt (`MainWindow::OnSettingsApplied()`).
+  Cancel/Schließen mit nicht übernommenen Änderungen fragt nach („Discard
+  Changes“ / „Back to the Dialog“, mit Liste je Gruppe).
+- **Info:** ein nicht modales Fenster mit der Beschreibung, Standard und
+  Bereich, für lange Hilfetexte.
+- **Menü:** eigenes Menü Tools → Options (Rückfrage 2). Mnemonic
+  `T&ools` (Alt+O), weil Alt+T in der Filteransicht „Textsearch“ ist und
+  bei offenem Tab vorher abgefangen wird; „Undo All C&hanges“ (Alt+H), weil
+  Alt+G die Gruppenliste ist.
+
+### Wann eine Option wirkt
+
+**Entscheidung:** so viel wie möglich sofort beim OK/Apply; nur Werte, die
+eine Datei beim Öffnen festlegt, gelten für danach geöffnete Dateien. Der
+Hilfetext jeder Option sagt es.
+
+- **Sofort:** Reiterleiste (Lage, Namenslänge, Mittelklick), Recent-Liste,
+  Symbolleiste, Follow-Tail-Farben/-Leiste/-Marker, Beschriftung der
+  Filteransicht (die Buttonleisten werden neu aufgebaut), Verläufe,
+  Kontextzeilen, eingeklappter Kopfbereich, Pausenverhalten, Einzug,
+  Ganzzeilen-Highlighting, vertikale Ausrichtung, Kopiergrenzen, Absturz-Dump.
+  Die Wortgrenzen übersetzen die Highlighting-Regeln neu (auch
+  Ctrl+Links/Rechts im Edit-Modus).
+- **Ab dem nächsten Filterstart:** Wortgrenzen und Speicher der
+  Ergebnisliste (`LineFilterEngine::SetConfig()` vor jedem `Start()`,
+  `FilterResultStore::Reconfigure()`); ein laufender Filter bleibt.
+- **Neue Dateien, Reset und Wechsel des Konfigurationssatzes:** Schrift,
+  Größe, Zeilenabstand, Farben, Kodierung – der Programmstandard hinter den
+  Vorgaben des Konfigurationssatzes (`ApplyDisplayDefaults()`). Ohne
+  eigene Farbe gelten die Windows-Fensterfarben (wie es der Dialog als
+  „System color“ zeigt), damit auch im Hochkontrastmodus.
+- **Neue Dateien:** Zeilenumbruch (Startwert je Ansicht), Follow Tail beim
+  Öffnen (jetzt auch für die Kommandozeile), Follow Filter Tail, Fallback
+  der Kodierung, ANSI-Codepage, Zeilenende.
+- **Logging:** Ausschalten wirkt sofort; Einschalten fragt „Start Now“ /
+  „At the Next Start“. Level, Datei, Generationen und Größe öffnen ein
+  laufendes Log sofort neu; Overwrite und die Art des Fehlerhinweises gelten
+  beim nächsten Start. Ein zur Laufzeit gestartetes Log kennt die
+  Kommandozeile nicht (es gilt nur die Registry).
+- **View → Tab Position** schreibt dieselbe Einstellung (`TabPosition`);
+  `Settings.cpp` entfällt.
+- **Hochkontrast:** `WM_SETTINGCHANGE` (`SPI_SETHIGHCONTRAST`) und
+  `WM_SYSCOLORCHANGE` zeichnen Symbolleiste, Tabs und Hinweisleiste neu.
+
+### Follow Tail hervorheben (Phase 2)
+
+**Entscheidung:** der Button „Following“/„Paused“ der Symbolleiste ist
+farbig (grün/bernstein, Optionen `FollowColor`/`PausedColor`), angehalten
+zeigt die Hauptansicht unten eine Hinweisleiste (`FollowBanner`, Klick
+nimmt das Folgen wieder auf) und der Reiter eine Markierung. Ctrl+T schaltet
+um. Im Hochkontrastmodus entfallen die eigenen Farben; Text und Symbol
+wechseln weiter.
+
+### Schriftauswahl mit Gruppen (Phase 3, `FontList.*`)
+
+**Entscheidung:** die Schrift-Comboboxen zeigen „Monospaced“ und
+„Proportional“ als einklappbare Kopfzeilen (Klick auf den Kopf in der
+offenen Liste); anfangs ist nur Monospaced offen. Die gewählte Schrift
+bleibt sichtbar, auch wenn ihre Gruppe eingeklappt ist. Die Kopfzeilen sind
+nicht wählbar.
+
+### Editor der Symbolleiste (Phase 5, `ToolbarLayoutEditor.*`)
+
+**Entscheidung:** zwei Listen – links der Pool (der Trenner steht immer
+oben und kann beliebig oft hinzugefügt werden), rechts die Leiste in ihrer
+Reihenfolge mit einem Schalter je Button für die Anzeigeart (Symbol, Text,
+beides). Darunter die Breite des Pfadfelds: Restbreite oder feste Breite
+(40–4000 px). Gespeichert als Text (`SerializeToolbarLayout()`, z. B.
+`Open:both;Close:both;|;FollowTail:both;Path:spring`); unbekannte oder doppelte
+Einträge entfallen beim Lesen. Standard: wie bis [13], ohne Schrift- und
+Größenauswahl, Follow Tail in einer eigenen Gruppe.
+
+**Verifikation (x64, GUI nur über PostMessage an das Programm):** Suche
+mit Trefferzahlen und Gruppenwechsel, Fehleranzeige, Apply mit
+Registry-Prüfung (Standard löscht den Wert), Editor der Symbolleiste mit
+sofortiger Übernahme. Phase 6: Registry-Vorgaben beim Start (Tabs links,
+Namenslänge 20, Filterkopf nur Symbole), Apply zur Laufzeit (Namenslänge
+40, Tabs unten, Filterkopf Symbol + Text), Rückfrage beim Einschalten des
+Loggings mit „Start Now“, Neuöffnen des Logs nach einem Wechsel des Levels.
+Beide Builds (x64, x86) mit den Smoke-Tests. Nicht automatisch geprüft:
+Hochkontrastmodus, Windows 7.

@@ -24,6 +24,7 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 `SearchInput::OnEditKeyDown()`; `FilterDropDown::HandleNavigationKey()`;
 `HighlightRulesEditor::HandleKey()`; `FavoritesEditor::HandleKey()`;
 `ConfigSetsDialog::PreTranslateMessage()`;
+`OptionsDialog::PreTranslateMessage()`; `ToolbarLayoutEditor::ListProc()`;
 `CheckListView` (Listen der Dialoge); `TabStrip`;
 `MainToolbar` (Comboboxen).
 
@@ -47,7 +48,8 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | Ctrl+Shift+K | Dialog der Konfigurationssätze (modal; View → Configuration Sets..., #42) |
 | View → Configuration Set → Eintrag | Konfigurationssatz des aktiven Tabs wechseln |
 | ESC | bricht ein laufendes "Goto Line" der Hauptansicht ab (Wartecursor) |
-| Alt+Buchstabe | Menüs per Mnemonic (File, Edit, View, Help) |
+| Alt+Buchstabe | Menüs per Mnemonic (File, Edit, View, Tools = Alt+O, Help); Alt+T bleibt "Textsearch" der Filteransicht |
+| Tools → Options... (Alt+O, O) | Konfigurationsdialog (modal, [14], #45) |
 | File → Open Recent Files: 0–9 | Eintrag direkt wählen (auch Ziffernblock) |
 | File → Fast Open (Alt+F, F) → Gruppe | Fast-Open-Gruppe öffnen ([13], #44); das Untermenü gibt es nur bei mindestens einer aktiven Gruppe, Tooltip mit Name und Beschreibung |
 | File → Fast Open Groups... (Alt+F, G) | Verwaltungsdialog der Fast-Open-Gruppen (modal) |
@@ -174,7 +176,7 @@ Diese Hotkeys gelten im aktiven Tab, egal welches Kind-Fenster den Fokus hat.
 | Eingabe | Funktion |
 |---|---|
 | Linksklick | Tab aktivieren |
-| Mittelklick | Tab schließen |
+| Mittelklick | Tab schließen (abschaltbar: Option "Close tabs with the middle mouse button", [14]) |
 | Rechtsklick | Kontextmenü des Tabs |
 | Ziehen | Tab verschieben; ESC bricht das Ziehen ab |
 | Mausrad | Reiter rollen (wenn nicht alle hineinpassen) |
@@ -291,6 +293,37 @@ Alt (auch im Highlighting- und Favoriten-Dialog).
 |---|---|
 | über einem Symbol der Liste (Schloss, Auge, Blatt mit Stern) | Tooltip mit der Bedeutung bzw. dem Muster |
 | Farbkreis neben einer Farbauswahl (Highlighting, Display) | Farbdialog; die Farbe wird zu "Custom" |
+
+**Options (Tools → Options..., [14], #45):** modal; der Dialog erhält
+seine Tastatur selbst.
+
+| Taste | Funktion |
+|---|---|
+| Ctrl+F / Ctrl+E | in das Suchfeld (Inhalt markiert) |
+| ESC im Suchfeld mit Text | Suche leeren (sonst: Cancel) |
+| Alt+G | Liste der Gruppen |
+| Liste der Gruppen: Cursor hoch/runter, Pos1, Ende | Gruppe (Seite) wechseln |
+| Alt+P / Alt+U | Reset Page / Undo Page (Reset mit Rückfrage) |
+| Alt+L / Alt+H | Reset All / Undo All Changes (mit Rückfrage) |
+| TAB / Shift+TAB | durch die Optionen der Seite; der Bereich rollt mit |
+| ENTER / ESC | OK / Cancel (bei nicht übernommenen Änderungen Rückfrage "Discard Changes" / "Back to the Dialog", Alt+D / Alt+B) |
+| ESC im Info-Fenster | Info-Fenster schließen (nicht modal) |
+
+Symbolleiste (Seite Toolbar):
+
+| Taste | Funktion |
+|---|---|
+| Liste "On the toolbar": Leertaste | Anzeigeart des Buttons weiterschalten (Symbol → Text → Symbol + Text) |
+| Liste "On the toolbar": Entf | Eintrag entfernen (wie "< Remove") |
+
+| Maus | Funktion |
+|---|---|
+| Mausrad über dem Optionsbereich | rollen (nicht bei offener Klappliste) |
+| Button "Info" einer Option | Beschreibung in einem eigenen, nicht modalen Fenster |
+| Button "Reset" einer Option | Standardwert dieser Option (Tooltip zeigt ihn) |
+| Toolbar: Doppelklick in "Available" | Eintrag hinzufügen (der Trenner beliebig oft) |
+| Toolbar: Doppelklick in "On the toolbar" | Eintrag entfernen |
+| Toolbar: Klick auf den Schalter rechts im Eintrag | Anzeigeart weiterschalten |
 
 **Fast Open Groups (File → Fast Open Groups..., [13], #44):** modal;
 Eingaben wirken sofort auf die gewählte Gruppe bzw. den gewählten Eintrag.

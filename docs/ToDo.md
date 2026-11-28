@@ -16,9 +16,12 @@ Konfigurationsschicht (Kommandozeile/Konfigurationsdatei/GUI-Dialog)
 nachgeschaut werden kann, statt verstreute Hinweise in `docs/Decisions.md`
 und alten Prompts erneut zusammensuchen zu müssen.
 
-Aktuell sind alle unten genannten Werte feste Konstanten oder
-Default-Parameter im Code (Kommandozeile/Konfigurationsdatei existieren noch
-nicht) – Fundstelle jeweils angegeben.
+Seit [14] (`docs/Decisions.md` #45) gibt es den Konfigurationsdialog
+(Tools → Options, `src/AVTail/SettingsCatalog.cpp`). Was er abdeckt, ist
+unten mit *Umgesetzt mit [14]* und dem Namen der Option markiert; die
+Fundstelle im Text beschreibt dann den Stand davor. Alle übrigen Werte sind
+weiterhin feste Konstanten im Code – die technischen davon sind für die
+Gruppe "Advanced" (Stufe C, `docs/Konfigurationsgruppen.md`) vorgesehen.
 
 ### Puffer-/Fenstergrößen und Zeittakte
 
@@ -81,15 +84,15 @@ bereits eingetragen).
 
 ### Ausgabeformat/Darstellung
 
-- **Standardschrift:** aktuell feste Fallback-Kette Cascadia Mono → Consolas →
+- *Umgesetzt mit [14]: `FontFace`.* **Standardschrift:** aktuell feste Fallback-Kette Cascadia Mono → Consolas →
   Courier New (`kFontFallbackChain`/`TextViewBase::DefaultFontFace()` in
   `src/AVTail/TextViewBase.cpp`), Abschnitt 13. Seit GUI-Phase 4 (Abschnitt
   27) je Tab über die Symbolleiste änderbar; [12] sieht ausdrücklich eine
   vom Benutzer in der Konfiguration vorgegebene Standardschrift vor (sie
   steht dann zuoberst in der Schriftliste und gilt für Reset/neue Tabs).
-- **Standard-Schriftgröße:** `TextViewBase::kDefaultFontPointSize` (10 pt),
+- *Umgesetzt mit [14]: `FontSize`.* **Standard-Schriftgröße:** `TextViewBase::kDefaultFontPointSize` (10 pt),
   gleiche Datei – je Tab über die Symbolleiste änderbar (4..99).
-- **Standard-Zeilenabstand:** 0 zusätzliche Pixel (Reset/neue Tabs),
+- *Umgesetzt mit [14]: `LineSpacing`.* **Standard-Zeilenabstand:** 0 zusätzliche Pixel (Reset/neue Tabs),
   Abschnitt 27.
 - **Schriftschnitt/Auszeichnung** (fett, kursiv, unterstrichen,
   durchgestrichen, doppelt durchgestrichen, gesperrt): je Highlighting-Regel
@@ -100,13 +103,13 @@ bereits eingetragen).
   konfigurierbarer Wert. Die Zeilen*höhe* selbst ist seit Abschnitt 18 pro
   Zeile variabel (an den tatsächlichen Bedarf angepasst), das ist davon
   unabhängig.
-- **Text-/Hintergrundfarbe:** `kTextColor`/`kBackgroundColor`
+- *Umgesetzt mit [14]: `TextColor`/`BackgroundColor` (leer = Windows-Fensterfarben).* **Text-/Hintergrundfarbe:** `kTextColor`/`kBackgroundColor`
   (`src/AVTail/TextViewBase.cpp`), Abschnitt 13.
-- **Zeilenumbruch – Standardeinstellung** (GUI Phase 6, Abschnitt 29): in
+- *Umgesetzt mit [14]: `WordWrap`/`FilterWordWrap`.* **Zeilenumbruch – Standardeinstellung** (GUI Phase 6, Abschnitt 29): in
   [12] als Konfigurationsoption verlangt; heute startet jeder Tab ohne
   Umbruch (Default von `TextViewBase::wordWrap_`), für Haupt- und
   Trefferansicht. Umschalten je Tab über Symbolleiste/Menü.
-- **Einzug der Folgezeilen beim Umbruch:** 2× die Breite von "W" der
+- *Umgesetzt mit [14]: `WrapIndent`.* **Einzug der Folgezeilen beim Umbruch:** 2× die Breite von "W" der
   eingestellten Schrift (`wrapIndentPx_`, `TextViewBase::EnsureFont()`),
   laut [12] konfigurierbar, ≥ 0.
 - **Linke Leiste mit Zeilenanfangs-Markierung** (Abschnitt 29), laut [12]
@@ -130,11 +133,11 @@ bereits eingetragen).
   (de-)aktivieren" / "Automodus halten, auch bei manuellem Scrollen") ist
   nicht umgesetzt. Siehe Abschnitt 13 ("Noch offen") und Abschnitt 15
   (`ScrollVerticalTo()`/`ResumeFollowing()`).
-- **Zeilenende-Modus:** aktuell fest `LineEndingMode::CrAndLf` in
+- *Umgesetzt mit [14]: `LineEnding`.* **Zeilenende-Modus:** aktuell fest `LineEndingMode::CrAndLf` in
   `FileTab::Open()` (`src/AVTail/FileTab.cpp`, bis Abschnitt 24 in
   `main.cpp`) verdrahtet, obwohl `FileViewManager` `Lf`/`Cr` bereits
   unterstützt, Abschnitt 12/14.
-- **Kodierung:** Auto-Erkennung vs. feste Kodierung
+- *Umgesetzt mit [14]: `DefaultEncoding`/`FallbackEncoding`/`AnsiCodePage`.* **Kodierung:** Auto-Erkennung vs. feste Kodierung
   (`EncodingConfig::mode`), Fallback-Kodierung bei fehlgeschlagener
   Heuristik (`EncodingConfig::fallbackEncoding`, Standard Ansi), Ansi-Code-Page
   (`EncodingConfig::ansiCodePage`, Standard 0 = Systemvorgabe) – Bausteine
@@ -161,7 +164,7 @@ bereits eingetragen).
   entsteht und aktuell gehalten wird (siehe dortiger Hinweis "muss
   aktualisiert werden, wenn das Highlighting rekonfiguriert wird"), ist ein
   eigenständiger, späterer Schritt.
-- **Konfigurationskandidaten aus der Engine selbst** (aktuell nur als
+- *Umgesetzt mit [14]: die Wortgrenzen `WordSeparators`/`SeparatorWhitespace`/`SeparatorPunctuation`/`SeparatorControl` (die Regel-Schalter sind Sache des Highlighting-Dialogs).* **Konfigurationskandidaten aus der Engine selbst** (aktuell nur als
   Programmcode in `main.cpp`/`Highlighting.h`-Defaults gesetzt, Abschnitt
   18): Standard-Trennzeichenliste sowie die drei Zeichenklassen-Schalter
   (`WordBoundaryConfig::separatorChars`/`includeWhitespaceClass`/
@@ -169,7 +172,7 @@ bereits eingetragen).
   `caseInsensitive`/`wholeWord`/`invert`/`highlightAlways`
   (`HighlightRule`) sowie die eigentlichen Muster/Stile selbst (das ist
   letztlich identisch mit "das Regelwerk konfigurierbar machen" oben).
-- **Grundlinie vs. vertikal zentriert** ([10], Abschnitt "Optionen für das
+- *Umgesetzt mit [14]: `VerticalAlignment`.* **Grundlinie vs. vertikal zentriert** ([10], Abschnitt "Optionen für das
   Highlighting") – Rendering-seitig umgesetzt (`TextViewBase::
   VerticalAlignment`, Standard `SharedBaseline`; `Centered` per trivialem
   Ansatz ohne Grundlinien-Ausgleich, siehe Abschnitt 18 "Zweiter
@@ -177,7 +180,7 @@ bereits eingetragen).
   – `SetVerticalAlignment()` hat bisher keinen Aufrufer außer dem
   Default-Konstruktorwert, da es weder CLI/Konfigurationsdatei noch eine
   GUI-Option dafür gibt.
-- **Ganzzeilen-Highlighting bis zum rechten Rand oder bis zum Textende**
+- *Umgesetzt mit [14]: `WholeLineToEdge`.* **Ganzzeilen-Highlighting bis zum rechten Rand oder bis zum Textende**
   (Wunsch des Projektverantwortlichen, 2026-11-21):
   `kWholeLineHighlightToRightEdge` (`src/AVTail/TextViewBase.cpp`,
   Standard `true`). `true`: der Hintergrund der gewinnenden G-Regel
@@ -189,7 +192,7 @@ bereits eingetragen).
 
 ### Zeilen-Filterung
 
-- **Maximalgröße der Ergebnisliste:** `FilterResultStore::Config::maxBytes`
+- *Umgesetzt mit [14]: `FilterMaxResultsMiB` (je Filterstart).* **Maximalgröße der Ergebnisliste:** `FilterResultStore::Config::maxBytes`
   (Standard 8 MiB ≙ 524288 Treffer à 16 Bytes, [11]), Abschnitt 20. Im
   Modus CF+T dauerhaft eine Page mehr erlaubt.
 - **Page-Größe der Ergebnisliste:** `FilterResultStore::Config::pageBytes`
@@ -206,9 +209,8 @@ bereits eingetragen).
   Eingabezeile der Filteransicht; Verlauf und Favoriten liegen in der
   Registry (siehe "Filteransicht" unten). Die feste Beispielliste
   (`BuildExampleFilters()`) und die Provisoriums-Tasten F5–F9 sind
-  entfallen. Offen: die Wortgrenzen-Konfiguration der Filterung
-  (`WordBoundaryConfig`, eigene Instanz neben der des Highlightings) ist
-  weiter fest mit den Standardwerten erzeugt.
+  entfallen. Die Wortgrenzen der Filterung kommen seit [14] aus denselben
+  Optionen wie die des Highlightings (je Filterstart).
 - **Trefferansicht – Fenstergröße/Nachladegrenze:**
   `FilterResultView::kWindowHits` (600 Einträge),
   `kWindowTextBudgetBytes` (2 MiB Rohtext), `kReloadMarginRows`
@@ -229,13 +231,13 @@ bereits eingetragen).
 Alle Werte aus [12] GUI (in Phasen).md, Phase 1, dort ausdrücklich als
 Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 
-- **"Follow Tail" vorausgewählt im Öffnen-Dialog:** `kDefaultFollowTail`
+- *Umgesetzt mit [14]: `FollowTailOnOpen` (gilt jetzt auch für die Kommandozeile).* **"Follow Tail" vorausgewählt im Öffnen-Dialog:** `kDefaultFollowTail`
   (Standard `true`, `src/AVTail/MainWindow.cpp`). Gilt auch für Dateien aus
   der Recent-Liste; Dateien von der Kommandozeile starten immer im
   Tail-Modus.
-- **Anzahl gemerkter Dateien (Recent-Liste, n):** `kRecentFilesCapacity`
+- *Umgesetzt mit [14]: `RecentFilesCount`.* **Anzahl gemerkter Dateien (Recent-Liste, n):** `kRecentFilesCapacity`
   (Standard 15, `MainWindow.cpp`).
-- **Pfadlänge im Recent-Menü, ab der gekürzt wird (x):**
+- *Umgesetzt mit [14]: `RecentPathMaxChars`.* **Pfadlänge im Recent-Menü, ab der gekürzt wird (x):**
   `kRecentPathMaxChars` (Standard 50, `MainWindow.cpp`); Kürzungsregeln in
   `AbbreviatePath()` (`src/Common/DisplayText.cpp`).
 - **Speicherort der Recent-Liste:** heute fest die Registry,
@@ -247,7 +249,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   (`IsRecentFileAvailable()`, `MainWindow.cpp`) – als erster Ansatz
   abgestimmt; denkbar wäre eine Prüfung mit Zeitlimit im Hintergrund.
   (Kein [12]-Konfigurationswert, eher Verhaltenspunkt.)
-- **Maximale Länge des Dateinamens auf dem Tab-Reiter (n):**
+- *Umgesetzt mit [14]: `TabNameMaxChars`.* **Maximale Länge des Dateinamens auf dem Tab-Reiter (n):**
   `kTabNameMaxChars` (Standard 30, Minimum 20 – erzwungen in
   `AbbreviateFileName()`), `MainWindow.cpp`.
 - **Aktivitätsanzeige – Grenzwerte:** `ActivityMeter::Config::thresholds`
@@ -258,11 +260,11 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   Niedrige Priorität.
 - **Aktualisierungstakt der Reiter-Anzeigen:** `kIndicatorRefreshMs`
   (500 ms, `MainWindow.cpp`) – niedrige Priorität.
-- **Tab schließen per Mittelklick auf den Reiter – abwählbar:** heute immer
+- *Umgesetzt mit [14]: `MiddleClickClosesTab`.* **Tab schließen per Mittelklick auf den Reiter – abwählbar:** heute immer
   aktiv (`TabStrip::WndProc()`, `WM_MBUTTONUP`, `src/AVTail/TabStrip.cpp`).
   Soll per Konfiguration abgeschaltet werden können (Vorgabe des
   Projektverantwortlichen); Standard: eingeschaltet.
-- **Standard-Kodierung ("Default" in der Kodierungsliste):** [12] Phase 4
+- *Umgesetzt mit [14]: `DefaultEncoding` (der Eintrag "Default" in der Kodierungsliste der Symbolleiste bleibt offen).* **Standard-Kodierung ("Default" in der Kodierungsliste):** [12] Phase 4
   sieht einen Eintrag "Default" vor = die vom Benutzer konfigurierte
   Standard-Kodierung; er entfällt, solange diese "Auto" ist – und das ist
   ohne Konfigurationsschicht immer so (`EncodingChoice`,
@@ -273,7 +275,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   `STRINGTABLE`/den Menü- und Dialogvorlagen von `resources/AVTail.rc`
   (LANG_NEUTRAL = Fallback für unbekannte Sprachen). Siehe Abschnitt 24
   zu den Texten, die Windows selbst in der Systemsprache liefert.
-- **Position der Reiterleiste (GUI Phase 5, Abschnitt 28):** in [12] als
+- *Umgesetzt mit [14]: `TabPosition`, das View-Menü schreibt dieselbe Einstellung; `Settings.cpp` entfällt.* **Position der Reiterleiste (GUI Phase 5, Abschnitt 28):** in [12] als
   Benutzereinstellung verlangt; heute über das Menü "View → Tab Position"
   umschaltbar und in `HKCU\Software\Aargenveldt\AVTail\Settings`, Wert
   `TabPosition` gespeichert (`src/AVTail/Settings.cpp`), Standard `Top`.
@@ -290,10 +292,10 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 
 ### Markieren und Kopieren (GUI Phase 7, Abschnitt 31)
 
-- **Grenze für die Rückfrage beim Kopieren:** `kCopyConfirmBytes` (100 MB,
+- *Umgesetzt mit [14]: `CopyConfirmMB`.* **Grenze für die Rückfrage beim Kopieren:** `kCopyConfirmBytes` (100 MB,
   `src/AVTail/FileTab.cpp`) – in [12] ausdrücklich als künftige
   Konfigurationsoption genannt.
-- **Grenze für die HTML-Fassung bei "Copy with Highlighting":**
+- *Umgesetzt mit [14]: `CopyHtmlMaxMB`.* **Grenze für die HTML-Fassung bei "Copy with Highlighting":**
   `kCopyHtmlMaxChars` (~10 MB Text, `src/AVTail/FileTab.cpp`) – laut [12]
   später konfigurierbar.
 - **Automatisches Rollen beim Ziehen einer Markierung:** Takt `kDragTimerMs`
@@ -302,7 +304,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   `src/AVTail/TextViewBase.cpp` – niedrige Priorität.
 - **Zeitfenster für "2x ESC verwirft die Markierung":** `kDoubleEscapeMs`
   (1 s, `src/AVTail/TextViewBase.cpp`) – niedrige Priorität.
-- **Wort-Trennzeichen im Edit-Modus (GUI Phase 8, Abschnitt 32):** kommen
+- *Umgesetzt mit [14]: über `WordSeparators` und die Klassen-Schalter.* **Wort-Trennzeichen im Edit-Modus (GUI Phase 8, Abschnitt 32):** kommen
   bereits aus derselben Quelle wie die Suche nach ganzem Wort in [10]
   (`WordBoundaryConfig`, heute fest mit den Standardwerten in `main.cpp`
   erzeugt) – wird diese konfigurierbar, gilt das automatisch auch für
@@ -315,16 +317,16 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 
 ### Filteransicht (GUI Phase 9, Abschnitt 33)
 
-- **Beschriftung der Buttons (Symbol, Text oder beides):** je Bereich –
+- *Umgesetzt mit [14]: `FilterHeaderLabels`/`FilterInputLabels`.* **Beschriftung der Buttons (Symbol, Text oder beides):** je Bereich –
   Kopfzeile `kLabels` (Standard Symbol und Text wie die Symbolleiste),
   Eingabebereich `kInputLabels` (Standard nur Symbol), beide
   `src/AVTail/FilterPanel.cpp` – in [12] ausdrücklich als
   Konfigurationsoption genannt. Denkbar auch für die Symbolleiste des
   Hauptfensters (heute fest Symbol und Text bzw. nur Symbol je Button).
-- **Eingeklappte Darstellung:** Kopfzeile bleibt unten sichtbar oder nur
+- *Umgesetzt mit [14]: `CollapsedKeepsHeader`.* **Eingeklappte Darstellung:** Kopfzeile bleibt unten sichtbar oder nur
   ein Anfasser auf der Hauptansicht – `kCollapsedKeepsHeader` (Standard
   `true`, `src/AVTail/FileTab.cpp`); beide Varianten sind umgesetzt.
-- **Pausiert und Eingabe geändert:** "Fortsetzen" sperren (Standard) oder
+- *Umgesetzt mit [14]: `PausedChangeHighlightsRestart`.* **Pausiert und Eingabe geändert:** "Fortsetzen" sperren (Standard) oder
   stattdessen "Neu starten" hervorheben –
   `kChangedWhilePausedHighlightsRestart` (Standard `false`,
   `FileTab.cpp`), in [12] als alternative Option beschrieben.
@@ -332,7 +334,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   `kFilterActivityConfig` (`FileTab.cpp`, heute die Standardwerte von
   `ActivityMeter::Config`, 10/20/50/100 je s), unabhängig von denen des
   Reiters.
-- **Größe des Verlaufs (n):** `FilterLibrary::kDefaultHistoryCapacity`
+- *Umgesetzt mit [14]: `FilterHistorySize`.* **Größe des Verlaufs (n):** `FilterLibrary::kDefaultHistoryCapacity`
   (Standard 50, `src/AVTail/FilterLibrary.h`) – in [12] ausdrücklich als
   Konfigurationsoption genannt.
 - **Speicherort von Verlauf und Favoriten:** heute die Registry,
@@ -354,7 +356,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - **Takt der Kopfzeile / Blinken bei fehlerhaftem Add:** `kHeaderRefreshMs`
   (500 ms, `FileTab.cpp`), `kFlashTimerMs`/`kFlashColor` (`FilterPanel.cpp`)
   – niedrige Priorität.
-- **Standardzustand von "Follow Filter Tail":** Automatik (Verhalten wie die
+- *Umgesetzt mit [14]: `FollowFilterTail`.* **Standardzustand von "Follow Filter Tail":** Automatik (Verhalten wie die
   Hauptansicht), je Tab, nicht gespeichert (`FilterPanel::Create()`) –
   Kandidat für eine Benutzereinstellung.
 - **Abstand nach Regex|Textsearch:** `kOptionsGapPx` (8 px bei 96 dpi,
@@ -362,7 +364,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - **Taste F5:** reserviert für die manuelle Aktualisierung der aktuellen
   Ansicht (spätere Phase, [12] Rückfragen zu Phase 9) – nicht anderweitig
   belegen.
-- **Kontextzeilen beim Mitführen der Hauptansicht (n):** Wird die
+- *Umgesetzt mit [14]: `FilterSyncContext`.* **Kontextzeilen beim Mitführen der Hauptansicht (n):** Wird die
   aktuelle Zeile der Trefferansicht in der Hauptansicht angezeigt und muss
   diese dafür verschoben werden, stehen bis zu n Zeilen über ihr –
   `kFilterSyncContextLines` (Standard 3, `src/AVTail/FileTab.cpp`).
@@ -374,17 +376,17 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 
 ### Highlighting-Dialog (GUI Phase 10, Abschnitt 34)
 
-- **"Default"-Farben:** heute die Systemfarben der Anzeige
+- *Umgesetzt mit [14]: `TextColor`/`BackgroundColor` als Programmstandard.* **"Default"-Farben:** heute die Systemfarben der Anzeige
   (`COLOR_WINDOWTEXT`/`COLOR_WINDOW`) – [12]: "der vom Benutzer
   konfigurierte Standardwert"; mit der Konfigurationsschicht aus dem
   Konfigurationssatz bzw. den Anwendungseinstellungen.
-- **Größe des Verlaufs (n):** wie bei der Filteransicht
+- *Umgesetzt mit [14]: `HighlightHistorySize`.* **Größe des Verlaufs (n):** wie bei der Filteransicht
   `FilterLibrary::kDefaultHistoryCapacity` (50) – in [12] als
   Konfigurationsoption genannt (eigener Wert denkbar).
 - **Speicherort der Regeln:** heute die Registry
   (`ConfigSets\<Id>\HighlightRules` je Konfigurationssatz seit Phase 13,
   `HighlightHistory` global; `src/AVTail/HighlightRulesRegistry.cpp`).
-- **Anfangsgröße des Dialogs:** "Minimal" (Mindestgröße, Standard) oder
+- *Umgesetzt mit [14]: `DialogInitialSize`.* **Anfangsgröße des Dialogs:** "Minimal" (Mindestgröße, Standard) oder
   "Optimiert" (Mindestgröße plus `kExtraWidth`/`kExtraHeight`, 160 × 60 px
   bei 96 dpi) – `kInitialSize` (`HighlightRulesDialog.cpp`), vom
   Projektverantwortlichen als Konfigurationsoption gewünscht. Die Größe
@@ -414,7 +416,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - **Breite des Namensfelds:** anfangs 20× "W" (`kNameChars`), zusätzliche
   Breite Name:Beschreibung 1:3 (`kNameShare`/`kDescriptionShare`,
   `FavoritesEditor.cpp`) – niedrige Priorität.
-- **Anfangsgröße des Dialogs:** wie beim Highlighting-Dialog "Minimal"
+- *Umgesetzt mit [14]: `DialogInitialSize`.* **Anfangsgröße des Dialogs:** wie beim Highlighting-Dialog "Minimal"
   oder "Optimiert" (`kInitialSize`, `FavoritesDialog.cpp`) – sinnvoll
   zusammen mit der Option des Highlighting-Dialogs.
 - **Farbe der Fehlermeldung in der Statuszeile:** Dunkelrot
@@ -427,7 +429,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - **Speicherort:** die Registry, `HKCU\Software\Aargenveldt\AVTail\ConfigSets`
   (`src/AVTail/ConfigSetRegistry.cpp`) – mit einer Konfigurationsdatei
   dorthin umziehen (Export/Import der Sätze).
-- **Liste im Dialog:** Mindesthöhe `kMinListHeight` (120 px bei 96 dpi),
+- *Umgesetzt mit [14]: `DialogInitialSize` gilt auch hier.* **Liste im Dialog:** Mindesthöhe `kMinListHeight` (120 px bei 96 dpi),
   Breite aus drei Buttons (`ConfigSetsDialog.cpp`); Anfangsgröße = die
   Mindestgröße wie bei den anderen Dialogen (eine Option "Optimiert" wäre
   zusammen mit `kInitialSize` der anderen Dialoge sinnvoll) – niedrige
@@ -451,10 +453,10 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 
 ### Wildcards beim Öffnen und Toast ([13], Abschnitt 44)
 
-- **Bereits geöffnete Treffer eines Musters:** Registry
+- *Umgesetzt mit [14]: `AskForDuplicates`.* **Bereits geöffnete Treffer eines Musters:** Registry
   `Open\AskForDuplicates` (REG_DWORD, Standard 0 = still übergehen, 1 =
   gemeinsame Rückfrage) – in den künftigen Konfigurationsdialog aufnehmen.
-- **Grenze für die Rückfrage bei vielen Dateien:** Registry
+- *Umgesetzt mit [14]: `ConfirmThreshold`.* **Grenze für die Rückfrage bei vielen Dateien:** Registry
   `Open\ConfirmThreshold` (REG_DWORD, Standard 50, 0 = nie fragen) – in den
   Konfigurationsdialog aufnehmen.
 - **Verzögerung bis zum Fortschrittsdialog der Dateisuche:**
@@ -564,7 +566,7 @@ außerhalb des Projekts), MSVC 14.52:
 
 ### Diagnose
 
-- **Diagnose-Logging – Konfigurationsdialog** ([13], Abschnitt 10): Die
+- *Umgesetzt mit [14]: Seite "Diagnostic Logging".* **Diagnose-Logging – Konfigurationsdialog** ([13], Abschnitt 10): Die
   Aktivierung über Kommandozeile und Registry ist umgesetzt
   (`HKCU\Software\Aargenveldt\AVTail\Logging`: `Enabled`, `Level`,
   `File`, `Generations`, `MaxSize`, `Overwrite`, `OpenErrorNotice`). Der
@@ -572,10 +574,10 @@ außerhalb des Projekts), MSVC 14.52:
   (Checkbox, Level-Combobox mit Kurzbeschreibung, Datei mit „…“ und „Ordner
   öffnen“, Generationen 0..100, Größe mit Einheit; beim Einschalten die Wahl
   „sofort“ oder „beim nächsten Start“, Abschalten sofort).
-- **Hinweis „Logdatei nicht öffenbar“ – Dialog oder Toast:** Registry-Wert
+- *Umgesetzt mit [14]: `OpenErrorNotice`.* **Hinweis „Logdatei nicht öffenbar“ – Dialog oder Toast:** Registry-Wert
   `Logging\OpenErrorNotice` (`Dialog`/`Toast`, Standard `Dialog`) – in den
   Konfigurationsdialog aufnehmen.
-- **Absturz-Dump** (Decisions §10, 2026-11-28): fest „Logzeile + Minidump“
+- *Umgesetzt mit [14]: Dump ein/aus (`CrashDump`); Dumptyp, Ordner und Aufräumen bleiben offen.* **Absturz-Dump** (Decisions §10, 2026-11-28): fest „Logzeile + Minidump“
   mit `MiniDumpNormal | WithThreadInfo | WithUnloadedModules` neben der
   Logdatei. Kandidaten: Dump ein/aus, Dumptyp (klein / mit Heap für
   schwierige Fälle – dann aber mit vollständigen Dateiinhalten), eigener
