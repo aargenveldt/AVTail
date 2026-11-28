@@ -22,6 +22,11 @@ namespace avtail {
 //   Preview) - darunter der aktuelle Eintrag: Glob/Regex, Ordner und
 //   "Include subfolders" (nur Regex), Muster mit laufender Rueckmeldung
 //   (Makros, Syntax, expandierter Wert) und ein Testpfad;
+// - direkt ueber dem Muster die Makrohilfe ([13] "Makrohilfe im
+//   Bearbeitungsdialog"):
+//   Combobox der Makros, Info-Button (Tooltip; Klick oeffnet ein nicht
+//   modales Infofenster) und "Insert" - fuegt in das zuletzt benutzte
+//   Makrofeld (Pattern, Folder, Base folder) an der Cursorposition ein;
 // - unten OK, Apply und Cancel fuer alle Gruppen.
 //
 // Eingaben wirken sofort auf die bearbeitete Gruppe bzw. den Eintrag (keine
@@ -108,6 +113,19 @@ private:
     std::wstring Text(HWND edit) const;
     FastOpenEntry::Kind EntryKind() const;
 
+    // Makrohilfe.
+    int SelectedMacro() const;
+    // Beschreibung, Parameter, Formate und live expandierte Beispiele des
+    // gewaehlten Makros ("\n" als Zeilenwechsel).
+    std::wstring MacroHelpText() const;
+    // Feld, in das "Insert" einfuegt (nullptr: keins bedienbar).
+    HWND MacroTarget() const;
+    void OnInsertMacro();
+    void OnMacroInfo();
+    void UpdateMacroInfoWindow();
+    void LayoutMacroInfoWindow();
+    static LRESULT CALLBACK MacroInfoWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
     HWND owner_ = nullptr;
@@ -158,6 +176,17 @@ private:
     HWND testLabel_ = nullptr;
     HWND test_ = nullptr;
     HWND result_ = nullptr;
+    HWND macroLabel_ = nullptr;
+    HWND macroCombo_ = nullptr;
+    HWND macroInfo_ = nullptr;    // Info-Button ("i" im Kreis).
+    HWND macroInsert_ = nullptr;
+    HWND macroTip_ = nullptr;     // Tooltips von Combobox und Info-Button.
+    std::wstring macroTipText_;
+    HWND macroField_ = nullptr;   // Zuletzt fokussiertes Makrofeld.
+    HICON infoIcon_ = nullptr;
+    HWND infoWindow_ = nullptr;   // Nicht modales Infofenster (Besitzer: Dialog).
+    HWND infoEdit_ = nullptr;
+    HWND infoClose_ = nullptr;
     HWND ok_ = nullptr;
     HWND apply_ = nullptr;
     HWND cancel_ = nullptr;

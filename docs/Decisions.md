@@ -4515,6 +4515,54 @@ Liste rot.
 - **Symbole** `*?` / `.*` stehen fett vor dem Eintrag und in den
   Radiobuttons; Tooltips an Gruppen, Einträgen und Buttons.
 
+### Makrohilfe im Fast-Open-Dialog ([13] „Überarbeitungen“, 2026-11-28)
+
+**Entscheidung:** Eine eigene Zeile im Rahmen „Entries“ direkt über
+„Pattern“ (Festlegung des Projektverantwortlichen; ein erster Entwurf
+unter dem Rahmen war ungünstig): „Insert macro:“ (Alt+I), Combobox der
+Makros, Info-Button, „Insert“ – in der Tab-Reihenfolge vor Pattern, die
+Combobox in der Spalte der Eingabefelder.
+
+- **Katalog:** `macros::Catalog()` (`src/Common/PathMacros.*`) liefert
+  Name, Einfügetext (`{x:DATE}` usw. – das kürzeste gültige Makro) und
+  Beispiele. Die Smoke-Tests prüfen, dass Einfügetext und Beispiele
+  gültig sind und als Dateiname taugen (kein `:`/`/`), so dass Katalog und
+  Expansion nicht auseinanderlaufen. Die Beschreibungen (Parameter,
+  Formatelemente) stehen als Ressourcen in `AVTail.rc`; TIMESTAMP und
+  TIMESTAMPUTC teilen sich den Text zu Offset und Format.
+- **Beispiele live:** Hilfetext und Infofenster zeigen jedes Beispiel mit
+  dem Wert, zu dem es *jetzt* expandiert – das erklärt Format und Offset
+  ohne weitere Worte.
+- **Ziel von Insert:** das zuletzt fokussierte Makrofeld (Pattern,
+  Folder, Base folder; `EN_SETFOCUS`), anfangs Pattern; ist es gesperrt
+  (Folder bei Glob), dann Pattern bzw. Base folder. Der Tooltip von
+  „Insert“ nennt das Zielfeld. Eingefügt wird an der Cursorposition;
+  eine Teilauswahl wird ersetzt. Ist der *ganze* Text markiert – das tut
+  Windows beim Betreten per Tab –, wird ans Ende angehängt statt alles zu
+  ersetzen. „Insert“ ist gesperrt, solange es keine Gruppe gibt.
+- **Info-Button:** das Windows-Symbol „Information“
+  (`LoadIconWithScaleDown(IDI_INFORMATION)`, kleines Format; comctl32 v6
+  ist per Manifest ohnehin geladen), Rückfall auf den Text „i“.
+- **Tooltips** an Combobox und Info-Button: ein eigenes Tooltip-Fenster,
+  breiter (560 px bei 96 dpi) und 32 s sichtbar, Text des gewählten
+  Makros; bei aufgeklappter Liste keiner.
+- **Infofenster:** nicht modal, *Besitzer ist der Fast-Open-Dialog* – so
+  bleibt es vor dem Dialog und damit vor dem Hauptfenster, ist bei
+  gesperrtem Hauptfenster bedienbar und schließt automatisch mit dem
+  Dialog. Erscheint rechts neben dem Dialog (sonst links, sonst
+  darüber). Es folgt dem Wechsel in der Combobox; ein zweiter Klick holt
+  es nach vorn. Mehrzeiliges, schreibgeschütztes Feld mit Zeilenumbruch,
+  Schrift der Eingabefelder; Close, Esc oder das Systemmenü schließen.
+  Die Tastatur läuft über die Nachrichtenschleife des Dialogs
+  (`IsDialogMessage` je Fenster).
+
+**Verifikation (2026-11-28):** x64 und x86 per Nachrichten an eine
+Testinstanz (ohne Speichern beendet): Einfügen am Ende, in der Mitte, als
+Ersatz einer Teilauswahl und bei ganz markiertem Text; Infofenster mit
+Besitzer Dialog, Titel und Text folgen der Combobox, Esc schließt es.
+Die Tooltips selbst (Mauszeiger) sind nicht automatisch geprüft – sie
+zeigen denselben Text wie das Infofenster.
+
 ### Fast-Open-Menü und `--fast-open`
 
 **Entscheidung:** Das Untermenü „Fast Open“ wird zur Laufzeit erzeugt und

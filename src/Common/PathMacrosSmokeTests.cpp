@@ -165,6 +165,34 @@ bool RunPathMacrosSmokeTest(std::vector<std::wstring>& log) {
         log.push_back(L"  FAIL Validate/ContainsMacro/EscapeRegex or earlier");
     }
 
+    // Katalog der Makrohilfe: Einfuegetext und Beispiele gueltig, das
+    // Ergebnis ohne ":" und "/" (als Dateiname verwendbar), jedes Makro
+    // genau einmal.
+    std::vector<std::wstring> names;
+    for (const macros::MacroInfo& info : macros::Catalog()) {
+        for (const std::wstring& name : names) {
+            if (_wcsicmp(name.c_str(), info.name) == 0) {
+                log.push_back(L"  FAIL catalog: duplicate " + name);
+                ok = false;
+            }
+        }
+        names.push_back(info.name);
+        std::vector<const wchar_t*> texts = info.examples;
+        texts.push_back(info.insertText);
+        if (std::wstring(info.insertText).find(info.name) == std::wstring::npos || info.examples.empty()) {
+            log.push_back(std::wstring(L"  FAIL catalog: ") + info.name + L" insert text or examples");
+            ok = false;
+        }
+        for (const wchar_t* text : texts) {
+            const macros::ExpandResult result = macros::Expand(text, Target::Plain, FixedNow());
+            if (result.problem || result.text.find_first_of(L":/{}") != std::wstring::npos) {
+                log.push_back(std::wstring(L"  FAIL catalog example \"") + text + L"\" -> \"" + result.text + L"\"");
+                ok = false;
+            }
+        }
+    }
+    ok &= names.size() == 3;
+
     log.push_back(ok ? L"  OK" : L"  FAILED");
     return ok;
 }

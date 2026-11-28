@@ -14,6 +14,7 @@
 #include "FilterLibraryRegistry.h"
 #include "Glob.h"
 #include "LongPath.h"
+#include "PathMacros.h"
 #include "SearchProgress.h"
 #include "Strings.h"
 #include "resource.h"
@@ -62,7 +63,58 @@ enum : int {
     kIdSubfolders,
     kIdPattern,
     kIdTest,
+    kIdMacro,
+    kIdMacroInfo,
+    kIdMacroInsert,
 };
+
+constexpr wchar_t kMacroInfoClassName[] = L"AVTailFastOpenMacroInfo";
+
+// Beschreibung je Makro aus macros::Catalog() (gleiche Reihenfolge ist
+// nicht noetig - Zuordnung ueber den Namen).
+struct MacroText {
+    const wchar_t* name;
+    UINT item;
+    UINT info;
+    bool timeFormat;  // + IDS_FO_MACRO_TIME_FORMAT.
+};
+constexpr MacroText kMacroTexts[] = {
+    {L"DATE", IDS_FO_MACRO_DATE_ITEM, IDS_FO_MACRO_DATE_INFO, false},
+    {L"TIMESTAMP", IDS_FO_MACRO_TIMESTAMP_ITEM, IDS_FO_MACRO_TIMESTAMP_INFO, true},
+    {L"TIMESTAMPUTC", IDS_FO_MACRO_UTC_ITEM, IDS_FO_MACRO_UTC_INFO, true},
+};
+
+const MacroText* FindMacroText(const wchar_t* name) {
+    for (const MacroText& text : kMacroTexts) {
+        if (wcscmp(text.name, name) == 0) {
+            return &text;
+        }
+    }
+    return nullptr;
+}
+
+// "&Base folder:" -> "Base folder".
+std::wstring FieldName(UINT labelId) {
+    std::wstring name;
+    for (const wchar_t ch : LoadStr(labelId)) {
+        if (ch != L'&' && ch != L':') {
+            name += ch;
+        }
+    }
+    return name;
+}
+
+std::wstring WithCrLf(const std::wstring& text) {
+    std::wstring result;
+    result.reserve(text.size() + text.size() / 16);
+    for (const wchar_t ch : text) {
+        if (ch == L'\n') {
+            result += L'\r';
+        }
+        result += ch;
+    }
+    return result;
+}
 
 int Scale(HWND hwnd, int px) {
     HDC dc = GetDC(hwnd);
@@ -339,6 +391,9 @@ FastOpenDialog::~FastOpenDialog() {
     if (symbolFont_) {
         DeleteObject(symbolFont_);
     }
+    if (infoIcon_) {
+        DestroyIcon(infoIcon_);
+    }
 }
 
 void FastOpenDialog::Run(HINSTANCE instance, HWND owner, HFONT uiFont, HFONT inputFont,
@@ -378,6 +433,20 @@ void FastOpenDialog::Run(HINSTANCE instance, HWND owner, HFONT uiFont, HFONT inp
         }
         if (result == -1) {
             break;
+        }
+        // Das nicht modale Infofenster der Makrohilfe: Esc schliesst es
+        // (auch aus dem mehrzeiligen Feld), sonst Dialog-Tastatur.
+        if (infoWindow_ && (msg.hwnd == infoWindow_ || IsChild(infoWindow_, msg.hwnd))) {
+            if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
+                DestroyWindow(infoWindow_);
+                continue;
+            }
+            if (IsDialogMessageW(infoWindow_, &msg)) {
+                continue;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+            continue;
         }
         if (!hwnd_ || (msg.hwnd != hwnd_ && !IsChild(hwnd_, msg.hwnd)) || !IsDialogMessageW(hwnd_, &msg)) {
             TranslateMessage(&msg);
@@ -464,12 +533,30 @@ bool FastOpenDialog::Create() {
     folderLabel_ = control(WC_STATICW, LoadStr(IDS_FO_FOLDER_LABEL), SS_LEFT, -1);
     folder_ = control(WC_EDITW, L"", WS_TABSTOP | WS_GROUP | ES_AUTOHSCROLL, kIdFolder, WS_EX_CLIENTEDGE, inputFont_);
     subfolders_ = control(WC_BUTTONW, LoadStr(IDS_FO_SUBFOLDERS), WS_TABSTOP | BS_AUTOCHECKBOX, kIdSubfolders);
+    macroLabel_ = control(WC_STATICW, LoadStr(IDS_FO_MACRO_LABEL), SS_LEFT, -1);
+    macroCombo_ = control(WC_COMBOBOXW, L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, kIdMacro);
+    for (const macros::MacroInfo& info : macros::Catalog()) {
+        const MacroText* text = FindMacroText(info.name);
+        SendMessageW(macroCombo_, CB_ADDSTRING, 0,
+                     reinterpret_cast<LPARAM>(text ? LoadStr(text->item).c_str() : info.name));
+    }
+    SendMessageW(macroCombo_, CB_SETCURSEL, 0, 0);
+    macroInfo_ = control(WC_BUTTONW, L"", WS_TABSTOP | BS_PUSHBUTTON | BS_ICON, kIdMacroInfo);
+    // Das Windows-Symbol "Information" (i im Kreis), klein.
+    const int iconSize = GetSystemMetrics(SM_CXSMICON);
+    if (SUCCEEDED(LoadIconWithScaleDown(nullptr, IDI_INFORMATION, iconSize, iconSize, &infoIcon_)) && infoIcon_) {
+        SendMessageW(macroInfo_, BM_SETIMAGE, IMAGE_ICON, reinterpret_cast<LPARAM>(infoIcon_));
+    } else {
+        SetWindowTextW(macroInfo_, L"i");
+    }
+    macroInsert_ = control(WC_BUTTONW, LoadStr(IDS_FO_MACRO_INSERT), WS_TABSTOP | BS_PUSHBUTTON, kIdMacroInsert);
     patternLabel_ = control(WC_STATICW, LoadStr(IDS_FO_PATTERN_LABEL), SS_LEFT, -1);
     pattern_ = control(WC_EDITW, L"", WS_TABSTOP | ES_AUTOHSCROLL, kIdPattern, WS_EX_CLIENTEDGE, inputFont_);
     status_ = control(WC_STATICW, L"", SS_LEFT | SS_NOPREFIX, -1);
     testLabel_ = control(WC_STATICW, LoadStr(IDS_FO_TEST_LABEL), SS_LEFT, -1);
     test_ = control(WC_EDITW, L"", WS_TABSTOP | ES_AUTOHSCROLL, kIdTest, WS_EX_CLIENTEDGE, inputFont_);
     result_ = control(WC_STATICW, L"", SS_LEFT | SS_NOPREFIX, -1);
+    macroField_ = pattern_;
     ok_ = control(WC_BUTTONW, LoadStr(IDS_HL_OK), WS_TABSTOP | WS_GROUP | BS_DEFPUSHBUTTON, IDOK);
     apply_ = control(WC_BUTTONW, LoadStr(IDS_HL_DIALOG_APPLY), WS_TABSTOP | BS_PUSHBUTTON, kIdApply);
     cancel_ = control(WC_BUTTONW, LoadStr(IDS_HL_CANCEL), WS_TABSTOP | BS_PUSHBUTTON, IDCANCEL);
@@ -485,8 +572,10 @@ bool FastOpenDialog::Create() {
     buttonWidth_ = Scale(hwnd_, 84);
     buttonHeight_ = textHeight_ + Scale(hwnd_, 10);
     labelWidth_ = 0;
+    // Auswahlfeld der Combobox so hoch wie die Eingabefelder.
+    SendMessageW(macroCombo_, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), std::max(textHeight_, editHeight_ - 6));
     for (UINT id : {IDS_FO_NAME_LABEL, IDS_FO_DESCRIPTION_LABEL, IDS_FO_BASE_LABEL, IDS_FO_FOLDER_LABEL,
-                    IDS_FO_PATTERN_LABEL, IDS_FO_TEST_LABEL}) {
+                    IDS_FO_PATTERN_LABEL, IDS_FO_TEST_LABEL, IDS_FO_MACRO_LABEL}) {
         labelWidth_ = std::max(labelWidth_, TextWidth(hwnd_, uiFont_, LoadStr(id)));
     }
     labelWidth_ += Scale(hwnd_, 4);
@@ -527,6 +616,32 @@ void FastOpenDialog::CreateTooltips() {
             info.uId = reinterpret_cast<UINT_PTR>(control);
             info.lpszText = LPSTR_TEXTCALLBACKW;
             SendMessageW(tip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
+        }
+    }
+    if (tip_) {
+        TTTOOLINFOW info{};
+        info.cbSize = sizeof(info);
+        info.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+        info.hwnd = hwnd_;
+        info.uId = reinterpret_cast<UINT_PTR>(macroInsert_);
+        info.lpszText = LPSTR_TEXTCALLBACKW;
+        SendMessageW(tip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
+    }
+    // Eigener Tooltip fuer die Makrobeschreibung: lang, also breiter und
+    // lange sichtbar.
+    macroTip_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, 0,
+                                0, 0, 0, hwnd_, nullptr, instance_, nullptr);
+    if (macroTip_) {
+        SendMessageW(macroTip_, TTM_SETMAXTIPWIDTH, 0, Scale(hwnd_, 560));
+        SendMessageW(macroTip_, TTM_SETDELAYTIME, TTDT_AUTOPOP, MAKELPARAM(32000, 0));
+        for (HWND control : {macroCombo_, macroInfo_}) {
+            TTTOOLINFOW info{};
+            info.cbSize = sizeof(info);
+            info.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+            info.hwnd = hwnd_;
+            info.uId = reinterpret_cast<UINT_PTR>(control);
+            info.lpszText = LPSTR_TEXTCALLBACKW;
+            SendMessageW(macroTip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
         }
     }
     AttachListTip(groupTip_, hwnd_, instance_, groupList_, [this](int item) { return GroupTip(item); });
@@ -610,9 +725,10 @@ int FastOpenDialog::Arrange(int width, int height, bool apply) {
     const int innerEditX = inner + labelWidth_ + labelGap;
     y += textHeight_ + gap;
     const int listY = y;
-    // Unter der Liste: Art, Ordner, Muster, Status, Testpfad, Ergebnis.
-    const int below = gap + checkHeight + gap + editHeight_ + gap + editHeight_ + Scale(hwnd_, 2) + statusHeight +
-                      gap + editHeight_ + Scale(hwnd_, 2) + statusHeight + margin;
+    // Unter der Liste: Art, Ordner, Makrohilfe, Muster, Status, Testpfad,
+    // Ergebnis.
+    const int below = gap + checkHeight + gap + editHeight_ + gap + editHeight_ + gap + editHeight_ +
+                      Scale(hwnd_, 2) + statusHeight + gap + editHeight_ + Scale(hwnd_, 2) + statusHeight + margin;
     const int columnHeight = 5 * buttonHeight_ + 4 * gap + gap;
     const int minList = std::max(kMinEntryRows * itemHeight_ + 4, columnHeight);
     const int listHeight = apply ? std::max(minList, bottom - below - listY) : minList;
@@ -635,6 +751,17 @@ int FastOpenDialog::Arrange(int width, int height, bool apply) {
     place(folder_, innerEditX, y, innerRight - innerEditX - gap - subWidth, editHeight_);
     place(subfolders_, innerRight - subWidth, y + (editHeight_ - checkHeight) / 2, subWidth, checkHeight);
     y += editHeight_ + gap;
+    // Makrohilfe direkt ueber dem Muster: Combobox, Info-Button, Insert.
+    const int infoSize = editHeight_;
+    const int comboWidth = std::max(Scale(hwnd_, 120), std::min(Scale(hwnd_, 300), innerRight - innerEditX -
+                                                                                      2 * gap - infoSize -
+                                                                                      buttonWidth_));
+    place(macroLabel_, inner, y + labelOffset, labelWidth_, textHeight_);
+    // Hoehe inkl. aufgeklappter Liste.
+    place(macroCombo_, innerEditX, y, comboWidth, editHeight_ + 8 * itemHeight_);
+    place(macroInfo_, innerEditX + comboWidth + gap, y, infoSize, infoSize);
+    place(macroInsert_, innerEditX + comboWidth + gap + infoSize + gap, y, buttonWidth_, editHeight_);
+    y += editHeight_ + gap;
     place(patternLabel_, inner, y + labelOffset, labelWidth_, textHeight_);
     place(pattern_, innerEditX, y, innerRight - innerEditX, editHeight_);
     y += editHeight_ + Scale(hwnd_, 2);
@@ -647,7 +774,7 @@ int FastOpenDialog::Arrange(int width, int height, bool apply) {
     y += statusHeight + margin;
     place(entriesGroup_, x0, groupTop, right - x0, (apply ? std::max(y, bottom) : y) - groupTop);
 
-    // OK, Apply und Cancel mittig.
+    // OK, Apply und Cancel mittig (die Rueckgabe: benoetigte Hoehe).
     const int left = (width - 3 * buttonWidth_ - 2 * margin) / 2;
     const HWND buttons[3] = {ok_, apply_, cancel_};
     for (int i = 0; i < 3; ++i) {
@@ -672,6 +799,188 @@ std::wstring FastOpenDialog::Text(HWND edit) const {
 FastOpenEntry::Kind FastOpenDialog::EntryKind() const {
     return IsDlgButtonChecked(hwnd_, kIdRegex) == BST_CHECKED ? FastOpenEntry::Kind::Regex
                                                               : FastOpenEntry::Kind::Glob;
+}
+
+// --- Makrohilfe ----------------------------------------------------------------
+
+int FastOpenDialog::SelectedMacro() const {
+    const int index = static_cast<int>(SendMessageW(macroCombo_, CB_GETCURSEL, 0, 0));
+    return index >= 0 && index < static_cast<int>(macros::Catalog().size()) ? index : -1;
+}
+
+std::wstring FastOpenDialog::MacroHelpText() const {
+    const int index = SelectedMacro();
+    if (index < 0) {
+        return std::wstring();
+    }
+    const macros::MacroInfo& info = macros::Catalog()[static_cast<std::size_t>(index)];
+    const MacroText* text = FindMacroText(info.name);
+    std::wstring help = text ? LoadStr(text->info) : std::wstring(info.name);
+    if (text && text->timeFormat) {
+        help += L"\n\n" + LoadStr(IDS_FO_MACRO_TIME_FORMAT);
+    }
+    help += L"\n\n" + LoadStr(IDS_FO_MACRO_EXAMPLES);
+    FILETIME now{};
+    GetSystemTimeAsFileTime(&now);
+    for (const wchar_t* example : info.examples) {
+        const macros::ExpandResult result = macros::Expand(example, macros::Target::Plain, now);
+        help += L"\n  " + std::wstring(example) + L"   ->   " + (result.problem ? L"?" : result.text);
+    }
+    return help;
+}
+
+HWND FastOpenDialog::MacroTarget() const {
+    // Das zuletzt benutzte Feld, sonst Pattern, sonst Base folder.
+    for (HWND field : {macroField_, pattern_, base_}) {
+        if (field && IsWindowEnabled(field)) {
+            return field;
+        }
+    }
+    return nullptr;
+}
+
+void FastOpenDialog::OnInsertMacro() {
+    const int index = SelectedMacro();
+    HWND field = MacroTarget();
+    if (index < 0 || !field) {
+        return;
+    }
+    const std::wstring insert = macros::Catalog()[static_cast<std::size_t>(index)].insertText;
+    DWORD start = 0;
+    DWORD end = 0;
+    SendMessageW(field, EM_GETSEL, reinterpret_cast<WPARAM>(&start), reinterpret_cast<LPARAM>(&end));
+    // Per Tab betreten markiert das Feld den ganzen Text; dann ans Ende
+    // (die Cursorposition) statt alles zu ersetzen. Eine Teilauswahl wird
+    // ersetzt.
+    const DWORD length = static_cast<DWORD>(GetWindowTextLengthW(field));
+    if (length > 0 && start == 0 && end >= length) {
+        start = end = length;
+    }
+    SetFocus(field);
+    SendMessageW(field, EM_SETSEL, start, end);
+    SendMessageW(field, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(insert.c_str()));
+}
+
+void FastOpenDialog::OnMacroInfo() {
+    static bool registered = false;
+    if (!registered) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = &FastOpenDialog::MacroInfoWndProc;
+        wc.hInstance = instance_;
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+        wc.lpszClassName = kMacroInfoClassName;
+        RegisterClassExW(&wc);
+        registered = true;
+    }
+    if (!infoWindow_) {
+        // Besitzer ist der Dialog: das Fenster bleibt vor ihm und damit vor
+        // dem Hauptfenster und schliesst mit ihm.
+        const DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN;
+        // Ohne Fenstersymbol wie die uebrigen Dialoge.
+        const DWORD exStyle = WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT;
+        CreateWindowExW(exStyle, kMacroInfoClassName, L"", style, 0, 0, 100, 100, hwnd_, nullptr, instance_, this);
+        if (!infoWindow_) {
+            return;
+        }
+        // Mit Zeilenumbruch (kein ES_AUTOHSCROLL): die Absaetze sind lang.
+        infoEdit_ = CreateWindowExW(WS_EX_CLIENTEDGE, WC_EDITW, L"",
+                                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY |
+                                        ES_AUTOVSCROLL,
+                                    0, 0, 0, 0, infoWindow_, nullptr, instance_, nullptr);
+        SendMessageW(infoEdit_, WM_SETFONT, reinterpret_cast<WPARAM>(inputFont_), FALSE);
+        infoClose_ = CreateWindowExW(0, WC_BUTTONW, LoadStr(IDS_FO_PREVIEW_CLOSE).c_str(),
+                                     WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON, 0, 0, 0, 0, infoWindow_,
+                                     reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDOK)), instance_, nullptr);
+        SendMessageW(infoClose_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
+
+        // Rechts neben den Dialog, sonst links davon, sonst darueber.
+        RECT dialog{};
+        GetWindowRect(hwnd_, &dialog);
+        MONITORINFO monitor{};
+        monitor.cbSize = sizeof(monitor);
+        GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &monitor);
+        const RECT& work = monitor.rcWork;
+        const int width = std::min(Scale(hwnd_, 620), static_cast<int>(work.right - work.left));
+        const int height = std::min(Scale(hwnd_, 520), static_cast<int>(work.bottom - work.top));
+        int x = dialog.right;
+        if (x + width > work.right) {
+            x = dialog.left - width;
+            if (x < work.left) {
+                x = std::max(static_cast<int>(work.left), static_cast<int>(work.right) - width);
+            }
+        }
+        const int y = std::clamp(static_cast<int>(dialog.top), static_cast<int>(work.top),
+                                 std::max(static_cast<int>(work.top), static_cast<int>(work.bottom) - height));
+        SetWindowPos(infoWindow_, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+        LayoutMacroInfoWindow();
+    }
+    UpdateMacroInfoWindow();
+    ShowWindow(infoWindow_, SW_SHOW);
+    SetActiveWindow(infoWindow_);
+    SetFocus(infoEdit_);
+}
+
+void FastOpenDialog::UpdateMacroInfoWindow() {
+    if (!infoWindow_) {
+        return;
+    }
+    const int index = SelectedMacro();
+    SetWindowTextW(infoWindow_,
+                   index < 0 ? L""
+                             : FormatStr(IDS_FO_MACRO_INFO_TITLE,
+                                         macros::Catalog()[static_cast<std::size_t>(index)].name)
+                                   .c_str());
+    SetWindowTextW(infoEdit_, WithCrLf(MacroHelpText()).c_str());
+}
+
+void FastOpenDialog::LayoutMacroInfoWindow() {
+    if (!infoWindow_ || !infoEdit_ || !infoClose_) {
+        return;
+    }
+    RECT client{};
+    GetClientRect(infoWindow_, &client);
+    const int margin = Scale(infoWindow_, kMargin);
+    const int buttonTop = client.bottom - margin - buttonHeight_;
+    Place(infoEdit_, margin, margin, client.right - 2 * margin, buttonTop - 2 * margin);
+    Place(infoClose_, (client.right - buttonWidth_) / 2, buttonTop, buttonWidth_, buttonHeight_);
+}
+
+LRESULT CALLBACK FastOpenDialog::MacroInfoWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == WM_NCCREATE) {
+        auto* self = static_cast<FastOpenDialog*>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams);
+        self->infoWindow_ = hwnd;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    }
+    auto* self = reinterpret_cast<FastOpenDialog*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (self) {
+        switch (msg) {
+            case WM_SIZE:
+                self->LayoutMacroInfoWindow();
+                return 0;
+            case WM_COMMAND:
+                if (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL) {
+                    DestroyWindow(hwnd);
+                    return 0;
+                }
+                break;
+            case WM_CLOSE:
+                DestroyWindow(hwnd);
+                return 0;
+            case DM_GETDEFID:
+                return MAKELRESULT(IDOK, DC_HASDEFID);
+            case WM_NCDESTROY:
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                self->infoWindow_ = nullptr;
+                self->infoEdit_ = nullptr;
+                self->infoClose_ = nullptr;
+                break;
+            default:
+                break;
+        }
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
 void FastOpenDialog::LoadCurrent() {
@@ -1016,6 +1325,7 @@ void FastOpenDialog::UpdateStates() {
     EnableWindow(deleteButton_, hasGroup);
     EnableWindow(clearButton_, !list_.Empty());
     EnableWindow(apply_, list_.CountChanges() > 0);
+    EnableWindow(macroInsert_, MacroTarget() != nullptr);
 }
 
 void FastOpenDialog::UpdateBaseStatus() {
@@ -1513,7 +1823,22 @@ LRESULT FastOpenDialog::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                            : control == glob_          ? LoadStr(IDS_FO_GLOB_TIP)
                            : control == regex_         ? LoadStr(IDS_FO_REGEX_TIP)
                                                        : std::wstring();
+                if (control == macroInsert_) {
+                    const HWND field = MacroTarget();
+                    tipText_ = !field             ? LoadStr(IDS_FO_MACRO_INSERT_NONE)
+                               : field == base_   ? FormatStr(IDS_FO_MACRO_INSERT_TIP, FieldName(IDS_FO_BASE_LABEL))
+                               : field == folder_ ? FormatStr(IDS_FO_MACRO_INSERT_TIP, FieldName(IDS_FO_FOLDER_LABEL))
+                                                  : FormatStr(IDS_FO_MACRO_INSERT_TIP, FieldName(IDS_FO_PATTERN_LABEL));
+                }
                 info->lpszText = tipText_.data();
+                return 0;
+            }
+            if (header->hwndFrom == macroTip_ && header->code == TTN_GETDISPINFOW) {
+                auto* info = reinterpret_cast<NMTTDISPINFOW*>(lParam);
+                // Bei aufgeklappter Liste stoert der Tooltip nur.
+                const bool dropped = SendMessageW(macroCombo_, CB_GETDROPPEDSTATE, 0, 0) != 0;
+                macroTipText_ = dropped ? std::wstring() : MacroHelpText();
+                info->lpszText = macroTipText_.data();
                 return 0;
             }
             break;
@@ -1521,7 +1846,18 @@ LRESULT FastOpenDialog::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_COMMAND: {
             const int id = LOWORD(wParam);
             const int code = HIWORD(wParam);
+            if (code == EN_SETFOCUS && (id == kIdBase || id == kIdFolder || id == kIdPattern)) {
+                macroField_ = reinterpret_cast<HWND>(lParam);
+                return 0;
+            }
             switch (id) {
+                case kIdMacroInsert: OnInsertMacro(); return 0;
+                case kIdMacroInfo: OnMacroInfo(); return 0;
+                case kIdMacro:
+                    if (code == CBN_SELCHANGE) {
+                        UpdateMacroInfoWindow();
+                    }
+                    return 0;
                 case IDOK: OnOk(); return 0;
                 case IDCANCEL: OnCancel(); return 0;
                 case kIdApply: Commit(); return 0;
