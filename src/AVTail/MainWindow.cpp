@@ -10,6 +10,7 @@
 #include "AboutDialog.h"
 #include "AppSettings.h"
 #include "ChoiceDialog.h"
+#include "CrashHandler.h"
 #include "DisplayText.h"
 #include "LogText.h"
 #include "Logging.h"
@@ -28,7 +29,7 @@
 #include "RecentFilesRegistry.h"
 #include "SearchProgress.h"
 #include "SettingsCatalog.h"
-#include "Settings.h"
+#include "Startup.h"
 #include "ShellActions.h"
 #include "Strings.h"
 #include "TextViewBase.h"
@@ -40,23 +41,14 @@ namespace {
 
 constexpr wchar_t kWindowClassName[] = L"AVTailMainWindow";
 
-// [12] "Open...": ob "Follow Tail" im Oeffnen-Dialog vorausgewaehlt ist.
-// Konfigurationskandidat (docs/ToDo.md).
-constexpr bool kDefaultFollowTail = true;
-
-// [12] "Open Recent Files": Anzahl gemerkter Dateien (n) und Laenge, ab der
-// ein Pfad im Menue gekuerzt wird (x). Konfigurationskandidaten
-// (docs/ToDo.md).
-constexpr std::size_t kRecentFilesCapacity = 15;
-constexpr int kRecentPathMaxChars = 50;
+// [12] "Open...": ob "Follow Tail" beim Oeffnen gesetzt ist; "Open Recent
+// Files": Anzahl gemerkter Dateien und Laenge, ab der ein Pfad im Menue
+// gekuerzt wird; Laenge der Dateinamen auf den Reitern - alles
+// Konfigurationsoptionen ([14], AppSettings).
+bool DefaultFollowTail() { return CurrentSettings().followTailOnOpen; }
 // Die ersten zehn Eintraege sind mit 0..9 nummeriert und darueber direkt
 // anwaehlbar ([12]).
 constexpr std::size_t kRecentNumberedEntries = 10;
-
-// [12] "Anzeige in Tabs": Dateinamen auf dem Reiter werden ab dieser Laenge
-// gekuerzt (Minimum 20, siehe AbbreviateFileName()). Konfigurationskandidat
-// (docs/ToDo.md).
-constexpr int kTabNameMaxChars = 30;
 
 // Takt, in dem die Reiter-Anzeigen (Aktivitaet, Filtersymbol) aktualisiert
 // werden. Neu gezeichnet werden nur Reiter, deren Anzeige sich geaendert hat.
@@ -126,7 +118,7 @@ std::wstring EscapeMenuText(const std::wstring& text) {
 
 }  // namespace
 
-MainWindow::MainWindow() : recentFiles_(kRecentFilesCapacity) {}
+MainWindow::MainWindow() : recentFiles_(15) {}  // Kapazitaet laut Einstellung: ApplyListCapacities().
 
 namespace {
 
@@ -198,7 +190,7 @@ std::shared_ptr<CompiledHighlightRules> MainWindow::CompiledRulesFor(const std::
     auto it = compiledRules_.find(id);
     if (it == compiledRules_.end()) {
         std::vector<HighlightRule> rules = RulesOf(ConfigSetById(id).rules);
-        it = compiledRules_.emplace(id, std::make_shared<CompiledHighlightRules>(rules, WordBoundaryConfig{})).first;
+        it = compiledRules_.emplace(id, std::make_shared<CompiledHighlightRules>(rules, CurrentSettings().wordBoundaries)).first;
         compiledSource_[id] = std::move(rules);
     }
     return it->second;
@@ -226,7 +218,7 @@ void MainWindow::ApplyHighlightRules(const std::wstring& setId, const std::vecto
         return;
     }
     const std::wstring& id = setId;
-    auto compiled = std::make_shared<CompiledHighlightRules>(rules, WordBoundaryConfig{});
+    auto compiled = std::make_shared<CompiledHighlightRules>(rules, CurrentSettings().wordBoundaries);
     compiledRules_[id] = compiled;
     compiledSource_[id] = rules;
     for (const std::unique_ptr<FileTab>& tab : tabs_) {
@@ -256,15 +248,18 @@ void MainWindow::ApplyDisplayDefaults(FileTab& tab, int spacing) {
 }
 
 void MainWindow::ApplyDisplayDefaults(FileTab& tab, int spacing, const DisplayDefaults& display) {
-    std::wstring face = display.fontFace.value_or(std::wstring());
+    // Nicht gesetzt: der Programmstandard ([14] Display, Encoding).
+    const AppSettings& settings = CurrentSettings();
+    std::wstring face = display.fontFace.value_or(settings.fontFace);
     if (face == TextViewBase::DefaultFontFace()) {
         face.clear();  // die Standardschrift wird als "Standard" (leer) gemerkt.
     }
-    tab.SetBaseStyle(display.foreground.value_or(TextViewBase::kDefaultTextColor),
-                     display.background.value_or(TextViewBase::kDefaultBackgroundColor),
+    // Ohne Einstellung die Windows-Fensterfarben (auch im Hochkontrast).
+    tab.SetBaseStyle(display.foreground.value_or(settings.textColor.value_or(GetSysColor(COLOR_WINDOWTEXT))),
+                     display.background.value_or(settings.backgroundColor.value_or(GetSysColor(COLOR_WINDOW))),
                      display.decoration.value_or(Decoration::None));
-    ApplyFont(tab, face, display.fontPointSize.value_or(TextViewBase::kDefaultFontPointSize), spacing);
-    const EncodingChoice encoding = display.encoding.value_or(EncodingChoice{});
+    ApplyFont(tab, face, display.fontPointSize.value_or(settings.fontPointSize), spacing);
+    const EncodingChoice encoding = display.encoding.value_or(settings.defaultEncoding);
     if (tab.CurrentEncodingChoice() != encoding) {
         tab.SetEncodingChoice(encoding);
     }
@@ -400,6 +395,8 @@ bool MainWindow::Create(HINSTANCE instance, int showCommand) {
     // Fenster lesen sie beim Aufbau.
     SetCurrentSettings(LoadSettingsValues());
     LogSettings(L"loaded", CurrentSettingsValues());
+    ApplyListCapacities();
+    SetCrashDumpEnabled(CurrentSettings().crashDump);
     // Konfigurationssaetze ([12] Phase 13; migriert die Schluessel von
     // vorher) und der Filter-Verlauf ([12] Phase 9); die Favoriten sind die
     // des aktiven Satzes.
@@ -510,7 +507,7 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail, bo
     AVTAIL_LOG_INF(tab->LogTag() + L"Opened " + path + (existing >= 0 ? L" (additional view)" : L"") +
                    L", follow tail " + log::OnOff(followTail) + L", config set " + log::Quote(setName) + L" (" +
                    setReason + L")");
-    ApplyDisplayDefaults(*tab, 0);  // Standards des Satzes (Phase 13).
+    ApplyDisplayDefaults(*tab, CurrentSettings().lineSpacingPx);  // Standards des Satzes (Phase 13).
 
     const int index = static_cast<int>(tabs_.size());
     const std::wstring tooltip = tab->Path();
@@ -576,7 +573,7 @@ void MainWindow::OpenFiles(const std::vector<OpenSpec>& specs, bool followTail) 
         const CollectedFile* file;
         bool alreadyOpen;
     };
-    const OpenSettings settings = LoadOpenSettings();
+    const AppSettings& settings = CurrentSettings();
     std::vector<Planned> planned;
     std::size_t alreadyOpenCount = 0;
     // Fast Open: fehlende Dateien kommen in den gemeinsamen Hinweis mit den
@@ -771,6 +768,15 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_EXITMENULOOP:
             HideMenuTip();
             return 0;
+        case WM_SETTINGCHANGE:
+            // [14]: Hochkontrast ein/aus - eigene Farben entfallen dort.
+            if (wParam == SPI_SETHIGHCONTRAST) {
+                RefreshAppearance();
+            }
+            return DefWindowProcW(hwnd_, msg, wParam, lParam);
+        case WM_SYSCOLORCHANGE:
+            RefreshAppearance();
+            return DefWindowProcW(hwnd_, msg, wParam, lParam);
         case WM_TIMER:
             if (wParam == kIndicatorTimerId) {
                 // Reiter-Anzeigen (Aktivitaet, Filtersymbol) - z.B. das
@@ -842,7 +848,7 @@ void MainWindow::CreateTabStrip() {
                                                                       : TabIndicators{};
     };
     tabStrip_.SetCallbacks(std::move(callbacks));
-    tabStrip_.SetPosition(LoadTabPosition());
+    tabStrip_.SetPosition(static_cast<TabStrip::Position>(std::clamp(CurrentSettings().tabPosition, 0, 3)));
     SetTimer(hwnd_, kIndicatorTimerId, kIndicatorRefreshMs, nullptr);
 }
 
@@ -909,10 +915,24 @@ RECT MainWindow::TabContentRect() const {
     return area;
 }
 
-// View -> Tab Position (Phase 5): wirkt sofort und wird gespeichert.
+// View -> Tab Position (Phase 5): wirkt sofort und wird gespeichert - als
+// Einstellung TabPosition des Konfigurationsdialogs ([14]).
 void MainWindow::SetTabPosition(TabStrip::Position position) {
+    static const wchar_t* const kNames[] = {L"Top", L"Bottom", L"Left", L"Right"};
+    SettingsValues values = CurrentSettingsValues();
+    values[L"TabPosition"] = kNames[std::clamp(static_cast<int>(position), 0, 3)];
+    if (!SaveSettingsValues(values)) {
+        AVTAIL_LOG_WRN(L"Tab position could not be saved");
+    }
+    SetCurrentSettings(values);
+    ApplyTabPosition(position);
+}
+
+void MainWindow::ApplyTabPosition(TabStrip::Position position) {
+    if (position == tabStrip_.GetPosition()) {
+        return;
+    }
     tabStrip_.SetPosition(position);
-    SaveTabPosition(position);
     LayoutChildren();
     // Nach dem Lagewechsel steht die Leiste wieder am Anfang - den aktiven
     // Reiter (mit der neuen Laenge der Leiste) wieder in Sicht rollen.
@@ -1043,7 +1063,7 @@ void MainWindow::OnCommand(int id) {
                     // Kopie: OpenFile() aendert recentFiles_, und ein neues
                     // Aufklappen des Menues baut recentShown_ neu auf.
                     const std::wstring path = recentShown_[index];
-                    OpenFile(path, kDefaultFollowTail);
+                    OpenFile(path, DefaultFollowTail());
                 }
             }
             break;
@@ -1400,8 +1420,37 @@ void MainWindow::OnSettingsApplied(const SettingsValues& before, const SettingsV
             AVTAIL_LOG_INF(L"Setting changed: " + key + L" = " + log::Quote(value));
         }
     }
+    auto changed = [&](const wchar_t* key) {
+        const auto a = before.find(key);
+        const auto b = after.find(key);
+        const std::wstring oldValue = a == before.end() ? std::wstring() : a->second;
+        const std::wstring newValue = b == after.end() ? std::wstring() : b->second;
+        return oldValue != newValue;
+    };
     const AppSettings& settings = CurrentSettings();
+    ApplyListCapacities();
+    SetCrashDumpEnabled(settings.crashDump);
+    ApplyTabPosition(static_cast<TabStrip::Position>(std::clamp(settings.tabPosition, 0, 3)));
+    for (std::size_t i = 0; i < tabs_.size(); ++i) {
+        UpdateTabLabel(static_cast<int>(i));
+    }
+    // Wortgrenzen: die Highlighting-Regeln neu uebersetzen (Filter: ab dem
+    // naechsten geoeffneten Tab).
+    if (changed(L"WordSeparators") || changed(L"SeparatorWhitespace") || changed(L"SeparatorPunctuation") ||
+        changed(L"SeparatorControl")) {
+        const std::map<std::wstring, std::vector<HighlightRule>> sources = compiledSource_;
+        for (const auto& [id, rules] : sources) {
+            ApplyHighlightRules(id, rules);
+        }
+    }
     toolbar_.SetLayout(settings.toolbar);
+    RefreshAppearance();
+    ApplyLoggingChange(changed(L"Enabled") ? std::optional<bool>(ToAppSettings(after).loggingEnabled) : std::nullopt);
+}
+
+// Farben/Darstellung neu - nach geaenderten Einstellungen und nach einem
+// Wechsel des Hochkontrastmodus (WM_SETTINGCHANGE, WM_SYSCOLORCHANGE).
+void MainWindow::RefreshAppearance() {
     toolbar_.Refresh();
     for (auto& tab : tabs_) {
         tab->RefreshSettings();
@@ -1409,6 +1458,51 @@ void MainWindow::OnSettingsApplied(const SettingsValues& before, const SettingsV
     tabStrip_.Remeasure();
     LayoutChildren();
     UpdateToolbar();
+    RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+}
+
+// [14] Logging\Enabled: aus wirkt sofort; ein nimmt das Logging auf
+// Rueckfrage gleich auf, sonst ab dem naechsten Start.
+void MainWindow::ApplyLoggingChange(std::optional<bool> enabled) {
+    if (!enabled) {
+        return;
+    }
+    if (!*enabled) {
+        if (log::IsActive()) {
+            AVTAIL_LOG_INF(L"Diagnostic logging switched off in the settings");
+            log::Shutdown();
+        }
+        return;
+    }
+    if (log::IsActive()) {
+        return;
+    }
+    HWND owner = GetLastActivePopup(hwnd_);
+    const int choice = ShowChoiceDialog(owner ? owner : hwnd_, LoadStr(IDS_OPTDLG_TITLE), LoadStr(IDS_LOG_START_Q),
+                                        LoadStr(IDS_LOG_START_CONTENT),
+                                        {{IDYES, LoadStr(IDS_LOG_START_NOW)}, {IDNO, LoadStr(IDS_LOG_START_LATER)}},
+                                        IDYES, IDNO);
+    if (choice != IDYES) {
+        return;
+    }
+    const LoggingStart start = StartDiagnosticLogging(CommandLineOptions{});
+    if (start.openFailure) {
+        ShowLogOpenFailureDialog(*start.openFailure);
+        return;
+    }
+    if (!start.logPath.empty()) {
+        InstallCrashHandler(start.logPath);
+        AVTAIL_LOG_INF(L"Diagnostic logging switched on in the settings");
+        LogSettings(L"current", CurrentSettingsValues());
+    }
+}
+
+void MainWindow::ApplyListCapacities() {
+    const AppSettings& settings = CurrentSettings();
+    recentFiles_.SetCapacity(static_cast<std::size_t>(std::max(0, settings.recentFilesCount)));
+    filterLibrary_.history.SetCapacity(FilterHistoryCapacity());
+    favoritesHistory_.history.SetCapacity(FilterHistoryCapacity());
+    highlightHistory_.history.SetCapacity(HighlightHistoryCapacity());
 }
 
 // [12] "Open Recent Files": zuletzt geoeffnete Datei zuerst, nur noch
@@ -1440,7 +1534,7 @@ void MainWindow::RebuildRecentFilesMenu(HMENU fileMenu) {
         // Ziffernblock, da der dieselben Zeichen liefert); ab dem elften
         // Eintrag ohne Nummer, aber buendig eingerueckt.
         std::wstring text = i < kRecentNumberedEntries ? L"&" + std::to_wstring(i) + L"  " : L"     ";
-        text += EscapeMenuText(AbbreviatePath(recentShown_[i], kRecentPathMaxChars));
+        text += EscapeMenuText(AbbreviatePath(recentShown_[i], CurrentSettings().recentPathMaxChars));
         const UINT flags = MF_STRING | (FindTab(recentShown_[i]) >= 0 ? MF_CHECKED : MF_UNCHECKED);
         AppendMenuW(recentMenu, flags, ID_FILE_RECENT_FIRST + i, text.c_str());
     }
@@ -1596,7 +1690,7 @@ void MainWindow::WriteDiagnosticState() {
     log::WriteAlways(__FUNCTION__, L"Filter history " + std::to_wstring(filterLibrary_.history.Entries().size()) +
                                        L" entries, " + std::to_wstring(fastOpenGroups_.size()) +
                                        L" Fast Open group(s), start directory " + startDirectory_);
-    const OpenSettings settings = LoadOpenSettings();
+    const AppSettings& settings = CurrentSettings();
     log::WriteAlways(__FUNCTION__, std::wstring(L"Open settings: ask for duplicates ") +
                                        log::OnOff(settings.askForDuplicates) + L", confirm threshold " +
                                        std::to_wstring(settings.confirmThreshold));
@@ -1671,7 +1765,7 @@ void MainWindow::OpenFastOpenGroup(const std::wstring& id) {
     }
     std::vector<OpenSpec> specs;
     if (AppendFastOpenSpecs(fastOpenGroups_[static_cast<std::size_t>(index)].name, specs)) {
-        OpenFiles(specs, kDefaultFollowTail);
+        OpenFiles(specs, DefaultFollowTail());
     }
 }
 
@@ -1696,7 +1790,7 @@ void MainWindow::AddToRecentFiles(const std::wstring& path) {
 }
 
 void MainWindow::ShowOpenDialog() {
-    const std::optional<OpenFileDialogResult> result = ShowOpenFileDialog(hwnd_, kDefaultFollowTail);
+    const std::optional<OpenFileDialogResult> result = ShowOpenFileDialog(hwnd_, DefaultFollowTail());
     if (!result) {
         AVTAIL_LOG_DBG(L"Open dialog cancelled");
         return;
@@ -1741,7 +1835,7 @@ void MainWindow::OnDropFiles(HDROP drop) {
     for (const std::wstring& path : paths) {
         specs.push_back(ClassifyArgument(path, /*noGlob=*/false, std::wstring()));
     }
-    OpenFiles(specs, kDefaultFollowTail);
+    OpenFiles(specs, DefaultFollowTail());
 }
 
 void MainWindow::ActivateTab(int index) {
@@ -1849,7 +1943,7 @@ void MainWindow::RenumberViews() {
 
 void MainWindow::UpdateTabLabel(int index) {
     const FileTab& tab = *tabs_[index];
-    std::wstring label = AbbreviateFileName(FileNameOf(tab.Path()), kTabNameMaxChars);
+    std::wstring label = AbbreviateFileName(FileNameOf(tab.Path()), CurrentSettings().tabNameMaxChars);
     if (tab.ViewNumber() > 0) {
         label += L" (" + std::to_wstring(tab.ViewNumber()) + L")";
     }
@@ -2003,7 +2097,7 @@ void MainWindow::OnToolbarEvent(const MainToolbar::Event& event) {
             // [12]: Kodierung, Schrift, Groesse und Zeilenabstand auf die
             // Standardvorgaben - die des Konfigurationssatzes (Phase 13).
             AVTAIL_LOG_DBG(tab->LogTag() + L"Display reset to the defaults of the config set");
-            ApplyDisplayDefaults(*tab, 0);
+            ApplyDisplayDefaults(*tab, CurrentSettings().lineSpacingPx);
             break;
         case Kind::Open:
             break;

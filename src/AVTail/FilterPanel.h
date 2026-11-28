@@ -126,6 +126,8 @@ public:
     FilterGroup CurrentGroup() const;
     // Nach einem Filterstart beginnt eine neue Editiersitzung.
     void OnRunStarted();
+    // [14] Geaenderte Einstellungen (Beschriftung der Buttons).
+    void RefreshSettings();
 
 private:
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -134,6 +136,7 @@ private:
     void CreateImages();
     HIMAGELIST BuildImageList() const;
     HWND CreateToolbar(const std::vector<TBBUTTON>& buttons);
+    void CreateButtonBars();
     void Layout();
     void Paint(HDC dc);
     void OnCommand(int id);
@@ -152,6 +155,8 @@ private:
     HIMAGELIST images_ = nullptr;
     int iconSize_ = 16;
 
+    Labels labels_ = Labels::Both;        // Kopfzeile ([14]).
+    Labels inputLabels_ = Labels::Icon;  // Eingabezeile ([14]).
     // Kopfzeile.
     HWND headerBar_ = nullptr;    // Start, Pause, Stopp, Clear.
     std::map<int, int> fixedWidths_;  // Command -> feste Breite (FixButtonWidth()).

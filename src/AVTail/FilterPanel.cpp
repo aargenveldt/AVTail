@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 
+#include "AppSettings.h"
 #include "IndicatorDrawing.h"
 #include "ShellActions.h"
 #include "Strings.h"
@@ -18,13 +19,30 @@ namespace {
 
 constexpr wchar_t kClassName[] = L"AVTailFilterPanel";
 
-// Beschriftung der Buttons ([12] Phase 9): Konfigurationsoption, Standard
-// nur Symbol (docs/ToDo.md).
-constexpr FilterPanel::Labels kLabels = FilterPanel::Labels::Both;
-// Eingabezeile (Favorites, Add, Optionen): eigene Einstellung, Standard nur
-// Symbol - wie wenn der Benutzer das fuer diesen Bereich so konfiguriert
-// haette (Rueckmeldung zur Pruefung).
-constexpr FilterPanel::Labels kInputLabels = FilterPanel::Labels::Icon;
+// Beschriftung der Buttons ([12] Phase 9): Konfigurationsoptionen ([14])
+// fuer die Kopfzeile (Standard Symbol + Text) und die Eingabezeile
+// (Favorites, Add; Standard nur Symbol).
+FilterPanel::Labels ToLabels(ButtonLabel label) {
+    switch (label) {
+        case ButtonLabel::Icon: return FilterPanel::Labels::Icon;
+        case ButtonLabel::Text: return FilterPanel::Labels::Text;
+        case ButtonLabel::IconAndText: break;
+    }
+    return FilterPanel::Labels::Both;
+}
+
+TBBUTTON MakeButton(FilterPanel::Labels labels, int image, int command, BYTE style, const std::wstring& text,
+                    bool alwaysIcon = false) {
+    TBBUTTON b{};
+    const bool icon = alwaysIcon || labels != FilterPanel::Labels::Text;
+    const bool showText = !alwaysIcon && labels != FilterPanel::Labels::Icon;
+    b.iBitmap = icon ? image : I_IMAGENONE;
+    b.idCommand = command;
+    b.fsState = TBSTATE_ENABLED;
+    b.fsStyle = static_cast<BYTE>(style | BTNS_AUTOSIZE | (showText ? BTNS_SHOWTEXT : 0));
+    b.iString = reinterpret_cast<INT_PTR>(text.c_str());
+    return b;
+}
 
 // Symbol und Aktivitaetsanzeige 30 % groesser als im Reiter ([12]).
 constexpr double kIndicatorScale = 1.3;
@@ -151,45 +169,13 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
               LoadStr(IDS_FP_REGEX), LoadStr(IDS_FP_TEXT), LoadStr(IDS_FP_IGNORE_CASE),
               LoadStr(IDS_FP_WHOLE_WORD), LoadStr(IDS_FP_INVERT), LoadStr(IDS_FP_TAIL),
               LoadStr(IDS_FP_FOLLOW)};
-    Labels barLabels = kLabels;  // Kopfzeile; vor der Eingabezeile umgestellt.
-    auto button = [&barLabels](int image, int command, BYTE style, const std::wstring& text,
-                               bool alwaysIcon = false) {
-        TBBUTTON b{};
-        const bool icon = alwaysIcon || barLabels != Labels::Text;
-        const bool showText = !alwaysIcon && barLabels != Labels::Icon;
-        b.iBitmap = icon ? image : I_IMAGENONE;
-        b.idCommand = command;
-        b.fsState = TBSTATE_ENABLED;
-        b.fsStyle = static_cast<BYTE>(style | BTNS_AUTOSIZE | (showText ? BTNS_SHOWTEXT : 0));
-        b.iString = reinterpret_cast<INT_PTR>(text.c_str());
-        return b;
-    };
-    auto separator = []() {
-        TBBUTTON b{};
-        b.fsStyle = BTNS_SEP;
-        return b;
-    };
-    headerBar_ = CreateToolbar({button(kImgStart, kCmdStart, 0, texts_[0]),
-                                button(kImgPause, kCmdPause, BTNS_CHECK, texts_[1]),
-                                button(kImgStop, kCmdStop, 0, texts_[2]), separator(),
-                                button(kImgClear, kCmdClear, 0, texts_[3])});
-    // "Filter Tail" und "Follow Filter Tail" als Buttons wie die uebrigen
-    // (einheitliche Formensprache, Rueckmeldung zur Pruefung). Das Symbol
-    // zeigt den Zustand (SyncTailButtons()).
-    // Start/Neu starten und Pause/Fortsetzen behalten ihre Breite (die des
-    // laengeren Texts) - sonst springt die Kopfzeile je nach Zustand.
-    FixButtonWidth(headerBar_, kCmdStart, {{kImgStart, IDS_FP_START}, {kImgRestart, IDS_FP_RESTART}});
-    FixButtonWidth(headerBar_, kCmdPause, {{kImgPause, IDS_FP_PAUSE}, {kImgStart, IDS_FP_RESUME}});
-    tailBar_ = CreateToolbar({button(kImgTailOff, kCmdTail, BTNS_CHECK, texts_[14]),
-                              button(kImgFollowAuto, kCmdFollow, 0, texts_[15])});
-    SyncTailButtons();
+    labels_ = ToLabels(CurrentSettings().filterHeaderLabels);
+    inputLabels_ = ToLabels(CurrentSettings().filterInputLabels);
+    // [14]: Startzustand von "Follow Filter Tail" (Konfigurationsoption).
+    follow_ = static_cast<Follow>(std::clamp(CurrentSettings().followFilterTail, 0, 2));
+    CreateButtonBars();
     // Die Dreiecke sind reine Symbole ([12]: nie mit Text).
-    collapseBar_ = CreateToolbar({button(kImgExpand, kCmdCollapse, 0, texts_[4], true)});
-
-    // Eingabezeile.
-    barLabels = kInputLabels;
-    favoritesBar_ = CreateToolbar({button(kImgFavorites, kCmdFavorites, 0, texts_[5]),
-                                   button(kImgAdd, kCmdAdd, 0, texts_[6])});
+    collapseBar_ = CreateToolbar({MakeButton(labels_, kImgExpand, kCmdCollapse, 0, texts_[4], true)});
     // Eingabezeile mit Stift, Liste und Optionen (gemeinsam mit dem
     // Highlighting-Dialog, Phase 10).
     input_ = std::make_unique<SearchInput>();
@@ -229,6 +215,55 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
 
     Update(HeaderState{});
     return true;
+}
+
+// Kopfzeile (Start ... Clear, Filter Tail, Follow) und die Buttons der
+// Eingabezeile - nach labels_/inputLabels_.
+void FilterPanel::CreateButtonBars() {
+    TBBUTTON separator{};
+    separator.fsStyle = BTNS_SEP;
+    headerBar_ = CreateToolbar({MakeButton(labels_, kImgStart, kCmdStart, 0, texts_[0]),
+                                MakeButton(labels_, kImgPause, kCmdPause, BTNS_CHECK, texts_[1]),
+                                MakeButton(labels_, kImgStop, kCmdStop, 0, texts_[2]), separator,
+                                MakeButton(labels_, kImgClear, kCmdClear, 0, texts_[3])});
+    // "Filter Tail" und "Follow Filter Tail" als Buttons wie die uebrigen
+    // (einheitliche Formensprache, Rueckmeldung zur Pruefung). Das Symbol
+    // zeigt den Zustand (SyncTailButtons()).
+    // Start/Neu starten und Pause/Fortsetzen behalten ihre Breite (die des
+    // laengeren Texts) - sonst springt die Kopfzeile je nach Zustand.
+    fixedWidths_.clear();
+    FixButtonWidth(headerBar_, kCmdStart, {{kImgStart, IDS_FP_START}, {kImgRestart, IDS_FP_RESTART}});
+    FixButtonWidth(headerBar_, kCmdPause, {{kImgPause, IDS_FP_PAUSE}, {kImgStart, IDS_FP_RESUME}});
+    tailBar_ = CreateToolbar({MakeButton(labels_, kImgTailOff, kCmdTail, BTNS_CHECK, texts_[14]),
+                              MakeButton(labels_, kImgFollowAuto, kCmdFollow, 0, texts_[15])});
+    SyncTailButtons();
+    favoritesBar_ = CreateToolbar({MakeButton(inputLabels_, kImgFavorites, kCmdFavorites, 0, texts_[5]),
+                                   MakeButton(inputLabels_, kImgAdd, kCmdAdd, 0, texts_[6])});
+}
+
+// [14]: geaenderte Beschriftung - die Buttonleisten neu aufbauen, mit dem
+// bisherigen Zustand.
+void FilterPanel::RefreshSettings() {
+    const Labels labels = ToLabels(CurrentSettings().filterHeaderLabels);
+    const Labels inputLabels = ToLabels(CurrentSettings().filterInputLabels);
+    if (!hwnd_ || (labels == labels_ && inputLabels == inputLabels_)) {
+        return;
+    }
+    labels_ = labels;
+    inputLabels_ = inputLabels;
+    for (HWND* bar : {&headerBar_, &tailBar_, &favoritesBar_}) {
+        DestroyWindow(*bar);
+        *bar = nullptr;
+    }
+    CreateButtonBars();
+    const DWORD buttonSize = static_cast<DWORD>(SendMessageW(headerBar_, TB_GETBUTTONSIZE, 0, 0));
+    headerHeight_ = HIWORD(buttonSize) + 6;
+    initialized_ = false;
+    Update(state_);
+    layoutDone_ = false;
+    if (width_ > 0) {
+        Layout();
+    }
 }
 
 void FilterPanel::CreateImages() {
@@ -391,7 +426,7 @@ void FilterPanel::Layout() {
 }
 
 void FilterPanel::FixButtonWidth(HWND toolbar, int command, std::initializer_list<std::pair<int, UINT>> looks) {
-    if (kLabels == Labels::Icon) {
+    if (labels_ == Labels::Icon) {
         return;  // nur Symbole: immer gleich breit.
     }
     // Breite des Buttons mit der ersten Fassung plus der Unterschied zur
@@ -413,7 +448,7 @@ void FilterPanel::FixButtonWidth(HWND toolbar, int command, std::initializer_lis
 void FilterPanel::SetButton(HWND toolbar, int command, int image, UINT textId) {
     TBBUTTONINFOW info{};
     info.cbSize = sizeof(info);
-    info.dwMask = TBIF_TEXT | (kLabels != Labels::Text ? TBIF_IMAGE : 0);
+    info.dwMask = TBIF_TEXT | (labels_ != Labels::Text ? TBIF_IMAGE : 0);
     info.iImage = image;
     std::wstring text = LoadStr(textId);
     info.pszText = text.data();
@@ -475,7 +510,7 @@ void FilterPanel::Update(const HeaderState& state) {
         SendMessageW(collapseBar_, TB_SETBUTTONINFOW, kCmdCollapse, reinterpret_cast<LPARAM>(&info));
     }
     updating_ = false;
-    if (kLabels != Labels::Icon && (first || previous.run != state.run)) {
+    if (labels_ != Labels::Icon && (first || previous.run != state.run)) {
         Layout();  // Beschriftungen aendern die Breite.
     }
     // Nur die gezeichneten Teile neu, und nur wenn sie sich geaendert haben.

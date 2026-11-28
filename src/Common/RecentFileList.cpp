@@ -26,6 +26,13 @@ void RecentFileList::Add(const std::wstring& path) {
     }
 }
 
+void RecentFileList::SetCapacity(std::size_t capacity) {
+    capacity_ = capacity;
+    if (items_.size() > capacity_) {
+        items_.resize(capacity_);
+    }
+}
+
 void RecentFileList::Assign(const std::vector<std::wstring>& paths) {
     items_.clear();
     for (const std::wstring& path : paths) {

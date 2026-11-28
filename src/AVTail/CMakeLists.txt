@@ -89,8 +89,6 @@ add_executable(AVTail WIN32
     Startup.cpp
     CrashHandler.h
     CrashHandler.cpp
-    Settings.h
-    Settings.cpp
     TextViewBase.h
     TextViewBase.cpp
     TextViewControl.h

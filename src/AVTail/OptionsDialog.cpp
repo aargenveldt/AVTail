@@ -655,8 +655,7 @@ void OptionsDialog::CreateRowControls(Row& row, int index) {
             options.withDefault = option.kind == OptionKind::OptColor;
             const bool background = wcscmp(option.key, L"BackgroundColor") == 0;
             options.standard = option.kind == OptionKind::OptColor
-                                   ? (background ? TextViewBase::kDefaultBackgroundColor
-                                                 : TextViewBase::kDefaultTextColor)
+                                   ? GetSysColor(background ? COLOR_WINDOW : COLOR_WINDOWTEXT)
                                    : static_cast<COLORREF>(ParseColorText(option.defaultValue).value_or(0));
             options.tipId = IDS_OPTDLG_COLOR_TIP;
             row.color->Create(panel_, instance_, uiFont_, options);

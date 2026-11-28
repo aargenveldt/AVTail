@@ -69,6 +69,8 @@ public:
     const std::vector<FilterGroup>& Entries() const { return entries_; }
     void SetEntries(std::vector<FilterGroup> entries);  // Laden; auf die Kapazitaet gekuerzt.
     std::size_t Capacity() const { return capacity_; }
+    // Neue Kapazitaet ([14] Konfigurationsoption); kuerzt sofort.
+    void SetCapacity(std::size_t capacity);
 
 private:
     std::size_t capacity_;

@@ -125,6 +125,7 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.copyHtmlMaxChars = static_cast<std::size_t>(Number(values, L"CopyHtmlMaxMB")) << 20;
 
     s.crashDump = Flag(values, L"CrashDump");
+    s.loggingEnabled = Flag(values, L"Enabled");
     return s;
 }
 

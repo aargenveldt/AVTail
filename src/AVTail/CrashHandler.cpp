@@ -24,6 +24,7 @@ using MiniDumpWriteDumpFn = BOOL(WINAPI*)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, 
 std::wstring g_dumpDirectory;
 MiniDumpWriteDumpFn g_writeDump = nullptr;
 std::atomic<bool> g_handling{false};
+std::atomic<bool> g_dumpEnabled{true};  // [14] Logging\CrashDump.
 
 const wchar_t* ExceptionName(DWORD code) {
     switch (code) {
@@ -89,6 +90,10 @@ DWORD WINAPI WriteCrashReport(void* parameter) {
     const DumpRequest& request = *static_cast<DumpRequest*>(parameter);
     log::Write(log::Level::Err, "CrashHandler",
                L"Fatal error in thread " + std::to_wstring(request.threadId) + L": " + request.reason);
+    if (!g_dumpEnabled) {
+        log::Write(log::Level::Err, "CrashHandler", L"No crash dump written: switched off in the settings");
+        return 0;
+    }
     if (!g_writeDump) {
         log::Write(log::Level::Err, "CrashHandler", L"No crash dump written: dbghelp.dll not available");
         return 0;
@@ -166,6 +171,10 @@ void OnInvalidParameter(const wchar_t*, const wchar_t*, const wchar_t*, unsigned
 }
 
 }  // namespace
+
+void SetCrashDumpEnabled(bool enabled) {
+    g_dumpEnabled = enabled;
+}
 
 void InstallCrashHandler(const std::wstring& logPath) {
     const std::size_t slash = logPath.find_last_of(L"\\/");

@@ -65,7 +65,7 @@ public:
         // `mutable` aus demselben Grund wie cachedHeightPx unten.
         mutable std::vector<StyledSegment> segments;
         // Hintergrund der gewinnenden G-Regel (StyledLine::lineBackground) -
-        // mit kWholeLineHighlightToRightEdge auch hinter dem Zeilenende.
+        // mit wholeLineToEdge_ auch hinter dem Zeilenende.
         // Zusammen mit `segments` berechnet; nur ueber LineBackgroundOf().
         mutable std::optional<COLORREF> lineBackground;
         mutable bool segmentsComputed = false;
@@ -192,6 +192,13 @@ public:
     // aus.
     void SetWordWrap(bool enabled);
     bool IsWordWrap() const { return wordWrap_; }
+    // Einzug der Folgezeilen in Zeichen (Breite von "W"; [14], Standard 2).
+    void SetWrapIndentChars(int chars);
+    // Highlighting einer ganzen Zeile (G-Regel): true = der Hintergrund
+    // reicht bis zum rechten Rand - ohne Umbruch die Breite der laengsten
+    // Zeile (maxLineWidthPx_), mit Umbruch die Breite der Ansicht; false =
+    // er endet mit dem Text der Zeile (docs/Decisions.md #38; [14]).
+    void SetWholeLineToEdge(bool enabled);
 
     // --- Markieren von Zeilen ([12] GUI, Phase 7; docs/Decisions.md #31) ---
     // Schluessel einer Zeile ist DisplayLine::fileOffset (siehe
@@ -424,7 +431,7 @@ private:
     const std::vector<StyledSegment>& SegmentsOf(const DisplayLine& line) const;
     // Der Hintergrund, mit dem die Flaeche hinter dem Text einer Zeile bis
     // zum rechten Rand gefuellt wird - nur mit
-    // kWholeLineHighlightToRightEdge und einer treffenden G-Regel mit
+    // wholeLineToEdge_ und einer treffenden G-Regel mit
     // Hintergrund, sonst leer.
     std::optional<COLORREF> LineFillOf(const DisplayLine& line) const;
     // Zeichnet Teilzeile `row` von `line` (ohne Umbruch: die ganze Zeile).
@@ -540,9 +547,11 @@ private:
     // within a row that every highlighted run aligns to ("gemeinsame
     // Grundlinie" per [10]), see DrawStyledLine().
     int fontAscentPx_ = 0;
-    // Einzug der Folgezeilen beim Umbruch: 2x die Breite von "W" in font_
-    // ([12] GUI, Phase 6; spaeter konfigurierbar).
+    // Einzug der Folgezeilen beim Umbruch: wrapIndentChars_ x die Breite von
+    // "W" in font_ ([12] GUI, Phase 6; [14] konfigurierbar).
     int wrapIndentPx_ = 0;
+    int wrapIndentChars_ = 2;
+    bool wholeLineToEdge_ = true;
 
     bool wordWrap_ = false;
     // Siehe DisplayLine::wrapGeneration.

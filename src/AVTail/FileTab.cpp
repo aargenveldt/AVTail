@@ -44,38 +44,28 @@ constexpr int kSplitterPx = 6;
 constexpr int kMinPanePx = 60;
 
 // Kopfbereich der Filteransicht (Phase 9): Takt fuer Aktivitaetsanzeige und
-// Status; Konfigurationsoptionen ([12], docs/ToDo.md):
-// - eingeklappt bleibt der Kopfbereich sichtbar (Standard) - sonst nur ein
-//   halbtransparenter Anfasser unten in der Hauptansicht;
-// - Suchtext/-ausdruck waehrend der Pause geaendert: "Fortsetzen"
-//   deaktivieren (Standard) - sonst "Neu starten" hervorheben.
+// Status. Konfigurationsoptionen ([14], AppSettings): eingeklappt bleibt der
+// Kopfbereich sichtbar oder nur ein Anfasser (collapsedKeepsHeader);
+// Suchtext/-ausdruck waehrend der Pause geaendert: "Fortsetzen" deaktivieren
+// oder "Neu starten" hervorheben (pausedChangeHighlightsRestart).
 constexpr UINT_PTR kHeaderTimerId = 1;
 constexpr UINT kHeaderRefreshMs = 500;
-constexpr bool kCollapsedKeepsHeader = true;
-constexpr bool kChangedWhilePausedHighlightsRestart = false;
+bool CollapsedKeepsHeader() { return CurrentSettings().collapsedKeepsHeader; }
+bool ChangedWhilePausedHighlightsRestart() { return CurrentSettings().pausedChangeHighlightsRestart; }
 // Grenzwerte der Treffer-Aktivitaetsanzeige - unabhaengig von denen des
 // Reiters ([12]); Standard wie dort 10/20/50/100 Zeilen/s.
 constexpr ActivityMeter::Config kFilterActivityConfig{};
 
-// Kopieren ([12] Phase 7, Rueckfrage 10): bis hierher direkt, darueber erst
-// nach einer Rueckfrage. Spaeter konfigurierbar (docs/ToDo.md).
-constexpr std::int64_t kCopyConfirmBytes = std::int64_t{100} << 20;  // 100 MB.
-// "Copy with Highlighting": die HTML-Fassung ist ein Vielfaches des Textes -
-// darueber nur reiner Text, mit Hinweis ([12] "Details zum Kopieren mit
-// Highlighting"). In Zeichen; spaeter konfigurierbar.
-constexpr std::size_t kCopyHtmlMaxChars = std::size_t{10} << 20;  // ~10 MB Text.
+// Kopieren ([12] Phase 7, Rueckfrage 10): bis copyConfirmBytes direkt,
+// darueber erst nach einer Rueckfrage. "Copy with Highlighting": die
+// HTML-Fassung ist ein Vielfaches des Textes - ueber copyHtmlMaxChars nur
+// reiner Text, mit Hinweis. Beides Konfigurationsoptionen ([14]).
 
 // Mitfuehren der Hauptansicht mit der aktuellen Zeile der Trefferansicht
-// (docs/Decisions.md #35): Konfigurationsoption (docs/ToDo.md), wie viele
-// Zeilen ueber der Zeile sichtbar sein sollen, wenn die Hauptansicht dafuer
-// verschoben wird - 0 (die Zeile steht oben) bis 20; weniger, wenn neben
-// der Zeile nicht genug Platz bleibt.
-constexpr int kMinFilterSyncContextLines = 0;
-constexpr int kMaxFilterSyncContextLines = 20;
-constexpr int kFilterSyncContextLines = 3;
-static_assert(kFilterSyncContextLines >= kMinFilterSyncContextLines &&
-                  kFilterSyncContextLines <= kMaxFilterSyncContextLines,
-              "kFilterSyncContextLines: erlaubt sind 0 bis 20");
+// (docs/Decisions.md #35): wie viele Zeilen ueber der Zeile sichtbar sein
+// sollen, wenn die Hauptansicht dafuer verschoben wird - Konfigurations-
+// option filterSyncContextLines ([14], 0 bis 20); weniger, wenn neben der
+// Zeile nicht genug Platz bleibt.
 
 // Laufender Zaehler fuer die Kennung "[tab N]" in Logmeldungen.
 std::atomic<unsigned> g_nextTabLogId{1};
@@ -231,10 +221,23 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     filterView_->Create(container_, instance, /*id=*/2, 0, 0, 0, 0);
     ShowWindow(filterView_->Handle(), SW_HIDE);
     ConnectHighlightRules();
+    // [14] Anzeige-Optionen; der Zeilenumbruch nur als Startwert (danach je
+    // Tab ueber die Symbolleiste).
+    ApplyViewSettings();
+    textView_->SetWordWrap(CurrentSettings().wordWrap);
+    filterView_->SetWordWrap(CurrentSettings().filterWordWrap);
 
-    // Encoding auto-detection, CrAndLf as the robust default line-ending mode
-    // (docs/Decisions.md #12) - no GUI for either yet.
-    fileViewManager_ = std::make_unique<FileViewManager>(path_, EncodingConfig{}, LineEndingMode::CrAndLf);
+    // Encoding auto-detection (docs/Decisions.md #12) - Rueckfallkodierung,
+    // ANSI-Codepage und Zeilenende sind Konfigurationsoptionen ([14]; CrLf =
+    // der robuste Standard CrAndLf). Die Kodierung selbst setzt
+    // MainWindow::ApplyDisplayDefaults().
+    EncodingConfig encodingConfig;
+    encodingConfig.fallbackEncoding = CurrentSettings().fallbackUtf8 ? Encoding::Utf8 : Encoding::Ansi;
+    encodingConfig.ansiCodePage = CurrentSettings().ansiCodePage;
+    const LineEndingMode lineEnding = CurrentSettings().lineEnding == 1   ? LineEndingMode::Lf
+                                      : CurrentSettings().lineEnding == 2 ? LineEndingMode::Cr
+                                                                          : LineEndingMode::CrAndLf;
+    fileViewManager_ = std::make_unique<FileViewManager>(path_, encodingConfig, lineEnding);
     fileViewManager_->SetLogTag(logTag_);
 
     // Manual/display-window plumbing (docs/Decisions.md #15): TextViewControl
@@ -312,7 +315,11 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     // Engine als Line-Observer registriert. Der Event-Callback feuert auf dem
     // Worker-Thread der Engine - die Trefferansicht wird deshalb nur per
     // PostMessage benachrichtigt (gebuendelt, siehe filterMessagePosted_).
-    lineFilter_ = std::make_unique<LineFilterEngine>(*fileViewManager_);
+    // [14]: Wortgrenzen und Speicher fuer die Treffer - gelten fuer die
+    // Filter dieses Tabs.
+    FilterResultStore::Config storeConfig;
+    storeConfig.maxBytes = static_cast<std::size_t>(CurrentSettings().filterMaxResultsMiB) << 20;
+    lineFilter_ = std::make_unique<LineFilterEngine>(*fileViewManager_, CurrentSettings().wordBoundaries, storeConfig);
     lineFilter_->SetLogTag(logTag_);
     filterSource_ = std::make_unique<FilterViewSource>(*lineFilter_, *fileViewManager_);
     filterView_->SetSource(filterSource_.get());
@@ -344,20 +351,20 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
         panel_->SetCommandCallback([this](FilterPanel::Command command) { OnPanelCommand(static_cast<int>(command)); });
         panel_->SetLibrary(library_);
     }
-    if (!kCollapsedKeepsHeader) {
-        // Eingeklappt nur ein Anfasser unten in der Hauptansicht: Ziehen bzw.
-        // Klicken klappt die Filteransicht wieder aus.
-        textView_->SetGripCallback([this](int releaseY) {
-            RECT client{};
-            GetClientRect(container_, &client);
-            if (releaseY < client.bottom - 2 * kMinPanePx) {
-                splitterY_ = std::max(kMinPanePx, releaseY);
-            }
-            SetFilterViewVisible(true);
-        });
-        // Die Filteransicht startet eingeklappt - also mit Anfasser.
-        textView_->SetGripVisible(!filterViewVisible_);
-    }
+    // Ohne Kopfbereich im eingeklappten Zustand (Konfigurationsoption) nur
+    // ein Anfasser unten in der Hauptansicht: Ziehen bzw. Klicken klappt die
+    // Filteransicht wieder aus. Der Callback steht immer - die Option kann
+    // sich zur Laufzeit aendern.
+    textView_->SetGripCallback([this](int releaseY) {
+        RECT client{};
+        GetClientRect(container_, &client);
+        if (releaseY < client.bottom - 2 * kMinPanePx) {
+            splitterY_ = std::max(kMinPanePx, releaseY);
+        }
+        SetFilterViewVisible(true);
+    });
+    // Die Filteransicht startet eingeklappt.
+    textView_->SetGripVisible(!filterViewVisible_ && !CollapsedKeepsHeader());
     SetTimer(container_, kHeaderTimerId, kHeaderRefreshMs, nullptr);
     UpdateFilterHeader();
 
@@ -684,7 +691,7 @@ void FileTab::PauseResumeFilter() {
         runPaused_ = true;
     } else if (paused) {
         const bool changed = !CurrentInputGroup().SameContent(runGroup_);
-        if (changed && !kChangedWhilePausedHighlightsRestart) {
+        if (changed && !ChangedWhilePausedHighlightsRestart()) {
             MessageBeep(MB_OK);  // "Fortsetzen" ist dann deaktiviert.
             return;
         }
@@ -846,8 +853,9 @@ void FileTab::UpdateFilterHeader() {
     }
     state.run = running ? FilterPanel::Run::Running : paused ? FilterPanel::Run::Paused : FilterPanel::Run::Ready;
     const bool changed = runExists_ && !CurrentInputGroup().SameContent(runGroup_);
-    state.resumeEnabled = !(paused && changed) || kChangedWhilePausedHighlightsRestart;
-    state.highlightRestart = paused && changed && kChangedWhilePausedHighlightsRestart;
+    const bool highlightRestart = ChangedWhilePausedHighlightsRestart();
+    state.resumeEnabled = !(paused && changed) || highlightRestart;
+    state.highlightRestart = paused && changed && highlightRestart;
     state.stopEnabled = running || paused;
     if (expressionError_) {
         state.status = FormatStr(IDS_FP_STATUS_ERROR, *expressionError_);
@@ -985,7 +993,7 @@ void FileTab::LayoutChildren() {
     if (!filterViewVisible_ || !filterView_ || !filterView_->Handle()) {
         // Eingeklappt ([12] Phase 9): der Kopfbereich bleibt unten sichtbar -
         // bzw. (Konfigurationsoption) nur ein Anfasser in der Hauptansicht.
-        const bool header = panel_ && kCollapsedKeepsHeader;
+        const bool header = panel_ && CollapsedKeepsHeader();
         const int mainHeight = header ? std::max(0, height - headerHeight) : height;
         placeMain(mainHeight);
         if (panel_) {
@@ -1074,12 +1082,13 @@ std::optional<std::vector<std::wstring>> FileTab::CollectSelectedLines(View view
     std::int64_t bytes = 0;
     bool confirmed = false;
     bool aborted = false;
-    // [12] Rueckfrage 10: bis kCopyConfirmBytes direkt, darueber erst nach
+    // [12] Rueckfrage 10: bis copyConfirmBytes direkt, darueber erst nach
     // einer Rueckfrage (einmal je Kopiervorgang).
+    const std::int64_t confirmBytes = CurrentSettings().copyConfirmBytes;
     auto withinLimit = [&](std::size_t lineBytes) {
         bytes += static_cast<std::int64_t>(lineBytes);
-        if (bytes > kCopyConfirmBytes && !confirmed) {
-            const std::wstring question = FormatStr(IDS_COPY_CONFIRM_LARGE, FormatFileSize(kCopyConfirmBytes));
+        if (bytes > confirmBytes && !confirmed) {
+            const std::wstring question = FormatStr(IDS_COPY_CONFIRM_LARGE, FormatFileSize(confirmBytes));
             if (MessageBoxW(owner, question.c_str(), LoadStr(IDS_APP_NAME).c_str(),
                             MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) {
                 aborted = true;
@@ -1164,6 +1173,7 @@ void FileTab::CopySelection(View view, bool withHighlighting, HWND owner) {
                                                                  : std::vector<CharSelection::Range>{};
     bool ok = true;
     bool tooLargeForHtml = false;
+    const std::size_t htmlMaxChars = CurrentSettings().copyHtmlMaxChars;
     if (lines) {
         // [12] Rueckfrage 8: Zeilen mit CRLF verbunden, nach der letzten
         // keines.
@@ -1178,7 +1188,7 @@ void FileTab::CopySelection(View view, bool withHighlighting, HWND owner) {
         // genau so, wie die Ansicht es zeigt (dieselben Regeln) - in ihrer
         // Grundschrift. Die Markierungsfarbe gehoert nicht dazu.
         std::string html;
-        if (withHighlighting && text.size() <= kCopyHtmlMaxChars) {
+        if (withHighlighting && text.size() <= htmlMaxChars) {
             std::vector<HtmlLine> htmlLines;
             htmlLines.reserve(lines->size());
             if (editing) {
@@ -1211,14 +1221,14 @@ void FileTab::CopySelection(View view, bool withHighlighting, HWND owner) {
             html = BuildClipboardHtml(htmlLines, face, source.FontPointSize());
         }
         ok = CopyTextToClipboard(owner, text, html.empty() ? nullptr : &html);
-        tooLargeForHtml = withHighlighting && text.size() > kCopyHtmlMaxChars;
+        tooLargeForHtml = withHighlighting && text.size() > htmlMaxChars;
     }
     SetCursor(previousCursor);
     source.SetBusy(false);
     if (!ok) {
         MessageBoxW(owner, LoadStr(IDS_COPY_FAILED).c_str(), LoadStr(IDS_APP_NAME).c_str(), MB_OK | MB_ICONERROR);
     } else if (tooLargeForHtml) {
-        const std::wstring message = FormatStr(IDS_COPY_HTML_TOO_LARGE, FormatFileSize(kCopyHtmlMaxChars));
+        const std::wstring message = FormatStr(IDS_COPY_HTML_TOO_LARGE, FormatFileSize(static_cast<std::int64_t>(htmlMaxChars)));
         MessageBoxW(owner, message.c_str(), LoadStr(IDS_APP_NAME).c_str(), MB_OK | MB_ICONINFORMATION);
     }
 }
@@ -1313,7 +1323,7 @@ void FileTab::SyncMainViewToFilterLine() {
     const std::int64_t lineStart = current->start;
     textView_->SetAutoScroll(false);
     textView_->SelectLineByKey(lineStart, false);
-    textView_->ShowLineWithContext(lineStart, kFilterSyncContextLines);
+    textView_->ShowLineWithContext(lineStart, CurrentSettings().filterSyncContextLines);
 }
 
 void FileTab::GotoLineInFilterView(const GotoLineRequest& request) {
@@ -1418,7 +1428,7 @@ void FileTab::SetFilterViewVisible(bool visible) {
     }
     if (textView_) {
         // Anfasser nur eingeklappt (Konfigurationsoption, siehe Open()).
-        textView_->SetGripVisible(!visible && !kCollapsedKeepsHeader);
+        textView_->SetGripVisible(!visible && !CollapsedKeepsHeader());
     }
     LayoutChildren();
     UpdateFilterHeader();
@@ -1562,11 +1572,36 @@ void FileTab::UpdateBanner() {
     }
 }
 
+void FileTab::ApplyViewSettings() {
+    const AppSettings& settings = CurrentSettings();
+    const TextViewBase::VerticalAlignment alignment = settings.verticalCentered
+                                                          ? TextViewBase::VerticalAlignment::Centered
+                                                          : TextViewBase::VerticalAlignment::SharedBaseline;
+    for (TextViewBase* view : {static_cast<TextViewBase*>(textView_.get()), static_cast<TextViewBase*>(filterView_.get())}) {
+        if (view) {
+            view->SetWrapIndentChars(settings.wrapIndentChars);
+            view->SetWholeLineToEdge(settings.wholeLineToEdge);
+            view->SetVerticalAlignment(alignment);
+        }
+    }
+}
+
 void FileTab::RefreshSettings() {
+    ApplyViewSettings();
     UpdateBanner();
     if (banner_) {
         banner_->Refresh();
     }
+    // [14] Filter-Optionen: Beschriftung der Buttons, Anfasser/Kopfbereich
+    // im eingeklappten Zustand, Zustand der Pause-Schaltflaechen.
+    if (panel_) {
+        panel_->RefreshSettings();
+    }
+    if (textView_) {
+        textView_->SetGripVisible(!filterViewVisible_ && !CollapsedKeepsHeader());
+    }
+    LayoutChildren();
+    UpdateFilterHeader();
 }
 
 bool FileTab::IsOverSplitter(int y) const {
