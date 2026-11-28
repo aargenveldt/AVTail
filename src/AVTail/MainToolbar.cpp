@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "AppSettings.h"
 #include "FontList.h"
 #include "Strings.h"
 #include "TextViewBase.h"
@@ -15,20 +16,12 @@ namespace {
 
 constexpr wchar_t kHostClassName[] = L"AVTailToolbarHost";
 
-// Befehle der Toolbar-Buttons (WM_COMMAND an den Host).
-enum : int {
-    kCmdOpen = 1001,
-    kCmdClose,
-    kCmdFilter,
-    kCmdWordWrap,
-    kCmdHighlighting,
-    kCmdFontBigger,
-    kCmdFontSmaller,
-    kCmdSpacingBigger,
-    kCmdSpacingSmaller,
-    kCmdReset,
-    kCmdFollow,
-};
+// Befehle der Toolbar-Buttons (WM_COMMAND an den Host): kCmdBase + der Wert
+// von ToolbarItem.
+constexpr int kCmdBase = 1000;
+constexpr int CommandOf(ToolbarItem item) {
+    return kCmdBase + static_cast<int>(item);
+}
 
 // IDs der Steuerelemente ueber den Platzhaltern.
 enum : int {
@@ -39,15 +32,56 @@ enum : int {
     kIdConfigSet,
 };
 
-// Reihenfolge der Toolbar-Eintraege ([12], von links nach rechts) - die
-// Indizes der Platzhalter werden fuer die Positionierung gebraucht.
-enum : int {
-    kIndexConfigSetPlaceholder = 8,
-    kIndexEncodingPlaceholder = 9,
-    kIndexFontPlaceholder = 10,
-    kIndexSizePlaceholder = 11,
-    kIndexPathPlaceholder = 18,
+// Bilder der Buttons in der ImageList (Reihenfolge des Ladens).
+struct ButtonInfo {
+    ToolbarItem item;
+    UINT iconId;     // 0 = gezeichnet.
+    UINT textId;     // Beschriftung.
+    UINT tipId;      // Tooltip (0 = Beschriftung).
+    bool check;      // Umschalt-Button.
 };
+constexpr ButtonInfo kButtons[] = {
+    {ToolbarItem::Open, IDI_TB_OPEN, IDS_TB_OPEN, 0, false},
+    {ToolbarItem::Close, IDI_TB_CLOSE, IDS_TB_CLOSE, 0, false},
+    {ToolbarItem::FollowTail, 0, IDS_TB_FOLLOWING, 0, false},
+    {ToolbarItem::Filter, IDI_TB_FILTER, IDS_TB_FILTER, 0, true},
+    {ToolbarItem::WordWrap, IDI_TB_WORD_WRAP, IDS_TB_WORD_WRAP, 0, true},
+    {ToolbarItem::Highlighting, IDI_TB_HIGHLIGHTING, IDS_TB_HIGHLIGHTING, 0, false},
+    {ToolbarItem::FontBigger, IDI_TB_FONT_BIGGER, IDS_TB_FONT_BIGGER_SHORT, IDS_TB_FONT_BIGGER, false},
+    {ToolbarItem::FontSmaller, IDI_TB_FONT_SMALLER, IDS_TB_FONT_SMALLER_SHORT, IDS_TB_FONT_SMALLER, false},
+    {ToolbarItem::SpacingBigger, IDI_TB_SPACING_BIGGER, IDS_TB_SPACING_BIGGER_SHORT, IDS_TB_SPACING_BIGGER, false},
+    {ToolbarItem::SpacingSmaller, IDI_TB_SPACING_SMALLER, IDS_TB_SPACING_SMALLER_SHORT, IDS_TB_SPACING_SMALLER,
+     false},
+    {ToolbarItem::Reset, IDI_TB_RESET, IDS_TB_RESET_SHORT, IDS_TB_RESET, false},
+};
+
+const ButtonInfo* FindButton(ToolbarItem item) {
+    for (const ButtonInfo& info : kButtons) {
+        if (info.item == item) {
+            return &info;
+        }
+    }
+    return nullptr;
+}
+
+bool HighContrast() {
+    HIGHCONTRASTW contrast{};
+    contrast.cbSize = sizeof(contrast);
+    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+           (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
+}
+
+COLORREF Darken(COLORREF color, int percent) {
+    auto channel = [percent](int value) { return value * (100 - percent) / 100; };
+    return RGB(channel(GetRValue(color)), channel(GetGValue(color)), channel(GetBValue(color)));
+}
+
+// Schwarz oder weiss - je nachdem, was auf `background` besser lesbar ist.
+COLORREF ContrastText(COLORREF background) {
+    const int luminance = (299 * GetRValue(background) + 587 * GetGValue(background) + 114 * GetBValue(background)) /
+                          1000;
+    return luminance >= 128 ? RGB(0, 0, 0) : RGB(255, 255, 255);
+}
 
 // [12]: Liste der Schriftgroessen.
 constexpr int kFontSizes[] = {8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72};
@@ -89,6 +123,11 @@ MainToolbar::~MainToolbar() {
     if (images_) {
         ImageList_Destroy(images_);
     }
+    for (HBITMAP glyph : {followGlyph_, pauseGlyph_}) {
+        if (glyph) {
+            DeleteObject(glyph);
+        }
+    }
 }
 
 bool MainToolbar::Create(HWND parent, HINSTANCE instance, HFONT uiFont) {
@@ -113,6 +152,7 @@ bool MainToolbar::Create(HWND parent, HINSTANCE instance, HFONT uiFont) {
     }
     CreateToolbar();
     CreateControls();
+    SetLayout(CurrentSettings().toolbar);
     Update(State{});
     return true;
 }
@@ -156,6 +196,19 @@ LRESULT MainToolbar::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             return FALSE;
         }
+        case WM_NOTIFY: {
+            auto* header = reinterpret_cast<NMHDR*>(lParam);
+            if (header->hwndFrom == toolbar_) {
+                if (header->code == NM_CUSTOMDRAW) {
+                    return OnCustomDraw(*reinterpret_cast<NMTBCUSTOMDRAW*>(lParam));
+                }
+                if (header->code == TBN_GETINFOTIPW) {
+                    OnGetInfoTip(*reinterpret_cast<NMTBGETINFOTIPW*>(lParam));
+                    return 0;
+                }
+            }
+            return DefWindowProcW(host_, msg, wParam, lParam);
+        }
         case WM_CTLCOLORSTATIC:
             return DefWindowProcW(host_, msg, wParam, lParam);
         default:
@@ -169,7 +222,8 @@ void MainToolbar::CreateToolbar() {
                                    TBSTYLE_TOOLTIPS | CCS_NODIVIDER | CCS_NORESIZE | CCS_NOPARENTALIGN,
                                0, 0, 0, 0, host_, nullptr, instance_, nullptr);
     SendMessageW(toolbar_, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
-    // MIXEDBUTTONS: Text nur bei BTNS_SHOWTEXT sichtbar, sonst als Tooltip.
+    // MIXEDBUTTONS: Text nur bei BTNS_SHOWTEXT sichtbar; die Tooltips kommen
+    // fuer alle Buttons aus TBN_GETINFOTIP.
     SendMessageW(toolbar_, TB_SETEXTENDEDSTYLE, 0, TBSTYLE_EX_MIXEDBUTTONS | TBSTYLE_EX_DOUBLEBUFFER);
     SendMessageW(toolbar_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
 
@@ -178,87 +232,162 @@ void MainToolbar::CreateToolbar() {
     HDC dc = GetDC(host_);
     const int dpi = GetDeviceCaps(dc, LOGPIXELSY);
     ReleaseDC(host_, dc);
-    const int iconSize = dpi <= 108 ? 16 : dpi <= 132 ? 20 : dpi <= 168 ? 24 : 32;
-    images_ = ImageList_Create(iconSize, iconSize, ILC_COLOR32, 10, 0);
-    const int iconIds[] = {IDI_TB_OPEN,           IDI_TB_CLOSE,           IDI_TB_FILTER,
-                           IDI_TB_HIGHLIGHTING,   IDI_TB_FONT_BIGGER,     IDI_TB_FONT_SMALLER,
-                           IDI_TB_SPACING_BIGGER, IDI_TB_SPACING_SMALLER, IDI_TB_RESET,
-                           IDI_TB_WORD_WRAP};
-    for (int id : iconIds) {
+    iconSize_ = dpi <= 108 ? 16 : dpi <= 132 ? 20 : dpi <= 168 ? 24 : 32;
+    images_ = ImageList_Create(iconSize_, iconSize_, ILC_COLOR32, 14, 0);
+    for (const ButtonInfo& info : kButtons) {
+        if (!info.iconId) {
+            continue;
+        }
         HICON icon = static_cast<HICON>(
-            LoadImageW(instance_, MAKEINTRESOURCEW(id), IMAGE_ICON, iconSize, iconSize, LR_DEFAULTCOLOR));
+            LoadImageW(instance_, MAKEINTRESOURCEW(info.iconId), IMAGE_ICON, iconSize_, iconSize_, LR_DEFAULTCOLOR));
         ImageList_AddIcon(images_, icon);
         DestroyIcon(icon);
     }
-    // "Follow Tail": gezeichnetes Symbol wie "Follow" der Filteransicht
-    // (einheitliche Formensprache; ausgegraut zeichnet die Toolbar es grau).
-    HBITMAP follow = RenderGlyph(iconSize, kFollowGlyphColor,
-                                 [](HDC glyphDc, int size) { DrawGlyphFollow(glyphDc, size, size); });
-    ImageList_Add(images_, follow, nullptr);
+    // "Follow Tail": gezeichnete Symbole wie "Follow" der Filteransicht
+    // (einheitliche Formensprache; ausgegraut zeichnet die Toolbar sie grau),
+    // dazu "Paused". Fuer die eigene Darstellung auf Farbe dieselben in
+    // Schwarz bzw. Weiss (ContrastText).
+    auto drawFollow = [](HDC glyphDc, int size) { DrawGlyphFollow(glyphDc, size, size); };
+    auto drawPause = [](HDC glyphDc, int size) { DrawGlyphPause(glyphDc, size); };
+    HBITMAP follow = RenderGlyph(iconSize_, kFollowGlyphColor, drawFollow);
+    followImage_ = ImageList_Add(images_, follow, nullptr);
     DeleteObject(follow);
+    HBITMAP pause = RenderGlyph(iconSize_, RGB(90, 90, 90), drawPause);
+    pauseImage_ = ImageList_Add(images_, pause, nullptr);
+    DeleteObject(pause);
+    followGlyph_ = RenderGlyph(iconSize_, RGB(0, 0, 0), drawFollow);
+    pauseGlyph_ = RenderGlyph(iconSize_, RGB(0, 0, 0), drawPause);
     SendMessageW(toolbar_, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images_));
+    SendMessageW(toolbar_, TB_SETMAXTEXTROWS, 1, 0);
+}
 
-    // Breiten der Platzhalter relativ zur Schrift (skaliert mit der DPI).
+int MainToolbar::PlaceholderWidth(ToolbarItem item) const {
+    // Breiten relativ zur Schrift (skaliert mit der DPI).
     TEXTMETRICW metrics{};
-    dc = GetDC(host_);
+    HDC dc = GetDC(host_);
     HGDIOBJ old = SelectObject(dc, uiFont_);
     GetTextMetricsW(dc, &metrics);
+    const int dpi = GetDeviceCaps(dc, LOGPIXELSX);
     SelectObject(dc, old);
     ReleaseDC(host_, dc);
     const int charWidth = static_cast<int>(metrics.tmAveCharWidth);
     const int arrowWidth = GetSystemMetrics(SM_CXVSCROLL);
-    const int configSetWidth = 18 * charWidth + arrowWidth;
-    const int encodingWidth = 17 * charWidth + arrowWidth;
-    const int fontWidth = 22 * charWidth + arrowWidth;
-    const int sizeWidth = 4 * charWidth + arrowWidth;
+    switch (item) {
+        case ToolbarItem::ConfigSet: return 18 * charWidth + arrowWidth + 4;
+        case ToolbarItem::Encoding: return 17 * charWidth + arrowWidth + 4;
+        case ToolbarItem::FontFace: return 22 * charWidth + arrowWidth + 4;
+        case ToolbarItem::FontSize: return 4 * charWidth + arrowWidth + 4;
+        case ToolbarItem::Path:
+            for (const ToolbarEntry& entry : layout_) {
+                if (entry.item == ToolbarItem::Path && !entry.spring) {
+                    return MulDiv(entry.widthPx, dpi, 96) + 4;
+                }
+            }
+            return 1;  // Restbreite - ergibt sich in Layout().
+        default: return 0;
+    }
+}
 
-    buttonTexts_ = {LoadStr(IDS_TB_OPEN),           LoadStr(IDS_TB_CLOSE),         LoadStr(IDS_TB_FILTER),
-             LoadStr(IDS_TB_HIGHLIGHTING),   LoadStr(IDS_TB_FONT_BIGGER),   LoadStr(IDS_TB_FONT_SMALLER),
-             LoadStr(IDS_TB_SPACING_BIGGER), LoadStr(IDS_TB_SPACING_SMALLER), LoadStr(IDS_TB_RESET),
-             LoadStr(IDS_TB_WORD_WRAP), LoadStr(IDS_OPEN_FOLLOW_TAIL)};
-    const std::vector<std::wstring>& texts = buttonTexts_;
-    auto button = [](int image, int command, BYTE style, const std::wstring& text) {
+HWND MainToolbar::ControlOf(ToolbarItem item) const {
+    switch (item) {
+        case ToolbarItem::ConfigSet: return configSetCombo_;
+        case ToolbarItem::Encoding: return encodingCombo_;
+        case ToolbarItem::FontFace: return fontCombo_;
+        case ToolbarItem::FontSize: return sizeCombo_;
+        case ToolbarItem::Path: return pathEdit_;
+        default: return nullptr;
+    }
+}
+
+int MainToolbar::IndexOf(ToolbarItem item) const {
+    for (std::size_t i = 0; i < layout_.size(); ++i) {
+        if (layout_[i].item == item) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+void MainToolbar::SetLayout(const ToolbarLayout& layout) {
+    layout_ = layout;
+    updating_ = true;
+    while (SendMessageW(toolbar_, TB_BUTTONCOUNT, 0, 0) > 0) {
+        SendMessageW(toolbar_, TB_DELETEBUTTON, 0, 0);
+    }
+    buttonTexts_.assign(layout_.size(), std::wstring());
+    std::vector<TBBUTTON> buttons;
+    int imageIndex = 0;
+    std::map<ToolbarItem, int> images;
+    for (const ButtonInfo& info : kButtons) {
+        if (info.iconId) {
+            images[info.item] = imageIndex++;
+        }
+    }
+    images[ToolbarItem::FollowTail] = followImage_;
+    // Beschriftung des Follow-Schalters: so breit wie die laengste der drei.
+    const std::wstring followTexts[] = {LoadStr(IDS_TB_FOLLOWING), LoadStr(IDS_TB_PAUSED),
+                                        LoadStr(IDS_OPEN_FOLLOW_TAIL)};
+    std::wstring longestFollow;
+    for (const std::wstring& text : followTexts) {
+        if (TextWidth(host_, uiFont_, text) > TextWidth(host_, uiFont_, longestFollow)) {
+            longestFollow = text;
+        }
+    }
+    for (std::size_t i = 0; i < layout_.size(); ++i) {
+        const ToolbarEntry& entry = layout_[i];
         TBBUTTON b{};
-        b.iBitmap = image;
-        b.idCommand = command;
-        b.fsState = TBSTATE_ENABLED;
-        b.fsStyle = static_cast<BYTE>(style | BTNS_AUTOSIZE);
-        b.iString = reinterpret_cast<INT_PTR>(text.c_str());
-        return b;
-    };
-    auto placeholder = [](int width) {
-        TBBUTTON b{};
-        b.iBitmap = width;  // bei BTNS_SEP: Breite in Pixeln.
-        b.fsStyle = BTNS_SEP;
-        return b;
-    };
-    const TBBUTTON buttons[] = {
-        button(0, kCmdOpen, BTNS_SHOWTEXT, texts[0]),
-        button(1, kCmdClose, BTNS_SHOWTEXT, texts[1]),
-        placeholder(0),
-        // "Follow Tail" als Umschalt-Button (vorher Checkbox).
-        button(10, kCmdFollow, BTNS_SHOWTEXT | BTNS_CHECK, texts[10]),
-        button(2, kCmdFilter, BTNS_SHOWTEXT | BTNS_CHECK, texts[2]),
-        button(9, kCmdWordWrap, BTNS_SHOWTEXT | BTNS_CHECK, texts[9]),
-        button(3, kCmdHighlighting, BTNS_SHOWTEXT, texts[3]),
-        placeholder(0),
-        placeholder(configSetWidth + 4),
-        placeholder(encodingWidth + 4),
-        placeholder(fontWidth + 4),
-        placeholder(sizeWidth + 4),
-        button(4, kCmdFontBigger, 0, texts[4]),
-        button(5, kCmdFontSmaller, 0, texts[5]),
-        button(6, kCmdSpacingBigger, 0, texts[6]),
-        button(7, kCmdSpacingSmaller, 0, texts[7]),
-        button(8, kCmdReset, 0, texts[8]),
-        placeholder(0),
-        placeholder(1),  // Pfadfeld - Breite ergibt sich aus dem Rest (Layout()).
-    };
-    SendMessageW(toolbar_, TB_ADDBUTTONS, ARRAYSIZE(buttons), reinterpret_cast<LPARAM>(buttons));
-    // Die "echten" Trennelemente (Breite 0 = Standardbreite mit Strich).
+        const ToolbarItemKind kind = KindOf(entry.item);
+        if (kind == ToolbarItemKind::Separator) {
+            b.fsStyle = BTNS_SEP;  // Breite 0 = Standardbreite mit Strich.
+        } else if (kind != ToolbarItemKind::Button) {
+            b.iBitmap = PlaceholderWidth(entry.item);  // bei BTNS_SEP: Breite in Pixeln.
+            b.fsStyle = BTNS_SEP;
+            b.idCommand = CommandOf(entry.item);
+        } else {
+            const ButtonInfo* info = FindButton(entry.item);
+            buttonTexts_[i] = entry.item == ToolbarItem::FollowTail ? longestFollow : LoadStr(info->textId);
+            b.idCommand = CommandOf(entry.item);
+            b.fsState = TBSTATE_ENABLED;
+            b.fsStyle = static_cast<BYTE>(BTNS_AUTOSIZE | (info->check ? BTNS_CHECK : 0) |
+                                          (entry.label != ButtonLabel::Icon ? BTNS_SHOWTEXT : 0));
+            b.iBitmap = entry.label == ButtonLabel::Text ? I_IMAGENONE : images[entry.item];
+            b.iString = reinterpret_cast<INT_PTR>(buttonTexts_[i].c_str());
+        }
+        buttons.push_back(b);
+    }
+    if (!buttons.empty()) {
+        SendMessageW(toolbar_, TB_ADDBUTTONS, buttons.size(), reinterpret_cast<LPARAM>(buttons.data()));
+    }
+    // Follow-Schalter: feste Breite, damit die Leiste beim Umschalten nicht
+    // springt.
+    followWidth_ = 0;
+    if (const int index = IndexOf(ToolbarItem::FollowTail); index >= 0) {
+        RECT rect{};
+        SendMessageW(toolbar_, TB_GETITEMRECT, index, reinterpret_cast<LPARAM>(&rect));
+        followWidth_ = rect.right - rect.left;
+        TBBUTTONINFOW info{};
+        info.cbSize = sizeof(info);
+        info.dwMask = TBIF_SIZE | TBIF_STYLE;
+        info.cx = static_cast<WORD>(followWidth_);
+        info.fsStyle = static_cast<BYTE>(buttons[static_cast<std::size_t>(index)].fsStyle & ~BTNS_AUTOSIZE);
+        SendMessageW(toolbar_, TB_SETBUTTONINFOW, CommandOf(ToolbarItem::FollowTail), reinterpret_cast<LPARAM>(&info));
+    }
+    for (ToolbarItem item : {ToolbarItem::ConfigSet, ToolbarItem::Encoding, ToolbarItem::FontFace,
+                             ToolbarItem::FontSize, ToolbarItem::Path}) {
+        ShowWindow(ControlOf(item), IndexOf(item) >= 0 ? SW_SHOWNA : SW_HIDE);
+    }
     const DWORD buttonSize = static_cast<DWORD>(SendMessageW(toolbar_, TB_GETBUTTONSIZE, 0, 0));
-    const int buttonHeight = HIWORD(buttonSize);
-    height_ = buttonHeight + 4;
+    RECT comboRect{};
+    GetWindowRect(encodingCombo_, &comboRect);
+    height_ = std::max(static_cast<int>(HIWORD(buttonSize)), static_cast<int>(comboRect.bottom - comboRect.top)) + 4;
+    updating_ = false;
+    initialized_ = false;  // naechstes Update() setzt alles.
+    Update(state_);
+    Layout();
+}
+
+void MainToolbar::Refresh() {
+    InvalidateRect(toolbar_, nullptr, TRUE);
 }
 
 void MainToolbar::CreateControls() {
@@ -300,9 +429,6 @@ void MainToolbar::CreateControls() {
         }
     }
 
-    RECT comboRect{};
-    GetWindowRect(encodingCombo_, &comboRect);
-    height_ = std::max(height_, static_cast<int>(comboRect.bottom - comboRect.top) + 4);
 }
 
 LRESULT CALLBACK MainToolbar::ComboEditSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR,
@@ -337,23 +463,42 @@ void MainToolbar::SetBounds(int x, int y, int width) {
 }
 
 void MainToolbar::Layout() {
+    if (width_ <= 0) {
+        return;
+    }
     const DWORD buttonSize = static_cast<DWORD>(SendMessageW(toolbar_, TB_GETBUTTONSIZE, 0, 0));
     const int buttonHeight = HIWORD(buttonSize);
     SetWindowPos(toolbar_, nullptr, 0, (height_ - buttonHeight) / 2, width_, buttonHeight,
                  SWP_NOZORDER | SWP_NOACTIVATE);
 
-    RECT rect{};
-    SendMessageW(toolbar_, TB_GETITEMRECT, kIndexConfigSetPlaceholder, reinterpret_cast<LPARAM>(&rect));
-    PositionOverPlaceholder(configSetCombo_, kIndexConfigSetPlaceholder, rect.right - rect.left - 4);
-    SendMessageW(toolbar_, TB_GETITEMRECT, kIndexEncodingPlaceholder, reinterpret_cast<LPARAM>(&rect));
-    PositionOverPlaceholder(encodingCombo_, kIndexEncodingPlaceholder, rect.right - rect.left - 4);
-    SendMessageW(toolbar_, TB_GETITEMRECT, kIndexFontPlaceholder, reinterpret_cast<LPARAM>(&rect));
-    PositionOverPlaceholder(fontCombo_, kIndexFontPlaceholder, rect.right - rect.left - 4);
-    SendMessageW(toolbar_, TB_GETITEMRECT, kIndexSizePlaceholder, reinterpret_cast<LPARAM>(&rect));
-    PositionOverPlaceholder(sizeCombo_, kIndexSizePlaceholder, rect.right - rect.left - 4);
-    // Pfadfeld: vom letzten Platzhalter bis zum rechten Rand ([12]).
-    SendMessageW(toolbar_, TB_GETITEMRECT, kIndexPathPlaceholder, reinterpret_cast<LPARAM>(&rect));
-    PositionOverPlaceholder(pathEdit_, kIndexPathPlaceholder, std::max(40, width_ - static_cast<int>(rect.left) - 4));
+    // Pfadfeld mit "Spring" ([14]): nimmt die Breite, die die uebrigen
+    // Eintraege frei lassen - auch wenn noch welche rechts davon stehen.
+    const int pathIndex = IndexOf(ToolbarItem::Path);
+    if (pathIndex >= 0 && layout_[static_cast<std::size_t>(pathIndex)].spring) {
+        RECT path{};
+        SendMessageW(toolbar_, TB_GETITEMRECT, pathIndex, reinterpret_cast<LPARAM>(&path));
+        RECT last{};
+        SendMessageW(toolbar_, TB_GETITEMRECT, layout_.size() - 1, reinterpret_cast<LPARAM>(&last));
+        const int others = static_cast<int>(last.right) - static_cast<int>(path.right - path.left);
+        const int width = std::max(kMinPathWidthPx, width_ - others - 4);
+        if (width != path.right - path.left) {
+            TBBUTTONINFOW info{};
+            info.cbSize = sizeof(info);
+            info.dwMask = TBIF_SIZE;
+            info.cx = static_cast<WORD>(width);
+            SendMessageW(toolbar_, TB_SETBUTTONINFOW, CommandOf(ToolbarItem::Path), reinterpret_cast<LPARAM>(&info));
+        }
+    }
+    for (ToolbarItem item : {ToolbarItem::ConfigSet, ToolbarItem::Encoding, ToolbarItem::FontFace,
+                             ToolbarItem::FontSize, ToolbarItem::Path}) {
+        const int index = IndexOf(item);
+        if (index < 0) {
+            continue;
+        }
+        RECT rect{};
+        SendMessageW(toolbar_, TB_GETITEMRECT, index, reinterpret_cast<LPARAM>(&rect));
+        PositionOverPlaceholder(ControlOf(item), index, std::max(1, static_cast<int>(rect.right - rect.left) - 4));
+    }
 }
 
 void MainToolbar::PositionOverPlaceholder(HWND control, int buttonIndex, int width) {
@@ -390,29 +535,30 @@ void MainToolbar::OnCommand(int id, int code, HWND control) {
         return;
     }
     switch (id) {
-        case kCmdOpen: Fire(Event{Event::Kind::Open}); return;
-        case kCmdClose: Fire(Event{Event::Kind::Close}); return;
-        case kCmdHighlighting: Fire(Event{Event::Kind::Highlighting}); return;
-        case kCmdFontBigger: Fire(Event{Event::Kind::FontBigger}); return;
-        case kCmdFontSmaller: Fire(Event{Event::Kind::FontSmaller}); return;
-        case kCmdSpacingBigger: Fire(Event{Event::Kind::SpacingBigger}); return;
-        case kCmdSpacingSmaller: Fire(Event{Event::Kind::SpacingSmaller}); return;
-        case kCmdReset: Fire(Event{Event::Kind::Reset}); return;
-        case kCmdFilter: {
+        case CommandOf(ToolbarItem::Open): Fire(Event{Event::Kind::Open}); return;
+        case CommandOf(ToolbarItem::Close): Fire(Event{Event::Kind::Close}); return;
+        case CommandOf(ToolbarItem::Highlighting): Fire(Event{Event::Kind::Highlighting}); return;
+        case CommandOf(ToolbarItem::FontBigger): Fire(Event{Event::Kind::FontBigger}); return;
+        case CommandOf(ToolbarItem::FontSmaller): Fire(Event{Event::Kind::FontSmaller}); return;
+        case CommandOf(ToolbarItem::SpacingBigger): Fire(Event{Event::Kind::SpacingBigger}); return;
+        case CommandOf(ToolbarItem::SpacingSmaller): Fire(Event{Event::Kind::SpacingSmaller}); return;
+        case CommandOf(ToolbarItem::Reset): Fire(Event{Event::Kind::Reset}); return;
+        case CommandOf(ToolbarItem::Filter): {
             Event event{Event::Kind::Filter};
-            event.flag = SendMessageW(toolbar_, TB_ISBUTTONCHECKED, kCmdFilter, 0) != 0;
+            event.flag = SendMessageW(toolbar_, TB_ISBUTTONCHECKED, id, 0) != 0;
             Fire(event);
             return;
         }
-        case kCmdWordWrap: {
+        case CommandOf(ToolbarItem::WordWrap): {
             Event event{Event::Kind::WordWrap};
-            event.flag = SendMessageW(toolbar_, TB_ISBUTTONCHECKED, kCmdWordWrap, 0) != 0;
+            event.flag = SendMessageW(toolbar_, TB_ISBUTTONCHECKED, id, 0) != 0;
             Fire(event);
             return;
         }
-        case kCmdFollow: {
+        case CommandOf(ToolbarItem::FollowTail): {
+            // Kein Umschalt-Button mehr ([14]): der Zustand kommt aus State.
             Event event{Event::Kind::Follow};
-            event.flag = SendMessageW(toolbar_, TB_ISBUTTONCHECKED, kCmdFollow, 0) != 0;
+            event.flag = !state_.following;
             Fire(event);
             return;
         }
@@ -673,6 +819,7 @@ void MainToolbar::Update(const State& state) {
     const bool fontChanged = state.fontFace != state_.fontFace;
     const bool sizeChanged = state.fontSize != state_.fontSize;
     const bool pathChanged = state.pathText != state_.pathText;
+    const bool followChanged = state.following != state_.following;
     const bool first = !initialized_;
     initialized_ = true;
     state_ = state;
@@ -680,25 +827,33 @@ void MainToolbar::Update(const State& state) {
     updating_ = true;
     // Alles ausser "Open" wirkt auf den aktiven Tab - ohne Tab ausgegraut.
     const bool tab = state.hasTab;
-    SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdClose, MAKELPARAM(tab, 0));
-    SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdFilter, MAKELPARAM(tab, 0));
-    SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdWordWrap, MAKELPARAM(tab, 0));
+    auto enable = [this](ToolbarItem item, bool enabled) {
+        SendMessageW(toolbar_, TB_ENABLEBUTTON, CommandOf(item), MAKELPARAM(enabled, 0));
+    };
+    auto check = [this](ToolbarItem item, bool checked) {
+        SendMessageW(toolbar_, TB_CHECKBUTTON, CommandOf(item), MAKELPARAM(checked, 0));
+    };
+    enable(ToolbarItem::Close, tab);
+    enable(ToolbarItem::Filter, tab);
+    enable(ToolbarItem::WordWrap, tab);
     // Die Highlighting-Regeln gelten fuer alle Tabs - auch ohne Tab bearbeitbar.
-    SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdHighlighting, MAKELPARAM(TRUE, 0));
-    SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdFontBigger, MAKELPARAM(tab && state.canFontBigger, 0));
-    SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdFontSmaller, MAKELPARAM(tab && state.canFontSmaller, 0));
-    SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdSpacingBigger, MAKELPARAM(tab && state.canSpacingBigger, 0));
-    SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdSpacingSmaller, MAKELPARAM(tab && state.canSpacingSmaller, 0));
-    SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdReset, MAKELPARAM(tab, 0));
-    SendMessageW(toolbar_, TB_CHECKBUTTON, kCmdFilter, MAKELPARAM(tab && state.filterVisible, 0));
-    SendMessageW(toolbar_, TB_CHECKBUTTON, kCmdWordWrap, MAKELPARAM(tab && state.wordWrap, 0));
-    SendMessageW(toolbar_, TB_ENABLEBUTTON, kCmdFollow, MAKELPARAM(tab, 0));
+    enable(ToolbarItem::Highlighting, true);
+    enable(ToolbarItem::FontBigger, tab && state.canFontBigger);
+    enable(ToolbarItem::FontSmaller, tab && state.canFontSmaller);
+    enable(ToolbarItem::SpacingBigger, tab && state.canSpacingBigger);
+    enable(ToolbarItem::SpacingSmaller, tab && state.canSpacingSmaller);
+    enable(ToolbarItem::Reset, tab);
+    check(ToolbarItem::Filter, tab && state.filterVisible);
+    check(ToolbarItem::WordWrap, tab && state.wordWrap);
+    enable(ToolbarItem::FollowTail, tab);
     for (HWND control : {encodingCombo_, fontCombo_, sizeCombo_}) {
         if ((IsWindowEnabled(control) != FALSE) != tab) {
             EnableWindow(control, tab ? TRUE : FALSE);
         }
     }
-    SendMessageW(toolbar_, TB_CHECKBUTTON, kCmdFollow, MAKELPARAM(tab && state.following, 0));
+    if (followChanged || hasTabChanged || first) {
+        UpdateFollowButton();
+    }
     if (pathChanged || hasTabChanged || first) {
         SetWindowTextW(pathEdit_, tab ? state.pathText.c_str() : L"");
     }
@@ -723,6 +878,160 @@ void MainToolbar::Update(const State& state) {
     if ((sizeChanged || hasTabChanged || first) && !hasFocus(sizeCombo_)) {
         ShowSize();
     }
+}
+
+// Beschriftung und Symbol des Follow-Schalters nach dem Zustand ([14]):
+// "Following" mit dem Follow-Symbol, "Paused" mit dem Pause-Symbol, ohne Tab
+// "Follow Tail". Das gilt auch fuer die Systemdarstellung (Hochkontrast).
+void MainToolbar::UpdateFollowButton() {
+    const int index = IndexOf(ToolbarItem::FollowTail);
+    if (index < 0) {
+        return;
+    }
+    const bool tab = state_.hasTab;
+    buttonTexts_[static_cast<std::size_t>(index)] =
+        LoadStr(!tab ? IDS_OPEN_FOLLOW_TAIL : state_.following ? IDS_TB_FOLLOWING : IDS_TB_PAUSED);
+    TBBUTTONINFOW info{};
+    info.cbSize = sizeof(info);
+    info.dwMask = TBIF_TEXT | TBIF_IMAGE | TBIF_SIZE;
+    info.pszText = buttonTexts_[static_cast<std::size_t>(index)].data();
+    info.iImage = layout_[static_cast<std::size_t>(index)].label == ButtonLabel::Text ? I_IMAGENONE
+                  : (!tab || state_.following)                                         ? followImage_
+                                                                                       : pauseImage_;
+    info.cx = static_cast<WORD>(followWidth_);
+    SendMessageW(toolbar_, TB_SETBUTTONINFOW, CommandOf(ToolbarItem::FollowTail), reinterpret_cast<LPARAM>(&info));
+    InvalidateRect(toolbar_, nullptr, FALSE);
+}
+
+LRESULT MainToolbar::OnCustomDraw(NMTBCUSTOMDRAW& draw) {
+    switch (draw.nmcd.dwDrawStage) {
+        case CDDS_PREPAINT:
+            return CDRF_NOTIFYITEMDRAW;
+        case CDDS_ITEMPREPAINT:
+            if (static_cast<int>(draw.nmcd.dwItemSpec) == CommandOf(ToolbarItem::FollowTail) &&
+                DrawFollowButton(draw)) {
+                return CDRF_SKIPDEFAULT;
+            }
+            return CDRF_DODEFAULT;
+        default:
+            return CDRF_DODEFAULT;
+    }
+}
+
+// Der Follow-Schalter auf seiner Zustandsfarbe ([14]): gruen bzw.
+// bernsteinfarben, unter der Maus etwas, gedrueckt deutlich dunkler, mit
+// dunklerem Rahmen; Text und Symbol schwarz oder weiss, je nach Helligkeit
+// der Farbe. false = Systemdarstellung (kein Tab, Hochkontrast).
+bool MainToolbar::DrawFollowButton(NMTBCUSTOMDRAW& draw) {
+    if (!state_.hasTab || HighContrast()) {
+        return false;
+    }
+    const int index = IndexOf(ToolbarItem::FollowTail);
+    if (index < 0) {
+        return false;
+    }
+    const ButtonLabel label = layout_[static_cast<std::size_t>(index)].label;
+    HDC dc = draw.nmcd.hdc;
+    RECT rect = draw.nmcd.rc;
+    const AppSettings& settings = CurrentSettings();
+    COLORREF fill = state_.following ? settings.followColor : settings.pausedColor;
+    if (draw.nmcd.uItemState & CDIS_SELECTED) {
+        fill = Darken(fill, 20);
+    } else if (draw.nmcd.uItemState & CDIS_HOT) {
+        fill = Darken(fill, 8);
+    }
+    InflateRect(&rect, -1, -1);
+    HBRUSH brush = CreateSolidBrush(fill);
+    HPEN pen = CreatePen(PS_SOLID, 1, Darken(fill, 35));
+    HGDIOBJ oldBrush = SelectObject(dc, brush);
+    HGDIOBJ oldPen = SelectObject(dc, pen);
+    const int round = std::max(3, iconSize_ / 3);
+    RoundRect(dc, rect.left, rect.top, rect.right, rect.bottom, round, round);
+    SelectObject(dc, oldPen);
+    SelectObject(dc, oldBrush);
+    DeleteObject(pen);
+    DeleteObject(brush);
+
+    const COLORREF ink = ContrastText(fill);
+    const std::wstring& text = buttonTexts_[static_cast<std::size_t>(index)];
+    const int padding = std::max(4, iconSize_ / 3);
+    const int textWidth = label == ButtonLabel::Icon ? 0 : TextWidth(toolbar_, uiFont_, text);
+    const int iconWidth = label == ButtonLabel::Text ? 0 : iconSize_;
+    const int gap = iconWidth && textWidth ? padding / 2 + 1 : 0;
+    int x = rect.left + std::max(padding, (static_cast<int>(rect.right - rect.left) - iconWidth - gap - textWidth) / 2);
+    if (iconWidth) {
+        // Das Symbol als Maske in der Textfarbe: die schwarze Glyphe hat
+        // vormultipliziertes Alpha - fuer Weiss wird sie invertiert gemischt.
+        HBITMAP glyph = state_.following ? followGlyph_ : pauseGlyph_;
+        HDC glyphDc = CreateCompatibleDC(dc);
+        HGDIOBJ oldBitmap = SelectObject(glyphDc, glyph);
+        const int y = (rect.top + rect.bottom - iconSize_) / 2;
+        if (ink == RGB(0, 0, 0)) {
+            BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+            AlphaBlend(dc, x, y, iconSize_, iconSize_, glyphDc, 0, 0, iconSize_, iconSize_, blend);
+        } else {
+            // Weiss: dieselbe Glyphe ueber ein weisses Rechteck als Maske.
+            HBITMAP white = RenderGlyph(iconSize_, RGB(255, 255, 255), state_.following
+                                                                            ? GlyphDraw([](HDC g, int size) {
+                                                                                  DrawGlyphFollow(g, size, size);
+                                                                              })
+                                                                            : GlyphDraw([](HDC g, int size) {
+                                                                                  DrawGlyphPause(g, size);
+                                                                              }));
+            SelectObject(glyphDc, white);
+            BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+            AlphaBlend(dc, x, y, iconSize_, iconSize_, glyphDc, 0, 0, iconSize_, iconSize_, blend);
+            SelectObject(glyphDc, glyph);
+            DeleteObject(white);
+        }
+        SelectObject(glyphDc, oldBitmap);
+        DeleteDC(glyphDc);
+        x += iconWidth + gap;
+    }
+    if (textWidth) {
+        RECT textRect{x, rect.top, rect.right - 1, rect.bottom};
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, ink);
+        HGDIOBJ oldFont = SelectObject(dc, uiFont_);
+        DrawTextW(dc, text.c_str(), -1, &textRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(dc, oldFont);
+    }
+    if (draw.nmcd.uItemState & CDIS_FOCUS) {
+        RECT focus = rect;
+        InflateRect(&focus, -2, -2);
+        SetTextColor(dc, ink);
+        DrawFocusRect(dc, &focus);
+    }
+    return true;
+}
+
+// Tooltips ([14]): der Follow-Schalter nennt Funktion, Zustand und Taste;
+// die uebrigen Buttons ihre Beschreibung, wenn sie keinen oder einen kuerzeren
+// Text zeigen.
+void MainToolbar::OnGetInfoTip(NMTBGETINFOTIPW& tip) {
+    if (!tip.pszText || tip.cchTextMax <= 0) {
+        return;
+    }
+    std::wstring text;
+    for (std::size_t i = 0; i < layout_.size(); ++i) {
+        const ToolbarEntry& entry = layout_[i];
+        if (CommandOf(entry.item) != tip.iItem || KindOf(entry.item) != ToolbarItemKind::Button) {
+            continue;
+        }
+        if (entry.item == ToolbarItem::FollowTail) {
+            text = LoadStr(!state_.hasTab ? IDS_TB_FOLLOW_TIP_NONE
+                           : state_.following ? IDS_TB_FOLLOW_TIP_ON
+                                              : IDS_TB_FOLLOW_TIP_OFF);
+        } else if (const ButtonInfo* info = FindButton(entry.item)) {
+            const std::wstring shown = LoadStr(info->textId);
+            const std::wstring description = info->tipId ? LoadStr(info->tipId) : shown;
+            if (entry.label == ButtonLabel::Icon || description != shown) {
+                text = description;
+            }
+        }
+        break;
+    }
+    wcsncpy_s(tip.pszText, static_cast<std::size_t>(tip.cchTextMax), text.c_str(), _TRUNCATE);
 }
 
 void MainToolbar::Fire(const Event& event) {

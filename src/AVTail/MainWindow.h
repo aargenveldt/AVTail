@@ -116,6 +116,7 @@ private:
     int FindTab(const std::wstring& path) const;
     void RenumberViews();
     void UpdateTabLabel(int index);
+    std::wstring TabTooltip(const FileTab& tab) const;
     void UpdateWindowTitle();
     void UpdateToolbar();
     void OnToolbarEvent(const MainToolbar::Event& event);
@@ -124,6 +125,7 @@ private:
 
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
+    bool commandFromAccelerator_ = false;  // waehrend OnCommand().
     HFONT uiFont_ = nullptr;
     // Eingabezeile der Filteransicht: Monospace wie die Textansichten, in der
     // Groesse der Bedienelemente ([12] Phase 9).

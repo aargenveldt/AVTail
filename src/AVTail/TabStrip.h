@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <algorithm>
+
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -74,6 +76,10 @@ public:
     void InsertItem(int index, const std::wstring& label, const std::wstring& tooltip);
     void RemoveItem(int index);
     void SetItemText(int index, const std::wstring& label, const std::wstring& tooltip);
+    // Nur den Tooltip ersetzen - ohne neues Layout ([14]: Folge-Zustand).
+    void SetItemTooltip(int index, const std::wstring& tooltip);
+    // Breiten neu messen (z.B. Pause-Markierung ein-/ausgeschaltet, [14]).
+    void Remeasure();
     // Markiert den aktiven Reiter und rollt ihn - falls noetig - in den
     // sichtbaren Bereich (-1: keiner).
     void SetActive(int index);
@@ -94,6 +100,8 @@ private:
     LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);
 
     void ComputeMetrics();
+    // Breite der Pause-Markierung ([14]).
+    int PauseMarkerWidth() const { return std::max(5, rowHeight_ * 2 / 5); }
     int MeasureNaturalWidth(const std::wstring& label) const;
     std::vector<int> Extents() const;
     int AxisLength() const;      // Laenge der Leiste entlang der Hauptachse.

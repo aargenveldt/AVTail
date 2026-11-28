@@ -969,6 +969,7 @@ void TextViewBase::OnVScroll(WPARAM wParam) {
             JumpToStart();
             break;
         case SB_BOTTOM:
+            NoteFollowCause(L"scroll bar");
             JumpToEnd();
             break;
         default:
@@ -1109,6 +1110,7 @@ void TextViewBase::OnKeyDown(WPARAM key) {
             break;
         case VK_END:
             if (ctrl) {
+                NoteFollowCause(L"Ctrl+End");
                 JumpToEnd();
             } else {
                 ScrollHorizontalTo(MaxHorizontalScroll());
@@ -2475,4 +2477,4 @@ void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, std::si
     }
 }
 
-}  // namespace avtail
+}  // namespace avtail

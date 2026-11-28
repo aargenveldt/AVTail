@@ -207,6 +207,18 @@ void DrawGlyphFollow(HDC dc, int size, int width) {
     FillRect(dc, &line, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
 }
 
+// "Paused" ([14]): zwei senkrechte Balken.
+void DrawGlyphPause(HDC dc, int size) {
+    const int inset = std::max(2, size / 5);
+    const int bar = std::max(2, (size - 2 * inset) / 3);
+    const int gap = std::max(2, size - 2 * inset - 2 * bar);
+    const int left = (size - 2 * bar - gap) / 2;
+    const RECT first{left, inset, left + bar, size - inset};
+    const RECT second{left + bar + gap, inset, left + 2 * bar + gap, size - inset};
+    FillRect(dc, &first, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    FillRect(dc, &second, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+}
+
 // Text so gross wie moeglich in die Symbolflaeche (fett), mittig.
 void DrawGlyphText(HDC dc, int size, const wchar_t* text, int top, int bottom) {
     if (bottom < 0) {
