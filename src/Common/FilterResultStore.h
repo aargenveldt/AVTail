@@ -107,6 +107,9 @@ public:
     // Neuer Filtervorgang (Start bzw. Rollover): verwirft alles, setzt beide
     // Merker zurueck, oeffnet den CF-Bereich, wenn `mode` CF enthaelt.
     void Reset(FilterMode mode);
+    // Neue Groessen fuer den naechsten Reset() ([14] Konfigurationsoption);
+    // verwirft alles wie Reset().
+    void Reconfigure(Config config, FilterMode mode);
 
     // Benutzer loescht die Ergebnisliste ab ([11] "Steuerungsmoeglichkeiten"):
     // verwirft alle Eintraege. Ist der CF-Bereich noch offen, fehlen danach

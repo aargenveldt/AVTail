@@ -1446,6 +1446,28 @@ void MainWindow::OnSettingsApplied(const SettingsValues& before, const SettingsV
     toolbar_.SetLayout(settings.toolbar);
     RefreshAppearance();
     ApplyLoggingChange(changed(L"Enabled") ? std::optional<bool>(ToAppSettings(after).loggingEnabled) : std::nullopt);
+    // Level, Datei, Generationen und Groesse wirken sofort: das laufende Log
+    // neu oeffnen (Overwrite und die Art des Fehlerhinweises gelten erst beim
+    // naechsten Start).
+    if (!changed(L"Enabled") && log::IsActive() &&
+        (changed(L"Level") || changed(L"File") || changed(L"Generations") || changed(L"MaxSize"))) {
+        AVTAIL_LOG_INF(L"Logging settings changed, the log is reopened with them");
+        RestartLogging();
+    }
+}
+
+// Startet das Diagnose-Logging nach den gespeicherten Einstellungen (ohne
+// die Optionen der Kommandozeile) - auch als Neustart eines laufenden.
+void MainWindow::RestartLogging() {
+    const LoggingStart start = StartDiagnosticLogging(CommandLineOptions{});
+    if (start.openFailure) {
+        ShowLogOpenFailureDialog(*start.openFailure);
+        return;
+    }
+    if (!start.logPath.empty()) {
+        InstallCrashHandler(start.logPath);
+        LogSettings(L"current", CurrentSettingsValues());
+    }
 }
 
 // Farben/Darstellung neu - nach geaenderten Einstellungen und nach einem
@@ -1485,16 +1507,8 @@ void MainWindow::ApplyLoggingChange(std::optional<bool> enabled) {
     if (choice != IDYES) {
         return;
     }
-    const LoggingStart start = StartDiagnosticLogging(CommandLineOptions{});
-    if (start.openFailure) {
-        ShowLogOpenFailureDialog(*start.openFailure);
-        return;
-    }
-    if (!start.logPath.empty()) {
-        InstallCrashHandler(start.logPath);
-        AVTAIL_LOG_INF(L"Diagnostic logging switched on in the settings");
-        LogSettings(L"current", CurrentSettingsValues());
-    }
+    RestartLogging();
+    AVTAIL_LOG_INF(L"Diagnostic logging switched on in the settings");
 }
 
 void MainWindow::ApplyListCapacities() {

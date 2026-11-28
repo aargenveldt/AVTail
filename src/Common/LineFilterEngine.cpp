@@ -87,7 +87,11 @@ int CompiledFilterList::FirstMatch(const std::wstring& line) const {
 
 LineFilterEngine::LineFilterEngine(FileViewManager& fileViewManager, WordBoundaryConfig wordBoundaries,
                                    FilterResultStore::Config storeConfig)
-    : fileViewManager_(fileViewManager), wordBoundaries_(std::move(wordBoundaries)), store_(storeConfig) {
+    : fileViewManager_(fileViewManager),
+      wordBoundaries_(wordBoundaries),
+      storeConfig_(storeConfig),
+      runBoundaries_(std::move(wordBoundaries)),
+      store_(storeConfig) {
     fileViewManager_.SetLineObserver([this](const LineChangeEvent& event) { OnLineChangeEvent(event); });
     worker_ = std::thread([this] { WorkerMain(); });
 }
@@ -108,6 +112,12 @@ void LineFilterEngine::SetEventCallback(EventCallback callback) {
     eventCallback_ = std::move(callback);
 }
 
+void LineFilterEngine::SetConfig(WordBoundaryConfig wordBoundaries, FilterResultStore::Config storeConfig) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    wordBoundaries_ = std::move(wordBoundaries);
+    storeConfig_ = storeConfig;
+}
+
 void LineFilterEngine::SetLogTag(std::wstring tag) {
     std::lock_guard<std::mutex> lock(mutex_);
     logTag_ = std::move(tag);
@@ -120,16 +130,22 @@ bool LineFilterEngine::Start(FilterMode mode, std::vector<FilterExpression> filt
     }
     AVTAIL_LOG_INF(logTag_ + L"Filter started: mode " + ModeText(mode) + L", " + std::to_wstring(filters.size()) +
                    L" expression(s)" + DescribeFilters(filters));
+    WordBoundaryConfig boundaries;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        boundaries = wordBoundaries_;
+    }
     std::shared_ptr<const CompiledFilterList> tailFilters;
     if (ModeHasTail(mode)) {
-        tailFilters = std::make_shared<CompiledFilterList>(filters, wordBoundaries_);
+        tailFilters = std::make_shared<CompiledFilterList>(filters, boundaries);
     }
     {
         std::lock_guard<std::mutex> lock(mutex_);
         ++generation_;
         mode_ = mode;
         filters_ = std::move(filters);
-        store_.Reset(mode);
+        runBoundaries_ = std::move(boundaries);
+        store_.Reconfigure(storeConfig_, mode);
 
         currentFileState_ = ModeHasCurrentFile(mode) ? FilterPhaseState::Running : FilterPhaseState::Inactive;
         stopMarkerPending_ = false;
@@ -154,6 +170,7 @@ bool LineFilterEngine::Start(FilterMode mode, std::vector<FilterExpression> filt
 
 bool LineFilterEngine::EnableTail() {
     std::vector<FilterExpression> filters;
+    WordBoundaryConfig boundaries;
     std::uint64_t generation = 0;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -161,10 +178,11 @@ bool LineFilterEngine::EnableTail() {
             return false;
         }
         filters = filters_;
+        boundaries = runBoundaries_;
         generation = generation_;
     }
     // Kompilieren ausserhalb des Locks.
-    auto tailFilters = std::make_shared<CompiledFilterList>(filters, wordBoundaries_);
+    auto tailFilters = std::make_shared<CompiledFilterList>(filters, boundaries);
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (generation != generation_ || tailState_ != FilterPhaseState::Inactive) {
@@ -524,12 +542,13 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
         // Regex-Kompilierung).
         const std::uint64_t generation = generation_;
         const std::vector<FilterExpression> filters = filters_;
+        const WordBoundaryConfig boundaries = runBoundaries_;
         lock.unlock();
 
         scan.config = fileViewManager_.CurrentDecoderConfig();
         const bool opened = scan.window.Open(fileViewManager_.Path());
         scan.decoder.Reset(static_cast<std::int64_t>(scan.config.contentStartOffset), scan.config);
-        scan.filters = std::make_unique<CompiledFilterList>(filters, wordBoundaries_);
+        scan.filters = std::make_unique<CompiledFilterList>(filters, boundaries);
         scan.position = static_cast<std::int64_t>(scan.config.contentStartOffset);
         scan.resumeOffset = scan.position;
 
