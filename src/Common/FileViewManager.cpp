@@ -24,6 +24,10 @@ const wchar_t* EventName(FileChangeKind kind) {
 
 }  // namespace
 
+void FileViewManager::SetDeletedThreshold(int cycles) {
+    handler_.SetDeletedThreshold(cycles);
+}
+
 void FileViewManager::SetLogTag(std::wstring tag) {
     logTag_ = tag;
     handler_.SetLogTag(std::move(tag));

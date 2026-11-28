@@ -17,7 +17,6 @@ namespace {
 // caught mid-rename. At the default 100ms poll interval this is a 300ms
 // debounce - long enough to ride out a brief rename gap, short enough to
 // still be a useful, timely signal.
-constexpr int kConsecutiveErrorsBeforeDeletedEvent = 3;
 
 }  // namespace
 
@@ -487,7 +486,7 @@ void FileWatchHandler::HandleProbeError() {
     ++consecutiveProbeErrors_;
     AVTAIL_LOG_VBS(logTag_ + L"Probe failed (" + std::to_wstring(consecutiveProbeErrors_) + L" in a row): " +
                    log::ErrorText(error));
-    if (!deletedEventFired_ && consecutiveProbeErrors_ >= kConsecutiveErrorsBeforeDeletedEvent) {
+    if (!deletedEventFired_ && consecutiveProbeErrors_ >= deletedThreshold_) {
         AVTAIL_LOG_WRN(logTag_ + L"File no longer accessible (deleted or renamed?) after " +
                        std::to_wstring(consecutiveProbeErrors_) + L" failed probes, last error " +
                        log::ErrorText(error) + L"; last known size " + std::to_wstring(previousFileSize_) +

@@ -126,6 +126,10 @@ public:
     // Ansicht zuordnen lassen. Vor Start() setzen; ohne Angabe der Pfad.
     void SetLogTag(std::wstring tag);
 
+    // So viele fehlgeschlagene Pruefungen in Folge, bis "geloescht" gemeldet
+    // wird (Standard 3; [14] Advanced). Vor Start() setzen.
+    void SetDeletedThreshold(int cycles) { deletedThreshold_ = cycles < 1 ? 1 : cycles; }
+
     // Opens the file (synchronously, on the calling thread) and starts the
     // background thread. Returns false if the initial open fails
     // (GetLastError()). Not safe to call twice without an intervening
@@ -195,6 +199,7 @@ private:
     FileWindow displayWindow_;
     std::int64_t previousFileSize_ = 0;
     int consecutiveProbeErrors_ = 0;
+    int deletedThreshold_ = 3;
     bool deletedEventFired_ = false;
 
     std::thread thread_;

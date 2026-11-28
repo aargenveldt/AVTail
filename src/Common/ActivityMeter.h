@@ -51,6 +51,8 @@ public:
 
     ActivityMeter() = default;
     explicit ActivityMeter(const Config& config) : config_(config) {}
+    // Neue Grenzwerte/Zeitfenster ([14] Advanced) - die Messwerte bleiben.
+    void SetConfig(const Config& config) { config_ = config; }
 
     void OnLinesAppended(std::int64_t nowMs, std::size_t lines);
     void OnChange(std::int64_t nowMs);

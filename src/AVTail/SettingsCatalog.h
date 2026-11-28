@@ -34,8 +34,9 @@ enum class SettingsGroup {
     Logging,
     // Stufe C ("Advanced"): technische Werte, mit Warnhinweis auf der Seite.
     AdvancedBuffers,
+    AdvancedTiming,
 };
-inline constexpr int kSettingsGroupCount = 11;
+inline constexpr int kSettingsGroupCount = 12;
 UINT SettingsGroupTitleId(SettingsGroup group);
 bool IsAdvancedGroup(SettingsGroup group);
 

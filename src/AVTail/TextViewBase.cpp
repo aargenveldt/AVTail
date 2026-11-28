@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cwchar>
 
+#include "AppSettings.h"
 #include "TextWrap.h"
 
 namespace avtail {
@@ -55,13 +56,11 @@ constexpr COLORREF kMarkerFillColor = RGB(211, 211, 211);
 // kDragMaxRowsPerTick (auf Wunsch des Projektverantwortlichen staerker
 // beschleunigt als anfangs linear).
 constexpr UINT_PTR kDragTimerId = 1;
-constexpr UINT kDragTimerMs = 60;
 constexpr int kDragMaxRowsPerTick = 2000;
 
 // Zweimal ESC hintereinander (ohne andere Taste dazwischen) verwirft die
 // Markierung der Ansicht ([12] Phase 7, Ergaenzung) - die zweite Taste
 // innerhalb dieser Zeit.
-constexpr ULONGLONG kDoubleEscapeMs = 1000;
 
 // Font fallback chain from the feature spec: Cascadia Mono if installed,
 // else Consolas, else Courier New. Checked in this order because later
@@ -1078,7 +1077,7 @@ void TextViewBase::OnKeyDown(WPARAM key) {
         // Zweimal ESC hintereinander verwirft die Markierung ([12] Phase 7,
         // Ergaenzung) - beim Rollen per Tastatur gab es sonst keinen Weg.
         const ULONGLONG now = GetTickCount64();
-        if (lastEscapeMs_ != 0 && now - lastEscapeMs_ <= kDoubleEscapeMs) {
+        if (lastEscapeMs_ != 0 && now - lastEscapeMs_ <= static_cast<ULONGLONG>(CurrentSettings().doubleEscapeMs)) {
             lastEscapeMs_ = 0;
             if (HasSelection()) {
                 selection_.Clear();
@@ -1609,7 +1608,7 @@ void TextViewBase::OnMouseMove(int x, int y) {
         const bool outside = y < 0 || y >= clientHeightPx_ ||
                              (!wordWrap_ && (x < TextLeftPx() || x >= clientWidthPx_));
         if (outside) {
-            SetTimer(hwnd_, kDragTimerId, kDragTimerMs, nullptr);
+            SetTimer(hwnd_, kDragTimerId, static_cast<UINT>(CurrentSettings().selectionDragScrollMs), nullptr);
         } else {
             KillTimer(hwnd_, kDragTimerId);
         }
@@ -1625,7 +1624,7 @@ void TextViewBase::OnMouseMove(int x, int y) {
         // Ausserhalb des Fensters: automatisch rollen (OnDragTimer()). Erst
         // dort - so laesst sich die oberste/unterste Zeile markieren, ohne
         // dass es unabsichtlich rollt ([12] Phase 7).
-        SetTimer(hwnd_, kDragTimerId, kDragTimerMs, nullptr);
+        SetTimer(hwnd_, kDragTimerId, static_cast<UINT>(CurrentSettings().selectionDragScrollMs), nullptr);
         return;
     }
     KillTimer(hwnd_, kDragTimerId);

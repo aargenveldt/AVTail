@@ -53,7 +53,6 @@ constexpr std::size_t kRecentNumberedEntries = 10;
 // Takt, in dem die Reiter-Anzeigen (Aktivitaet, Filtersymbol) aktualisiert
 // werden. Neu gezeichnet werden nur Reiter, deren Anzeige sich geaendert hat.
 constexpr UINT_PTR kIndicatorTimerId = 1;
-constexpr UINT kIndicatorRefreshMs = 500;
 
 // Die Schrift, die Windows selbst fuer Dialoge/Meldungen verwendet
 // (Segoe UI unter Windows 7+) - DEFAULT_GUI_FONT waere das veraltete MS
@@ -849,7 +848,7 @@ void MainWindow::CreateTabStrip() {
     };
     tabStrip_.SetCallbacks(std::move(callbacks));
     tabStrip_.SetPosition(static_cast<TabStrip::Position>(std::clamp(CurrentSettings().tabPosition, 0, 3)));
-    SetTimer(hwnd_, kIndicatorTimerId, kIndicatorRefreshMs, nullptr);
+    SetTimer(hwnd_, kIndicatorTimerId, static_cast<UINT>(CurrentSettings().indicatorRefreshMs), nullptr);
 }
 
 // Layout (Phasen 4/5): ganz oben die Symbolleiste in voller Breite, darunter
@@ -1430,6 +1429,9 @@ void MainWindow::OnSettingsApplied(const SettingsValues& before, const SettingsV
     const AppSettings& settings = CurrentSettings();
     ApplyListCapacities();
     SetCrashDumpEnabled(settings.crashDump);
+    if (changed(L"IndicatorRefreshMs")) {
+        SetTimer(hwnd_, kIndicatorTimerId, static_cast<UINT>(settings.indicatorRefreshMs), nullptr);
+    }
     ApplyTabPosition(static_cast<TabStrip::Position>(std::clamp(settings.tabPosition, 0, 3)));
     for (std::size_t i = 0; i < tabs_.size(); ++i) {
         UpdateTabLabel(static_cast<int>(i));

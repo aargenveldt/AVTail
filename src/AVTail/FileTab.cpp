@@ -60,7 +60,6 @@ FilterResultStore::Config FilterStoreConfig() {
 bool ChangedWhilePausedHighlightsRestart() { return CurrentSettings().pausedChangeHighlightsRestart; }
 // Grenzwerte der Treffer-Aktivitaetsanzeige - unabhaengig von denen des
 // Reiters ([12]); Standard wie dort 10/20/50/100 Zeilen/s.
-constexpr ActivityMeter::Config kFilterActivityConfig{};
 
 // Kopieren ([12] Phase 7, Rueckfrage 10): bis copyConfirmBytes direkt,
 // darueber erst nach einer Rueckfrage. "Copy with Highlighting": die
@@ -159,7 +158,7 @@ FileTab::FileTab(std::wstring path, bool followTail, std::shared_ptr<CompiledHig
       logTag_(log::TabTag(logId_)),
       followTail_(followTail),
       highlightRules_(std::move(highlightRules)),
-      filterActivity_(kFilterActivityConfig) {}
+      filterActivity_(CurrentSettings().filterActivity) {}
 
 FileTab::~FileTab() { Close(); }
 
@@ -246,9 +245,10 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     // [14] Advanced: Follow-Fenster und Hoechstlaenge einer Zeile gelten fuer
     // die Lebensdauer des FileViewManager (neu geoeffnete Dateien).
     fileViewManager_ = std::make_unique<FileViewManager>(path_, encodingConfig, lineEnding,
-                                                         std::chrono::milliseconds(100),
+                                                         std::chrono::milliseconds(CurrentSettings().pollIntervalMs),
                                                          CurrentSettings().followWindowBytes, CurrentSettings().maxLineBytes);
     fileViewManager_->SetLogTag(logTag_);
+    fileViewManager_->SetDeletedThreshold(CurrentSettings().deletedDebounceCycles);
 
     // Manual/display-window plumbing (docs/Decisions.md #15): TextViewControl
     // only ever asks for a byte range and later receives decoded lines for
@@ -1610,7 +1610,10 @@ void FileTab::ApplyViewSettings() {
             view->SetVerticalAlignment(alignment);
         }
     }
-    // [14] Advanced: Buffers - gelten sofort (ab dem naechsten Laden).
+    // [14] Advanced: Aktivitaetsanzeigen und Puffer - gelten sofort (Puffer
+    // ab dem naechsten Laden).
+    activity_.SetConfig(settings.tabActivity);
+    filterActivity_.SetConfig(settings.filterActivity);
     if (textView_) {
         ManualWindowPlanner::Config manual;
         manual.windowSize = settings.manualWindowBytes;
