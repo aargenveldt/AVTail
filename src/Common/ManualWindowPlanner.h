@@ -237,6 +237,11 @@ public:
     // display - see its ManualStallStatusChangedCallback.
     bool IsStalled() const { return stalled_; }
 
+    // Neue Grenzen ([14] Advanced: Buffers) - gelten ab der naechsten
+    // Anfrage; ein laufender Zustand bleibt.
+    void SetConfig(const Config& config) { config_ = config; }
+    const Config& GetConfig() const { return config_; }
+
 private:
     FileByteRange CenteredWindow(std::int64_t centerOffset, std::int64_t fileSize) const;
 

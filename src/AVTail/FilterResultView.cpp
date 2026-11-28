@@ -122,7 +122,7 @@ void FilterResultView::LoadHits(std::size_t hitFirst, std::size_t count, std::si
         for (const FilterHit& hit : window.hits) {
             bytes += hit.lineLength;
         }
-        while (bytes > kWindowTextBudgetBytes && hi - lo > 1) {
+        while (bytes > windowTextBudgetBytes_ && hi - lo > 1) {
             if (focus - lo > hi - 1 - focus) {
                 bytes -= window.hits[lo++].lineLength;
             } else {
@@ -198,12 +198,12 @@ void FilterResultView::LoadHits(std::size_t hitFirst, std::size_t count, std::si
 
 void FilterResultView::LoadAroundRow(std::size_t row) {
     const std::size_t centerHit = row > TopRows() ? row - TopRows() : 0;
-    const std::size_t half = kWindowHits / 2;
+    const std::size_t half = maxWindowHits_ / 2;
     std::size_t hitFirst = centerHit > half ? centerHit - half : 0;
-    if (hitFirst + kWindowHits > totalCount_) {
-        hitFirst = totalCount_ > kWindowHits ? totalCount_ - kWindowHits : 0;
+    if (hitFirst + maxWindowHits_ > totalCount_) {
+        hitFirst = totalCount_ > maxWindowHits_ ? totalCount_ - maxWindowHits_ : 0;
     }
-    LoadHits(hitFirst, kWindowHits, centerHit);
+    LoadHits(hitFirst, maxWindowHits_, centerHit);
 }
 
 void FilterResultView::LoadEndWindow() {
@@ -213,8 +213,8 @@ void FilterResultView::LoadEndWindow() {
     // Erst den aktuellen Gesamtstand holen - die Liste kann seit dem letzten
     // Laden beliebig gewachsen sein.
     const std::size_t total = source_->CopyWindow(0, 0).totalCount;
-    const std::size_t hitFirst = total > kWindowHits ? total - kWindowHits : 0;
-    LoadHits(hitFirst, kWindowHits, total > 0 ? total - 1 : 0);
+    const std::size_t hitFirst = total > maxWindowHits_ ? total - maxWindowHits_ : 0;
+    LoadHits(hitFirst, maxWindowHits_, total > 0 ? total - 1 : 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -265,7 +265,7 @@ void FilterResultView::OnResultsChanged(bool listReset) {
     if (windowHits_.empty()) {
         if (followPolicy_ == FollowPolicy::Never) {
             // Ohne Folgen: die Ergebnisse von Anfang an zeigen.
-            LoadHits(0, kWindowHits, 0);
+            LoadHits(0, maxWindowHits_, 0);
             ApplyTop({}, CurrentListPos());
             return;
         }
@@ -281,7 +281,7 @@ void FilterResultView::OnResultsChanged(bool listReset) {
     bool unchanged = window.first == newFirst && window.hits.size() == windowHits_.size();
     // Ein noch nicht volles Fenster muss neu hinzugekommene Treffer hinter
     // sich aufnehmen - sonst erschienen sie ohne Folgen nicht.
-    if (windowHits_.size() < kWindowHits && newFirst + windowHits_.size() < window.totalCount) {
+    if (windowHits_.size() < maxWindowHits_ && newFirst + windowHits_.size() < window.totalCount) {
         unchanged = false;
     }
     for (std::size_t i = 0; unchanged && i < window.hits.size(); ++i) {
@@ -353,7 +353,7 @@ void FilterResultView::ScrollVerticalTo(ScrollPos target) {
     const std::int64_t targetRow = std::clamp<std::int64_t>(
         static_cast<std::int64_t>(WindowFirstRow()) + newTopIndex, 0, std::max<std::int64_t>(totalRows - 1, 0));
 
-    const std::int64_t margin = static_cast<std::int64_t>(kReloadMarginRows);
+    const std::int64_t margin = static_cast<std::int64_t>(reloadMarginRows_);
     const std::int64_t windowSize = static_cast<std::int64_t>(lines_.size());
     const bool nearTop = newTopIndex < margin && WindowFirstRow() > 0;
     const bool nearBottom = newTopIndex + VisibleLineCount() + margin > windowSize && !WindowReachesEnd();
@@ -387,7 +387,7 @@ void FilterResultView::ShowHitCentered(std::size_t hitIndex) {
 
 void FilterResultView::JumpToStart() {
     const ListPos previous = CurrentListPos();
-    LoadHits(0, kWindowHits, 0);
+    LoadHits(0, maxWindowHits_, 0);
     ApplyTop({}, previous);
 }
 
@@ -439,6 +439,12 @@ void FilterResultView::UpdateVerticalScrollBar() {
     si.nPage = static_cast<UINT>(std::max<std::size_t>(1, static_cast<std::size_t>(VisibleLineCount()) / scrollScale_));
     si.nPos = static_cast<int>(CurrentTopRow() / scrollScale_);
     SetScrollInfo(hwnd_, SB_VERT, &si, TRUE);
+}
+
+void FilterResultView::SetWindowConfig(std::size_t maxHits, std::size_t textBudgetBytes, std::size_t reloadMarginRows) {
+    maxWindowHits_ = std::max<std::size_t>(1, maxHits);
+    windowTextBudgetBytes_ = std::max<std::size_t>(1, textBudgetBytes);
+    reloadMarginRows_ = reloadMarginRows;
 }
 
 }  // namespace avtail

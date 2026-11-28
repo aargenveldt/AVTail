@@ -69,6 +69,8 @@ private:
     bool Matches(const OptionDef& option) const;
     bool FilterActive() const { return !terms_.empty(); }
     void ShowGroup(int group);
+    int WarningHeight(int width) const;
+    void DrawWarning(const DRAWITEMSTRUCT& item) const;
 
     // --- Zeilen der Seite ---
     void BuildRows();
@@ -124,6 +126,8 @@ private:
     HWND mode_ = nullptr;
     HWND display_ = nullptr;
     HWND title_ = nullptr;
+    HWND warning_ = nullptr;  // Warnhinweis der Advanced-Seiten.
+    HICON warningIcon_ = nullptr;
     HWND panel_ = nullptr;
     HWND empty_ = nullptr;  // "Keine Treffer" im Bereich.
     HWND resetPage_ = nullptr;

@@ -30,9 +30,9 @@ namespace avtail {
 //
 // --- Fenster statt Gesamtliste ---
 // Geladen (also aus der Quelldatei gelesen und dekodiert) wird immer nur ein
-// Fenster von hoechstens kWindowHits Treffern bzw. kWindowTextBudgetBytes
+// Fenster von hoechstens maxWindowHits_ Treffern bzw. windowTextBudgetBytes_
 // Rohtext rund um die sichtbare Position. Naehert sich die Ansicht auf
-// weniger als kReloadMarginRows Zeilen dem Fensterrand, wird ein neues
+// weniger als reloadMarginRows_ Zeilen dem Fensterrand, wird ein neues
 // Fenster um die Zielposition geladen. Beim Neuladen werden bereits
 // geladene Zeilen (gleicher Offset/gleiche Laenge) samt berechnetem
 // Highlighting uebernommen - neu gelesen werden nur tatsaechlich neue
@@ -81,9 +81,10 @@ public:
         virtual std::vector<std::wstring> LoadTexts(const std::vector<FilterHit>& hits) = 0;
     };
 
-    static constexpr std::size_t kWindowHits = 600;
-    static constexpr std::size_t kReloadMarginRows = 100;
-    static constexpr std::size_t kWindowTextBudgetBytes = std::size_t{2} << 20;  // 2 MiB
+    // Fenster-Grenzen ([14] Advanced: Buffers; Standard 600 Treffer,
+    // 2 MiB Text, 100 Zeilen Nachladeabstand) - gelten ab dem naechsten
+    // Laden.
+    void SetWindowConfig(std::size_t maxHits, std::size_t textBudgetBytes, std::size_t reloadMarginRows);
 
     // Je 20 Zeichen ([11]): Pfeil nach oben = Treffer am Anfang verdraengt;
     // Pfeil nach unten = Treffer am Ende fehlen bzw. CF gestoppt (die
@@ -195,6 +196,9 @@ private:
     // konfigurierter Listen-Maximalgroesse) mehr als kMaxScrollRange Zeilen
     // wird skaliert.
     std::size_t scrollScale_ = 1;
+    std::size_t maxWindowHits_ = 600;
+    std::size_t windowTextBudgetBytes_ = std::size_t{2} << 20;
+    std::size_t reloadMarginRows_ = 100;
 };
 
 }  // namespace avtail

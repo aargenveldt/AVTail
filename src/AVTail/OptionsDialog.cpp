@@ -42,6 +42,7 @@ constexpr int kIdDisplay = 106;
 constexpr int kIdResetPage = 107;
 constexpr int kIdUndoPage = 108;
 constexpr int kIdPanel = 109;
+constexpr int kIdWarning = 110;
 
 // Controls einer Zeile: kRowIdBase + Zeile * kRowIdStride + Teil.
 constexpr int kRowIdBase = 1000;
@@ -145,6 +146,9 @@ OptionsDialog::~OptionsDialog() {
     }
     if (titleFont_) {
         DeleteObject(titleFont_);
+    }
+    if (warningIcon_) {
+        DestroyIcon(warningIcon_);
     }
 }
 
@@ -296,6 +300,14 @@ bool OptionsDialog::Create() {
     SendMessageW(display_, CB_SETCURSEL, hideNonMatches_ ? 0 : 1, 0);
     title_ = control(WC_STATICW, L"", SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, -1);
     SendMessageW(title_, WM_SETFONT, reinterpret_cast<WPARAM>(titleFont_), FALSE);
+    // Warnhinweis der Advanced-Seiten ([14] Stufe C): selbst gezeichnet,
+    // nur auf diesen Seiten sichtbar (ShowGroup()).
+    warning_ = control(WC_STATICW, LoadStr(IDS_OPTDLG_ADVANCED_WARNING), SS_OWNERDRAW, kIdWarning);
+    ShowWindow(warning_, SW_HIDE);
+    const int iconSize = Scale(hwnd_, 32);
+    if (FAILED(LoadIconWithScaleDown(nullptr, IDI_WARNING, iconSize, iconSize, &warningIcon_))) {
+        warningIcon_ = nullptr;
+    }
     panel_ = CreateWindowExW(WS_EX_CONTROLPARENT | WS_EX_CLIENTEDGE, kPanelClassName, L"",
                              WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_CLIPCHILDREN, 0, 0, 0, 0, hwnd_,
                              reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdPanel)), instance_, this);
@@ -427,7 +439,12 @@ void OptionsDialog::Layout() {
 
     const int titleTop = margin + searchHeight + gap + gap / 2;
     SetWindowPos(title_, nullptr, left, titleTop, width, textHeight_ + 2, flags);
-    const int panelTop = titleTop + textHeight_ + gap;
+    int panelTop = titleTop + textHeight_ + gap;
+    if (IsWindowVisible(warning_)) {
+        const int height = WarningHeight(width);
+        SetWindowPos(warning_, nullptr, left, panelTop, width, height, flags);
+        panelTop += height + gap;
+    }
     const int pageButtonsTop = bottom - buttonHeight_;
     SetWindowPos(panel_, nullptr, left, panelTop, width, std::max(0, pageButtonsTop - gap - panelTop), flags);
     const int resetPageWidth = buttonWidth(resetPage_);
@@ -507,10 +524,68 @@ void OptionsDialog::UpdateFilter() {
     UpdateStates();
 }
 
+// Hoehe des Warnhinweises bei dieser Breite: Symbol links, fetter Text
+// umbrochen daneben, Innenabstand ringsum.
+int OptionsDialog::WarningHeight(int width) const {
+    const int padding = Scale(hwnd_, 8);
+    const int iconSize = Scale(hwnd_, 32);
+    RECT text{0, 0, std::max(1, width - 3 * padding - iconSize), 0};
+    HDC dc = GetDC(hwnd_);
+    HGDIOBJ old = SelectObject(dc, titleFont_);
+    DrawTextW(dc, LoadStr(IDS_OPTDLG_ADVANCED_WARNING).c_str(), -1, &text, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    SelectObject(dc, old);
+    ReleaseDC(hwnd_, dc);
+    return std::max(iconSize, static_cast<int>(text.bottom)) + 2 * padding;
+}
+
+// Bernsteinfarben mit dunklem Rahmen, Warnsymbol und fettem Text; bei
+// hohem Kontrast in den Systemfarben.
+void OptionsDialog::DrawWarning(const DRAWITEMSTRUCT& item) const {
+    HDC dc = item.hDC;
+    RECT rect = item.rcItem;
+    HIGHCONTRASTW contrast{sizeof(contrast)};
+    const bool high = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+                      (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
+    const COLORREF fill = high ? GetSysColor(COLOR_WINDOW) : RGB(0xFF, 0xE0, 0x82);
+    const COLORREF frame = high ? GetSysColor(COLOR_WINDOWTEXT) : RGB(0xC6, 0x7C, 0x00);
+    const COLORREF ink = high ? GetSysColor(COLOR_WINDOWTEXT) : RGB(0x3E, 0x27, 0x00);
+    HBRUSH brush = CreateSolidBrush(fill);
+    FillRect(dc, &rect, brush);
+    DeleteObject(brush);
+    HBRUSH frameBrush = CreateSolidBrush(frame);
+    for (int i = 0; i < Scale(hwnd_, 2); ++i) {
+        RECT edge{rect.left + i, rect.top + i, rect.right - i, rect.bottom - i};
+        FrameRect(dc, &edge, frameBrush);
+    }
+    DeleteObject(frameBrush);
+    const int padding = Scale(hwnd_, 8);
+    const int iconSize = Scale(hwnd_, 32);
+    if (warningIcon_) {
+        DrawIconEx(dc, rect.left + padding, (rect.top + rect.bottom - iconSize) / 2, warningIcon_, iconSize, iconSize,
+                   0, nullptr, DI_NORMAL);
+    }
+    RECT text{rect.left + 2 * padding + iconSize, rect.top + padding, rect.right - padding, rect.bottom - padding};
+    RECT measure = text;
+    HGDIOBJ old = SelectObject(dc, titleFont_);
+    const std::wstring warning = LoadStr(IDS_OPTDLG_ADVANCED_WARNING);
+    DrawTextW(dc, warning.c_str(), -1, &measure, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    const int offset = std::max(0, static_cast<int>((text.bottom - text.top) - (measure.bottom - measure.top)) / 2);
+    text.top += offset;
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, ink);
+    DrawTextW(dc, warning.c_str(), -1, &text, DT_WORDBREAK | DT_NOPREFIX);
+    SelectObject(dc, old);
+}
+
 void OptionsDialog::ShowGroup(int group) {
     group_ = std::clamp(group, 0, kSettingsGroupCount - 1);
     SendMessageW(groups_, LB_SETCURSEL, static_cast<WPARAM>(group_), 0);
     SetWindowTextW(title_, GroupTitle(group_).c_str());
+    const bool advanced = IsAdvancedGroup(static_cast<SettingsGroup>(group_));
+    if ((IsWindowVisible(warning_) != FALSE) != advanced) {
+        ShowWindow(warning_, advanced ? SW_SHOWNA : SW_HIDE);
+        Layout();
+    }
     SetWindowRedraw(panel_, FALSE);
     DestroyRows();
     scroll_ = 0;
@@ -1332,6 +1407,14 @@ LRESULT OptionsDialog::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_SIZE:
             Layout();
             return 0;
+        case WM_DRAWITEM: {
+            const auto* item = reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
+            if (item->CtlID == static_cast<UINT>(kIdWarning)) {
+                DrawWarning(*item);
+                return TRUE;
+            }
+            break;
+        }
         case WM_GETMINMAXINFO: {
             if (panel_) {
                 const SIZE minimum = MinClientSize();

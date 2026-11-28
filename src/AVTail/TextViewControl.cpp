@@ -15,7 +15,8 @@ namespace {
 // an entirely separate purpose) - just a generous, simple constant that
 // keeps trims infrequent without growing forever, which is the one property
 // that actually matters here (docs/Decisions.md #15).
-constexpr std::int64_t kFollowLinesBudgetBytes = std::int64_t{4} << 20;  // 4 MiB.
+// Standard 4 MiB: followLinesBudgetBytes_, einstellbar ueber
+// SetBufferConfig() ([14] Advanced: Buffers).
 
 // The vertical scrollbar is oriented to the file's byte size, not to
 // however many lines happen to be loaded (docs/Decisions.md #15) - but
@@ -191,7 +192,7 @@ void TextViewControl::TrimFollowLinesToBudget() {
     // (Never removes the last entry - so a pending last line, see
     // followHasPendingLine_, always survives.)
     while (followLines_.size() > 1 &&
-           followLines_.back().fileOffset - followLines_.front().fileOffset > kFollowLinesBudgetBytes) {
+           followLines_.back().fileOffset - followLines_.front().fileOffset > followLinesBudgetBytes_) {
         followLines_.erase(followLines_.begin());
     }
 }
@@ -199,6 +200,11 @@ void TextViewControl::TrimFollowLinesToBudget() {
 // ---------------------------------------------------------------------------
 // Manual-window plumbing (docs/Decisions.md #15)
 // ---------------------------------------------------------------------------
+
+void TextViewControl::SetBufferConfig(std::int64_t followLinesBudgetBytes, const ManualWindowPlanner::Config& manual) {
+    followLinesBudgetBytes_ = std::max<std::int64_t>(1, followLinesBudgetBytes);
+    manualPlanner_.SetConfig(manual);
+}
 
 void TextViewControl::SetManualWindowRequestCallback(ManualWindowRequestCallback callback) {
     manualWindowRequestCallback_ = std::move(callback);
