@@ -19,8 +19,9 @@ namespace avtail {
 //   darunter New, Copy, Delete und Clear;
 // - rechts Name, Beschreibung, "Enabled", Basisordner und die Eintraege
 //   (Liste mit den Symbolen "*?" / ".*", Add, Remove, Move up/down,
-//   Preview) - darunter der aktuelle Eintrag: Glob/Regex, Ordner und
-//   "Include subfolders" (nur Regex), Muster mit laufender Rueckmeldung
+//   Preview) - darunter der aktuelle Eintrag: Glob/Regex, Ordner mit "..."
+//   und "Include subfolders" (nur Regex; gesperrt sichtbar), Muster mit
+//   laufender Rueckmeldung
 //   (Makros, Syntax, expandierter Wert) und ein Testpfad;
 // - direkt ueber dem Muster die Makrohilfe ([13] "Makrohilfe im
 //   Bearbeitungsdialog"):
@@ -104,7 +105,13 @@ private:
     void OnAddEntry();
     void OnRemoveEntry();
     void OnMoveEntry(bool up);
-    void OnBrowse();
+    // Ordnerauswahl fuer den Basisordner bzw. (entryFolder) den Ordner des
+    // Regex-Eintrags - der wird relativ eingetragen, wenn er im Basisordner
+    // liegt.
+    void OnBrowse(bool entryFolder);
+    // Absoluter Basisordner (expandiert; leer = Startverzeichnis), leer bei
+    // ungueltiger Angabe.
+    std::wstring AbsoluteBase() const;
     void OnPreview();
     bool Commit();
     void OnOk();
@@ -133,6 +140,12 @@ private:
     HFONT inputFont_ = nullptr;
     HFONT titleFont_ = nullptr;
     HFONT symbolFont_ = nullptr;
+    // Gesperrte Eingabefelder: Fuellung und Rahmen, damit sie sichtbar
+    // bleiben (Windows fuellt sie mit der Dialogfarbe, der Rahmen ist
+    // unter Windows 11 kaum zu sehen).
+    COLORREF disabledFill_ = RGB(224, 224, 224);
+    HBRUSH disabledFillBrush_ = nullptr;
+    HBRUSH disabledFrameBrush_ = nullptr;
     Callbacks callbacks_;
     std::wstring startDirectory_;
     bool running_ = false;
@@ -169,6 +182,7 @@ private:
     HWND regex_ = nullptr;
     HWND folderLabel_ = nullptr;
     HWND folder_ = nullptr;
+    HWND folderBrowse_ = nullptr;
     HWND subfolders_ = nullptr;
     HWND patternLabel_ = nullptr;
     HWND pattern_ = nullptr;

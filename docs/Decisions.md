@@ -4514,6 +4514,22 @@ Liste rot.
   modalen Textfenster.
 - **Symbole** `*?` / `.*` stehen fett vor dem Eintrag und in den
   Radiobuttons; Tooltips an Gruppen, Einträgen und Buttons.
+- **Ordnerauswahl für Folder (2026-11-28):** „...“ zwischen Folder und
+  „Include subfolders“, wie das Feld nur bei Regex bedienbar. Startet im
+  aktuellen Ordner des Eintrags (relativ zum Basisordner aufgelöst). Liegt
+  der gewählte Ordner im Basisordner, wird er **relativ** eingetragen
+  (`logs\sub`; der Basisordner selbst ergibt ein leeres Feld = Basisordner)
+  – so bleibt der Eintrag richtig, wenn der Basisordner Makros enthält oder
+  verschoben wird; sonst absolut.
+- **Gesperrte Eingabefelder sichtbar (Festlegung des
+  Projektverantwortlichen, 2026-11-28):** Windows füllt gesperrte Felder
+  mit der Dialogfarbe, und der Theme-Rahmen ist unter Windows 11 fast weiß –
+  Folder verschwand bei Glob scheinbar. Statt die Zeile auszublenden,
+  bleiben alle Eingabefelder des Dialogs gesperrt sichtbar: Füllung 20 %
+  in Richtung `COLOR_BTNSHADOW` (`WM_CTLCOLORSTATIC`), dazu ein Rahmen
+  (70 %), den ein Subclass nach dem normalen Rahmen in `WM_NCPAINT`
+  zeichnet (bei `WM_ENABLE` neu). Aus Systemfarben abgeleitet, also auch
+  bei anderen Farbschemata passend.
 
 ### Makrohilfe im Fast-Open-Dialog ([13] „Überarbeitungen“, 2026-11-28)
 

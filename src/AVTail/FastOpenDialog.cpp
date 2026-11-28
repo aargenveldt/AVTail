@@ -66,7 +66,44 @@ enum : int {
     kIdMacro,
     kIdMacroInfo,
     kIdMacroInsert,
+    kIdFolderBrowse,
 };
+
+// Rahmen gesperrter Eingabefelder: nach dem normalen Rahmen (Theme) eine
+// sichtbare Linie darueber zeichnen. `data` = HBRUSH des Rahmens.
+LRESULT CALLBACK DisabledEditFrameProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR,
+                                       DWORD_PTR data) {
+    switch (msg) {
+        case WM_NCPAINT: {
+            const LRESULT result = DefSubclassProc(hwnd, msg, wParam, lParam);
+            if (!IsWindowEnabled(hwnd)) {
+                RECT rect{};
+                GetWindowRect(hwnd, &rect);
+                OffsetRect(&rect, -rect.left, -rect.top);
+                HDC dc = GetWindowDC(hwnd);
+                FrameRect(dc, &rect, reinterpret_cast<HBRUSH>(data));
+                ReleaseDC(hwnd, dc);
+            }
+            return result;
+        }
+        case WM_ENABLE: {
+            const LRESULT result = DefSubclassProc(hwnd, msg, wParam, lParam);
+            RedrawWindow(hwnd, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE | RDW_ERASE);
+            return result;
+        }
+        case WM_NCDESTROY:
+            RemoveWindowSubclass(hwnd, &DisabledEditFrameProc, 1);
+            break;
+        default:
+            break;
+    }
+    return DefSubclassProc(hwnd, msg, wParam, lParam);
+}
+
+COLORREF Blend(COLORREF a, COLORREF b, int percentB) {
+    auto mix = [percentB](int x, int y) { return (x * (100 - percentB) + y * percentB) / 100; };
+    return RGB(mix(GetRValue(a), GetRValue(b)), mix(GetGValue(a), GetGValue(b)), mix(GetBValue(a), GetBValue(b)));
+}
 
 constexpr wchar_t kMacroInfoClassName[] = L"AVTailFastOpenMacroInfo";
 
@@ -394,6 +431,11 @@ FastOpenDialog::~FastOpenDialog() {
     if (infoIcon_) {
         DestroyIcon(infoIcon_);
     }
+    for (HBRUSH brush : {disabledFillBrush_, disabledFrameBrush_}) {
+        if (brush) {
+            DeleteObject(brush);
+        }
+    }
 }
 
 void FastOpenDialog::Run(HINSTANCE instance, HWND owner, HFONT uiFont, HFONT inputFont,
@@ -532,6 +574,7 @@ bool FastOpenDialog::Create() {
     regex_ = control(WC_BUTTONW, LoadStr(IDS_FO_REGEX), BS_AUTORADIOBUTTON, kIdRegex);
     folderLabel_ = control(WC_STATICW, LoadStr(IDS_FO_FOLDER_LABEL), SS_LEFT, -1);
     folder_ = control(WC_EDITW, L"", WS_TABSTOP | WS_GROUP | ES_AUTOHSCROLL, kIdFolder, WS_EX_CLIENTEDGE, inputFont_);
+    folderBrowse_ = control(WC_BUTTONW, LoadStr(IDS_FO_BROWSE), WS_TABSTOP | BS_PUSHBUTTON, kIdFolderBrowse);
     subfolders_ = control(WC_BUTTONW, LoadStr(IDS_FO_SUBFOLDERS), WS_TABSTOP | BS_AUTOCHECKBOX, kIdSubfolders);
     macroLabel_ = control(WC_STATICW, LoadStr(IDS_FO_MACRO_LABEL), SS_LEFT, -1);
     macroCombo_ = control(WC_COMBOBOXW, L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, kIdMacro);
@@ -557,6 +600,15 @@ bool FastOpenDialog::Create() {
     test_ = control(WC_EDITW, L"", WS_TABSTOP | ES_AUTOHSCROLL, kIdTest, WS_EX_CLIENTEDGE, inputFont_);
     result_ = control(WC_STATICW, L"", SS_LEFT | SS_NOPREFIX, -1);
     macroField_ = pattern_;
+    // Gesperrte Felder sichtbar halten: etwas dunkler als der Dialog, mit
+    // Rahmen (aus den Systemfarben, also auch bei anderen Farbschemata).
+    disabledFill_ = Blend(GetSysColor(COLOR_BTNFACE), GetSysColor(COLOR_BTNSHADOW), 20);
+    disabledFillBrush_ = CreateSolidBrush(disabledFill_);
+    disabledFrameBrush_ =
+        CreateSolidBrush(Blend(GetSysColor(COLOR_BTNFACE), GetSysColor(COLOR_BTNSHADOW), 70));
+    for (HWND edit : {name_, description_, base_, folder_, pattern_, test_}) {
+        SetWindowSubclass(edit, &DisabledEditFrameProc, 1, reinterpret_cast<DWORD_PTR>(disabledFrameBrush_));
+    }
     ok_ = control(WC_BUTTONW, LoadStr(IDS_HL_OK), WS_TABSTOP | WS_GROUP | BS_DEFPUSHBUTTON, IDOK);
     apply_ = control(WC_BUTTONW, LoadStr(IDS_HL_DIALOG_APPLY), WS_TABSTOP | BS_PUSHBUTTON, kIdApply);
     cancel_ = control(WC_BUTTONW, LoadStr(IDS_HL_CANCEL), WS_TABSTOP | BS_PUSHBUTTON, IDCANCEL);
@@ -608,7 +660,7 @@ void FastOpenDialog::CreateTooltips() {
                            0, hwnd_, nullptr, instance_, nullptr);
     if (tip_) {
         SendMessageW(tip_, TTM_SETMAXTIPWIDTH, 0, Scale(hwnd_, 480));
-        for (HWND control : {browse_, previewButton_, glob_, regex_}) {
+        for (HWND control : {browse_, folderBrowse_, previewButton_, glob_, regex_}) {
             TTTOOLINFOW info{};
             info.cbSize = sizeof(info);
             info.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
@@ -748,7 +800,9 @@ int FastOpenDialog::Arrange(int width, int height, bool apply) {
     y += checkHeight + gap;
     const int subWidth = TextWidth(hwnd_, uiFont_, LoadStr(IDS_FO_SUBFOLDERS)) + Scale(hwnd_, 24);
     place(folderLabel_, inner, y + labelOffset, labelWidth_, textHeight_);
-    place(folder_, innerEditX, y, innerRight - innerEditX - gap - subWidth, editHeight_);
+    const int folderWidth = innerRight - innerEditX - gap - browseWidth - gap - subWidth;
+    place(folder_, innerEditX, y, folderWidth, editHeight_);
+    place(folderBrowse_, innerEditX + folderWidth + gap, y, browseWidth, editHeight_);
     place(subfolders_, innerRight - subWidth, y + (editHeight_ - checkHeight) / 2, subWidth, checkHeight);
     y += editHeight_ + gap;
     // Makrohilfe direkt ueber dem Muster: Combobox, Info-Button, Insert.
@@ -1318,7 +1372,7 @@ void FastOpenDialog::UpdateStates() {
     for (HWND control : {glob_, regex_, patternLabel_, pattern_, testLabel_, test_}) {
         EnableWindow(control, hasEntry);
     }
-    for (HWND control : {folderLabel_, folder_, subfolders_}) {
+    for (HWND control : {folderLabel_, folder_, folderBrowse_, subfolders_}) {
         EnableWindow(control, regex);
     }
     EnableWindow(copyButton_, hasGroup);
@@ -1550,7 +1604,46 @@ void FastOpenDialog::OnMoveEntry(bool up) {
     UpdateStates();
 }
 
-void FastOpenDialog::OnBrowse() {
+std::wstring FastOpenDialog::AbsoluteBase() const {
+    const FastOpenTextCheck check = CheckFastOpenFolder(Text(base_), Now());
+    if (!check.Ok()) {
+        return std::wstring();
+    }
+    return glob::MakeAbsolute(check.expanded.empty() ? startDirectory_ : check.expanded, startDirectory_);
+}
+
+namespace {
+
+// "C:\a\b\" -> "C:\a\b" (Laufwerkswurzel "C:\" bleibt).
+std::wstring WithoutTrailingSlash(std::wstring path) {
+    while (path.size() > 3 && (path.back() == L'\\' || path.back() == L'/')) {
+        path.pop_back();
+    }
+    return path;
+}
+
+// `path` relativ zu `base`, wenn es darin liegt ("" = base selbst);
+// sonst unveraendert.
+std::wstring RelativeIfInside(const std::wstring& path, const std::wstring& base) {
+    const std::wstring p = WithoutTrailingSlash(path);
+    const std::wstring b = WithoutTrailingSlash(base);
+    if (b.empty()) {
+        return p;
+    }
+    if (p.size() == b.size() && _wcsicmp(p.c_str(), b.c_str()) == 0) {
+        return std::wstring();
+    }
+    const bool rootBase = b.back() == L'\\';  // "C:\"
+    const std::size_t cut = rootBase ? b.size() : b.size() + 1;
+    if (p.size() > cut && _wcsnicmp(p.c_str(), b.c_str(), b.size()) == 0 && (rootBase || p[b.size()] == L'\\')) {
+        return p.substr(cut);
+    }
+    return p;
+}
+
+}  // namespace
+
+void FastOpenDialog::OnBrowse(bool entryFolder) {
     IFileOpenDialog* dialog = nullptr;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
         return;
@@ -1558,13 +1651,17 @@ void FastOpenDialog::OnBrowse() {
     DWORD options = 0;
     dialog->GetOptions(&options);
     dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
-    // Vorgabe: der aktuelle Basisordner (expandiert), falls es ihn gibt.
-    const FastOpenTextCheck check = CheckFastOpenFolder(Text(base_), Now());
-    if (check.Ok()) {
-        const std::wstring folder =
-            glob::MakeAbsolute(check.expanded.empty() ? startDirectory_ : check.expanded, startDirectory_);
+    // Vorgabe: der aktuelle Ordner (expandiert), falls es ihn gibt - beim
+    // Regex-Ordner relativ zum Basisordner aufgeloest.
+    const std::wstring base = AbsoluteBase();
+    std::wstring start = base;
+    if (entryFolder && !base.empty()) {
+        const FastOpenTextCheck check = CheckFastOpenFolder(Text(folder_), Now());
+        start = check.Ok() ? glob::MakeAbsolute(check.expanded.empty() ? base : check.expanded, base) : base;
+    }
+    if (!start.empty()) {
         IShellItem* item = nullptr;
-        if (SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(), nullptr, IID_PPV_ARGS(&item)))) {
+        if (SUCCEEDED(SHCreateItemFromParsingName(start.c_str(), nullptr, IID_PPV_ARGS(&item)))) {
             dialog->SetFolder(item);
             item->Release();
         }
@@ -1574,7 +1671,14 @@ void FastOpenDialog::OnBrowse() {
         if (SUCCEEDED(dialog->GetResult(&item))) {
             PWSTR path = nullptr;
             if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-                SetWindowTextW(base_, path);  // EN_CHANGE uebernimmt.
+                // EN_CHANGE uebernimmt den Wert.
+                if (entryFolder) {
+                    // Im Basisordner relativ: bleibt richtig, wenn der
+                    // Basisordner Makros enthaelt oder verschoben wird.
+                    SetWindowTextW(folder_, (base.empty() ? std::wstring(path) : RelativeIfInside(path, base)).c_str());
+                } else {
+                    SetWindowTextW(base_, path);
+                }
                 CoTaskMemFree(path);
             }
             item->Release();
@@ -1801,6 +1905,14 @@ LRESULT FastOpenDialog::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             // gruen bei einem Treffer.
             HDC dc = reinterpret_cast<HDC>(wParam);
             const auto control = reinterpret_cast<HWND>(lParam);
+            if (!IsWindowEnabled(control) &&
+                (control == name_ || control == description_ || control == base_ || control == folder_ ||
+                 control == pattern_ || control == test_)) {
+                // Gesperrtes Eingabefeld: sichtbar, aber erkennbar gesperrt.
+                SetTextColor(dc, GetSysColor(COLOR_GRAYTEXT));
+                SetBkColor(dc, disabledFill_);
+                return reinterpret_cast<LRESULT>(disabledFillBrush_);
+            }
             SetBkColor(dc, GetSysColor(COLOR_BTNFACE));
             if (control == baseStatus_) {
                 SetTextColor(dc, baseError_ ? kErrorColor : GetSysColor(COLOR_GRAYTEXT));
@@ -1819,6 +1931,7 @@ LRESULT FastOpenDialog::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                 auto* info = reinterpret_cast<NMTTDISPINFOW*>(lParam);
                 const auto control = reinterpret_cast<HWND>(header->idFrom);
                 tipText_ = control == browse_          ? LoadStr(IDS_FO_BROWSE_TIP)
+                           : control == folderBrowse_  ? LoadStr(IDS_FO_FOLDER_BROWSE_TIP)
                            : control == previewButton_ ? LoadStr(IDS_FO_PREVIEW_TIP)
                            : control == glob_          ? LoadStr(IDS_FO_GLOB_TIP)
                            : control == regex_         ? LoadStr(IDS_FO_REGEX_TIP)
@@ -1869,7 +1982,8 @@ LRESULT FastOpenDialog::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                 case kIdRemove: OnRemoveEntry(); return 0;
                 case kIdUp: OnMoveEntry(true); return 0;
                 case kIdDown: OnMoveEntry(false); return 0;
-                case kIdBrowse: OnBrowse(); return 0;
+                case kIdBrowse: OnBrowse(false); return 0;
+                case kIdFolderBrowse: OnBrowse(true); return 0;
                 case kIdPreview: OnPreview(); return 0;
                 case kIdName:
                 case kIdDescription:
