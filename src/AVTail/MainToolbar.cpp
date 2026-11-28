@@ -886,15 +886,23 @@ void MainToolbar::UpdateFollowButton() {
     const bool tab = state_.hasTab;
     buttonTexts_[static_cast<std::size_t>(index)] =
         LoadStr(!tab ? IDS_OPEN_FOLLOW_TAIL : state_.following ? IDS_TB_FOLLOWING : IDS_TB_PAUSED);
+    const int command = CommandOf(ToolbarItem::FollowTail);
     TBBUTTONINFOW info{};
     info.cbSize = sizeof(info);
-    info.dwMask = TBIF_TEXT | TBIF_IMAGE | TBIF_SIZE;
+    info.dwMask = TBIF_TEXT | TBIF_IMAGE;
     info.pszText = buttonTexts_[static_cast<std::size_t>(index)].data();
     info.iImage = layout_[static_cast<std::size_t>(index)].label == ButtonLabel::Text ? I_IMAGENONE
                   : (!tab || state_.following)                                         ? followImage_
                                                                                        : pauseImage_;
-    info.cx = static_cast<WORD>(followWidth_);
-    SendMessageW(toolbar_, TB_SETBUTTONINFOW, CommandOf(ToolbarItem::FollowTail), reinterpret_cast<LPARAM>(&info));
+    SendMessageW(toolbar_, TB_SETBUTTONINFOW, command, reinterpret_cast<LPARAM>(&info));
+    // Die Breite gesondert und NACH dem Text setzen: der neue Text laesst
+    // die Leiste die Breite neu aus der Beschriftung berechnen - "Paused"
+    // wurde dadurch schmaler, und die Leiste rutschte beim Umschalten.
+    TBBUTTONINFOW size{};
+    size.cbSize = sizeof(size);
+    size.dwMask = TBIF_SIZE;
+    size.cx = static_cast<WORD>(followWidth_);
+    SendMessageW(toolbar_, TB_SETBUTTONINFOW, command, reinterpret_cast<LPARAM>(&size));
     InvalidateRect(toolbar_, nullptr, FALSE);
 }
 
