@@ -356,6 +356,13 @@ private:
     std::uint64_t lastHitTotal_ = 0;
     int splitterY_ = 0;  // Hoehe der Hauptansicht in Pixeln.
     bool splitterDragging_ = false;
+    // Relative Trennerposition: Anteil der Hauptansicht an der fuer beide
+    // Ansichten verfuegbaren Hoehe (ohne Trenner und Kopf-/Eingabebereich).
+    // Bei Groessenaenderung des Fensters wird splitterY_ daraus neu berechnet,
+    // damit die Aufteilung erhalten bleibt. Negativ = noch nicht bestimmt.
+    double splitterRatio_ = -1.0;
+    bool splitterRatioDirty_ = false;  // splitterY_ vom Benutzer gesetzt.
+    int splitterLayoutHeight_ = 0;     // Client-Hoehe beim letzten Layout.
 
     // See CheckManualWindowCompletion() (docs/Decisions.md #15).
     std::optional<std::pair<std::int64_t, std::size_t>> pendingManualWindowRequest_;
