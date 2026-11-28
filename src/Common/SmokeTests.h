@@ -55,5 +55,6 @@ bool RunFastOpenSmokeTest(std::vector<std::wstring>& log);
 bool RunSettingsModelSmokeTest(std::vector<std::wstring>& log);
 // Export/Import der Konfiguration ([15]).
 bool RunConfigTreeSmokeTest(std::vector<std::wstring>& log);
+bool RunConfigExchangeSmokeTest(std::vector<std::wstring>& log);
 
 }  // namespace avtail
