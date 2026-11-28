@@ -352,9 +352,9 @@ BEGIN
     IDS_CS_REFERENCED_RESET_INSTR "Reset [default] and break %d reference(s) to its entries?"
     IDS_CS_REFERENCED_CONTENT "These configuration sets reference its highlighting rules or search favorites; they get local copies without any relation to it:
 %ls"
-    IDS_CMD_HELP "Usage: AVTail [options] [files or patterns ...]\n\nFiles and patterns\n  file ...\n      Opens each file in its own tab. Wildcards (* ? [ ] **) are expanded.\n  --no-glob\n      Opens the arguments as they are, without expanding wildcards.\n  --fast-open=<group>\n      Opens the files of a Fast Open group (may be repeated).\n  --\n      Every argument after it is a file name.\n\nConfiguration\n  --export-config=<file>\n      Exports the complete configuration (with explanations) and exits.\n  --import-config=<file>\n      Opens the import dialog for this file after the start.\n\nDiagnostic logging\n  --log\n      Turns logging on (level Inf, default file).\n  --log-level=<level>\n      Err, Wrn, Inf, Dbg, Trc or Vbs (or Error ... Verbose).\n  --log-file=<path>\n      Default: %LOCALAPPDATA%\\Aargenveldt\\AVTail\\AVTail.log\n  --log-maxsize=<size>\n      Maximum file size, e.g. 10MB, 1.5MB, 500KB. Default: 10MB\n  --log-generations=<n>\n      Rotated files to keep, 0..100 (0 = start the file anew). Default: 3\n  --log-overwrite\n      Starts with an empty log file.\n  --no-log\n      No logging for this run, even if it is switched on in the registry.\n\n  --help, /?\n      Shows this overview.\n\nParameters may also start with /, values may then follow a colon\n(/log-level:Dbg)."
+    IDS_CMD_HELP "Usage: AVTail [options] [files or patterns ...]\n\nFiles and patterns\n  file ...\n      Opens each file in its own tab. Wildcards (* ? [ ] **) are expanded.\n  --no-glob\n      Opens the arguments as they are, without expanding wildcards.\n  --fast-open=<group>\n      Opens the files of a Fast Open group (may be repeated).\n  --\n      Every argument after it is a file name.\n\nConfiguration\n  --export-config=<file>\n      Exports the complete configuration (with explanations) and exits.\n  --import-config=<file>\n      Opens the import dialog for this file after the start.\n  --config-file=<file>\n      Uses this configuration file instead of the registry (created if missing).\n  --clear-configuration-from-registry\n      Deletes all AVTail registry entries (after a confirmation) and exits.\n\nDiagnostic logging\n  --log\n      Turns logging on (level Inf, default file).\n  --log-level=<level>\n      Err, Wrn, Inf, Dbg, Trc or Vbs (or Error ... Verbose).\n  --log-file=<path>\n      Default: %LOCALAPPDATA%\\Aargenveldt\\AVTail\\AVTail.log\n  --log-maxsize=<size>\n      Maximum file size, e.g. 10MB, 1.5MB, 500KB. Default: 10MB\n  --log-generations=<n>\n      Rotated files to keep, 0..100 (0 = start the file anew). Default: 3\n  --log-overwrite\n      Starts with an empty log file.\n  --no-log\n      No logging for this run, even if it is switched on in the configuration.\n\n  --help, /?\n      Shows this overview.\n\nParameters may also start with /, values may then follow a colon\n(/log-level:Dbg)."
     IDS_CMD_UNKNOWN "Unknown command-line parameters:"
-    IDS_CMD_VALID_PARAMETERS "Valid parameters:\n    --log, --log-level=<level>, --log-file=<path>,\n    --log-maxsize=<size>, --log-generations=<n>, --log-overwrite,\n    --no-log, --fast-open=<group>, --no-glob,\n    --export-config=<file>, --import-config=<file>, --help (/?), --\n\nThe other arguments are processed anyway."
+    IDS_CMD_VALID_PARAMETERS "Valid parameters:\n    --log, --log-level=<level>, --log-file=<path>,\n    --log-maxsize=<size>, --log-generations=<n>, --log-overwrite,\n    --no-log, --fast-open=<group>, --no-glob,\n    --export-config=<file>, --import-config=<file>, --config-file=<file>,\n    --clear-configuration-from-registry, --help (/?), --\n\nThe other arguments are processed anyway."
     IDS_CMD_MISSING_VALUE "%ls: the value is missing."
     IDS_CMD_UNEXPECTED_VALUE "%ls: this parameter takes no value."
     IDS_CMD_INVALID_LEVEL "%ls: unknown log level - the default level is used."
@@ -868,6 +868,10 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "&Export Configuration...", ID_TOOLS_EXPORT_CONFIG
         MENUITEM "&Import Configuration...", ID_TOOLS_IMPORT_CONFIG
+        MENUITEM SEPARATOR
+        MENUITEM "Configuration from &File...", ID_TOOLS_CONFIG_FROM_FILE
+        MENUITEM "Configuration from &Registry", ID_TOOLS_CONFIG_FROM_REGISTRY
+        MENUITEM "&Clear Configuration from Registry...", ID_TOOLS_CLEAR_REGISTRY
     END
     POPUP "&Help"
     BEGIN
@@ -915,7 +919,7 @@ END
 
 // [12] GUI, Phase 1 "Help -> About". Version and component list are filled
 // in at runtime (AboutDialog.cpp).
-IDD_ABOUT DIALOGEX 0, 0, 440, 206
+IDD_ABOUT DIALOGEX 0, 0, 440, 230
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "About AVTail"
 FONT 9, "Segoe UI", 400, 0, 1
@@ -929,7 +933,9 @@ BEGIN
     CONTROL "", IDC_ABOUT_MODULES, "SysListView32",
             LVS_REPORT | LVS_SINGLESEL | LVS_NOSORTHEADER | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP,
             10, 80, 420, 98
-    DEFPUSHBUTTON "OK", IDOK, 195, 185, 50, 14
+    LTEXT "", IDC_ABOUT_CONFIG, 10, 183, 420, 10, SS_PATHELLIPSIS | SS_NOPREFIX
+    LTEXT "", IDC_ABOUT_STATE, 10, 194, 420, 10, SS_PATHELLIPSIS | SS_NOPREFIX
+    DEFPUSHBUTTON "OK", IDOK, 195, 209, 50, 14
 END
 
 // [12] GUI, Phase 7: Edit -> Goto Line. Positioned over the view it refers
@@ -1056,6 +1062,34 @@ BEGIN
     IDS_TOAST_CF_WRITE_FAILED "Configuration file could not be written"
     IDS_CF_STATE_FILE "State file: %ls"
     IDS_CF_REGISTRY "Registry (HKEY_CURRENT_USER\\Software\\Aargenveldt\\AVTail)"
+    IDS_CF_DIALOG_TITLE "Configuration from File"
+    IDS_CF_DIALOG_OK "&Use"
+    IDS_CF_REMEMBER "Remember this file"
+    IDS_CF_SWITCH_TO_FILE "Switch to the configuration file %ls?"
+    IDS_CF_SWITCH_TO_REGISTRY "Switch to the configuration in the registry?"
+    IDS_CF_SWITCH_CONTENT "The configuration stored there replaces the current one in all windows. You can export the current configuration first."
+    IDS_CF_IMPLICIT_NOTE "The file %ls is found automatically: it is used again at the next start as long as it is there. The switch applies to this session."
+    IDS_CF_EXPORT_FIRST "&Export first..."
+    IDS_CF_CONTINUE "&Continue without export"
+    IDS_CF_CANCEL "Cancel"
+    IDS_CF_KEPT "The current configuration stays active."
+    IDS_TOAST_CF_SWITCHED "Configuration switched"
+    IDS_CF_NEW_FROM_CURRENT "New file created from the current configuration."
+    IDS_CF_CLEAR_TITLE "Clear Configuration from Registry"
+    IDS_CF_CLEAR_Q "Delete ALL AVTail entries from the registry?"
+    IDS_CF_CLEAR_CONTENT "This deletes HKEY_CURRENT_USER\\Software\\Aargenveldt\\AVTail completely: options, configuration sets, Fast Open groups, histories, the recent files list and a remembered configuration file. This cannot be undone.\n\nOther running AVTail instances that use the registry write their values again with their next change."
+    IDS_CF_CLEAR_REGISTRY_MODE "AVTail then continues with the default settings."
+    IDS_CF_CLEAR_FILE_MODE "The configuration file in use is not affected:\n%ls"
+    IDS_CF_DELETE "&Delete"
+    IDS_CF_CLEARED "The registry entries of AVTail were deleted."
+    IDS_CF_CLEAR_NOTHING "There were no registry entries of AVTail."
+    IDS_CF_CLEAR_FAILED "The registry entries could not be deleted:\n%ls"
+    IDS_CF_CLEAR_CANCELLED "Nothing was deleted."
+    IDS_CF_TIP_FILE "Configuration file: %ls"
+    IDS_CF_TIP_REGISTRY "The configuration is in the registry."
+    IDS_CF_READ_ONLY_NOTE "Read-only: changes apply to this session only."
+    IDS_ABOUT_CONFIG "Configuration: %ls"
+    IDS_ABOUT_READ_ONLY "%ls (read-only)"
 END
 
 // [15]: what to export/import - tree with checkboxes (ConfigExchangeDialog.cpp).

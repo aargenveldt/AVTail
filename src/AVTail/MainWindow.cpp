@@ -19,6 +19,7 @@
 #include "ConfigSetReferences.h"
 #include "ConfigStore.h"
 #include "ConfigExchangeDialog.h"
+#include "ConfigFile.h"
 #include "ConfigSetsDialog.h"
 #include "ConfigTransfer.h"
 #include "OptionsDialog.h"
@@ -1004,6 +1005,18 @@ void MainWindow::OnCommand(int id) {
         case ID_TOOLS_IMPORT_CONFIG:
             ImportConfiguration(std::wstring());
             break;
+        case ID_TOOLS_CONFIG_FROM_FILE:
+            ConfigurationFromFile();
+            break;
+        case ID_TOOLS_CONFIG_FROM_REGISTRY:
+            ConfigurationFromRegistry();
+            break;
+        case ID_TOOLS_CLEAR_REGISTRY:
+            if (ClearConfigurationFromRegistry(hwnd_) == ClearResult::Deleted && !ActiveConfigStore().Info().file) {
+                // Auf der Registry: zurueck auf die Standardwerte.
+                ReloadConfiguration();
+            }
+            break;
         case ID_HELP_DIAGNOSTIC_STATE:
             WriteDiagnosticState();
             break;
@@ -1241,6 +1254,14 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
         EnableMenuItem(menu, ID_EDIT_GOTO_LINE, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
         return;
     }
+    const HMENU toolsMenu = GetSubMenu(GetMenu(hwnd_), 3);
+    if (menu == toolsMenu) {
+        // [15] Phase 2: die aktive Quelle der Konfiguration.
+        CheckMenuRadioItem(menu, ID_TOOLS_CONFIG_FROM_FILE, ID_TOOLS_CONFIG_FROM_REGISTRY,
+                           ActiveConfigStore().Info().file ? ID_TOOLS_CONFIG_FROM_FILE : ID_TOOLS_CONFIG_FROM_REGISTRY,
+                           MF_BYCOMMAND);
+        return;
+    }
     const HMENU helpMenu = GetSubMenu(GetMenu(hwnd_), 4);  // File, Edit, View, Tools, Help.
     if (menu == helpMenu) {
         // Ohne laufendes Logging gibt es kein Ziel.
@@ -1329,12 +1350,16 @@ void MainWindow::RebuildConfigSetMenu(HMENU viewMenu) {
 
 // Uebernimmt neue Konfigurationssaetze (Dialog, Import [15]): speichern,
 // Tabs und Symbolleiste auf den neuen Stand.
-void MainWindow::CommitConfigSets(const std::vector<ConfigSet>& sets) {
+void MainWindow::CommitConfigSets(const std::vector<ConfigSet>& sets, bool save) {
     const std::vector<ConfigSet> previous = configSets_;
     configSets_ = sets;
     RefreshReferences(configSets_);
-    ActiveConfigStore().SaveConfigSets(configSets_);
-    AVTAIL_LOG_INF(L"Config sets saved: " + std::to_wstring(configSets_.size()) + L" set(s)");
+    if (save) {
+        ActiveConfigStore().SaveConfigSets(configSets_);
+        AVTAIL_LOG_INF(L"Config sets saved: " + std::to_wstring(configSets_.size()) + L" set(s)");
+    } else {
+        AVTAIL_LOG_INF(L"Config sets loaded: " + std::to_wstring(configSets_.size()) + L" set(s)");
+    }
     for (const ConfigSet& set : configSets_) {
         const int old = FindConfigSet(previous, set.id);
         if (old < 0) {
@@ -1613,8 +1638,28 @@ void MainWindow::RebuildFastOpenMenu(HMENU fileMenu) {
 }
 
 // Win32-Menues haben keine Tooltips ([13]): ein eigener Tracking-Tooltip
-// rechts neben dem markierten Eintrag des Fast-Open-Untermenues.
+// rechts neben dem markierten Eintrag des Fast-Open-Untermenues bzw. neben
+// Tools > Configuration from File... ([15] Phase 2: die aktive Datei).
 void MainWindow::OnMenuSelect(HMENU menu, UINT item, UINT flags) {
+    if ((flags & MF_POPUP) == 0 && flags != 0xFFFF && item == ID_TOOLS_CONFIG_FROM_FILE) {
+        const ConfigStoreInfo info = ActiveConfigStore().Info();
+        menuTipText_ = info.file ? FormatStr(IDS_CF_TIP_FILE, info.configPath) : LoadStr(IDS_CF_TIP_REGISTRY);
+        if (info.file) {
+            menuTipText_ += L"\r\n" + FormatStr(IDS_CF_STATE_FILE, info.statePath);
+        }
+        if (info.readOnly) {
+            menuTipText_ += L"\r\n" + LoadStr(IDS_CF_READ_ONLY_NOTE);
+        }
+        const int count = GetMenuItemCount(menu);
+        for (int position = 0; position < count; ++position) {
+            if (GetMenuItemID(menu, position) == item) {
+                ShowMenuTip(menu, static_cast<UINT>(position));
+                return;
+            }
+        }
+        HideMenuTip();
+        return;
+    }
     if (menu != fastOpenMenu_ || (flags & MF_POPUP) != 0 || flags == 0xFFFF || item < ID_FILE_FAST_OPEN_FIRST ||
         item > ID_FILE_FAST_OPEN_LAST) {
         HideMenuTip();
@@ -1632,8 +1677,12 @@ void MainWindow::OnMenuSelect(HMENU menu, UINT item, UINT flags) {
     if (!entry.description.empty()) {
         menuTipText_ += L"\r\n" + entry.description;
     }
+    ShowMenuTip(menu, static_cast<UINT>(index));
+}
+
+void MainWindow::ShowMenuTip(HMENU menu, UINT position) {
     RECT rect{};
-    if (!GetMenuItemRect(nullptr, menu, static_cast<UINT>(index), &rect)) {
+    if (!GetMenuItemRect(nullptr, menu, position, &rect)) {
         HideMenuTip();
         return;
     }
@@ -2390,6 +2439,129 @@ void MainWindow::ImportConfiguration(std::wstring path) {
         details += L"\n" + Formatted(IDS_CX_MORE, static_cast<int>(warnings.size() - kShownWarnings));
     }
     ShowDetailsDialog(hwnd_, title, LoadStr(IDS_CX_DONE), content, details, !warnings.empty());
+}
+
+bool MainWindow::CloseConfigSetDialogs() {
+    if (highlightDialog_.IsOpen() && !highlightDialog_.CloseForConfigSets()) {
+        return false;
+    }
+    if (favoritesDialog_.IsOpen() && !favoritesDialog_.CloseForConfigSets()) {
+        return false;
+    }
+    return true;
+}
+
+void MainWindow::ReloadConfiguration() {
+    ConfigStore& store = ActiveConfigStore();
+    const SettingsValues before = CurrentSettingsValues();
+    const SettingsValues values = store.LoadOptions();
+    SetCurrentSettings(values);
+    OnSettingsApplied(before, values);
+    std::vector<ConfigSet> sets = store.LoadConfigSets();
+    DeduplicateEntryIds(sets, NewFilterGroupId);
+    CommitConfigSets(sets, /*save=*/false);
+    fastOpenGroups_ = store.LoadFastOpenGroups();
+    LogFastOpenGroups(L"loaded");
+    filterLibrary_.history.SetCapacity(FilterHistoryCapacity());
+    filterLibrary_.history.SetEntries(store.LoadFilterHistory());
+    highlightHistory_.history.SetEntries(store.LoadHighlightHistory());
+    recentFiles_.Assign(store.LoadRecentFiles());
+    if (FileTab* tab = ActiveTab()) {
+        tab->RefreshFilterList();
+    }
+}
+
+void MainWindow::ConfigurationFromFile() {
+    const ConfigStoreInfo info = ActiveConfigStore().Info();
+    const std::wstring title = LoadStr(IDS_CF_DIALOG_TITLE);
+    bool remember = false;
+    const std::optional<std::wstring> chosen = ShowConfigFileDialog(
+        hwnd_, info.file ? info.configPath : ExeFolderConfigPath(), IsImplicitConfigPath, remember);
+    if (!chosen) {
+        return;
+    }
+    const std::wstring path = AbsolutePath(*chosen, startDirectory_);
+    if (info.file && CompareStringOrdinal(path.c_str(), -1, info.configPath.c_str(), -1, TRUE) == CSTR_EQUAL) {
+        // Dieselbe Datei: nur ggf. merken.
+        if (remember) {
+            WriteConfigFilePointer(path);
+            AVTAIL_LOG_INF(L"Configuration file remembered: " + log::Quote(path));
+        }
+        return;
+    }
+    if (!CloseConfigSetDialogs()) {
+        return;
+    }
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    const bool exists = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+    if (exists && OfferExport(hwnd_, ActiveConfigStore(), title, FormatStr(IDS_CF_SWITCH_TO_FILE, path),
+                              LoadStr(IDS_CF_SWITCH_CONTENT), IDS_CF_CONTINUE) == ExportOffer::Cancelled) {
+        AVTAIL_LOG_INF(L"Switch to configuration file " + log::Quote(path) + L" cancelled");
+        return;
+    }
+    // Eine neue Datei entsteht aus dem aktuellen Stand - samt Verlaeufen
+    // und Recent-Liste fuer die State-Datei.
+    ConfigStore& previous = ActiveConfigStore();
+    FileInitialContent initial{CurrentSettingsValues(), configSets_, previous.LoadFastOpenGroups()};
+    const std::vector<std::wstring> recent = previous.LoadRecentFiles();
+    const std::vector<FilterGroup> filterHistory = previous.LoadFilterHistory();
+    const std::vector<FilterGroup> highlightHistory = previous.LoadHighlightHistory();
+    const DialogSearchState dialogState = previous.LoadDialogSearchState();
+    FileOpenResult result;
+    std::unique_ptr<ConfigStore> store = OpenFileConfigStore(path, /*create=*/true, &initial, result);
+    if (!store) {
+        ShowChoiceDialog(hwnd_, title, LoadStr(IDS_CF_LOAD_FAILED), result.error + L"\n\n" + LoadStr(IDS_CF_KEPT),
+                         {{IDOK, LoadStr(IDS_HL_OK)}}, IDOK, IDOK, true);
+        return;
+    }
+    if (result.created) {
+        store->SaveRecentFiles(recent);
+        store->SaveFilterHistory(filterHistory);
+        store->SaveHighlightHistory(highlightHistory);
+        store->SaveDialogSearchState(dialogState);
+    }
+    SetActiveConfigStore(std::move(store), ConfigSource::Menu);
+    if (remember) {
+        WriteConfigFilePointer(path);
+    }
+    AVTAIL_LOG_INF(L"Configuration switched to file " + log::Quote(path) + (result.created ? L" (created)" : L"") +
+                   (remember ? L", remembered" : L", this session only"));
+    ReloadConfiguration();
+    std::vector<std::wstring> lines = {path};
+    if (result.created) {
+        lines.push_back(LoadStr(IDS_CF_NEW_FROM_CURRENT));
+    }
+    if (result.readOnly) {
+        lines.push_back(LoadStr(IDS_CF_READ_ONLY_NOTE));
+    }
+    if (result.warnings > 0) {
+        lines.push_back(FormatStr(IDS_CF_WARNING_COUNT, std::to_wstring(result.warnings)));
+    }
+    ShowToast(LoadStr(IDS_TOAST_CF_SWITCHED), lines);
+}
+
+void MainWindow::ConfigurationFromRegistry() {
+    const ConfigStoreInfo info = ActiveConfigStore().Info();
+    if (!info.file) {
+        return;  // schon auf der Registry.
+    }
+    std::wstring content = LoadStr(IDS_CF_SWITCH_CONTENT);
+    if (IsImplicitConfigPath(info.configPath)) {
+        content += L"\n\n" + FormatStr(IDS_CF_IMPLICIT_NOTE, info.configPath);
+    }
+    if (!CloseConfigSetDialogs()) {
+        return;
+    }
+    if (OfferExport(hwnd_, ActiveConfigStore(), LoadStr(IDS_CF_DIALOG_TITLE), LoadStr(IDS_CF_SWITCH_TO_REGISTRY),
+                    content, IDS_CF_CONTINUE) == ExportOffer::Cancelled) {
+        AVTAIL_LOG_INF(L"Switch to the registry cancelled");
+        return;
+    }
+    SetActiveConfigStore(CreateRegistryConfigStore(), ConfigSource::Registry);
+    ClearConfigFilePointer();
+    AVTAIL_LOG_INF(L"Configuration switched to the registry (pointer removed)");
+    ReloadConfiguration();
+    ShowToast(LoadStr(IDS_TOAST_CF_SWITCHED), {LoadStr(IDS_CF_REGISTRY)});
 }
 
 }  // namespace avtail

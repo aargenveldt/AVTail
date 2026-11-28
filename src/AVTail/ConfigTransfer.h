@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -9,6 +10,7 @@
 
 #include "ConfigExchange.h"
 #include "ConfigSet.h"
+#include "ConfigStore.h"
 #include "FastOpen.h"
 #include "SettingsModel.h"
 
@@ -58,10 +60,16 @@ std::wstring AbsolutePath(const std::wstring& path, const std::wstring& base);
 // Datei-Dialoge mit dem Filter "*.toml"; nullopt bei Abbruch.
 std::optional<std::wstring> ShowConfigSaveDialog(HWND owner, const std::wstring& initialName);
 std::optional<std::wstring> ShowConfigOpenDialog(HWND owner, UINT titleId);
+// "Configuration from File..." ([15] Phase 2): vorbelegt mit `current`; ein
+// neuer Name ist erlaubt. `remember`: Checkbox "Remember this file" - fuer
+// Dateien, die `isImplicit` erkennt, gesperrt bzw. ignoriert.
+std::optional<std::wstring> ShowConfigFileDialog(HWND owner, const std::wstring& current,
+                                                 const std::function<bool(const std::wstring&)>& isImplicit,
+                                                 bool& remember);
 
-// Kommandozeile --export-config: alles aus der Registry mit Erlaeuterungen,
-// ohne Rueckfrage. false: `error`.
-bool ExportCompleteConfiguration(const std::wstring& path, std::wstring& error);
+// Alles aus `store` mit Erlaeuterungen, ohne Rueckfrage (Kommandozeile
+// --export-config, Export-Angebot beim Umschalten und Loeschen). false: `error`.
+bool ExportCompleteConfiguration(ConfigStore& store, const std::wstring& path, std::wstring& error);
 
 // Liest und prueft eine Datei fuer den Import. false: `error` ist die
 // fertige Meldung (Syntaxfehler mit Zeile und Spalte, neuere Formatversion,

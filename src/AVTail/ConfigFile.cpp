@@ -656,6 +656,78 @@ std::unique_ptr<ConfigStore> OpenFileConfigStore(const std::wstring& path, bool 
     return store;
 }
 
+ExportOffer OfferExport(HWND owner, ConfigStore& store, const std::wstring& title, const std::wstring& instruction,
+                        const std::wstring& content, UINT continueTextId) {
+    constexpr int kExport = 100;
+    constexpr int kContinue = 101;
+    const int choice = ShowChoiceDialog(owner, title, instruction, content,
+                                        {{kExport, LoadStr(IDS_CF_EXPORT_FIRST)},
+                                         {kContinue, LoadStr(continueTextId)},
+                                         {IDCANCEL, LoadStr(IDS_CF_CANCEL)}},
+                                        kExport, IDCANCEL, /*warning=*/true);
+    if (choice == kContinue) {
+        return ExportOffer::Skipped;
+    }
+    if (choice != kExport) {
+        return ExportOffer::Cancelled;
+    }
+    const std::optional<std::wstring> path = ShowConfigSaveDialog(owner, LoadStr(IDS_CX_DEFAULT_NAME));
+    if (!path) {
+        return ExportOffer::Cancelled;
+    }
+    std::wstring error;
+    if (!ExportCompleteConfiguration(store, *path, error)) {
+        ShowChoiceDialog(owner, title, FormatStr(IDS_CX_WRITE_FAILED, *path), error, {{IDOK, LoadStr(IDS_HL_OK)}},
+                         IDOK, IDOK, /*warning=*/true);
+        return ExportOffer::Cancelled;
+    }
+    return ExportOffer::Exported;
+}
+
+ClearResult ClearConfigurationFromRegistry(HWND owner) {
+    const std::wstring title = LoadStr(IDS_CF_CLEAR_TITLE);
+    const ConfigStoreInfo info = ActiveConfigStore().Info();
+    const std::wstring content = LoadStr(IDS_CF_CLEAR_CONTENT) + L"\n\n" +
+                                 (info.file ? FormatStr(IDS_CF_CLEAR_FILE_MODE, info.configPath)
+                                            : LoadStr(IDS_CF_CLEAR_REGISTRY_MODE));
+    auto report = [&](const std::wstring& text, bool warning) {
+        ShowChoiceDialog(owner, title, text, std::wstring(), {{IDOK, LoadStr(IDS_HL_OK)}}, IDOK, IDOK, warning);
+    };
+    // Exportiert wird, was geloescht wird: der Stand in der Registry.
+    std::unique_ptr<ConfigStore> registry = CreateRegistryConfigStore();
+    const ExportOffer offer = OfferExport(owner, *registry, title, LoadStr(IDS_CF_CLEAR_Q), content, IDS_CF_DELETE);
+    if (offer == ExportOffer::Exported && !ConfirmWarning(owner, title, LoadStr(IDS_CF_CLEAR_Q), content)) {
+        AVTAIL_LOG_INF(L"Clear configuration from registry: cancelled after the export");
+        report(LoadStr(IDS_CF_CLEAR_CANCELLED), false);
+        return ClearResult::Cancelled;
+    }
+    if (offer == ExportOffer::Cancelled) {
+        AVTAIL_LOG_INF(L"Clear configuration from registry: cancelled");
+        report(LoadStr(IDS_CF_CLEAR_CANCELLED), false);
+        return ClearResult::Cancelled;
+    }
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRegistryRootKey, 0, KEY_READ, &key) != ERROR_SUCCESS) {
+        AVTAIL_LOG_INF(L"Clear configuration from registry: no entries");
+        report(LoadStr(IDS_CF_CLEAR_NOTHING), false);
+        return ClearResult::Nothing;
+    }
+    RegCloseKey(key);
+    LSTATUS status = RegDeleteTreeW(HKEY_CURRENT_USER, kRegistryRootKey);
+    if (status == ERROR_SUCCESS) {
+        status = RegDeleteKeyW(HKEY_CURRENT_USER, kRegistryRootKey);
+    }
+    if (status != ERROR_SUCCESS) {
+        const std::wstring error = log::ErrorText(static_cast<DWORD>(status));
+        AVTAIL_LOG_ERR(L"Clear configuration from registry failed: " + error);
+        report(FormatStr(IDS_CF_CLEAR_FAILED, error), true);
+        return ClearResult::Failed;
+    }
+    AVTAIL_LOG_INF(L"Configuration cleared from the registry (HKCU\\" + std::wstring(kRegistryRootKey) + L")");
+    report(LoadStr(IDS_CF_CLEARED), false);
+    return ClearResult::Deleted;
+}
+
 ConfigStartup InitializeConfiguration(const CommandLineOptions& commandLine, const std::wstring& startDirectory) {
     ConfigStartup startup;
     std::wstring path;

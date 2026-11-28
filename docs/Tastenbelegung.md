@@ -50,6 +50,10 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | ESC | bricht ein laufendes "Goto Line" der Hauptansicht ab (Wartecursor) |
 | Alt+Buchstabe | Menüs per Mnemonic (File, Edit, View, Tools = Alt+O, Help); Alt+T bleibt "Textsearch" der Filteransicht |
 | Tools → Options... (Alt+O, O) | Konfigurationsdialog (modal, [14], #45) |
+| Tools → Export Configuration... (Alt+O, E) / Import Configuration... (Alt+O, I) | Export bzw. Import der Konfiguration als TOML-Datei ([15], #46): Auswahldialog, dann Datei-Dialog bzw. umgekehrt |
+| Tools → Configuration from File... (Alt+O, F) | Konfigurationsdatei statt Registry wählen ([15] Phase 2); Checkbox "Remember this file"; Tooltip mit der aktiven Datei, State-Datei und Nur-Lesen-Hinweis; Haken an der aktiven Quelle |
+| Tools → Configuration from Registry (Alt+O, R) | zurück auf die Registry (Export-Angebot vorher) |
+| Tools → Clear Configuration from Registry... (Alt+O, C) | alle Registry-Einträge von AVTail löschen (Sicherheitsabfrage mit Export-Angebot) |
 | File → Open Recent Files: 0–9 | Eintrag direkt wählen (auch Ziffernblock) |
 | File → Fast Open (Alt+F, F) → Gruppe | Fast-Open-Gruppe öffnen ([13], #44); das Untermenü gibt es nur bei mindestens einer aktiven Gruppe, Tooltip mit Name und Beschreibung |
 | File → Fast Open Groups... (Alt+F, G) | Verwaltungsdialog der Fast-Open-Gruppen (modal) |
@@ -296,6 +300,16 @@ Alt (auch im Highlighting- und Favoriten-Dialog).
 |---|---|
 | über einem Symbol der Liste (Schloss, Auge, Blatt mit Stern) | Tooltip mit der Bedeutung bzw. dem Muster |
 | Farbkreis neben einer Farbauswahl (Highlighting, Display) | Farbdialog; die Farbe wird zu "Custom" |
+
+**Export/Import Configuration ([15], #46):** modal; Baum mit Checkboxen
+(Leertaste schaltet die markierte Checkbox, Eltern und Kinder folgen).
+
+| Taste | Funktion |
+|---|---|
+| Alt+S / Alt+F | Import: Modus der Konfigurationssätze / Fast-Open-Gruppen (Merge, Replace) |
+| Alt+E | Export: "Export with explanations (comments)" |
+| Enter / ESC | OK / Cancel |
+
 
 **Options (Tools → Options..., [14], #45):** modal; der Dialog erhält
 seine Tastatur selbst.
