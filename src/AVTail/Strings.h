@@ -10,8 +10,8 @@ namespace avtail {
 // resources/AVTail.rc (docs/Decisions.md #24): dort liegt heute nur die
 // englische Fassung, als LANG_NEUTRAL - damit ist sie zugleich der
 // Fallback fuer jede spaeter hinzukommende, aber unvollstaendige oder
-// unbekannte Sprache. Diagnose-Ausgaben (OutputDebugStringW) bleiben davon
-// unberuehrt.
+// unbekannte Sprache. Logmeldungen sind immer englisch und kommen nicht
+// aus der Ressource (requirements/[08]).
 std::wstring LoadStr(UINT id);
 
 // LoadStr(id) als printf-Format mit genau einem %ls-Platzhalter.

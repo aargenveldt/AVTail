@@ -48,8 +48,9 @@ Pcre2CodePtr CompilePattern(const std::wstring& pattern, bool caseInsensitive, c
     if (!code) {
         PCRE2_UCHAR errorBuffer[256];
         pcre2_get_error_message(errorCode, errorBuffer, 256);
-        AVTAIL_LOG_WRN(std::wstring(logContext) + L" mit ungueltigem regulaeren Ausdruck uebersprungen: \"" +
-                       pattern + L"\" (" + std::wstring(reinterpret_cast<const wchar_t*>(errorBuffer)) + L")");
+        AVTAIL_LOG_WRN(std::wstring(logContext) + L" skipped, invalid regular expression \"" + pattern +
+                       L"\": " + std::wstring(reinterpret_cast<const wchar_t*>(errorBuffer)) + L" at offset " +
+                       std::to_wstring(errorOffset));
         return nullptr;
     }
     return Pcre2CodePtr(code);
@@ -143,6 +144,18 @@ bool WordBoundaryClassifier::IsSeparatorChar(wchar_t ch) const {
     if (config_.includePunctuationClass && matchesClass(punctuationClassCode_)) return true;
     if (config_.includeControlClass && matchesClass(controlClassCode_)) return true;
     return false;
+}
+
+std::wstring DescribeSearchPattern(const SearchPattern& pattern) {
+    std::wstring text = pattern.mode == SearchMode::Regex ? L"regex \"" : L"text \"";
+    text += pattern.pattern + L"\"";
+    if (pattern.caseInsensitive) {
+        text += L", ignore case";
+    }
+    if (pattern.wholeWord && pattern.mode == SearchMode::PlainText) {
+        text += L", whole word";
+    }
+    return text;
 }
 
 CompiledMatcher::CompiledMatcher(SearchPattern pattern, const wchar_t* logContext) : pattern_(std::move(pattern)) {

@@ -8,7 +8,9 @@
 #include <vector>
 
 #include "CommandLine.h"
+#include "CrashHandler.h"
 #include "FileCollector.h"
+#include "LogText.h"
 #include "Logging.h"
 #include "MainWindow.h"
 #include "Startup.h"
@@ -57,6 +59,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     }
     // Ganz am Anfang, damit auch das Laden der Konfiguration im Log landet.
     const avtail::LoggingStart logging = avtail::StartDiagnosticLogging(commandLine);
+    if (!logging.logPath.empty()) {
+        avtail::InstallCrashHandler(logging.logPath);
+    }
     // Bevor ein Dialog es aendern kann.
     std::wstring startDirectory(MAX_PATH, L'\0');
     startDirectory.resize(GetCurrentDirectoryW(static_cast<DWORD>(startDirectory.size()), startDirectory.data()));
@@ -68,6 +73,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     // Fuer den Oeffnen-Dialog (IFileOpenDialog, OpenFileDialog.cpp) - ein
     // Shell-Dialog verlangt ein Single-Threaded Apartment.
     const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (FAILED(comResult)) {
+        AVTAIL_LOG_ERR(L"CoInitializeEx failed, file dialogs will not work: " +
+                       avtail::log::HResultText(comResult));
+    }
 
     int exitCode = 0;
     {
@@ -118,7 +127,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     if (SUCCEEDED(comResult)) {
         CoUninitialize();
     }
-    AVTAIL_LOG_INF(L"AVTail beendet, Exit-Code " + std::to_wstring(exitCode));
+    AVTAIL_LOG_INF(L"AVTail exits, exit code " + std::to_wstring(exitCode));
     avtail::log::Shutdown();
     return exitCode;
 }

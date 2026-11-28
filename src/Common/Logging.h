@@ -44,7 +44,10 @@ bool Initialize(const std::wstring& path, Level minLevel);
 // Initialize().
 void Shutdown();
 
+// Ohne Mutex (atomar) - billig genug fuer jede Logstelle, auch in Schleifen.
 bool IsEnabled(Level level);
+// true, solange eine Logdatei offen ist (unabhaengig vom Level).
+bool IsActive();
 
 // `funcSignature` is expected to be __FUNCTION__ at the call site
 // ("Class::Method", or just "Method" for a free function) - split

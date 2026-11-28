@@ -268,3 +268,19 @@ Es gilt dieselbe Glob-Syntax wie bei den Namensmustern der Konfigurationssätze 
 * Fehlende Dateien und Muster ohne Treffer: gemeinsamer Hinweis als Toast. Die Grenze für die Rückfrage gilt pro Aktivierung.
 * Button „Preview" im Dialog: zeigt das expandierte Muster und die aktuell gefundenen Dateien.
 * **Menü:** Das Untermenü „Fast Open" erscheint nur bei aktiven Gruppen. Der Verwaltungsdialog („Fast Open Groups…") steht immer im File-Menü. Tooltips im Untermenü werden selbst gezeichnet (Win32-Menüs haben keine).
+
+
+
+## Überarbeitungen
+
+### Makrohilfe im Bearbeitungsdialog
+
+Im "Fast Open" Bearbeitungsdialog eine Hilfsfunktion für Makros ergänzen:
+
+* Eine ausklappbare Listbox (Combobox) listet alle verfügbaren Makros auf.
+* Ein Button rechts daneben fügt das ausgewählte Makro an der aktuellen Cursorposition in der Eingabezeile ein. 
+* Ein Tooltip zeigt Informationen zum Makro:
+  * Die möglichen Parameterangaben zum Makro
+  * Beispiele zu den Parametern
+  * bei Formatangaben eine kurze Zusammenfassung der möglichen Formatelemente
+  * direkt rechts neben der Combobox (also zwischen Combobox und Button) wird ein Info Button (Symbol: "i" in einem Kreis) angzeigt. Dessen Tooltip zeigt dieselbe Information wie der Tooltip auf der Combobox (also spezifisch für den ausgewählten Makroeintrag) - und bei Betätigung öffnet sich ein einfacher, nicht modaler Dialog (stets im Vordergrund zum AVtail Hauptfenster), der dieselben Informationen wie im Tooltip in einer mehrzeiligen Textbox anzeigt.

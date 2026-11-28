@@ -4,6 +4,8 @@
 
 #include <string>
 
+#include "Logging.h"
+
 namespace avtail {
 
 namespace {
@@ -65,6 +67,8 @@ OpenSettings LoadOpenSettings() {
         ERROR_SUCCESS) {
         settings.confirmThreshold = value;
     }
+    AVTAIL_LOG_DBG(std::wstring(L"Open settings: ask for duplicates ") + (settings.askForDuplicates ? L"on" : L"off") +
+                   L", confirm threshold " + std::to_wstring(settings.confirmThreshold));
     return settings;
 }
 

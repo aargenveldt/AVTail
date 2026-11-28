@@ -1,6 +1,23 @@
 #include "RegistryValues.h"
 
+#include "LogText.h"
+#include "Logging.h"
+
 namespace avtail {
+
+namespace {
+
+// Schreibfehler bleiben fuer den Benutzer still (wie bisher), aber nicht
+// fuer das Log: eine nicht gespeicherte Einstellung ist sonst kaum zu
+// erklaeren.
+void CheckWrite(LSTATUS status, const wchar_t* name) {
+    if (status != ERROR_SUCCESS) {
+        AVTAIL_LOG_ERR(L"Registry value " + log::Quote(name ? name : L"") + L" could not be written: " +
+                       log::ErrorText(static_cast<DWORD>(status)));
+    }
+}
+
+}  // namespace
 
 std::wstring ReadString(HKEY key, const wchar_t* name) {
     DWORD type = 0;
@@ -43,17 +60,18 @@ bool ValueExists(HKEY key, const wchar_t* name) {
 }
 
 void WriteString(HKEY key, const wchar_t* name, const std::wstring& value) {
-    RegSetValueExW(key, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()),
-                   static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+    CheckWrite(RegSetValueExW(key, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()),
+                              static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t))),
+               name);
 }
 
 void WriteFlag(HKEY key, const wchar_t* name, bool value) {
     const DWORD data = value ? 1 : 0;
-    RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&data), sizeof(data));
+    CheckWrite(RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&data), sizeof(data)), name);
 }
 
 void WriteDword(HKEY key, const wchar_t* name, DWORD value) {
-    RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value), sizeof(value));
+    CheckWrite(RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value), sizeof(value)), name);
 }
 
 HKEY OpenSub(HKEY parent, std::size_t index) {
@@ -66,8 +84,11 @@ HKEY OpenSub(HKEY parent, std::size_t index) {
 
 HKEY CreateSub(HKEY parent, const std::wstring& name) {
     HKEY key = nullptr;
-    if (RegCreateKeyExW(parent, name.c_str(), 0, nullptr, REG_OPTION_NON_VOLATILE, KEY_READ | KEY_WRITE, nullptr,
-                        &key, nullptr) != ERROR_SUCCESS) {
+    const LSTATUS status = RegCreateKeyExW(parent, name.c_str(), 0, nullptr, REG_OPTION_NON_VOLATILE,
+                                           KEY_READ | KEY_WRITE, nullptr, &key, nullptr);
+    if (status != ERROR_SUCCESS) {
+        AVTAIL_LOG_ERR(L"Registry key " + log::Quote(name) + L" could not be created: " +
+                       log::ErrorText(static_cast<DWORD>(status)));
         return nullptr;
     }
     return key;

@@ -416,9 +416,40 @@ std::size_t CodeUnitSize(Encoding encoding) {
     }
 }
 
+const wchar_t* EncodingName(Encoding encoding) {
+    switch (encoding) {
+        case Encoding::Utf8: return L"UTF-8";
+        case Encoding::Utf16LE: return L"UTF-16 LE";
+        case Encoding::Utf16BE: return L"UTF-16 BE";
+        case Encoding::Utf32LE: return L"UTF-32 LE";
+        case Encoding::Utf32BE: return L"UTF-32 BE";
+        case Encoding::Ansi: return L"ANSI";
+    }
+    return L"?";
+}
+
+std::wstring DescribeDecoderConfig(const DecoderConfig& config) {
+    std::wstring text = EncodingName(config.encoding);
+    if (config.encoding == Encoding::Ansi) {
+        text += L" (code page " +
+                (config.ansiCodePage == 0 ? L"system " + std::to_wstring(GetACP())
+                                          : std::to_wstring(config.ansiCodePage)) +
+                L")";
+    }
+    if (config.contentStartOffset > 0) {
+        text += L", BOM " + std::to_wstring(config.contentStartOffset) + L" bytes";
+    }
+    switch (config.lineEndingMode) {
+        case LineEndingMode::Lf: text += L", line end LF"; break;
+        case LineEndingMode::Cr: text += L", line end CR"; break;
+        case LineEndingMode::CrAndLf: text += L", line end CR/LF"; break;
+    }
+    return text;
+}
+
 DetectedEncoding DetectEncoding(const std::wstring& path, const EncodingConfig& config) {
     if (config.mode == EncodingConfig::Mode::Static) {
-        return DetectedEncoding{config.staticEncoding, 0};
+        return DetectedEncoding{config.staticEncoding, 0, L"fixed by configuration"};
     }
 
     FileWindow probe;
@@ -426,19 +457,20 @@ DetectedEncoding DetectEncoding(const std::wstring& path, const EncodingConfig& 
         Encoding bomEncoding;
         std::size_t bomLength;
         if (TryDetectBom(probe.Data(), probe.Size(), bomEncoding, bomLength)) {
-            return DetectedEncoding{bomEncoding, bomLength};
+            return DetectedEncoding{bomEncoding, bomLength, L"byte order mark"};
         }
         if (LooksLikeValidUtf8(probe.Data(), probe.Size())) {
-            return DetectedEncoding{Encoding::Utf8, 0};
+            return DetectedEncoding{Encoding::Utf8, 0, L"start of file is valid UTF-8"};
         }
+        return DetectedEncoding{config.fallbackEncoding, 0, L"no BOM, not valid UTF-8: fallback"};
     }
-    return DetectedEncoding{config.fallbackEncoding, 0};
+    return DetectedEncoding{config.fallbackEncoding, 0, L"file empty or unreadable: fallback"};
 }
 
 DetectedEncoding RedetectEncodingOnRotation(const std::wstring& path, const EncodingConfig& config,
                                              Encoding previousEncoding) {
     if (config.mode == EncodingConfig::Mode::Static) {
-        return DetectedEncoding{config.staticEncoding, 0};
+        return DetectedEncoding{config.staticEncoding, 0, L"fixed by configuration"};
     }
 
     FileWindow probe;
@@ -446,13 +478,13 @@ DetectedEncoding RedetectEncodingOnRotation(const std::wstring& path, const Enco
         Encoding bomEncoding;
         std::size_t bomLength;
         if (TryDetectBom(probe.Data(), probe.Size(), bomEncoding, bomLength)) {
-            return DetectedEncoding{bomEncoding, bomLength};
+            return DetectedEncoding{bomEncoding, bomLength, L"byte order mark"};
         }
     }
     // No BOM (or an unreadable/empty file) - keep the previous encoding
     // rather than re-running the heuristic or falling back; see
     // docs/Decisions.md #12.
-    return DetectedEncoding{previousEncoding, 0};
+    return DetectedEncoding{previousEncoding, 0, L"no BOM: previous encoding kept"};
 }
 
 std::wstring DecodeLineText(const TextLine& line, const DecoderConfig& config) {

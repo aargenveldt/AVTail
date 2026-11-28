@@ -8,6 +8,7 @@
 
 #include "FilterLibraryRegistry.h"
 #include "HighlightRulesRegistry.h"
+#include "Logging.h"
 #include "RegistryValues.h"
 
 namespace avtail {
@@ -44,8 +45,12 @@ void MoveOldKey(const wchar_t* from, const std::wstring& to, Load load, Save sav
     if (!KeyExists(to)) {
         save(to, load(std::wstring(from)));
         if (!KeyExists(to)) {
+            AVTAIL_LOG_ERR(L"Registry migration failed, old key kept: " + std::wstring(from) + L" -> " + to);
             return;  // nicht geschrieben (keine Rechte) - alte Daten behalten.
         }
+        AVTAIL_LOG_INF(L"Registry key migrated: " + std::wstring(from) + L" -> " + to);
+    } else {
+        AVTAIL_LOG_INF(L"Old registry key removed, new key already exists: " + std::wstring(from));
     }
     RegDeleteTreeW(HKEY_CURRENT_USER, from);
     RegDeleteKeyW(HKEY_CURRENT_USER, from);

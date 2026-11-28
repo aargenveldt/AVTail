@@ -79,6 +79,8 @@ add_executable(AVTail WIN32
     SearchProgress.h
     SearchProgress.cpp
     Startup.cpp
+    CrashHandler.h
+    CrashHandler.cpp
     Settings.h
     Settings.cpp
     TextViewBase.h

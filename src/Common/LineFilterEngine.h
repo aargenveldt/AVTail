@@ -141,6 +141,8 @@ public:
 
     // Vor der ersten Filterung setzen, danach nicht mehr aendern.
     void SetEventCallback(EventCallback callback);
+    // Praefix der Logmeldungen (z.B. "[tab 3] "); vor dem ersten Start setzen.
+    void SetLogTag(std::wstring tag);
 
     // Startet eine neue Filterung - eine vorhandene Ergebnisliste wird
     // verworfen. Bei CF+T werden beide Teiloperationen gestartet. Eine leere
@@ -236,6 +238,11 @@ private:
     std::uint64_t generation_ = 0;
     // Zaehlt ClearResults()-Aufrufe (fuer FilterEvent::listReset).
     std::uint64_t clearCount_ = 0;
+
+    // Nur fuer Logmeldungen.
+    std::wstring logTag_;
+    std::chrono::steady_clock::time_point startTime_{};
+    bool evictionLogged_ = false;
 
     FilterPhaseState currentFileState_ = FilterPhaseState::Inactive;
     bool stopMarkerPending_ = false;

@@ -96,6 +96,7 @@
 #define ID_EDIT_COPY 40050
 #define ID_EDIT_COPY_HIGHLIGHTING 40051
 #define ID_EDIT_GOTO_LINE 40052
+#define ID_HELP_DIAGNOSTIC_STATE 40053
 // Tab context menu ([12] GUI, Phase 2) - the close entries reuse the
 // ID_FILE_CLOSE* commands above, applied to the right-clicked tab.
 #define ID_TAB_COPY_NAME 40030

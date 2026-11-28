@@ -174,7 +174,7 @@ AVTail ist ein reines CMake-Projekt – es gibt keine `.sln`. Visual Studio öff
    "args": [ "D:\\Pfad\\zur\\datei.log" ]
    ```
 
-7. Starten mit F5 (Debugger) bzw. Strg+F5. Diagnose-Ausgaben (`OutputDebugStringW`, z.B. Filter-Engine, Statusmeldungen zu extrem langen Zeilen) erscheinen im Ausgabefenster unter "Debuggen". Die Smoke-Tests laufen nicht beim Start von AVTail, sondern nur über `AVTailSmokeTests.exe` (siehe [Tests](#tests)).
+7. Starten mit F5 (Debugger) bzw. Strg+F5. Diagnose-Ausgaben gibt es nur im Diagnose-Log (z.B. Startargument `--log-level=Vbs`, siehe [Kommandozeile](#kommandozeile)); `OutputDebugStringW` wird nicht verwendet. Die Smoke-Tests laufen nicht beim Start von AVTail, sondern nur über `AVTailSmokeTests.exe` (siehe [Tests](#tests)).
 
 Die Smoke-Tests lassen sich in Visual Studio über den **Test-Explorer** (CTest-Integration) oder durch Starten von `AVTailSmokeTests.exe` als Startelement ausführen.
 
@@ -219,6 +219,8 @@ Parameter beginnen mit `--` oder `/` (Wert dann mit `=` bzw. `:`, z.B. `--log-le
 | `--no-log` | Kein Logging für diesen Lauf, auch wenn es in der Registry eingeschaltet ist |
 
 Muster ohne Treffer und nicht gefundene Dateien meldet ein Toast unten rechts im Fenster; bei vielen Treffern (ab 50) fragt AVTail vorher nach. Jede `--log-…`-Angabe schaltet das Logging ein. Alle Instanzen schreiben in dieselbe Datei (jede Zeile mit Prozess-Id). Werte der Kommandozeile haben Vorrang vor der Registry; ungültige Angaben meldet ein Hinweis, die übrigen Argumente werden trotzdem verarbeitet. Details: `docs/Decisions.md` §10 und §44.
+
+Die Meldungen sind englisch und nach Level gestaffelt (Fehler/Warnungen; INF je Benutzeraktion mit den wirksamen Werten; DBG die Entscheidungsgrundlagen; VBS Massendaten); Inhalte der angezeigten Dateien stehen nie im Log. Für eine Fehlermeldung am besten mit `--log-level=Dbg` starten und den Fehler nachstellen. **Help → Write Diagnostic State to Log** schreibt zusätzlich den aktuellen Zustand aller Tabs ins Log. Stürzt AVTail bei aktivem Logging ab, steht eine ERR-Zeile im Log und daneben ein Minidump `AVTail-<PID>-<Zeit>.dmp` (Stacks können Bruchstücke der angezeigten Dateien enthalten – vor der Weitergabe bedenken).
 
 Logging dauerhaft einschalten (`.reg`-Datei, alle Werte optional):
 

@@ -118,10 +118,14 @@ public:
     void Focus();
 
     const std::wstring& Path() const { return path_; }
+    // "[tab 3] " - Praefix fuer Logmeldungen zu diesem Tab.
+    const std::wstring& LogTag() const { return logTag_; }
+    // Zustand fuer "Write Diagnostic State to Log" (eine Zeile, englisch).
+    std::wstring DiagnosticState() const;
     // Der Konfigurationssatz des Tabs ([12] Phase 13) - Highlighting-Regeln,
     // Favoriten (Strg+D) und Standards der Anzeige.
     const std::wstring& ConfigSetId() const { return configSetId_; }
-    void SetConfigSetId(const std::wstring& id) { configSetId_ = id; }
+    void SetConfigSetId(const std::wstring& id) { configSetId_ = id; }  // Logmeldung: MainWindow.
     std::int64_t FileSize() const { return fileSize_; }
 
     // Nummer dieser Ansicht, wenn dieselbe Datei in mehreren Tabs offen ist
@@ -278,6 +282,9 @@ private:
     void StopGotoThread();
 
     std::wstring path_;
+    // Kennung in Logmeldungen ("[tab 3] "), laufend je Programmlauf.
+    unsigned logId_ = 0;
+    std::wstring logTag_;
     std::wstring configSetId_ = kDefaultConfigSetId;
     bool followTail_ = true;
     bool firstLoadSeen_ = false;

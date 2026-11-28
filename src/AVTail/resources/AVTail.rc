@@ -507,6 +507,8 @@ BEGIN
     END
     POPUP "&Help"
     BEGIN
+        MENUITEM "Write &Diagnostic State to Log", ID_HELP_DIAGNOSTIC_STATE
+        MENUITEM SEPARATOR
         MENUITEM "&About", ID_HELP_ABOUT
     END
 END

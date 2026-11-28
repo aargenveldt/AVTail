@@ -50,6 +50,7 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | File → Open Recent Files: 0–9 | Eintrag direkt wählen (auch Ziffernblock) |
 | File → Fast Open (Alt+F, F) → Gruppe | Fast-Open-Gruppe öffnen ([13], #44); das Untermenü gibt es nur bei mindestens einer aktiven Gruppe, Tooltip mit Name und Beschreibung |
 | File → Fast Open Groups... (Alt+F, G) | Verwaltungsdialog der Fast-Open-Gruppen (modal) |
+| Help → Write Diagnostic State to Log (Alt+H, D) | schreibt den aktuellen Zustand (Fenster, alle Tabs, Konfigurationssätze, Einstellungen, Speicher/Handles) ins Diagnose-Log, unabhängig vom Level; ausgegraut, solange kein Log offen ist ([08]) |
 
 | Maus | Funktion |
 |---|---|

@@ -1,8 +1,12 @@
 #include "FileTab.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cwchar>
 #include <vector>
+
+#include "LogText.h"
+#include "Logging.h"
 
 #include "ClipboardHtml.h"
 #include "DisplayText.h"
@@ -72,28 +76,34 @@ static_assert(kFilterSyncContextLines >= kMinFilterSyncContextLines &&
                   kFilterSyncContextLines <= kMaxFilterSyncContextLines,
               "kFilterSyncContextLines: erlaubt sind 0 bis 20");
 
-void LogFilterStatus(const wchar_t* prefix, const FilterStatus& status) {
+// Laufender Zaehler fuer die Kennung "[tab N]" in Logmeldungen.
+std::atomic<unsigned> g_nextTabLogId{1};
+
+void LogFilterStatus(const std::wstring& tag, const wchar_t* what, const FilterStatus& status) {
+    if (!log::IsEnabled(log::Level::Vbs)) {
+        return;
+    }
     wchar_t buffer[512];
     swprintf_s(buffer,
-               L"AVTail: [Filter] %ls CF=%ls (%.1f%%, %lld/%lld) T=%ls Treffer=%zu Anfang-fehlt=%d "
-               L"Ende-fehlt=%d verdraengt=%llu\n",
-               prefix, FilterPhaseName(status.currentFile), status.currentFilePercent,
+               L"Filter event [%ls]: current file %ls (%.1f%%, %lld/%lld), tail %ls, entries %zu, "
+               L"start missing %d, end missing %d, evicted %llu",
+               what, FilterPhaseName(status.currentFile), status.currentFilePercent,
                static_cast<long long>(status.currentFilePosition), static_cast<long long>(status.currentFileTarget),
                FilterPhaseName(status.tail), status.hitCount, status.evictedAtStart ? 1 : 0,
                status.missingAtEnd ? 1 : 0, static_cast<unsigned long long>(status.evictedHitCount));
-    OutputDebugStringW(buffer);
+    AVTAIL_LOG_VBS(tag + buffer);
 }
 
 }  // namespace
 
 const wchar_t* FilterPhaseName(FilterPhaseState state) {
     switch (state) {
-        case FilterPhaseState::Inactive: return L"inaktiv";
-        case FilterPhaseState::Running: return L"laeuft";
-        case FilterPhaseState::Paused: return L"pausiert";
-        case FilterPhaseState::Finished: return L"fertig";
-        case FilterPhaseState::Stopped: return L"gestoppt";
-        case FilterPhaseState::Aborted: return L"abgebrochen";
+        case FilterPhaseState::Inactive: return L"inactive";
+        case FilterPhaseState::Running: return L"running";
+        case FilterPhaseState::Paused: return L"paused";
+        case FilterPhaseState::Finished: return L"finished";
+        case FilterPhaseState::Stopped: return L"stopped";
+        case FilterPhaseState::Aborted: return L"aborted";
     }
     return L"?";
 }
@@ -148,6 +158,8 @@ private:
 
 FileTab::FileTab(std::wstring path, bool followTail, std::shared_ptr<CompiledHighlightRules> highlightRules)
     : path_(std::move(path)),
+      logId_(g_nextTabLogId++),
+      logTag_(log::TabTag(logId_)),
       followTail_(followTail),
       highlightRules_(std::move(highlightRules)),
       filterActivity_(kFilterActivityConfig) {}
@@ -216,6 +228,7 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     // Encoding auto-detection, CrAndLf as the robust default line-ending mode
     // (docs/Decisions.md #12) - no GUI for either yet.
     fileViewManager_ = std::make_unique<FileViewManager>(path_, EncodingConfig{}, LineEndingMode::CrAndLf);
+    fileViewManager_->SetLogTag(logTag_);
 
     // Manual/display-window plumbing (docs/Decisions.md #15): TextViewControl
     // only ever asks for a byte range and later receives decoded lines for
@@ -236,7 +249,10 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     // ReportFollowLineLengthStatusIfChanged().
     // Symbolleiste "Follow Tail" (Phase 4) haelt sich ueber den
     // ChangeCallback aktuell.
-    textView_->SetAutoScrollChangedCallback([this](bool) { NotifyChanged(); });
+    textView_->SetAutoScrollChangedCallback([this](bool following) {
+        AVTAIL_LOG_DBG(logTag_ + (following ? L"Following the tail" : L"Stopped following the tail (scrolled)"));
+        NotifyChanged();
+    });
     // Phase 7: die zuletzt markierte Ansicht ist Ziel von Copy/Goto Line.
     textView_->SetSelectionChangedCallback([this]() {
         selectionView_ = View::Main;
@@ -259,10 +275,12 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
             viewContextMenuCallback_(*this, View::Filter, screen);
         }
     });
-    textView_->SetManualStallStatusChangedCallback([](bool stalled) {
-        OutputDebugStringW(stalled ? L"AVTail: [Status] manual-navigation-stalled=true (keine "
-                                     L"Zeilengrenze in der Naehe gefunden)\n"
-                                   : L"AVTail: [Status] manual-navigation-stalled=false\n");
+    textView_->SetManualStallStatusChangedCallback([tag = logTag_](bool stalled) {
+        if (stalled) {
+            AVTAIL_LOG_WRN(tag + L"Manual navigation stalled: no line boundary found near the requested position");
+        } else {
+            AVTAIL_LOG_DBG(tag + L"Manual navigation no longer stalled");
+        }
     });
 
     HWND target = container_;
@@ -282,9 +300,10 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     // Worker-Thread der Engine - die Trefferansicht wird deshalb nur per
     // PostMessage benachrichtigt (gebuendelt, siehe filterMessagePosted_).
     lineFilter_ = std::make_unique<LineFilterEngine>(*fileViewManager_);
+    lineFilter_->SetLogTag(logTag_);
     filterSource_ = std::make_unique<FilterViewSource>(*lineFilter_, *fileViewManager_);
     filterView_->SetSource(filterSource_.get());
-    lineFilter_->SetEventCallback([this, target](const FilterEvent& event) {
+    lineFilter_->SetEventCallback([this, target, tag = logTag_](const FilterEvent& event) {
         if (event.listReset) {
             filterListResetPending_ = true;
         }
@@ -293,14 +312,16 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
                 filterMessagePosted_ = false;
             }
         }
-        std::wstring what;
-        if (event.listReset) what += L"neu ";
-        if (event.stateChanged) what += L"zustand ";
-        if (event.currentFileFinished) what += L"CF-ende ";
-        if (event.evicted) what += L"verdraengt ";
-        if (event.resultsChanged) what += L"treffer ";
-        if (event.progress) what += L"fortschritt ";
-        LogFilterStatus(what.c_str(), event.status);
+        if (log::IsEnabled(log::Level::Vbs)) {
+            std::wstring what;
+            if (event.listReset) what += L" reset";
+            if (event.stateChanged) what += L" state";
+            if (event.currentFileFinished) what += L" cf-end";
+            if (event.evicted) what += L" evicted";
+            if (event.resultsChanged) what += L" results";
+            if (event.progress) what += L" progress";
+            LogFilterStatus(tag, what.c_str(), event.status);
+        }
     });
 
     // Kopf-/Eingabebereich der Filteransicht ([12] Phase 9).
@@ -328,13 +349,19 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     UpdateFilterHeader();
 
     if (!fileViewManager_->Start()) {
+        const DWORD error = GetLastError();
         Close();
+        SetLastError(error);
         return false;
     }
+    AVTAIL_LOG_DBG(logTag_ + L"View created for " + path_ + L", follow tail " + log::OnOff(followTail_));
     return true;
 }
 
 void FileTab::Close() {
+    if (container_) {
+        AVTAIL_LOG_DBG(logTag_ + L"View closed");
+    }
     StopGotoThread();
     if (panel_) {
         // Fenster vor dem Objekt abbauen - es verweist auf das Objekt.
@@ -593,10 +620,15 @@ void FileTab::StartFilter(std::optional<FilterMode> forcedMode) {
     for (const FilterEntry& entry : group.entries) {
         expressionError_ = ValidateInput(entry);
         if (expressionError_) {
+            AVTAIL_LOG_INF(logTag_ + L"Filter not started, invalid expression " + log::Quote(entry.text) + L": " +
+                           *expressionError_);
             UpdateFilterHeader();
             return;
         }
     }
+    AVTAIL_LOG_DBG(logTag_ + L"Filter requested from the input (config set " + log::Quote(configSetId_) +
+                   (forcedMode ? L", mode forced" : L"") + L", filter tail " +
+                   log::OnOff(panel_->IsTailChecked()) + L")");
     // [12] Rueckfrage 1: die ganze Datei, mit "Filter Tail" auch das Tail.
     const FilterMode mode = forcedMode ? *forcedMode
                             : panel_->IsTailChecked() ? FilterMode::CurrentFileAndTail
@@ -1311,6 +1343,7 @@ void FileTab::SetWordWrap(bool enabled) {
         return;
     }
     textView_->SetWordWrap(enabled);
+    AVTAIL_LOG_DBG(logTag_ + L"Word wrap (main view) " + log::OnOff(enabled));
     NotifyChanged();
 }
 
@@ -1323,6 +1356,7 @@ void FileTab::SetFilterViewWordWrap(bool enabled) {
         return;
     }
     filterView_->SetWordWrap(enabled);
+    AVTAIL_LOG_DBG(logTag_ + L"Word wrap (filter results) " + log::OnOff(enabled));
     NotifyChanged();
 }
 
@@ -1334,6 +1368,7 @@ void FileTab::SetFilterViewVisible(bool visible) {
         return;
     }
     filterViewVisible_ = visible;
+    AVTAIL_LOG_DBG(logTag_ + L"Filter view " + (visible ? L"expanded" : L"collapsed"));
     if (visible) {
         // Beim ersten Einblenden 60/40 aufteilen; danach die zuletzt
         // gezogene Aufteilung behalten.
@@ -1366,6 +1401,13 @@ void FileTab::SetFilterViewVisible(bool visible) {
 }
 
 void FileTab::SetBaseStyle(COLORREF text, COLORREF background, Decoration decoration) {
+    if (log::IsEnabled(log::Level::Dbg)) {
+        wchar_t colors[80];
+        swprintf_s(colors, L"text #%06X, background #%06X, decoration %d",
+                   static_cast<unsigned>(text) & 0xFFFFFFu, static_cast<unsigned>(background) & 0xFFFFFFu,
+                   static_cast<int>(decoration));
+        AVTAIL_LOG_DBG(logTag_ + L"Base style: " + colors);
+    }
     if (textView_) {
         textView_->SetBaseStyle(text, background, decoration);
     }
@@ -1375,6 +1417,9 @@ void FileTab::SetBaseStyle(COLORREF text, COLORREF background, Decoration decora
 }
 
 void FileTab::SetFont(const std::wstring& face, int pointSize, int extraLineSpacingPx) {
+    AVTAIL_LOG_DBG(logTag_ + L"Font " + (face.empty() ? std::wstring(L"(default)") : log::Quote(face)) + L", " +
+                   std::to_wstring(pointSize) + L" pt, extra line spacing " +
+                   std::to_wstring(extraLineSpacingPx) + L" px");
     if (textView_) {
         textView_->SetFont(face, pointSize, extraLineSpacingPx);
     }
@@ -1424,6 +1469,35 @@ void FileTab::SetEncodingChoice(const EncodingChoice& choice) {
     NotifyChanged();
 }
 
+std::wstring FileTab::DiagnosticState() const {
+    std::wstring text = logTag_ + path_ + L": size " + std::to_wstring(fileSize_) + L" bytes, config set " +
+                        log::Quote(configSetId_);
+    if (fileViewManager_) {
+        text += L", encoding " + DescribeDecoderConfig(fileViewManager_->CurrentDecoderConfig()) + L", manual mode " +
+                log::OnOff(fileViewManager_->IsManualMode()) + L", overload " +
+                log::OnOff(fileViewManager_->IsOverloaded());
+        const FileViewManager::DisplayWindowInfo window = fileViewManager_->CurrentDisplayWindow();
+        if (window.hasSnapshot) {
+            text += L", display window " + std::to_wstring(window.start) + L".." + std::to_wstring(window.end);
+        }
+    }
+    if (textView_) {
+        text += L", following " + std::wstring(log::OnOff(textView_->IsAutoScroll())) + L", word wrap " +
+                log::OnOff(textView_->IsWordWrap()) + L", font " + log::Quote(textView_->FontFace()) + L" " +
+                std::to_wstring(textView_->FontPointSize()) + L" pt";
+    }
+    text += L", filter view " + std::wstring(filterViewVisible_ ? L"expanded" : L"collapsed");
+    if (lineFilter_) {
+        const FilterStatus status = lineFilter_->Status();
+        wchar_t buffer[256];
+        swprintf_s(buffer, L", filter: current file %ls (%.1f%%), tail %ls, %zu entries%ls",
+                   FilterPhaseName(status.currentFile), status.currentFilePercent, FilterPhaseName(status.tail),
+                   status.hitCount, rolledOver_ ? L", outdated" : L"");
+        text += buffer;
+    }
+    return text;
+}
+
 std::wstring FileTab::EffectiveEncodingName() const {
     if (!fileViewManager_) {
         return std::wstring();
@@ -1438,6 +1512,7 @@ bool FileTab::IsFollowing() const {
 
 void FileTab::SetFollowing(bool follow) {
     if (textView_ && textView_->IsAutoScroll() != follow) {
+        AVTAIL_LOG_DBG(logTag_ + L"Follow tail " + log::OnOff(follow) + L" (toolbar/menu)");
         textView_->SetAutoScroll(follow);
     }
 }
@@ -1454,6 +1529,9 @@ void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
                        event->kind == FileChangeKind::Deleted)) {
         // [12] Phase 9: die Filterergebnisse werden verworfen - das
         // Statuslabel sagt es.
+        if (!rolledOver_) {
+            AVTAIL_LOG_INF(logTag_ + L"Filter results are outdated: the file was rotated, truncated or deleted");
+        }
         rolledOver_ = true;
     }
     switch (event->kind) {
@@ -1609,7 +1687,8 @@ void FileTab::CheckManualWindowCompletion() {
 
 // docs/Decisions.md #17: reports a change in the follow-side extreme-line-
 // length diagnostics. No status-line UI exists yet (docs/ToDo.md) - so this
-// is deliberately just a development-visible OutputDebugStringW line.
+// goes to the diagnostic log only (VBS; the cap itself is a WRN from
+// FileViewManager).
 void FileTab::ReportFollowLineLengthStatusIfChanged(const LineChangeEvent& event) {
     if (event.followLineLengthCapped == lastReportedFollowLineLengthCapped_ &&
         event.maxObservedLineBytes == lastReportedMaxObservedLineBytes_) {
@@ -1617,11 +1696,9 @@ void FileTab::ReportFollowLineLengthStatusIfChanged(const LineChangeEvent& event
     }
     lastReportedFollowLineLengthCapped_ = event.followLineLengthCapped;
     lastReportedMaxObservedLineBytes_ = event.maxObservedLineBytes;
-    wchar_t buffer[160];
-    swprintf_s(buffer, L"AVTail: [Status] follow-line-length-capped=%ls, max-observed-line-bytes=%lld\n",
-               event.followLineLengthCapped ? L"true" : L"false",
-               static_cast<long long>(event.maxObservedLineBytes));
-    OutputDebugStringW(buffer);
+    // Die Kappung selbst meldet FileViewManager (WRN); hier nur der Verlauf.
+    AVTAIL_LOG_VBS(logTag_ + L"Follow line length: capped " + log::OnOff(event.followLineLengthCapped) +
+                   L", longest line " + std::to_wstring(event.maxObservedLineBytes) + L" bytes");
 }
 
 // Drains and discards any messages still queued for this container (posted

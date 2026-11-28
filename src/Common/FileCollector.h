@@ -30,6 +30,10 @@ struct OpenSpec {
     bool neverReopen = false;
 };
 
+// Fuer Logmeldungen: 'glob "C:\x\*.log"', 'regex "a.*" in "C:\x" with
+// subfolders', 'file "C:\x\a.log"'.
+std::wstring DescribeOpenSpec(const OpenSpec& spec);
+
 // Ein Argument der Kommandozeile, aus dem Oeffnen-Dialog oder per Drag &
 // Drop: ein Muster, wenn es "*", "?" oder "[" enthaelt - ausser es gibt eine
 // Datei mit genau diesem Namen ("[" ist in Dateinamen erlaubt) oder

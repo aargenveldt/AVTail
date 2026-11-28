@@ -406,6 +406,82 @@ Lesezugriff ohne Sperren).
 Thread-Sicherheit, TRC-Scope-Helfer) ist implementiert und per Smoke-Test
 (`src/SmokeTests.cpp`, über `AVTailSmokeTests.exe`/`ctest`) verifiziert.
 
+### Englische Meldungen, Staffelung, Datenschutz (2026-11-28)
+
+**Entscheidung:** Logmeldungen sind ab jetzt durchgängig englisch (auch
+die bestehenden wurden übersetzt), Code-Kommentare bleiben wie sie sind.
+Begründung: Das Log wird ggf. weitergegeben und maschinell durchsucht; die
+Oberfläche ist ebenfalls englisch. Welche Meldung auf welches Level
+gehört, legt `requirements/[08] Diagnose-Logging.md` („Inhalt der
+Meldungen“) fest. Dateiinhalte werden auf keinem Level geloggt
+(Festlegung des Projektverantwortlichen) – das Log darf weitergegeben
+werden, ohne fremde Daten aus den angezeigten Dateien mitzunehmen.
+
+**Nur das eigene Logging (Festlegung des Projektverantwortlichen):** Keine
+Diagnose über `OutputDebugStringW`/`OutputDebugStringA`, `_RPT*`/
+`_CrtDbgReport` o.ä. – auf dem Zielsystem liest niemand einen Debugger
+mit. Die bisherigen `OutputDebugStringW`-Ausgaben (Filterstatus,
+Zeilenlänge, „manual navigation stalled“ in `FileTab`) sind
+Logmeldungen geworden.
+
+**Abgedeckte Bereiche:** Start (Kopfzeilen, Umgebung: Windows-Version/
+WOW64, Sprache, Codepages, DPI, Monitore, Arbeitsverzeichnis, Argumente),
+Konfigurationssätze (geladen, Auswahl je Datei mit Begründung, Änderungen),
+Öffnen (Suche/Glob, Rückfragen, Fehler mit Win32-Text), Kodierung (mit
+Begründung: BOM, gültiges UTF-8, Fallback, Konfiguration), Dateibeobachtung
+(Anhängen, Truncate, In-Place-Rewrite, Rotation, Zugriffsverlust,
+Überlast, manueller Modus), Filter (Start mit Modus und Ausdrücken, Tail,
+Pause/Fortsetzen/Stopp, Abschluss mit Treffern/Offset/Dauer, volle
+Ergebnisliste), Highlighting/Favoriten, Fast Open, Registry-Schreibfehler
+und Migration, Programmende mit Exit-Code. Hilfsfunktionen für
+einheitliche Texte liegen in `src/Common/LogText.h` (Win32-Fehlertext
+bevorzugt englisch, Bytes, Dauer, Tab-Kennung).
+
+**Tab-Kennung:** Jeder Tab bekommt beim Anlegen eine fortlaufende Nummer
+(`[tab N] `), die `FileTab` an `FileViewManager`, `FileWatchHandler` und
+`LineFilterEngine` weitergibt – so lassen sich Meldungen der Hintergrund-
+Threads einer Ansicht zuordnen, auch wenn dieselbe Datei zweimal offen ist.
+
+**`IsEnabled` ohne Mutex:** Das wirksame Level steht in einem
+`std::atomic<int>` (-1 = kein Log offen). Damit kosten die Logstellen in
+Schleifen bei abgeschaltetem Level nur einen atomaren Ladevorgang.
+
+**Absturzbericht (Festlegung des Projektverantwortlichen: Logzeile +
+Minidump):** `src/AVTail/CrashHandler.cpp` wird nur bei aktivem Logging
+installiert (`SetUnhandledExceptionFilter`, `std::set_terminate`,
+`_set_purecall_handler`, `_set_invalid_parameter_handler`). Im Fehlerfall
+schreibt ein eigener Thread (Platz auch bei Stack-Überlauf) eine ERR-Zeile
+– Ausnahme, Code, `Modul+Offset`, bei Zugriffsverletzung die Adresse – und
+`AVTail-<PID>-<Datum>-<Zeit>.dmp` neben die Logdatei. Danach geht die
+Ausnahme an Windows weiter (`EXCEPTION_CONTINUE_SEARCH`, WER wie bisher).
+`dbghelp.dll` wird schon bei der Installation geladen (System32, auf
+Windows 7 ohne KB2533623 über den normalen Suchpfad). Dumptyp:
+`MiniDumpNormal | WithThreadInfo | WithUnloadedModules` – Stacks, Threads,
+Module, kein Heap (x64 ca. 60 KB, x86 ca. 40 KB). **Datenschutz:** Auch
+ohne Heap können Stacks Bruchstücke angezeigter Dateien enthalten; der
+Dump entsteht nur nach einem Absturz und muss vor der Weitergabe bewusst
+beigelegt werden. **Grenzen:** `std::set_terminate` gilt in der MSVC-CRT
+je Thread (hier: Hauptthread; in Hintergrund-Threads landet eine
+unbehandelte C++-Ausnahme über den Filter als „C++ exception“).
+Fail-Fast-Abbrüche (`__fastfail`, CFG-Verletzung, `/GS`-Überlauf,
+0xC0000409) umgehen jeden Filter – dafür bleibt nur der WER-Bericht.
+
+**Zustand auf Anforderung:** Help → Write Diagnostic State to Log
+(`ID_HELP_DIAGNOSTIC_STATE`) schreibt per `WriteAlways` Fenster (Größe,
+Position, DPI, Reiterposition), je Tab den Zustand (`FileTab::
+DiagnosticState`: Pfad, Größe, Konfigurationssatz, Kodierung, Folgemodus,
+Filter), alle Konfigurationssätze, Historien-/Fast-Open-Zahlen,
+Öffnen-Einstellungen sowie Speicher, Handles, GDI- und USER-Objekte. Der
+Eintrag ist ausgegraut, solange kein Log offen ist.
+
+**Verifikation (2026-11-28):** x64 und x86 gebaut, Smoke-Tests grün.
+Echte Instanz mit `--log-level=Vbs`: Anhängen, Truncate und Rotation
+erscheinen als VBS/INF mit Tab-Kennung, der Zustandsbefehl und das
+Programmende werden geschrieben. Absturz per Remote-Thread auf
+`ntdll!strlen(1)` (x64 und x86): ERR-Zeile und Dump entstehen. (Ein
+Remote-Thread mit Startadresse 0 eignet sich nicht als Test – CFG
+beendet den Prozess per Fail-Fast.)
+
 ### Aktivierung über Kommandozeile und Registry ([13], 2026-11-22)
 
 **Einschalten:** `main.cpp` wertet die Kommandozeile aus
@@ -1495,7 +1571,8 @@ werden in die jeweils schon vorhandenen, etablierten Kanäle eingehängt:
   melden könnte).
 
 **Noch keine sichtbare Statuszeile:** Beide Kanäle sind bewusst nur bis
-`main.cpp` verdrahtet, dort aktuell nur als `OutputDebugStringW`-Diagnose
+`main.cpp` verdrahtet (heute `FileTab`), dort nur als Meldung im
+Diagnose-Log (bis 2026-11-28 `OutputDebugStringW`, siehe Abschnitt 10)
 (`ReportFollowLineLengthStatusIfChanged()`/das Lambda an
 `SetManualStallStatusChangedCallback()`) – exakt wie vom
 Projektverantwortlichen umrissen ("vorsehen, dass sie **später** … zur
@@ -1725,7 +1802,7 @@ Testlauf mit `AVTailSmokeTests.exe` (alle Fälle grün) und einer manuellen
 
 **Noch offen (spätere, eigenständige Schritte, siehe auch `docs/ToDo.md`):**
 - **Echte Statuszeile/UI-Anzeige** für beide Werte – aktuell nur bis
-  `OutputDebugStringW` verdrahtet (siehe oben).
+  zum Diagnose-Log verdrahtet (siehe oben).
 - **Konfigurierbarkeit** von `maxLineBytes` und
   `maxConsecutiveEmptyReloads` per Kommandozeile/Konfigurationsdatei – in
   `docs/ToDo.md` vorgemerkt.

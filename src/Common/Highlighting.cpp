@@ -4,6 +4,8 @@
 #include <set>
 #include <utility>
 
+#include "Logging.h"
+
 namespace avtail {
 
 namespace {
@@ -49,9 +51,12 @@ CompiledHighlightRules::CompiledHighlightRules(std::vector<HighlightRule> rulesI
     : boundaries_(std::move(wordBoundaries)) {
     rules_.reserve(rulesInPriorityOrder.size());
     for (HighlightRule& rule : rulesInPriorityOrder) {
-        CompiledMatcher matcher(rule.ToSearchPattern(), L"Highlighting-Regel");
+        CompiledMatcher matcher(rule.ToSearchPattern(), L"Highlighting rule");
+        AVTAIL_LOG_VBS(L"Highlighting rule #" + std::to_wstring(rules_.size() + 1) + L": " +
+                       DescribeSearchPattern(rule.ToSearchPattern()) + (rule.invert ? L", invert" : L""));
         rules_.push_back(CompiledRule{std::move(rule), std::move(matcher)});
     }
+    AVTAIL_LOG_DBG(std::to_wstring(rules_.size()) + L" highlighting rule(s) compiled");
 }
 
 CompiledHighlightRules::~CompiledHighlightRules() = default;

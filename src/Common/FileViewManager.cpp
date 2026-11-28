@@ -2,12 +2,38 @@
 
 #include <utility>
 
+#include "LogText.h"
+#include "Logging.h"
+
 namespace avtail {
+
+namespace {
+
+const wchar_t* EventName(FileChangeKind kind) {
+    switch (kind) {
+        case FileChangeKind::Loaded: return L"loaded";
+        case FileChangeKind::Appended: return L"appended";
+        case FileChangeKind::Rotated: return L"rotated";
+        case FileChangeKind::TruncatedInPlace: return L"truncated";
+        case FileChangeKind::Deleted: return L"deleted";
+        case FileChangeKind::Overload: return L"overload";
+        case FileChangeKind::Unchanged: return L"unchanged";
+    }
+    return L"?";
+}
+
+}  // namespace
+
+void FileViewManager::SetLogTag(std::wstring tag) {
+    logTag_ = tag;
+    handler_.SetLogTag(std::move(tag));
+}
 
 FileViewManager::FileViewManager(std::wstring path, EncodingConfig encodingConfig,
                                   LineEndingMode lineEndingMode, std::chrono::milliseconds pollInterval,
                                   std::size_t followWindowSize, std::size_t maxLineBytes)
     : path_(std::move(path)),
+      logTag_(path_ + L": "),
       lineEndingMode_(lineEndingMode),
       handler_(path_, pollInterval, followWindowSize),
       originalEncodingConfig_(encodingConfig),
@@ -32,6 +58,7 @@ bool FileViewManager::Start() {
     const DetectedEncoding detected = DetectEncoding(path_, encodingConfig_);
     const DecoderConfig config{detected.encoding, detected.contentStartOffset, lineEndingMode_,
                                 encodingConfig_.ansiCodePage};
+    AVTAIL_LOG_INF(logTag_ + L"Encoding " + DescribeDecoderConfig(config) + L" (" + detected.reason + L")");
     // Re-based to the real follow-window start once the Loaded event
     // arrives (see OnFileChangeEvent) - this only records the just-detected
     // encoding before the background thread starts.
@@ -148,6 +175,14 @@ void FileViewManager::OnFileChangeEvent(const FileChangeEvent& event) {
                 RedetectEncodingOnRotation(path_, encodingConfig_, previousEncoding);
             const DecoderConfig config{redetected.encoding, redetected.contentStartOffset, lineEndingMode_,
                                         encodingConfig_.ansiCodePage};
+            if (redetected.encoding != previousEncoding) {
+                AVTAIL_LOG_INF(logTag_ + L"Encoding after " + EventName(event.kind) + L": " +
+                               DescribeDecoderConfig(config) + L" (" + redetected.reason + L"), was " +
+                               EncodingName(previousEncoding));
+            } else {
+                AVTAIL_LOG_DBG(logTag_ + L"Encoding after " + EventName(event.kind) + L" unchanged: " +
+                               DescribeDecoderConfig(config) + L" (" + redetected.reason + L")");
+            }
             const std::int64_t base = event.followSnapshot ? event.followSnapshot->windowStart : 0;
             decoder_.Reset(base, config);
             {
@@ -186,6 +221,9 @@ void FileViewManager::ApplyPendingEncodingChangeIfAny() {
     const DetectedEncoding detected = DetectEncoding(path_, encodingConfig_);
     const DecoderConfig config{detected.encoding, detected.contentStartOffset, lineEndingMode_,
                                 encodingConfig_.ansiCodePage};
+    AVTAIL_LOG_INF(logTag_ + L"Encoding changed by the user: " +
+                   (encodingConfig_.mode == EncodingConfig::Mode::Auto ? L"auto, " : L"") +
+                   DescribeDecoderConfig(config) + L" (" + detected.reason + L"); display decoded again");
 
     const auto followSnapshot = handler_.FollowSnapshot();
     const std::int64_t base = followSnapshot ? followSnapshot->windowStart : 0;
@@ -232,6 +270,20 @@ void FileViewManager::FireLineChangeEvent(FileChangeKind kind, std::int64_t file
     // for a client to rely on.
     event.followLineLengthCapped = decoder_.IsCurrentLineTruncated();
     event.maxObservedLineBytes = decoder_.MaxObservedLineBytes();
+    if (event.followLineLengthCapped != lineCapLogged_) {
+        lineCapLogged_ = event.followLineLengthCapped;
+        if (lineCapLogged_) {
+            AVTAIL_LOG_WRN(logTag_ + L"Line longer than the line length limit: shown in parts (longest line so far " +
+                           log::Bytes(event.maxObservedLineBytes) + L")");
+        } else {
+            AVTAIL_LOG_DBG(logTag_ + L"Over-long line ended");
+        }
+    }
+    if (kind != FileChangeKind::Unchanged) {
+        AVTAIL_LOG_VBS(logTag_ + L"Line event " + EventName(kind) + L": " + std::to_wstring(event.newLines.size()) +
+                       L" new line(s), file size " + std::to_wstring(fileSize) +
+                       (rapidGrowth ? L", rapid growth" : L""));
+    }
     if (lineCallback_) {
         lineCallback_(event);
     }
