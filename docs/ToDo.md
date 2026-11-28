@@ -640,18 +640,26 @@ gebaut mit denselben Presets, MSVC 14.52:
   Konfiguration selbst enthält keine Gleitkommawerte, sie werden nur für
   Warnungen mitgeführt. toml++ macht damit rund 40 % des Zuwachses von [15]
   aus.
-- **Mögliche Einsparung bei toml++ – nicht umgesetzt, nur Option:** vcpkg
-  liefert toml++ kompiliert (`TOML_HEADER_ONLY=0`) mit allen Formatierern.
-  Gleitkomma- und Datum/Zeit-Werte im Reader selbst formatieren (statt
-  `operator<<`), dazu toml++ header-only in `TomlFormat.cpp` mit
-  `TOML_ENABLE_FORMATTERS=0` (ggf. zusätzlich `TOML_FLOAT_CHARCONV=0`),
-  würde den Formatierer und vermutlich die Ryu-Tabellen weglassen.
-  Geschätzt 100–150 KB, nicht gemessen; vorher prüfen, ob der Parser selbst
-  `to_chars` braucht (z.B. für Fehlermeldungen). Aufwand gering (CMake,
-  ein `#define`, wenige Zeilen im Reader), aber nur nach ausdrücklicher
-  Entscheidung.
+- **Einsparung bei toml++ – umgesetzt (2026-11-28):** vcpkg liefert toml++
+  kompiliert (`TOML_HEADER_ONLY=0`) mit allen Formatierern. Jetzt bindet
+  `TomlFormat.cpp` es header-only mit `TOML_ENABLE_FORMATTERS=0` ein (CMake
+  nimmt nur den Include-Pfad, nicht das Target); Gleitkomma- und
+  Datum/Zeit-Werte formatiert der Reader selbst (`swprintf`, mit
+  Smoke-Tests). `TOML_FLOAT_CHARCONV` bleibt an – der Parser nutzt nur
+  `std::from_chars` (`charconv.obj`, 2 KB), nicht die Ryu-Tabellen.
+  Gemessen:
+
+  | Build | vorher | nachher | Ersparnis |
+  |---|---|---|---|
+  | x64 (`release`) | 3.071.488 B | 2.873.856 B | −193 KiB (−6,4 %) |
+  | x86 (`x86-win7-release`) | 2.798.592 B | 2.606.080 B | −188 KiB (−6,9 %) |
+
+  Laut Map (x64) ist toml++ jetzt ca. 74 KB groß (in `TomlFormat.cpp.obj`,
+  zusammen mit dem eigenen Writer 105 KB) statt ca. 235 KB; die
+  Ryu-Tabellen fehlen ganz. Der Zuwachs durch [15] sinkt damit von +592 KiB
+  auf +399 KiB (x64, +16,6 %).
 - **Einordnung:** Die Erwartung aus dem Nachtrag vom 2026-11-22 („bald etwa
-  3 MB“) ist mit der x64-EXE erreicht. Die dort genannten Optionen gegen
+  3 MB“) war mit der x64-EXE erreicht (vor der Einsparung bei toml++). Die dort genannten Optionen gegen
   weiteres Wachstum gelten unverändert; nichts davon ist beschlossen.
 
 ### Diagnose

@@ -4812,9 +4812,14 @@ Programmgröße: `docs/ToDo.md`.
 ### Format und Bibliothek (Phase 1)
 
 **Entscheidung:** TOML 1.0. Gelesen wird mit toml++ 3.4 (vcpkg
-`tomlplusplus`, MIT, statisch; nur `AVTailCommon` bindet es, `PRIVATE`),
-geschrieben mit einem eigenen Writer (`src/Common/TomlFormat.*`), weil
-toml++ keine Kommentare ausgibt.
+`tomlplusplus`, MIT), geschrieben mit einem eigenen Writer
+(`src/Common/TomlFormat.*`), weil toml++ keine Kommentare ausgibt. Nur
+`TomlFormat.cpp` bindet toml++ ein, header-only mit
+`TOML_ENABLE_FORMATTERS=0` (CMake nimmt nur den Include-Pfad des
+vcpkg-Targets, das `TOML_HEADER_ONLY=0` setzen würde); Gleitkomma- und
+Datum/Zeit-Werte formatiert der Reader selbst. Das spart ca. 190 KiB, vor
+allem die Ryu-Tabellen von `std::to_chars` (`docs/ToDo.md`,
+„Programmgröße – Nachtrag [15]“).
 
 - **Zwischenmodell:** `cfg::Node` (`src/Common/ConfigTree.*`) – Tabelle,
   Liste, String, Integer, Boolean, Datum/Zeit, je mit Kommentar und

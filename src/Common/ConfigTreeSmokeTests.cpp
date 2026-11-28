@@ -134,6 +134,25 @@ bool RunConfigTreeSmokeTest(std::vector<std::wstring>& log) {
     }
     const Node* exported = Path(back, {L"file", L"exported"});
     ok &= Expect(log, L"date type back", exported && exported->type == cfg::NodeType::DateTime);
+    ok &= ExpectText(log, L"date text back", exported ? exported->text : L"", L"2026-11-28T14:03:00Z");
+
+    // Gleitkomma und Datum/Zeit als Text (eigene Formatierung, ohne die
+    // Formatierer von toml++).
+    Node values;
+    ok &= Expect(log, L"value kinds parse",
+                 cfg::ReadToml("f = 1.5\nn = -inf\nd = 2026-01-02\nt = 07:08:09.25\n"
+                               "o = 2026-11-28T14:03:00+01:30\nl = 2026-11-28T14:03:00\n",
+                               values, error));
+    const auto valueText = [&values](const wchar_t* key) {
+        const Node* item = values.Find(key);
+        return item ? item->text : std::wstring(L"<missing>");
+    };
+    ok &= ExpectText(log, L"float text", valueText(L"f"), L"1.5");
+    ok &= ExpectText(log, L"inf text", valueText(L"n"), L"-inf");
+    ok &= ExpectText(log, L"local date text", valueText(L"d"), L"2026-01-02");
+    ok &= ExpectText(log, L"local time text", valueText(L"t"), L"07:08:09.25");
+    ok &= ExpectText(log, L"offset text", valueText(L"o"), L"2026-11-28T14:03:00+01:30");
+    ok &= ExpectText(log, L"local date-time text", valueText(L"l"), L"2026-11-28T14:03:00");
 
     // Syntaxfehler mit Zeile und Spalte.
     Node broken;

@@ -97,8 +97,13 @@ target_include_directories(AVTailCommon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 find_package(PCRE2 CONFIG REQUIRED)
 # toml++ ([15]): Reader des Konfigurationsformats; nur TomlFormat.cpp bindet
-# es ein. vcpkg liefert es kompiliert (TOML_HEADER_ONLY=0, statisch).
+# es ein, header-only ohne Formatierer (Defines dort). vcpkg liefert es
+# kompiliert mit allen Formatierern (TOML_HEADER_ONLY=0 am Target) - die
+# zogen u.a. die Ryu-Tabellen von std::to_chars mit (ca. 120 KB,
+# docs/ToDo.md "Programmgroesse - Nachtrag [15]"). Deshalb nur der
+# Include-Pfad, nicht das Target.
 find_package(tomlplusplus CONFIG REQUIRED)
+get_target_property(AVTAIL_TOML_INCLUDE tomlplusplus::tomlplusplus INTERFACE_INCLUDE_DIRECTORIES)
 # PCRE2::16BIT (not 8BIT - docs/Decisions.md #2): Matcher.cpp matches
 # directly on the already UTF-16-decoded line text (TextDecoder's internal
 # representation), so a 16-bit-code-unit PCRE2 build is the correct target,
@@ -106,7 +111,7 @@ find_package(tomlplusplus CONFIG REQUIRED)
 # AVTail's own code, which therefore needs the same PCRE2 include path.
 # shlwapi: StrCmpLogicalW (natuerliche Sortierung, Glob.cpp).
 target_link_libraries(AVTailCommon PUBLIC PCRE2::16BIT shlwapi)
-target_link_libraries(AVTailCommon PRIVATE tomlplusplus::tomlplusplus)
+target_include_directories(AVTailCommon PRIVATE ${AVTAIL_TOML_INCLUDE})
 
 target_compile_definitions(AVTailCommon PUBLIC
     UNICODE
