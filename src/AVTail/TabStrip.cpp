@@ -6,10 +6,22 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include "AppSettings.h"
 #include "IndicatorDrawing.h"
 #include "TabStripModel.h"
 
 namespace avtail {
+
+namespace {
+
+bool HighContrastOn() {
+    HIGHCONTRASTW contrast{};
+    contrast.cbSize = sizeof(contrast);
+    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+           (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
+}
+
+}  // namespace
 
 namespace {
 
@@ -93,7 +105,10 @@ int TabStrip::MeasureNaturalWidth(const std::wstring& label) const {
     HDC dc = GetDC(hwnd_);
     const int textWidth = TextWidth(dc, boldFont_, label);  // fett: so breit wie der aktive Reiter.
     ReleaseDC(hwnd_, dc);
-    return paddingX_ + textWidth + gap_ + symbolWidth_ + gap_ / 3 + meterWidth_ + paddingX_;
+    // [14]: Platz fuer die Pause-Markierung vor dem Namen - immer, solange sie
+    // eingeschaltet ist, damit der Reiter beim Umschalten nicht springt.
+    const int pause = CurrentSettings().pausedTabMarker ? PauseMarkerWidth() + gap_ / 2 : 0;
+    return paddingX_ + pause + textWidth + gap_ + symbolWidth_ + gap_ / 3 + meterWidth_ + paddingX_;
 }
 
 LRESULT CALLBACK TabStrip::StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -283,6 +298,23 @@ void TabStrip::SetItemText(int index, const std::wstring& label, const std::wstr
     item.label = label;
     item.tooltip = tooltip;
     item.naturalWidth = MeasureNaturalWidth(label);
+    if (PreferredThickness() != thickness && callbacks_.layoutChanged) {
+        callbacks_.layoutChanged();
+    }
+    UpdateLayout();
+}
+
+void TabStrip::SetItemTooltip(int index, const std::wstring& tooltip) {
+    if (index >= 0 && index < Count()) {
+        items_[static_cast<std::size_t>(index)].tooltip = tooltip;
+    }
+}
+
+void TabStrip::Remeasure() {
+    const int thickness = PreferredThickness();
+    for (Item& item : items_) {
+        item.naturalWidth = MeasureNaturalWidth(item.label);
+    }
     if (PreferredThickness() != thickness && callbacks_.layoutChanged) {
         callbacks_.layoutChanged();
     }
@@ -571,7 +603,22 @@ void TabStrip::PaintItem(HDC dc, int index, std::int64_t now) {
     const RECT symbol{symbolRight - symbolWidth_, meter.top, symbolRight, meter.bottom};
     DrawFilterSymbol(dc, symbol, indicators.filter, indicators.litBars == ActivityMeter::kIdle);
 
-    RECT textRect{content.left, rect.top, symbol.left - gap_, rect.bottom};
+    // [14] Pause-Markierung vor dem Namen: zwei Balken, selbst gezeichnet
+    // (auch unter Windows 7 ohne passendes Schriftzeichen).
+    int textLeft = content.left;
+    if (CurrentSettings().pausedTabMarker) {
+        if (indicators.paused) {
+            const int width = PauseMarkerWidth();
+            const int height = std::max(6, rowHeight_ / 2 - 1);
+            const int top = (rect.top + rect.bottom - height) / 2;
+            const int bar = std::max(2, width * 2 / 5);
+            const COLORREF color = HighContrastOn() ? GetSysColor(COLOR_BTNTEXT) : RGB(GetRValue(CurrentSettings().pausedColor) * 3 / 5, GetGValue(CurrentSettings().pausedColor) * 3 / 5, GetBValue(CurrentSettings().pausedColor) * 3 / 5);
+            FillSolid(dc, RECT{content.left, top, content.left + bar, top + height}, color);
+            FillSolid(dc, RECT{content.left + width - bar, top, content.left + width, top + height}, color);
+        }
+        textLeft += PauseMarkerWidth() + gap_ / 2;
+    }
+    RECT textRect{textLeft, rect.top, symbol.left - gap_, rect.bottom};
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
     HGDIOBJ oldFont = SelectObject(dc, active ? boldFont_ : font_);

@@ -275,6 +275,8 @@ protected:
     // Ctrl+Home / SB_TOP and Ctrl+End / SB_BOTTOM.
     virtual void JumpToStart() = 0;
     virtual void JumpToEnd() = 0;
+    // Ausloeser des naechsten Wechsels von "Follow Tail" fuer das Log ([14]).
+    virtual void NoteFollowCause(const wchar_t* /*cause*/) {}
 
     // SB_THUMBTRACK/SB_THUMBPOSITION: `trackPos` is a position in whatever
     // SCROLLINFO range UpdateVerticalScrollBar() last set up.

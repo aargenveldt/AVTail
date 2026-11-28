@@ -756,7 +756,10 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             return 0;
         case WM_COMMAND:
+            // HIWORD 1: Beschleuniger (fuer das Log, z.B. Ctrl+T statt Menue).
+            commandFromAccelerator_ = HIWORD(wParam) == 1 && lParam == 0;
             OnCommand(LOWORD(wParam));
+            commandFromAccelerator_ = false;
             return 0;
         case WM_INITMENUPOPUP:
             OnInitMenuPopup(reinterpret_cast<HMENU>(wParam));
@@ -978,6 +981,12 @@ void MainWindow::OnCommand(int id) {
         // [12] GUI, Phase 6: Umbruch des aktiven Tabs, Haupt- und
         // Trefferansicht getrennt (der Schalter der Trefferansicht wandert
         // spaeter in deren eigene Kopfleiste).
+        // [14]: Follow Tail des aktiven Tabs umschalten (Ctrl+T, View-Menue).
+        case ID_VIEW_FOLLOW_TAIL:
+            if (FileTab* tab = ActiveTab()) {
+                tab->SetFollowing(!tab->IsFollowing(), commandFromAccelerator_ ? L"Ctrl+T" : L"menu");
+            }
+            break;
         case ID_VIEW_WORD_WRAP:
             if (FileTab* tab = ActiveTab()) {
                 tab->SetWordWrap(!tab->IsWordWrap());
@@ -1217,6 +1226,7 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
             EnableMenuItem(menu, id, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
             CheckMenuItem(menu, id, MF_BYCOMMAND | (tab && checked ? MF_CHECKED : MF_UNCHECKED));
         };
+        setItem(ID_VIEW_FOLLOW_TAIL, tab && tab->IsFollowing());
         setItem(ID_VIEW_WORD_WRAP, tab && tab->IsWordWrap());
         setItem(ID_VIEW_FILTER_WORD_WRAP, tab && tab->IsFilterViewWordWrap());
         RebuildConfigSetMenu(menu);
@@ -1810,7 +1820,11 @@ void MainWindow::UpdateTabLabel(int index) {
     if (tab.ViewNumber() > 0) {
         label += L" (" + std::to_wstring(tab.ViewNumber()) + L")";
     }
-    tabStrip_.SetItemText(index, label, tab.Path());
+    tabStrip_.SetItemText(index, label, TabTooltip(tab));
+}
+
+std::wstring MainWindow::TabTooltip(const FileTab& tab) const {
+    return tab.Path() + L"\n" + LoadStr(tab.IsFollowing() ? IDS_TAB_TIP_FOLLOWING : IDS_TAB_TIP_PAUSED);
 }
 
 // [12] "Inhalt der Titelzeile": "AVTail - <Dateiname> (<Groesse>)" fuer den
@@ -1824,6 +1838,13 @@ void MainWindow::UpdateWindowTitle() {
 }
 
 void MainWindow::OnTabChanged(FileTab& tab) {
+    // [14]: der Tooltip des Reiters nennt den Folge-Zustand.
+    for (std::size_t i = 0; i < tabs_.size(); ++i) {
+        if (tabs_[i].get() == &tab) {
+            tabStrip_.SetItemTooltip(static_cast<int>(i), TabTooltip(tab));
+            break;
+        }
+    }
     if (&tab == ActiveTab()) {
         UpdateWindowTitle();
         UpdateToolbar();
@@ -1905,7 +1926,7 @@ void MainWindow::OnToolbarEvent(const MainToolbar::Event& event) {
             CloseTab(activeIndex_);
             return;
         case Kind::Follow:
-            tab->SetFollowing(event.flag);
+            tab->SetFollowing(event.flag, L"toolbar");
             break;
         case Kind::Filter:
             tab->SetFilterViewVisible(event.flag);

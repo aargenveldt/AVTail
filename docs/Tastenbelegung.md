@@ -10,7 +10,7 @@ Mausaktionen der Oberfläche.
 > steht in `docs/Decisions.md` (Verweise als `#NN`), die Vorgaben in
 > `requirements/[12] GUI (in Phasen).md`.
 >
-> Stand: 2026-11-22.
+> Stand: 2026-11-28.
 
 **Begriffe:** *Cursortasten* schließt Bild auf/ab (Page Up/Down) ein.
 *Aktuelle Zeile* = die zuletzt angeklickte bzw. bewegte markierte Zeile;
@@ -40,6 +40,7 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | Ctrl+C, Ctrl+Einfg | Copy – markierte Zeilen der Zielansicht (im Edit-Modus: markierte Zeichen). In einem Eingabefeld kopiert es dessen Text. |
 | Ctrl+Shift+C | Copy with Highlighting (Text + HTML) |
 | Ctrl+G | Goto Line... (Abschnitt 6) |
+| Ctrl+T | "Follow Tail" des aktiven Tabs umschalten (an ↔ aus; View → Follow Tail, Haken = folgt); wirkt auch bei Fokus in der Trefferansicht und in Eingabefeldern, die Ctrl+T selbst nicht belegen ([14]) |
 | Alt+Z | Zeilenumbruch der Hauptansicht ein/aus |
 | Ctrl+H | Highlighting-Dialog öffnen bzw. nach vorn holen |
 | Ctrl+Shift+D | Favoriten-Dialog öffnen bzw. nach vorn holen (auch ohne offene Datei; View → Filter Favorites...) |
@@ -54,6 +55,8 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 
 | Maus | Funktion |
 |---|---|
+| Symbolleiste "Following"/"Paused" (grün/bernstein) | "Follow Tail" des aktiven Tabs umschalten ([14]); Tooltip mit Zustand und Ctrl+T |
+| Klick auf die Hinweisleiste "Follow Tail paused" unten in der Hauptansicht | Folgen wieder aufnehmen (wie Ctrl+Ende, [14]) |
 | Dateien aus dem Explorer auf das Fenster ziehen (beliebige Stelle) | öffnen wie über File → Open... mit "Follow Tail" an, jede in einem eigenen Tab; Ordner werden übergangen (#39) |
 
 *Zielansicht* von Copy und Goto Line: die Ansicht mit dem Fokus, sonst die,
@@ -72,7 +75,7 @@ Gilt für beide Ansichten gleich (#31, #35).
 | Ctrl+Cursor hoch/runter | nur rollen (zeilen- bzw. teilzeilenweise) |
 | Ctrl+Bild auf/ab | nur seitenweise rollen |
 | Ctrl+Pos1 | an den Dateianfang bzw. den Anfang der Trefferliste |
-| Ctrl+Ende | ans Ende; nimmt das Folgen wieder auf ("Follow Tail" bzw. "Follow Filter Tail" in Automatik) |
+| Ctrl+Ende | ans Ende; nimmt das Folgen wieder auf ("Follow Tail" bzw. "Follow Filter Tail" in Automatik) – schaltet es aber nie aus (dafür Ctrl+T) |
 | Pos1 / Ende | ganz nach links / rechts rollen (ohne Zeilenumbruch) |
 | Cursor links/rechts | waagerecht rollen |
 | F2 | Edit-Modus für die aktuelle Zeile (Abschnitt 3) |

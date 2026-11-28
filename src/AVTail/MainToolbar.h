@@ -12,6 +12,7 @@
 
 #include "EncodingChoice.h"
 #include "FontList.h"
+#include "SettingsModel.h"
 
 namespace avtail {
 
@@ -20,12 +21,17 @@ namespace avtail {
 //
 // Aufbau: ein eigenes Host-Fenster (Hoehe der Leiste, volle Breite) mit
 // - einem nativen Toolbar-Control (ToolbarWindow32, flach) fuer die Buttons -
-//   Open/Close/Filter/Word Wrap/Highlighting mit Symbol und Text, die uebrigen nur mit
-//   Symbol (Text als Tooltip, TBSTYLE_EX_MIXEDBUTTONS);
-// - Checkbox, drei Comboboxen und dem Pfadfeld als echte Steuerelemente.
-//   Sie sind Geschwister des Toolbar-Controls (nicht seine Kinder) und
-//   liegen ueber Platzhaltern (Trennelemente passender Breite) in der Leiste
-//   - so kommen alle ihre Benachrichtigungen direkt beim Host an.
+//   je nach Layout mit Symbol, Text oder beidem (TBSTYLE_EX_MIXEDBUTTONS;
+//   Tooltips ueber TBN_GETINFOTIP);
+// - den Comboboxen und dem Pfadfeld als echte Steuerelemente. Sie sind
+//   Geschwister des Toolbar-Controls (nicht seine Kinder) und liegen ueber
+//   Platzhaltern (Trennelemente passender Breite) in der Leiste - so kommen
+//   alle ihre Benachrichtigungen direkt beim Host an.
+//
+// Inhalt und Reihenfolge bestimmt das Layout ([14], SetLayout()); nicht
+// enthaltene Steuerelemente bleiben unsichtbar. "Follow Tail" zeichnet die
+// Leiste selbst: gruen "Following" bzw. bernsteinfarben "Paused" (Farben aus
+// den Einstellungen), im Hochkontrastmodus die Systemdarstellung.
 //
 // Die Leiste kennt keine Tabs: sie meldet Bedienungen als Event an das
 // Hauptfenster, und das Hauptfenster gibt ihr per Update() den Stand des
@@ -100,6 +106,10 @@ public:
     void SetBounds(int x, int y, int width);
 
     void Update(const State& state);
+    // Baut die Leiste nach `layout` neu auf ([14]).
+    void SetLayout(const ToolbarLayout& layout);
+    // Farben/Hochkontrast geaendert: neu zeichnen.
+    void Refresh();
 
 private:
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -111,6 +121,13 @@ private:
     void CreateControls();
     void Layout();
     void PositionOverPlaceholder(HWND control, int buttonIndex, int width);
+    HWND ControlOf(ToolbarItem item) const;
+    int PlaceholderWidth(ToolbarItem item) const;
+    int IndexOf(ToolbarItem item) const;  // Index in der Leiste, -1 = nicht enthalten.
+    void UpdateFollowButton();
+    LRESULT OnCustomDraw(NMTBCUSTOMDRAW& draw);
+    bool DrawFollowButton(NMTBCUSTOMDRAW& draw);
+    void OnGetInfoTip(NMTBGETINFOTIPW& tip);
 
     void OnCommand(int id, int code, HWND control);
     void CommitCombo(HWND combo);
@@ -134,6 +151,13 @@ private:
     HWND pathEdit_ = nullptr;
     HFONT uiFont_ = nullptr;
     HIMAGELIST images_ = nullptr;
+    int iconSize_ = 16;
+    int followImage_ = -1;  // Bilder des Follow-Schalters in images_.
+    int pauseImage_ = -1;
+    HBITMAP followGlyph_ = nullptr;  // schwarz, fuer die eigene Darstellung.
+    HBITMAP pauseGlyph_ = nullptr;
+    int followWidth_ = 0;  // feste Breite des Follow-Schalters (laengste Beschriftung).
+    ToolbarLayout layout_;
     int height_ = 0;
     int width_ = 0;
 
@@ -141,7 +165,9 @@ private:
     State state_;
     bool updating_ = false;  // Update() setzt Steuerelemente - keine Events.
     bool initialized_ = false;  // erstes Update() setzt alles.
-    std::vector<std::wstring> buttonTexts_;  // muessen fuer das Toolbar-Control bestehen bleiben.
+    // Beschriftung je Button des Layouts - muss fuer das Toolbar-Control
+    // bestehen bleiben (Index = Index in der Leiste).
+    std::vector<std::wstring> buttonTexts_;
     std::size_t lastFontTextLength_ = 0;
 
     FontComboSupport fontList_;

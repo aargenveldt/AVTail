@@ -190,7 +190,11 @@ public:
     // IsAutoScroll() changes - edge-triggered, by any means (scrolling,
     // Ctrl+End, SetAutoScroll(), a fresh Loaded file...). Synchronous, on the
     // UI thread.
-    using AutoScrollChangedCallback = std::function<void(bool autoScroll)>;
+    // `cause`: Ausloeser fuer das Log ([14]) - "scrolling", "Ctrl+End" oder
+    // was SetNextFollowCause() vorher gesetzt hat.
+    using AutoScrollChangedCallback = std::function<void(bool autoScroll, const wchar_t* cause)>;
+    // Ausloeser des naechsten Wechsels (nur fuer diesen einen Aufruf).
+    void SetNextFollowCause(const wchar_t* cause) { nextFollowCause_ = cause; }
     void SetAutoScrollChangedCallback(AutoScrollChangedCallback callback) {
         autoScrollChangedCallback_ = std::move(callback);
     }
@@ -241,6 +245,7 @@ protected:
     // (reaching the end always means "resume following", regardless of
     // how you got there - same default policy as ordinary scrolling).
     void JumpToEnd() override;
+    void NoteFollowCause(const wchar_t* cause) override { nextFollowCause_ = cause; }
     // Thumb drag: a jump to the file offset the scaled position stands for.
     void OnVerticalThumb(int trackPos) override;
     void ForEachLineBuffer(const std::function<void(std::vector<DisplayLine>&)>& visit) override;
@@ -328,6 +333,7 @@ private:
     // (unlike after plain scrolling). Cleared by any ResumeFollowing()
     // (SetAutoScroll(true), Ctrl+End) and by SetFollowLines() (fresh file).
     bool followLocked_ = false;
+    const wchar_t* nextFollowCause_ = nullptr;
     // Whether the last entry of followLines_ is the pending (not yet
     // terminated) last line - see SetFollowLines()/AppendFollowLines().
     bool followHasPendingLine_ = false;

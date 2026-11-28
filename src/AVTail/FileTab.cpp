@@ -8,6 +8,7 @@
 #include "LogText.h"
 #include "Logging.h"
 
+#include "AppSettings.h"
 #include "ClipboardHtml.h"
 #include "DisplayText.h"
 #include "FileLineScanner.h"
@@ -217,6 +218,12 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
 
     textView_ = std::make_unique<TextViewControl>();
     textView_->Create(container_, instance, /*id=*/1, 0, 0, 0, 0);
+    banner_ = std::make_unique<FollowBanner>();
+    banner_->Create(container_, instance, uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT)));
+    banner_->SetClickCallback([this]() {
+        SetFollowing(true, L"notice bar click");
+        Focus();
+    });
 
     // Trefferansicht (docs/Decisions.md #23): gleiche Highlighting-Regeln,
     // anfangs eingeklappt (Phase 9).
@@ -249,8 +256,14 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     // ReportFollowLineLengthStatusIfChanged().
     // Symbolleiste "Follow Tail" (Phase 4) haelt sich ueber den
     // ChangeCallback aktuell.
-    textView_->SetAutoScrollChangedCallback([this](bool following) {
-        AVTAIL_LOG_DBG(logTag_ + (following ? L"Following the tail" : L"Stopped following the tail (scrolled)"));
+    // [14]: jeder Wechsel mit Ausloeser ins Log; die Hinweisleiste zaehlt
+    // neue Daten ab hier.
+    textView_->SetAutoScrollChangedCallback([this](bool following, const wchar_t* cause) {
+        AVTAIL_LOG_DBG(logTag_ + L"Follow tail " + log::OnOff(following) + L" (" + cause + L")");
+        if (!following) {
+            pausedAtSize_ = fileSize_;
+        }
+        UpdateBanner();
         NotifyChanged();
     });
     // Phase 7: die zuletzt markierte Ansicht ist Ziel von Copy/Goto Line.
@@ -447,6 +460,7 @@ TabIndicators FileTab::Indicators(std::int64_t nowMs) {
     } else if (tailRunning) {
         indicators.filter = TabIndicators::Filter::Tail;
     }
+    indicators.paused = !IsFollowing() && CurrentSettings().pausedTabMarker;
     return indicators;
 }
 
@@ -953,12 +967,27 @@ void FileTab::LayoutChildren() {
     const int height = client.bottom - client.top;
     const int headerHeight = panel_ ? panel_->HeaderHeight() : 0;
     const int panelHeight = panel_ ? panel_->FullHeight() : 0;
+    // [14] Hinweisleiste unter der Hauptansicht: verkleinert sie, damit die
+    // letzte Zeile erreichbar und lesbar bleibt.
+    const int bannerHeight = bannerShown_ && banner_ ? banner_->Height() : 0;
+    auto placeMain = [&](int mainHeight) {
+        const int viewHeight = std::max(0, mainHeight - bannerHeight);
+        SetWindowPos(textView_->Handle(), nullptr, 0, 0, width, viewHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (banner_ && banner_->Handle()) {
+            if (bannerHeight > 0) {
+                SetWindowPos(banner_->Handle(), nullptr, 0, viewHeight, width, std::min(bannerHeight, mainHeight),
+                             SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            } else {
+                ShowWindow(banner_->Handle(), SW_HIDE);
+            }
+        }
+    };
     if (!filterViewVisible_ || !filterView_ || !filterView_->Handle()) {
         // Eingeklappt ([12] Phase 9): der Kopfbereich bleibt unten sichtbar -
         // bzw. (Konfigurationsoption) nur ein Anfasser in der Hauptansicht.
         const bool header = panel_ && kCollapsedKeepsHeader;
         const int mainHeight = header ? std::max(0, height - headerHeight) : height;
-        SetWindowPos(textView_->Handle(), nullptr, 0, 0, width, mainHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+        placeMain(mainHeight);
         if (panel_) {
             if (header) {
                 panel_->SetBounds(0, mainHeight, width, /*withInput=*/false);
@@ -976,7 +1005,7 @@ void FileTab::LayoutChildren() {
     } else {
         splitterY_ = std::max(0, (height - below) / 2);
     }
-    SetWindowPos(textView_->Handle(), nullptr, 0, 0, width, splitterY_, SWP_NOZORDER | SWP_NOACTIVATE);
+    placeMain(splitterY_);
     if (panel_) {
         panel_->SetBounds(0, splitterY_ + kSplitterPx, width, /*withInput=*/true);
     }
@@ -1510,10 +1539,33 @@ bool FileTab::IsFollowing() const {
     return textView_ ? textView_->IsAutoScroll() : true;
 }
 
-void FileTab::SetFollowing(bool follow) {
+void FileTab::SetFollowing(bool follow, const wchar_t* cause) {
     if (textView_ && textView_->IsAutoScroll() != follow) {
-        AVTAIL_LOG_DBG(logTag_ + L"Follow tail " + log::OnOff(follow) + L" (toolbar/menu)");
+        textView_->SetNextFollowCause(cause);
         textView_->SetAutoScroll(follow);
+        textView_->SetNextFollowCause(nullptr);
+    }
+}
+
+void FileTab::UpdateBanner() {
+    if (!banner_ || !banner_->Handle()) {
+        return;
+    }
+    const bool show = !IsFollowing() && CurrentSettings().pausedBanner;
+    if (fileSize_ < pausedAtSize_) {
+        pausedAtSize_ = fileSize_;  // gekuerzt/rotiert: ab hier zaehlen.
+    }
+    banner_->SetNewBytes(fileSize_ - pausedAtSize_);
+    if (show != bannerShown_) {
+        bannerShown_ = show;
+        LayoutChildren();
+    }
+}
+
+void FileTab::RefreshSettings() {
+    UpdateBanner();
+    if (banner_) {
+        banner_->Refresh();
     }
 }
 
@@ -1623,6 +1675,7 @@ void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
 
     if (event->kind != FileChangeKind::Deleted && event->fileSize != fileSize_) {
         fileSize_ = event->fileSize;
+        UpdateBanner();
         NotifyChanged();
     }
 }

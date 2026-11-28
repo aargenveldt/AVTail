@@ -17,6 +17,7 @@
 #include "FileViewManager.h"
 #include "FilterInputModel.h"
 #include "FilterResultView.h"
+#include "FollowBanner.h"
 #include "GotoLineDialog.h"
 #include "Highlighting.h"
 #include "LineFilterEngine.h"
@@ -43,9 +44,11 @@ struct TabIndicators {
     Filter filter = Filter::None;
     // ActivityMeter::LitBars(): ActivityMeter::kIdle (grau) oder 0..5.
     int litBars = -1;
+    // Der Tab folgt nicht ([14]: Pause-Markierung im Reiter, abschaltbar).
+    bool paused = false;
 
     bool operator==(const TabIndicators& other) const {
-        return filter == other.filter && litBars == other.litBars;
+        return filter == other.filter && litBars == other.litBars && paused == other.paused;
     }
     bool operator!=(const TabIndicators& other) const { return !(*this == other); }
 };
@@ -157,7 +160,10 @@ public:
     // Folge-Modus (Symbolleiste "Follow Tail"); Aenderungen - auch durch
     // Scrollen - melden sich ueber den ChangeCallback.
     bool IsFollowing() const;
-    void SetFollowing(bool follow);
+    // `cause`: Ausloeser fuer das Log ([14]: Symbolleiste, Ctrl+T, Menue ...).
+    void SetFollowing(bool follow, const wchar_t* cause);
+    // Einstellungen geaendert ([14]): Hinweisleiste, Farben.
+    void RefreshSettings();
 
     // Filteransicht aus-/einklappen ([12] Phase 9: Symbolleiste "Filter", F4,
     // Button im Kopfbereich). Eingeklappt bleibt der Kopfbereich unten sichtbar
@@ -265,6 +271,8 @@ private:
     void ReportFollowLineLengthStatusIfChanged(const LineChangeEvent& event);
     void DiscardPendingMessages();
     void NotifyChanged();
+    // Hinweisleiste "Follow Tail paused" ([14]) zeigen/verbergen, neue Daten.
+    void UpdateBanner();
 
     // Text der markierten Zeilen in Dateireihenfolge - leer (nullopt), wenn
     // der Benutzer eine Rueckfrage zur Groesse verneint hat.
@@ -287,6 +295,9 @@ private:
     std::wstring logTag_;
     std::wstring configSetId_ = kDefaultConfigSetId;
     bool followTail_ = true;
+    std::unique_ptr<FollowBanner> banner_;
+    bool bannerShown_ = false;
+    std::int64_t pausedAtSize_ = 0;  // Dateigroesse beim Ende des Folgens.
     bool firstLoadSeen_ = false;
     int viewNumber_ = 0;
     std::shared_ptr<CompiledHighlightRules> highlightRules_;

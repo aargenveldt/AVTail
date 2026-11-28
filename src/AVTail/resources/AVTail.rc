@@ -459,6 +459,38 @@ BEGIN
     IDS_FO_MACRO_UTC_ITEM "TIMESTAMPUTC  -  date and time in UTC"
     IDS_FO_MACRO_UTC_INFO "{x:TIMESTAMPUTC[:offset][:format]}\nThe current date and time in UTC (z, zz, zzz give +0, +00, +00:00; K gives Z)."
     IDS_FO_MACRO_TIME_FORMAT "Parameter offset (optional): time span [+|-][d.]HH:mm:ss[.fffffff], e.g. -01:00:00 = one hour ago, -1.00:00:00 = one day ago, +00:30:00 = in half an hour. Leave it empty to give only a format.\n\nFormat (optional, default yyyyMMdd-HHmmss), like a .NET custom date format with English names:\n  d, dd / ddd, dddd   day: 5, 05 / Thu, Thursday\n  M, MM / MMM, MMMM   month: 3, 03 / Mar, March\n  yy, yyyy   year: 26, 2026\n  H, HH / h, hh   hour 0-23 / 1-12;  t, tt   A, AM\n  m, mm   minute;  s, ss   second\n  f ... fffffff   fraction of a second; F ... FFFFFFF without trailing zeros\n  z, zz, zzz   UTC offset: +1, +01, +01:00;  K   offset or Z\n  'text', ""text"", \\c   literal text\n  All other characters are copied; : and / are not allowed in file names."
+    // [14] Symbolleiste (MainToolbar.cpp).
+    IDS_TBN_OPEN "Open"
+    IDS_TBN_CLOSE "Close"
+    IDS_TBN_FOLLOW_TAIL "Follow Tail"
+    IDS_TBN_FILTER "Filter"
+    IDS_TBN_WORD_WRAP "Word Wrap"
+    IDS_TBN_HIGHLIGHTING "Highlighting"
+    IDS_TBN_CONFIG_SET "Configuration set"
+    IDS_TBN_ENCODING "Encoding"
+    IDS_TBN_FONT_FACE "Font"
+    IDS_TBN_FONT_SIZE "Font size"
+    IDS_TBN_FONT_BIGGER "Increase font size"
+    IDS_TBN_FONT_SMALLER "Decrease font size"
+    IDS_TBN_SPACING_BIGGER "Increase line spacing"
+    IDS_TBN_SPACING_SMALLER "Decrease line spacing"
+    IDS_TBN_RESET "Reset display"
+    IDS_TBN_PATH "File path"
+    IDS_TBN_SEPARATOR "Separator"
+    IDS_TB_FOLLOWING "Following"
+    IDS_TB_PAUSED "Paused"
+    IDS_TB_FOLLOW_TIP_ON "Follow Tail: on (Ctrl+T)"
+    IDS_TB_FOLLOW_TIP_OFF "Follow Tail: off (Ctrl+T)"
+    IDS_TB_FOLLOW_TIP_NONE "Follow Tail (Ctrl+T)"
+    IDS_TB_FONT_BIGGER_SHORT "Font +"
+    IDS_TB_FONT_SMALLER_SHORT "Font -"
+    IDS_TB_SPACING_BIGGER_SHORT "Spacing +"
+    IDS_TB_SPACING_SMALLER_SHORT "Spacing -"
+    IDS_TB_RESET_SHORT "Reset"
+    IDS_FOLLOW_BANNER "Follow Tail paused - Ctrl+End or click to resume"
+    IDS_FOLLOW_BANNER_NEW_DATA "New data: %ls"
+    IDS_TAB_TIP_FOLLOWING "Follow Tail: on"
+    IDS_TAB_TIP_PAUSED "Follow Tail: paused"
     // [14] Konfigurationsdialog (SettingsCatalog.cpp).
     IDS_SETGROUP_GENERAL "General"
     IDS_SETGROUP_OPENING "Opening Files"
@@ -675,6 +707,7 @@ BEGIN
             MENUITEM "&Right", ID_VIEW_TABS_RIGHT
         END
         MENUITEM SEPARATOR
+        MENUITEM "&Follow Tail\tCtrl+T", ID_VIEW_FOLLOW_TAIL
         MENUITEM "&Word Wrap\tAlt+Z", ID_VIEW_WORD_WRAP
         MENUITEM "Word Wrap in &Filter Results", ID_VIEW_FILTER_WORD_WRAP
         MENUITEM SEPARATOR
@@ -805,6 +838,7 @@ BEGIN
     VK_TAB, ID_TAB_NEXT, VIRTKEY, CONTROL
     VK_TAB, ID_TAB_PREVIOUS, VIRTKEY, CONTROL, SHIFT
     "Z", ID_VIEW_WORD_WRAP, VIRTKEY, ALT
+    "T", ID_VIEW_FOLLOW_TAIL, VIRTKEY, CONTROL
     "C", ID_EDIT_COPY, VIRTKEY, CONTROL
     "C", ID_EDIT_COPY_HIGHLIGHTING, VIRTKEY, CONTROL, SHIFT
     VK_INSERT, ID_EDIT_COPY, VIRTKEY, CONTROL

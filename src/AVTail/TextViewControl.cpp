@@ -217,8 +217,10 @@ void TextViewControl::ReportAutoScrollIfChanged() {
         return;
     }
     lastReportedAutoScroll_ = autoScroll_;
+    const wchar_t* cause = nextFollowCause_ ? nextFollowCause_ : L"scrolling";
+    nextFollowCause_ = nullptr;
     if (autoScrollChangedCallback_) {
-        autoScrollChangedCallback_(autoScroll_);
+        autoScrollChangedCallback_(autoScroll_, cause);
     }
 }
 
@@ -445,6 +447,7 @@ void TextViewControl::JumpToEnd() {
     // you get there (Ctrl+End here, or scrolling all the way down - see
     // ScrollVerticalTo()) - same default policy, just invoked directly.
     SetAutoScroll(true);
+    nextFollowCause_ = nullptr;  // nur fuer diesen Aufruf, auch ohne Wechsel.
 }
 
 void TextViewControl::JumpToStart() {

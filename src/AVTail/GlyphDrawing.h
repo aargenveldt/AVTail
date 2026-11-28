@@ -26,6 +26,8 @@ HBITMAP RenderGlyph(int size, COLORREF color, const GlyphDraw& draw);
 // "Follow (Filter) Tail": Dreieck nach unten auf einen waagerechten Strich -
 // "ans Ende und dort bleiben". `width`: genutzte Breite von links.
 void DrawGlyphFollow(HDC dc, int size, int width);
+// "Follow Tail" pausiert ([14]): zwei senkrechte Balken.
+void DrawGlyphPause(HDC dc, int size);
 
 // Text so gross wie moeglich in die Symbolflaeche (fett, Segoe UI), mittig
 // zwischen `top` und `bottom` (-1 = size).
