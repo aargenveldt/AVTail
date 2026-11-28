@@ -157,6 +157,13 @@ CommandLineOptions ParseCommandLine(const std::vector<std::wstring>& args) {
             if (needsValue()) {
                 options.importConfig = *value;
             }
+        } else if (name == L"config-file") {
+            if (needsValue()) {
+                options.configFile = *value;
+            }
+        } else if (name == L"clear-configuration-from-registry") {
+            flag();
+            options.clearRegistry = true;
         } else if (name == L"fast-open") {
             if (needsValue()) {
                 options.items.push_back({OpenItem::Kind::FastOpen, *value});

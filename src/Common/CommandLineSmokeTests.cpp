@@ -222,6 +222,14 @@ bool RunCommandLineSmokeTest(std::vector<std::wstring>& log) {
         expect(L"import-config missing", ProblemsText(o.problems), L"missing:--import-config");
         expect(L"config no items", std::to_wstring(o.items.size()), L"0");
     }
+    {
+        // [15] Phase 2: Konfigurationsdatei, Registry loeschen.
+        const CommandLineOptions o =
+            ParseCommandLine({L"--config-file=my.config.toml", L"/clear-configuration-from-registry", L"--config-file="});
+        expect(L"config-file", o.configFile.value_or(L"-"), L"my.config.toml");
+        expect(L"clear registry", Yes(o.clearRegistry), L"yes");
+        expect(L"config-file missing", ProblemsText(o.problems), L"missing:--config-file=");
+    }
 
     log.push_back(ok ? L"  CommandLine OK" : L"  CommandLine FAILED");
     return ok;

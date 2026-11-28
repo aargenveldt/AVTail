@@ -207,11 +207,13 @@ LoggingStart StartDiagnosticLogging(const CommandLineOptions& commandLine) {
     LoggingStart start;
     start.noticeStyle = config.openErrorNotice;
     if (!config.enabled) {
+        log::EndStartupBuffer(false);
         return start;
     }
 
     const log::InitializeResult result = log::Initialize(config.options);
     if (!result.ok) {
+        log::EndStartupBuffer(false);
         start.openFailure = LoggingStart::OpenFailure{config.options.path, SystemErrorText(result.error)};
         return start;
     }
@@ -230,6 +232,8 @@ LoggingStart StartDiagnosticLogging(const CommandLineOptions& commandLine) {
     }
     log::WriteAlways(__FUNCTION__, L"Command line: " + std::wstring(GetCommandLineW()));
     WriteEnvironment();
+    // Was vor dem Start des Logs anfiel (Auswahl der Konfigurationsdatei).
+    log::EndStartupBuffer(true);
     for (const std::wstring& warning : config.warnings) {
         AVTAIL_LOG_WRN(warning);
     }

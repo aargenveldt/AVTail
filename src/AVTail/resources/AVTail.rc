@@ -1034,6 +1034,30 @@ BEGIN
     IDS_CX_MORE "... and %d more (diagnostic log at level Dbg)"
 END
 
+// [15] Phase 2: configuration file instead of the registry (ConfigFile.cpp).
+STRINGTABLE
+BEGIN
+    IDS_CF_TITLE "Configuration File"
+    IDS_CF_LOAD_FAILED "The configuration file could not be loaded."
+    IDS_CF_LOAD_CHOICE "AVTail can exit, or start with the configuration from the registry for this session only. The file stays unchanged."
+    IDS_CF_EXIT "E&xit AVTail"
+    IDS_CF_USE_REGISTRY "Use the &registry for this session"
+    IDS_CF_FOLDER_MISSING "The folder of the configuration file does not exist:\n%ls"
+    IDS_CF_CREATE_FAILED "The configuration file could not be created:\n%ls"
+    IDS_TOAST_CF_CREATED "Configuration file created"
+    IDS_TOAST_CF_READ_ONLY "Configuration file is read-only"
+    IDS_CF_SESSION_ONLY "Changes apply to this session only."
+    IDS_TOAST_CF_TWO_FILES "Two configuration files found"
+    IDS_CF_USED "Used: %ls"
+    IDS_CF_IGNORED "Ignored: %ls"
+    IDS_TOAST_CF_WARNINGS "Configuration file read with warnings"
+    IDS_CF_WARNING_COUNT "%ls warning(s) - details in the diagnostic log."
+    IDS_TOAST_CF_NOT_SAVED "Change not saved"
+    IDS_TOAST_CF_WRITE_FAILED "Configuration file could not be written"
+    IDS_CF_STATE_FILE "State file: %ls"
+    IDS_CF_REGISTRY "Registry (HKEY_CURRENT_USER\\Software\\Aargenveldt\\AVTail)"
+END
+
 // [15]: what to export/import - tree with checkboxes (ConfigExchangeDialog.cpp).
 IDD_CONFIG_EXCHANGE DIALOGEX 0, 0, 290, 238
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU

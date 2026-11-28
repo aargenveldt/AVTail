@@ -52,6 +52,10 @@ struct CommandLineOptions {
     // Start - der Pfad wie angegeben.
     std::optional<std::wstring> exportConfig;
     std::optional<std::wstring> importConfig;
+    // [15] Phase 2: Konfigurationsdatei statt Registry (Pfad wie angegeben)
+    // bzw. die Registry-Eintraege loeschen (Wartungskommando, danach Ende).
+    std::optional<std::wstring> configFile;
+    bool clearRegistry = false;
 
     std::vector<OpenItem> items;
     std::vector<std::wstring> unknown;  // Unbekannte Parameter, wie angegeben.

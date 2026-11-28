@@ -9,6 +9,7 @@
 
 #include "CommandLine.h"
 #include "AppSettings.h"
+#include "ConfigFile.h"
 #include "ConfigTransfer.h"
 #include "CrashHandler.h"
 #include "FileCollector.h"
@@ -59,17 +60,27 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         avtail::ShowCommandLineHelp();
         return 0;
     }
-    // Ganz am Anfang, damit auch das Laden der Konfiguration im Log landet.
-    const avtail::LoggingStart logging = avtail::StartDiagnosticLogging(commandLine);
-    if (!logging.logPath.empty()) {
-        avtail::InstallCrashHandler(logging.logPath);
-    }
     // Bevor ein Dialog es aendern kann.
     std::wstring startDirectory(MAX_PATH, L'\0');
     startDirectory.resize(GetCurrentDirectoryW(static_cast<DWORD>(startDirectory.size()), startDirectory.data()));
     if (startDirectory.size() >= MAX_PATH) {
         startDirectory.resize(GetCurrentDirectoryW(0, nullptr));
         startDirectory.resize(GetCurrentDirectoryW(static_cast<DWORD>(startDirectory.size()), startDirectory.data()));
+    }
+    // [15] Phase 2: Die Konfiguration (Datei oder Registry) steht vor dem
+    // Log fest - die Logging-Einstellungen stehen darin. Die Meldungen der
+    // Auswahl sammelt der Startpuffer des Logs.
+    avtail::log::BeginStartupBuffer();
+    const avtail::ConfigStartup configuration = avtail::InitializeConfiguration(commandLine, startDirectory);
+    // Ganz am Anfang, damit auch das Laden der Konfiguration im Log landet.
+    const avtail::LoggingStart logging = avtail::StartDiagnosticLogging(commandLine);
+    if (!logging.logPath.empty()) {
+        avtail::InstallCrashHandler(logging.logPath);
+    }
+    if (configuration.exit) {
+        AVTAIL_LOG_INF(L"AVTail exits: configuration file not loaded, exit code 1");
+        avtail::log::Shutdown();
+        return 1;
     }
 
     // Fuer den Oeffnen-Dialog (IFileOpenDialog, OpenFileDialog.cpp) - ein
@@ -106,6 +117,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         avtail::MainWindow mainWindow;
         mainWindow.SetStartDirectory(startDirectory);
         if (mainWindow.Create(hInstance, nCmdShow)) {
+            // [15] Phase 2: Hinweise der Konfigurationsdatei.
+            avtail::SetConfigNotifier([&mainWindow](const std::wstring& title, const std::vector<std::wstring>& lines) {
+                mainWindow.ShowToast(title, lines);
+            });
+            for (const avtail::ConfigStartup::Toast& toast : configuration.toasts) {
+                mainWindow.ShowToast(toast.title, toast.lines);
+            }
             if (logging.openFailure) {
                 // Konfigurationsoption Logging\OpenErrorNotice ([13]).
                 if (logging.noticeStyle == avtail::log::NoticeStyle::Toast) {
@@ -146,6 +164,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
             }
             exitCode = static_cast<int>(msg.wParam);
         }
+        avtail::SetConfigNotifier(nullptr);
     }
 
     if (SUCCEEDED(comResult)) {

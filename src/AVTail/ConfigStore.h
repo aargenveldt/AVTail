@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -32,9 +33,29 @@ struct DialogSearchState {
     bool hideNonMatches = true;  // [14]: "Nur Suchtreffer anzeigen" ist der Standard.
 };
 
+// Woher die aktive Konfiguration stammt ([15] Phase 2, "Auswahl").
+enum class ConfigSource {
+    Registry,         // Standard.
+    CommandLine,      // --config-file.
+    ExeFolder,        // implizit neben der EXE.
+    AppData,          // implizit in %APPDATA%\Aargenveldt\AVTail.
+    RegistryPointer,  // gemerkter Zeiger in der Registry.
+    Menu,             // zur Laufzeit gewaehlt ("Configuration from File...").
+};
+
+// Fuer About-Dialog, Log und Tooltip.
+struct ConfigStoreInfo {
+    bool file = false;  // false = Registry.
+    std::wstring configPath;
+    std::wstring statePath;
+    bool readOnly = false;
+};
+
 class ConfigStore {
 public:
     virtual ~ConfigStore() = default;
+
+    virtual ConfigStoreInfo Info() const = 0;
 
     // Konfigurationsoptionen ([14]) inkl. Logging. Fehlende und ungueltige
     // Werte ergeben den Standard.
@@ -73,7 +94,15 @@ std::unique_ptr<ConfigStore> CreateRegistryConfigStore();
 // UI-Thread verwenden.
 ConfigStore& ActiveConfigStore();
 // Setzt den aktiven Speicher und gibt den bisherigen zurueck.
-std::unique_ptr<ConfigStore> SetActiveConfigStore(std::unique_ptr<ConfigStore> store);
+std::unique_ptr<ConfigStore> SetActiveConfigStore(std::unique_ptr<ConfigStore> store, ConfigSource source);
+ConfigSource ActiveConfigSource();
+const wchar_t* ConfigSourceText(ConfigSource source);  // fuers Log.
+
+// Hinweise des Speichers zur Laufzeit (Nur-Lesen, Schreibfehler) - das
+// Hauptfenster zeigt sie als Toast. Ohne Ziel nur im Log.
+using ConfigNotifier = std::function<void(const std::wstring& title, const std::vector<std::wstring>& lines)>;
+void SetConfigNotifier(ConfigNotifier notifier);
+void NotifyConfig(const std::wstring& title, const std::vector<std::wstring>& lines);
 
 // Logik ueber dem Speicher, fuer beide Backends gleich:
 

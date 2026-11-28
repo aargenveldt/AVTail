@@ -460,6 +460,51 @@ bool RunConfigExchangeSmokeTest(std::vector<std::wstring>& log) {
                                                       overwrittenGroups[0].name == L"Today");
     }
 
+    // State-Datei ([15] Phase 2): hin und zurueck, fehlende Bereiche.
+    {
+        StateData state;
+        state.hasRecentFiles = true;
+        state.recentFiles = {L"C:\\logs\\a.log", L"D:\\x 'y'\\b.log"};
+        state.hasFilterHistory = true;
+        FilterGroup quick;
+        FilterEntry entry;
+        entry.text = L"err\\d+";
+        entry.mode = SearchMode::Regex;
+        entry.caseInsensitive = true;
+        quick.entries.push_back(entry);
+        state.filterHistory.push_back(quick);
+        state.hasOptionsDialog = true;
+        state.searchMode = SettingsSearchMode::Exact;
+        state.hideNonMatches = false;
+        ExportHeader header;
+        header.program = L"AVTail 1.0.0";
+        header.timestamp = L"2026-11-28T14:03:00Z";
+        const std::string text = cfg::WriteToml(BuildStateTree(state, header));
+        cfg::Node root;
+        cfg::ReadError readError;
+        StateData back;
+        std::wstring error;
+        const bool parsed = cfg::ReadToml(text, root, readError) && ParseState(root, back, error);
+        ok &= Expect(log, L"state round trip parses", parsed);
+        if (parsed) {
+            ok &= Expect(log, L"state: no warnings", back.warnings.empty());
+            ok &= Expect(log, L"state: recent files", back.hasRecentFiles && back.recentFiles == state.recentFiles);
+            ok &= Expect(log, L"state: filter history",
+                         back.hasFilterHistory && back.filterHistory.size() == 1 &&
+                             back.filterHistory[0].entries.size() == 1 &&
+                             back.filterHistory[0].entries[0].text == L"err\\d+" &&
+                             back.filterHistory[0].entries[0].caseInsensitive);
+            ok &= Expect(log, L"state: no highlight history", !back.hasHighlightHistory && back.highlightHistory.empty());
+            ok &= Expect(log, L"state: dialog", back.hasOptionsDialog &&
+                                                    back.searchMode == SettingsSearchMode::Exact &&
+                                                    !back.hideNonMatches);
+        }
+        StateData newer;
+        const bool rejected = cfg::ReadToml("[file]\nformatVersion = 9\n", root, readError) &&
+                              !ParseState(root, newer, error);
+        ok &= Expect(log, L"state: newer version rejected", rejected);
+    }
+
     if (ok) {
         log.push_back(L"  OK");
     }
