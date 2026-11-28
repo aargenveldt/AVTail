@@ -75,7 +75,6 @@ void TextViewControl::SetFollowLines(std::vector<DisplayLine> lines, std::option
     followLocked_ = false;
     if (!autoScroll_) {
         autoScroll_ = true;
-        ReportAutoScrollIfChanged();
         manualWindowLoaded_ = false;
         pendingJumpOffset_.reset();
         manualLines_.clear();
@@ -94,6 +93,7 @@ void TextViewControl::SetFollowLines(std::vector<DisplayLine> lines, std::option
     // separate assignment is needed.
     SetTopPos({});
     ScrollVerticalTo(MaxTopPos());
+    ReportAutoScrollIfChanged();  // erst mit fertigem Zustand - siehe ResumeFollowing().
 }
 
 void TextViewControl::AppendFollowLines(std::vector<DisplayLine> newLines, std::optional<DisplayLine> pendingLine,
@@ -345,7 +345,6 @@ void TextViewControl::SetAutoScroll(bool enabled) {
     // Enters manual mode centered on wherever the view currently is, same
     // mechanism as ScrollVerticalTo()'s "leaving auto-scroll" branch.
     autoScroll_ = false;
-    ReportAutoScrollIfChanged();
     manualWindowLoaded_ = false;
     const std::int64_t centerOffset = OffsetAtClampedIndex(followLines_, topLineIndex_);
     const FileByteRange requested = manualPlanner_.BeginAt(centerOffset, fileSize_);
@@ -353,13 +352,16 @@ void TextViewControl::SetAutoScroll(bool enabled) {
     if (manualWindowRequestCallback_) {
         manualWindowRequestCallback_(requested.start, static_cast<std::size_t>(requested.Length()));
     }
+    // Erst jetzt melden: der Callback blendet u.a. die Hinweiszeile ein -
+    // das aendert die Groesse der Ansicht (OnLayoutChanged), und das muss
+    // auf einen fertig eingestellten Zustand treffen.
+    ReportAutoScrollIfChanged();
 }
 
 void TextViewControl::ResumeFollowing() {
     const bool wasManual = !autoScroll_;
     followLocked_ = false;
     autoScroll_ = true;
-    ReportAutoScrollIfChanged();
     manualWindowLoaded_ = false;
     pendingJumpOffset_.reset();
     centerOnJump_ = false;
@@ -374,6 +376,12 @@ void TextViewControl::ResumeFollowing() {
     UpdateHorizontalScrollBar();
     SetTopPos({});
     ScrollVerticalTo(MaxTopPos());
+    // Erst am Ende melden: der Callback blendet die Hinweiszeile aus, die
+    // Ansicht waechst dadurch (OnLayoutChanged -> ScrollVerticalTo). Vorher
+    // zeigte topLineIndex_ dabei noch in den Manual-Puffer - lag der Index
+    // hinter dem Ende des Follow-Puffers, galt das als "nach oben
+    // gescrollt", und Folgen endete sofort wieder (Toolbar blieb auf Pause).
+    ReportAutoScrollIfChanged();
 }
 
 void TextViewControl::JumpToOffset(std::int64_t targetOffset) {
@@ -404,7 +412,6 @@ void TextViewControl::JumpToOffset(std::int64_t targetOffset) {
     // the literally invisible reloads ordinary scrolling gets (see
     // docs/Decisions.md #15).
     autoScroll_ = false;
-    ReportAutoScrollIfChanged();
     manualWindowLoaded_ = false;
     pendingJumpOffset_ = targetOffset;
     const FileByteRange requested = manualPlanner_.BeginAt(targetOffset, fileSize_);
@@ -412,6 +419,7 @@ void TextViewControl::JumpToOffset(std::int64_t targetOffset) {
     if (manualWindowRequestCallback_) {
         manualWindowRequestCallback_(requested.start, static_cast<std::size_t>(requested.Length()));
     }
+    ReportAutoScrollIfChanged();  // erst mit fertigem Zustand - siehe SetAutoScroll().
 }
 
 void TextViewControl::ShowLineCentered(std::int64_t lineStart) {
@@ -503,8 +511,17 @@ void TextViewControl::OnLayoutChanged() {
         return;
     }
     // If following, re-pin to the (possibly new) bottom so a resize never
-    // breaks auto-scroll.
-    ScrollVerticalTo(autoScroll_ ? MaxTopPos() : TopPos());
+    // breaks auto-scroll. Grows the view (e.g. the paused notice bar hides
+    // right after resuming), the new bottom lies ABOVE the old top - through
+    // ScrollVerticalTo() that counted as "scrolled up" and ended following
+    // again at once. So pin directly here.
+    if (autoScroll_) {
+        SetTopPos(MaxTopPos());
+        UpdateVerticalScrollBar();
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return;
+    }
+    ScrollVerticalTo(TopPos());
 }
 
 
@@ -605,7 +622,6 @@ void TextViewControl::ScrollVerticalTo(ScrollPos target) {
         // scrolling faster than a reload can complete.
         SetTopPos(target);
         autoScroll_ = false;
-        ReportAutoScrollIfChanged();
         manualWindowLoaded_ = false;
         const std::int64_t centerOffset = OffsetAtClampedIndex(followLines_, topLineIndex_);
         const FileByteRange requested = manualPlanner_.BeginAt(centerOffset, fileSize_);
@@ -614,6 +630,7 @@ void TextViewControl::ScrollVerticalTo(ScrollPos target) {
         }
         UpdateVerticalScrollBar();
         InvalidateRect(hwnd_, nullptr, FALSE);
+        ReportAutoScrollIfChanged();  // erst mit fertigem Zustand - siehe SetAutoScroll().
         return;
     }
 

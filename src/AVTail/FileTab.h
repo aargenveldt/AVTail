@@ -300,6 +300,8 @@ private:
     bool followTail_ = true;
     std::unique_ptr<FollowBanner> banner_;
     bool bannerShown_ = false;
+    bool updatingBanner_ = false;       // UpdateBanner() laeuft (Schutz vor Wiedereintritt).
+    bool bannerUpdatePending_ = false;  // waehrenddessen erneut angefordert.
     std::int64_t pausedAtSize_ = 0;  // Dateigroesse beim Ende des Folgens.
     bool firstLoadSeen_ = false;
     int viewNumber_ = 0;

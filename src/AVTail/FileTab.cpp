@@ -1567,15 +1567,31 @@ void FileTab::UpdateBanner() {
     if (!banner_ || !banner_->Handle()) {
         return;
     }
-    const bool show = !IsFollowing() && CurrentSettings().pausedBanner;
-    if (fileSize_ < pausedAtSize_) {
-        pausedAtSize_ = fileSize_;  // gekuerzt/rotiert: ab hier zaehlen.
+    // Das Ein-/Ausblenden aendert die Groesse der Ansicht, und das kann den
+    // Folgen-Zustand erneut wechseln (verschachtelter Aufruf hierher). Der
+    // innere Aufruf merkt sich das nur; die aeussere Schleife gleicht ab,
+    // bis Hinweiszeile und Zustand zueinander passen.
+    if (updatingBanner_) {
+        bannerUpdatePending_ = true;
+        return;
     }
-    banner_->SetNewBytes(fileSize_ - pausedAtSize_);
-    if (show != bannerShown_) {
-        bannerShown_ = show;
-        LayoutChildren();
+    updatingBanner_ = true;
+    for (int round = 0; round < 4; ++round) {
+        bannerUpdatePending_ = false;
+        const bool show = !IsFollowing() && CurrentSettings().pausedBanner;
+        if (fileSize_ < pausedAtSize_) {
+            pausedAtSize_ = fileSize_;  // gekuerzt/rotiert: ab hier zaehlen.
+        }
+        banner_->SetNewBytes(fileSize_ - pausedAtSize_);
+        if (show != bannerShown_) {
+            bannerShown_ = show;
+            LayoutChildren();
+        }
+        if (!bannerUpdatePending_) {
+            break;
+        }
     }
+    updatingBanner_ = false;
 }
 
 void FileTab::ApplyViewSettings() {
