@@ -4,13 +4,14 @@
 #include <limits>
 #include <utility>
 
+#include "AppSettings.h"
+
 namespace avtail {
 
 namespace {
 
-// Marker-Zeilen werden grau gezeichnet, damit sie sich klar von echten
-// Trefferzeilen abheben.
-constexpr COLORREF kMarkerColor = RGB(128, 128, 128);
+// Marker-Zeilen werden grau gezeichnet (Farbe: [14] Advanced), damit sie
+// sich klar von echten Trefferzeilen abheben.
 
 // Obergrenze fuer den (int-basierten) SCROLLINFO-Bereich - darueber wird
 // skaliert, siehe scrollScale_.
@@ -90,7 +91,7 @@ TextViewBase::DisplayLine FilterResultView::MakeMarkerLine(std::int64_t offset, 
     StyledSegment segment;
     segment.start = 0;
     segment.length = line.text.size();
-    segment.style.foreground = kMarkerColor;
+    segment.style.foreground = CurrentSettings().hitMarkerColor;  // [14] Advanced.
     line.segments.push_back(segment);
     line.segmentsComputed = true;  // nicht durch die Highlighting-Regeln schicken.
     line.selectable = false;       // Marker sind nicht markierbar ([12] Phase 7).

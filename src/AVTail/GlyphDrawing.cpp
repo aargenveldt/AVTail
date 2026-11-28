@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <cwchar>
 
+#include "AppSettings.h"
+
 namespace avtail {
 
 // Mehrere Ebenen uebereinander (z.B. grauer Pfeil + roter Querstrich): jede
@@ -328,6 +330,37 @@ void DrawGlyphPieSlice(HDC dc, int size, int slice) {
         c - static_cast<int>(r * 2 * std::sin(to)));
     SelectObject(dc, oldPen);
     SelectObject(dc, oldBrush);
+}
+
+COLORREF ReferenceGlyphColor() {
+    return CurrentSettings().referenceSymbolColor;
+}
+
+COLORREF ReferencedGlyphColor() {
+    return CurrentSettings().referencedSymbolColor;
+}
+
+COLORREF ReferenceTint() {
+    return CurrentSettings().referenceTint;
+}
+
+COLORREF ReferencedTint() {
+    return CurrentSettings().referencedTint;
+}
+
+HBRUSH ReferenceTintBrush(bool referenced) {
+    static HBRUSH brushes[2] = {};
+    static COLORREF colors[2] = {};
+    const int index = referenced ? 1 : 0;
+    const COLORREF color = referenced ? ReferencedTint() : ReferenceTint();
+    if (!brushes[index] || colors[index] != color) {
+        if (brushes[index]) {
+            DeleteObject(brushes[index]);
+        }
+        brushes[index] = CreateSolidBrush(color);
+        colors[index] = color;
+    }
+    return brushes[index];
 }
 
 }  // namespace avtail

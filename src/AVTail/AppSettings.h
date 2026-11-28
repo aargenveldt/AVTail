@@ -106,6 +106,21 @@ struct AppSettings {
     int tripleEscapeMs = 1500;
     ActivityMeter::Config tabActivity;
     ActivityMeter::Config filterActivity;
+
+    // Advanced: Colors & Markers. markerDiameterPx ist auf gutterWidthPx
+    // begrenzt.
+    COLORREF gutterColor = RGB(96, 96, 96);
+    COLORREF gutterLineColor = RGB(0, 0, 0);
+    COLORREF markerBorderColor = RGB(0, 0, 0);
+    COLORREF markerFillColor = RGB(211, 211, 211);
+    int gutterWidthPx = 12;
+    int markerDiameterPx = 6;
+    int textPaddingPx = 3;
+    COLORREF hitMarkerColor = RGB(128, 128, 128);
+    COLORREF referenceSymbolColor = RGB(25, 90, 190);
+    COLORREF referencedSymbolColor = RGB(165, 30, 140);
+    COLORREF referenceTint = RGB(221, 236, 255);
+    COLORREF referencedTint = RGB(250, 226, 246);
 };
 
 AppSettings ToAppSettings(const SettingsValues& values);

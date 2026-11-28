@@ -194,6 +194,9 @@ public:
     bool IsWordWrap() const { return wordWrap_; }
     // Einzug der Folgezeilen in Zeichen (Breite von "W"; [14], Standard 2).
     void SetWrapIndentChars(int chars);
+    // Leiste am linken Rand ([14] Advanced: Colors & Markers) geaendert:
+    // neu zeichnen, bei anderer Textposition auch neu umbrechen.
+    void RefreshGutter();
     // Highlighting einer ganzen Zeile (G-Regel): true = der Hintergrund
     // reicht bis zum rechten Rand - ohne Umbruch die Breite der laengsten
     // Zeile (maxLineWidthPx_), mit Umbruch die Breite der Ansicht; false =
@@ -335,6 +338,7 @@ protected:
     // Trennlinie und Abstand ([12] GUI, Phase 6) - und die Breite, die
     // rechts davon fuer Text bleibt.
     static int TextLeftPx();
+    int lastTextLeftPx_ = -1;
     int TextAreaWidthPx() const;
 
     // Lines that fit on screen starting at TopPos() (variable row heights,

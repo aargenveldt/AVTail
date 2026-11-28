@@ -157,6 +157,19 @@ AppSettings ToAppSettings(const SettingsValues& values) {
         }
         std::sort(std::begin(config->thresholds), std::end(config->thresholds));
     }
+
+    s.gutterColor = Color(values, L"GutterColor").value_or(s.gutterColor);
+    s.gutterLineColor = Color(values, L"GutterLineColor").value_or(s.gutterLineColor);
+    s.markerBorderColor = Color(values, L"MarkerBorderColor").value_or(s.markerBorderColor);
+    s.markerFillColor = Color(values, L"MarkerFillColor").value_or(s.markerFillColor);
+    s.gutterWidthPx = static_cast<int>(Number(values, L"GutterWidthPx"));
+    s.markerDiameterPx = std::min(static_cast<int>(Number(values, L"MarkerDiameterPx")), s.gutterWidthPx);
+    s.textPaddingPx = static_cast<int>(Number(values, L"TextPaddingPx"));
+    s.hitMarkerColor = Color(values, L"HitMarkerColor").value_or(s.hitMarkerColor);
+    s.referenceSymbolColor = Color(values, L"ReferenceSymbolColor").value_or(s.referenceSymbolColor);
+    s.referencedSymbolColor = Color(values, L"ReferencedSymbolColor").value_or(s.referencedSymbolColor);
+    s.referenceTint = Color(values, L"ReferenceTint").value_or(s.referenceTint);
+    s.referencedTint = Color(values, L"ReferencedTint").value_or(s.referencedTint);
     return s;
 }
 

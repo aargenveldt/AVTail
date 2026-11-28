@@ -503,12 +503,12 @@ LRESULT SearchInput::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             if (reinterpret_cast<HWND>(lParam) == edit_ && referenceMark_ != 0) {
                 // Phase 14: Hintergrund wie die Zeile der Liste.
-                static HBRUSH tints[2] = {CreateSolidBrush(kReferenceTint), CreateSolidBrush(kReferencedTint)};
-                SetBkColor(reinterpret_cast<HDC>(wParam), referenceMark_ == 1 ? kReferenceTint : kReferencedTint);
+                HBRUSH tint = ReferenceTintBrush(referenceMark_ != 1);
+                SetBkColor(reinterpret_cast<HDC>(wParam), referenceMark_ == 1 ? ReferenceTint() : ReferencedTint());
                 if (msg == WM_CTLCOLORSTATIC) {
                     SetTextColor(reinterpret_cast<HDC>(wParam), GetSysColor(COLOR_GRAYTEXT));
                 }
-                return reinterpret_cast<LRESULT>(tints[referenceMark_ - 1]);
+                return reinterpret_cast<LRESULT>(tint);
             }
             return DefWindowProcW(hwnd_, msg, wParam, lParam);
         case WM_TIMER:
@@ -769,8 +769,8 @@ void SearchInput::SetReferenceMark(int kind) {
     kind = kind == 1 || kind == 2 ? kind : 0;
     if (kind != 0 && !referenceIcons_[kind - 1]) {
         HIMAGELIST list = ImageList_Create(iconSize_, iconSize_, ILC_COLOR32, 1, 0);
-        HBITMAP bitmap = kind == 1 ? RenderGlyphSmooth(iconSize_, kReferenceGlyphColor, DrawGlyphReference)
-                                   : RenderGlyphSmooth(iconSize_, kReferencedGlyphColor, DrawGlyphReferenced);
+        HBITMAP bitmap = kind == 1 ? RenderGlyphSmooth(iconSize_, ReferenceGlyphColor(), DrawGlyphReference)
+                                   : RenderGlyphSmooth(iconSize_, ReferencedGlyphColor(), DrawGlyphReferenced);
         ImageList_Add(list, bitmap, nullptr);
         DeleteObject(bitmap);
         referenceIcons_[kind - 1] = ImageList_GetIcon(list, 0, ILD_TRANSPARENT);
@@ -981,10 +981,9 @@ LRESULT CALLBACK SearchInput::EditSubclassProc(HWND hwnd, UINT msg, WPARAM wPara
             if (reinterpret_cast<HWND>(lParam) == self->star_) {
                 // Der Stern auf dem Hintergrund des Eingabefelds.
                 if (self->referenceMark_ != 0) {
-                    static HBRUSH tints[2] = {CreateSolidBrush(kReferenceTint), CreateSolidBrush(kReferencedTint)};
                     SetBkColor(reinterpret_cast<HDC>(wParam),
-                               self->referenceMark_ == 1 ? kReferenceTint : kReferencedTint);
-                    return reinterpret_cast<LRESULT>(tints[self->referenceMark_ - 1]);
+                               self->referenceMark_ == 1 ? ReferenceTint() : ReferencedTint());
+                    return reinterpret_cast<LRESULT>(ReferenceTintBrush(self->referenceMark_ != 1));
                 }
                 SetBkColor(reinterpret_cast<HDC>(wParam), GetSysColor(COLOR_WINDOW));
                 return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));

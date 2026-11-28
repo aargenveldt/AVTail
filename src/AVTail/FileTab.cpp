@@ -1608,6 +1608,7 @@ void FileTab::ApplyViewSettings() {
             view->SetWrapIndentChars(settings.wrapIndentChars);
             view->SetWholeLineToEdge(settings.wholeLineToEdge);
             view->SetVerticalAlignment(alignment);
+            view->RefreshGutter();
         }
     }
     // [14] Advanced: Aktivitaetsanzeigen und Puffer - gelten sofort (Puffer
