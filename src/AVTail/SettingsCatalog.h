@@ -32,9 +32,12 @@ enum class SettingsGroup {
     Encoding,
     Copy,
     Logging,
+    // Stufe C ("Advanced"): technische Werte, mit Warnhinweis auf der Seite.
+    AdvancedBuffers,
 };
-inline constexpr int kSettingsGroupCount = 10;
+inline constexpr int kSettingsGroupCount = 11;
 UINT SettingsGroupTitleId(SettingsGroup group);
+bool IsAdvancedGroup(SettingsGroup group);
 
 enum class OptionKind {
     Bool,      // "0"/"1" - Checkbox.

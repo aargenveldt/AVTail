@@ -121,6 +121,25 @@ const std::vector<OptionDef> kCatalog = {
      L"Dialog", 0, 0, 0, {{L"Dialog", IDS_OPT_LOGGING_OPEN_ERROR_NOTICE_C0}, {L"Toast", IDS_OPT_LOGGING_OPEN_ERROR_NOTICE_C1}}},
     {L"CrashDump", L"Logging", OptionKind::Bool, {SettingsGroup::Logging}, IDS_OPT_LOGGING_CRASH_DUMP_TITLE, IDS_OPT_LOGGING_CRASH_DUMP_HELP,
      L"1", 0, 0, 0, {}},
+    // --- Advanced ([14] Stufe C) ---
+    {L"FollowWindowKiB", nullptr, OptionKind::Int, {SettingsGroup::AdvancedBuffers}, IDS_OPT_FOLLOW_WINDOW_KI_B_TITLE, IDS_OPT_FOLLOW_WINDOW_KI_B_HELP,
+     L"1024", 64, 65536, IDS_SETUNIT_KIB, {}},
+    {L"FollowLinesBudgetKiB", nullptr, OptionKind::Int, {SettingsGroup::AdvancedBuffers}, IDS_OPT_FOLLOW_LINES_BUDGET_KI_B_TITLE, IDS_OPT_FOLLOW_LINES_BUDGET_KI_B_HELP,
+     L"4096", 256, 262144, IDS_SETUNIT_KIB, {}},
+    {L"ManualWindowKiB", nullptr, OptionKind::Int, {SettingsGroup::AdvancedBuffers}, IDS_OPT_MANUAL_WINDOW_KI_B_TITLE, IDS_OPT_MANUAL_WINDOW_KI_B_HELP,
+     L"1024", 64, 65536, IDS_SETUNIT_KIB, {}},
+    {L"ManualReloadMarginKiB", nullptr, OptionKind::Int, {SettingsGroup::AdvancedBuffers}, IDS_OPT_MANUAL_RELOAD_MARGIN_KI_B_TITLE, IDS_OPT_MANUAL_RELOAD_MARGIN_KI_B_HELP,
+     L"100", 4, 16384, IDS_SETUNIT_KIB, {}},
+    {L"ManualMaxEmptyReloads", nullptr, OptionKind::Int, {SettingsGroup::AdvancedBuffers}, IDS_OPT_MANUAL_MAX_EMPTY_RELOADS_TITLE, IDS_OPT_MANUAL_MAX_EMPTY_RELOADS_HELP,
+     L"5", 1, 100, IDS_SETUNIT_ATTEMPTS, {}},
+    {L"MaxLineMiB", nullptr, OptionKind::Int, {SettingsGroup::AdvancedBuffers}, IDS_OPT_MAX_LINE_MI_B_TITLE, IDS_OPT_MAX_LINE_MI_B_HELP,
+     L"8", 1, 256, IDS_SETUNIT_MIB, {}},
+    {L"FilterViewWindowHits", nullptr, OptionKind::Int, {SettingsGroup::AdvancedBuffers}, IDS_OPT_FILTER_VIEW_WINDOW_HITS_TITLE, IDS_OPT_FILTER_VIEW_WINDOW_HITS_HELP,
+     L"600", 100, 100000, IDS_SETUNIT_ENTRIES, {}},
+    {L"FilterViewTextBudgetKiB", nullptr, OptionKind::Int, {SettingsGroup::AdvancedBuffers}, IDS_OPT_FILTER_VIEW_TEXT_BUDGET_KI_B_TITLE, IDS_OPT_FILTER_VIEW_TEXT_BUDGET_KI_B_HELP,
+     L"2048", 256, 262144, IDS_SETUNIT_KIB, {}},
+    {L"FilterViewReloadMarginRows", nullptr, OptionKind::Int, {SettingsGroup::AdvancedBuffers}, IDS_OPT_FILTER_VIEW_RELOAD_MARGIN_ROWS_TITLE, IDS_OPT_FILTER_VIEW_RELOAD_MARGIN_ROWS_HELP,
+     L"100", 10, 10000, IDS_SETUNIT_LINES, {}},
 };
 
 std::wstring Trim(const std::wstring& text) {
@@ -161,7 +180,14 @@ bool StoredAsDword(const OptionDef& option) {
 }  // namespace
 
 UINT SettingsGroupTitleId(SettingsGroup group) {
-    return IDS_SETGROUP_GENERAL + static_cast<UINT>(group);
+    switch (group) {
+        case SettingsGroup::AdvancedBuffers: return IDS_SETGROUP_ADVANCED_BUFFERS;
+        default: return IDS_SETGROUP_GENERAL + static_cast<UINT>(group);
+    }
+}
+
+bool IsAdvancedGroup(SettingsGroup group) {
+    return group >= SettingsGroup::AdvancedBuffers;
 }
 
 const std::vector<OptionDef>& SettingsCatalog() {

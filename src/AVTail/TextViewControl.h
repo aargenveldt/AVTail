@@ -195,6 +195,9 @@ public:
     using AutoScrollChangedCallback = std::function<void(bool autoScroll, const wchar_t* cause)>;
     // Ausloeser des naechsten Wechsels (nur fuer diesen einen Aufruf).
     void SetNextFollowCause(const wchar_t* cause) { nextFollowCause_ = cause; }
+    // [14] Advanced: Buffers - Zeilenbudget des Follow-Puffers (Rohbyte-
+    // Spanne) und die Grenzen des Manual-Fensters; gelten sofort.
+    void SetBufferConfig(std::int64_t followLinesBudgetBytes, const ManualWindowPlanner::Config& manual);
     void SetAutoScrollChangedCallback(AutoScrollChangedCallback callback) {
         autoScrollChangedCallback_ = std::move(callback);
     }
@@ -322,6 +325,7 @@ private:
     bool manualWindowLoaded_ = false;
 
     ManualWindowPlanner manualPlanner_;
+    std::int64_t followLinesBudgetBytes_ = std::int64_t{4} << 20;
     ManualWindowRequestCallback manualWindowRequestCallback_;
     ManualWindowReleaseCallback manualWindowReleaseCallback_;
     ManualStallStatusChangedCallback manualStallStatusChangedCallback_;

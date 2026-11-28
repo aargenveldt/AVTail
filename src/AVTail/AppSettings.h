@@ -81,6 +81,18 @@ struct AppSettings {
     // Programmstart selbst (Startup.cpp); hier nur, was zur Laufzeit gilt.
     bool crashDump = true;
     bool loggingEnabled = false;  // nur fuer den Wechsel zur Laufzeit ([14]).
+
+    // Advanced: Buffers ([14] Stufe C). Die Grenzen untereinander (Abstand
+    // hoechstens ein Viertel des Fensters) setzt ToAppSettings() durch.
+    std::size_t followWindowBytes = std::size_t{1} << 20;
+    std::int64_t followLinesBudgetBytes = std::int64_t{4} << 20;
+    std::size_t manualWindowBytes = std::size_t{1} << 20;
+    std::int64_t manualReloadMarginBytes = 100 * 1024;
+    int manualMaxEmptyReloads = 5;
+    std::size_t maxLineBytes = std::size_t{8} << 20;
+    std::size_t filterViewWindowHits = 600;
+    std::size_t filterViewTextBudgetBytes = std::size_t{2} << 20;
+    std::size_t filterViewReloadMarginRows = 100;
 };
 
 AppSettings ToAppSettings(const SettingsValues& values);

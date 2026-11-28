@@ -1,5 +1,6 @@
 #include "AppSettings.h"
 
+#include <algorithm>
 #include <climits>
 
 #include "SettingsCatalog.h"
@@ -126,6 +127,18 @@ AppSettings ToAppSettings(const SettingsValues& values) {
 
     s.crashDump = Flag(values, L"CrashDump");
     s.loggingEnabled = Flag(values, L"Enabled");
+
+    s.followWindowBytes = static_cast<std::size_t>(Number(values, L"FollowWindowKiB")) << 10;
+    s.followLinesBudgetBytes = static_cast<std::int64_t>(Number(values, L"FollowLinesBudgetKiB")) << 10;
+    s.manualWindowBytes = static_cast<std::size_t>(Number(values, L"ManualWindowKiB")) << 10;
+    s.manualReloadMarginBytes = std::min(static_cast<std::int64_t>(Number(values, L"ManualReloadMarginKiB")) << 10,
+                                         static_cast<std::int64_t>(s.manualWindowBytes / 4));
+    s.manualMaxEmptyReloads = static_cast<int>(Number(values, L"ManualMaxEmptyReloads"));
+    s.maxLineBytes = static_cast<std::size_t>(Number(values, L"MaxLineMiB")) << 20;
+    s.filterViewWindowHits = static_cast<std::size_t>(Number(values, L"FilterViewWindowHits"));
+    s.filterViewTextBudgetBytes = static_cast<std::size_t>(Number(values, L"FilterViewTextBudgetKiB")) << 10;
+    s.filterViewReloadMarginRows =
+        std::min(static_cast<std::size_t>(Number(values, L"FilterViewReloadMarginRows")), s.filterViewWindowHits / 4);
     return s;
 }
 

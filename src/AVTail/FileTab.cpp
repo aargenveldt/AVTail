@@ -243,7 +243,11 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     const LineEndingMode lineEnding = CurrentSettings().lineEnding == 1   ? LineEndingMode::Lf
                                       : CurrentSettings().lineEnding == 2 ? LineEndingMode::Cr
                                                                           : LineEndingMode::CrAndLf;
-    fileViewManager_ = std::make_unique<FileViewManager>(path_, encodingConfig, lineEnding);
+    // [14] Advanced: Follow-Fenster und Hoechstlaenge einer Zeile gelten fuer
+    // die Lebensdauer des FileViewManager (neu geoeffnete Dateien).
+    fileViewManager_ = std::make_unique<FileViewManager>(path_, encodingConfig, lineEnding,
+                                                         std::chrono::milliseconds(100),
+                                                         CurrentSettings().followWindowBytes, CurrentSettings().maxLineBytes);
     fileViewManager_->SetLogTag(logTag_);
 
     // Manual/display-window plumbing (docs/Decisions.md #15): TextViewControl
@@ -1605,6 +1609,18 @@ void FileTab::ApplyViewSettings() {
             view->SetWholeLineToEdge(settings.wholeLineToEdge);
             view->SetVerticalAlignment(alignment);
         }
+    }
+    // [14] Advanced: Buffers - gelten sofort (ab dem naechsten Laden).
+    if (textView_) {
+        ManualWindowPlanner::Config manual;
+        manual.windowSize = settings.manualWindowBytes;
+        manual.reloadMarginBytes = settings.manualReloadMarginBytes;
+        manual.maxConsecutiveEmptyReloads = settings.manualMaxEmptyReloads;
+        textView_->SetBufferConfig(settings.followLinesBudgetBytes, manual);
+    }
+    if (filterView_) {
+        filterView_->SetWindowConfig(settings.filterViewWindowHits, settings.filterViewTextBudgetBytes,
+                                     settings.filterViewReloadMarginRows);
     }
 }
 
