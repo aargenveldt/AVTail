@@ -83,11 +83,19 @@ add_library(AVTailCommon STATIC
     SettingsModel.cpp
     SettingsSmokeTests.cpp
     CommandLineSmokeTests.cpp
+    ConfigTree.h
+    ConfigTree.cpp
+    TomlFormat.h
+    TomlFormat.cpp
+    ConfigTreeSmokeTests.cpp
 )
 
 target_include_directories(AVTailCommon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 find_package(PCRE2 CONFIG REQUIRED)
+# toml++ ([15]): Reader des Konfigurationsformats; nur TomlFormat.cpp bindet
+# es ein. vcpkg liefert es kompiliert (TOML_HEADER_ONLY=0, statisch).
+find_package(tomlplusplus CONFIG REQUIRED)
 # PCRE2::16BIT (not 8BIT - docs/Decisions.md #2): Matcher.cpp matches
 # directly on the already UTF-16-decoded line text (TextDecoder's internal
 # representation), so a 16-bit-code-unit PCRE2 build is the correct target,
@@ -95,6 +103,7 @@ find_package(PCRE2 CONFIG REQUIRED)
 # AVTail's own code, which therefore needs the same PCRE2 include path.
 # shlwapi: StrCmpLogicalW (natuerliche Sortierung, Glob.cpp).
 target_link_libraries(AVTailCommon PUBLIC PCRE2::16BIT shlwapi)
+target_link_libraries(AVTailCommon PRIVATE tomlplusplus::tomlplusplus)
 
 target_compile_definitions(AVTailCommon PUBLIC
     UNICODE

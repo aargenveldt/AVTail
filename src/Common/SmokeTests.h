@@ -53,5 +53,7 @@ bool RunPathMacrosSmokeTest(std::vector<std::wstring>& log);
 bool RunFastOpenSmokeTest(std::vector<std::wstring>& log);
 // Bausteine des Konfigurationsdialogs (SettingsSmokeTests.cpp).
 bool RunSettingsModelSmokeTest(std::vector<std::wstring>& log);
+// Export/Import der Konfiguration ([15]).
+bool RunConfigTreeSmokeTest(std::vector<std::wstring>& log);
 
 }  // namespace avtail
