@@ -205,6 +205,9 @@ private:
     // View -> Configuration Sets..., Strg+Umschalt+K, letzter Eintrag der
     // Satz-Auswahl in der Symbolleiste.
     void ShowConfigSetsDialog();
+    // [14] Tools > Options und das Uebernehmen geaenderter Einstellungen.
+    void ShowOptionsDialog();
+    void OnSettingsApplied(const SettingsValues& before, const SettingsValues& after);
 
     // Text-Highlighting ([10]): die uebersetzten Regeln je Satz, von allen
     // Tabs des Satzes gemeinsam genutzt (nur auf dem UI-Thread, siehe
