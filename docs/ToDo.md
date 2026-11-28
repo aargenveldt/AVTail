@@ -221,6 +221,22 @@ bereits eingetragen).
   (60/40, `FileTab::ShowFilterView()`), Trennerbreite `kSplitterPx`
   (6 px), Mindesthöhe je Bereich `kMinPanePx` (60 px), Abschnitt 23/24.
   Perspektivisch auch: zuletzt benutzte Aufteilung merken.
+- *Diskutiert 2026-11-28, noch nicht umgesetzt.* **Trefferansicht –
+  Zeilennummer und Zeitstempel:** Spalten optional ein-/ausblendbar;
+  Zeitformat der Erkennungszeit (T-Treffer). **Zähldurchlauf** (nur
+  Zeilenenden zählen, ohne Filtern) zur Bestimmung der absoluten
+  Zeilennummer im T-Modus bzw. nach abgebrochenem CF – ein/aus; die
+  Standardeinstellung wird nach einer Performance-Messung festgelegt.
+  Zerteilte überlange Zeilen zählen als mehrere Zeilen. Kopieren: sichtbare
+  Spalten (TAB-getrennt) oder Option „Nur Zeilentext kopieren“.
+  Spaltenbreiten (größenänderbar; merken?).
+- *Diskutiert 2026-11-28, offen.* **Trefferansicht – Regex-Gruppen als
+  Spalten:** Ein/aus, Umfang (nur Hauptausdruck bzw. alle Ausdrücke),
+  Höchstzahl der Gruppenspalten (konfigurierbar, Standard 6). Entschieden: Gruppen vor dem Fundtext;
+  Kontextmenü am Spaltenkopf (optionale Spalten, Toggle „Nur Fundtext“,
+  auch per Taste). Nummer des treffenden Ausdrucks im Gutter der
+  Filteransicht statt des Kreises (bei nur einem Ausdruck bleibt der
+  Kreis). Später: Gutter der Hauptansicht markiert Zeilen mit Filtertreffer.
 
 - *Umgesetzt mit [14] (Advanced): `HitMarkerColor` (nur die Farbe; die Zeichen bleiben fest).* **Trefferansicht – Marker-Zeichen/-Farbe:** `kMarkerEvicted`/
   `kMarkerMissing`/`kMarkerGap` (↑/↓/…, je 20) und `kMarkerColor` (grau),
