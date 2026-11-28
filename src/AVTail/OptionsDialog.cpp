@@ -15,6 +15,7 @@
 #include "FontList.h"
 #include "Strings.h"
 #include "TextViewBase.h"
+#include "ToolbarLayoutEditor.h"
 #include "resource.h"
 
 namespace avtail {
@@ -107,6 +108,8 @@ struct OptionsDialog::Row {
     HWND error = nullptr;
     std::unique_ptr<ColorChooser> color;
     std::unique_ptr<FontComboSupport> fonts;
+    std::unique_ptr<ToolbarLayoutEditor> toolbar;
+    int bodyHeight = 0;  // > 0: Control unter/neben dem Titel mit eigener Hoehe.
     std::vector<HWND> tools;  // Fenster mit einem Tooltip.
     int controlWidth = 0;     // 0 = so breit wie moeglich.
     int controlHeight = 0;
@@ -531,8 +534,9 @@ void OptionsDialog::DestroyRows() {
                 SendMessageW(tip_, TTM_DELTOOLW, 0, reinterpret_cast<LPARAM>(&info));
             }
         }
-        const bool ownWindow = row->color != nullptr;
-        row->color.reset();  // zerstoert sein Fenster selbst.
+        const bool ownWindow = row->color != nullptr || row->toolbar != nullptr;
+        row->color.reset();  // zerstoeren ihr Fenster selbst.
+        row->toolbar.reset();
         for (HWND hwnd : row->Windows()) {
             if (!(ownWindow && hwnd == row->control) && IsWindow(hwnd)) {
                 DestroyWindow(hwnd);
@@ -663,13 +667,19 @@ void OptionsDialog::CreateRowControls(Row& row, int index) {
             row.controlHeight = row.color->Height();
             break;
         }
-        case OptionKind::Toolbar:
-            // Der Editor der Symbolleiste folgt in Phase 5.
-            row.control = create(WC_STATICW, L"", SS_LEFT | SS_NOPREFIX | SS_CENTERIMAGE, row.Id(kPartControl));
-            row.controlWidth = Scale(hwnd_, 200);
+        case OptionKind::Toolbar: {
+            row.toolbar = std::make_unique<ToolbarLayoutEditor>();
+            row.toolbar->Create(panel_, instance_, uiFont_, row.Id(kPartControl));
+            Row* target = &row;
+            row.toolbar->SetChangedCallback([this, target]() { OnRowEdited(*target); });
+            row.control = row.toolbar->Handle();
+            row.controlWidth = 0;
+            row.bodyHeight = row.toolbar->PreferredHeight();
+            row.controlHeight = row.bodyHeight;
             break;
+        }
     }
-    if (row.control && !row.color) {
+    if (row.control && !row.color && !row.toolbar) {
         helpTools.push_back(row.control);
     }
     if (IsComboKind(option.kind)) {
@@ -727,7 +737,9 @@ void OptionsDialog::LayoutRows() {
         }
         any = true;
         row->top = y;
-        row->height = rowHeight_ + (row->hasError ? errorHeight : 0);
+        // Ein grosses Control (Symbolleiste) steht unter seinem Titel.
+        row->height = rowHeight_ + (row->bodyHeight > 0 ? row->bodyHeight + Scale(hwnd_, 6) : 0) +
+                      (row->hasError ? errorHeight : 0);
         y += row->height;
     }
     contentHeight_ = y + margin;
@@ -785,7 +797,10 @@ void OptionsDialog::LayoutRows() {
         int controlWidth = row->controlWidth > 0 ? std::min(row->controlWidth, std::max(Scale(hwnd_, 40), available))
                                                  : std::max(Scale(hwnd_, 120), available);
         const int controlTop = center - row->controlHeight / 2;
-        if (row->color) {
+        if (row->toolbar) {
+            place(row->control, margin + gap, top + rowHeight_, std::max(0, width - 2 * margin - gap), row->bodyHeight,
+                  true);
+        } else if (row->color) {
             const int comboWidth = std::max(Scale(hwnd_, 60), controlWidth - row->color->Width(0));
             row->color->SetBounds(controlLeft, controlTop, comboWidth);
             ShowWindow(row->control, SW_SHOWNA);
@@ -824,6 +839,8 @@ void OptionsDialog::LayoutRows() {
         }
         if (row->color) {
             row->color->Enable(enable);
+        } else if (row->toolbar) {
+            row->toolbar->Enable(enable);
         } else if (row->control) {
             EnableWindow(row->control, enable);
         }
@@ -951,7 +968,7 @@ void OptionsDialog::ShowValue(Row& row) {
             break;
         }
         case OptionKind::Toolbar:
-            SetWindowTextW(row.control, OptionDisplayValue(option, value).c_str());
+            row.toolbar->SetLayout(ParseToolbarLayout(value).value_or(DefaultToolbarLayout()));
             break;
     }
     updating_ = wasUpdating;
@@ -991,7 +1008,7 @@ std::wstring OptionsDialog::ReadControl(const Row& row) const {
             return color ? ColorText(*color) : std::wstring();
         }
         case OptionKind::Toolbar:
-            return ValueOf(option);
+            return NormalizeOptionValue(option, SerializeToolbarLayout(row.toolbar->Layout()));
     }
     return ValueOf(option);
 }
@@ -1461,7 +1478,9 @@ void OptionsDialog::OnPanelCommand(int id, int code, HWND) {
                 UpdateRowError(*row);
                 UpdateStates();
                 // Der Button wird gesperrt - den Fokus nicht verlieren.
-                SetFocus(row->color ? row->color->Combo() : row->control);
+                SetFocus(row->color     ? row->color->Combo()
+                         : row->toolbar ? row->toolbar->FirstControl()
+                                        : row->control);
             }
             break;
         case kPartTitle:
