@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "ActivityMeter.h"
 #include "EncodingChoice.h"
 #include "Matcher.h"
 #include "SettingsModel.h"
@@ -93,6 +94,18 @@ struct AppSettings {
     std::size_t filterViewWindowHits = 600;
     std::size_t filterViewTextBudgetBytes = std::size_t{2} << 20;
     std::size_t filterViewReloadMarginRows = 100;
+
+    // Advanced: Timing & Activity. Die Stufen sind aufsteigend sortiert.
+    int pollIntervalMs = 100;
+    int deletedDebounceCycles = 3;
+    int indicatorRefreshMs = 500;
+    int toastVisibleMs = 6000;
+    int selectionDragScrollMs = 60;
+    int tabDragScrollMs = 150;
+    int doubleEscapeMs = 1000;
+    int tripleEscapeMs = 1500;
+    ActivityMeter::Config tabActivity;
+    ActivityMeter::Config filterActivity;
 };
 
 AppSettings ToAppSettings(const SettingsValues& values);

@@ -5,6 +5,7 @@
 
 #include "GlyphDrawing.h"
 #include "Strings.h"
+#include "AppSettings.h"
 #include "resource.h"
 
 namespace avtail {
@@ -45,7 +46,6 @@ constexpr int kInputGapPx = 8;
 
 // 3x ESC innerhalb dieser Zeit stellt den Zustand zu Sitzungsbeginn wieder
 // her ([12] Rueckfrage 8).
-constexpr ULONGLONG kTripleEscapeMs = 1500;
 
 enum : UINT {
     kMenuUndo = 1,
@@ -802,7 +802,7 @@ void SearchInput::OnEscape() {
         return;
     }
     const ULONGLONG now = GetTickCount64();
-    if (escCount_ > 0 && now - firstEscMs_ <= kTripleEscapeMs) {
+    if (escCount_ > 0 && now - firstEscMs_ <= static_cast<ULONGLONG>(CurrentSettings().tripleEscapeMs)) {
         ++escCount_;
     } else {
         escCount_ = 1;

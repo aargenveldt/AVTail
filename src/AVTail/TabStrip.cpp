@@ -27,7 +27,6 @@ namespace {
 
 constexpr wchar_t kClassName[] = L"AVTailTabStrip";
 constexpr UINT_PTR kAutoScrollTimerId = 1;
-constexpr UINT kAutoScrollMs = 150;
 
 COLORREF Blend(COLORREF a, COLORREF b) {
     return RGB((GetRValue(a) + GetRValue(b)) / 2, (GetGValue(a) + GetGValue(b)) / 2,
@@ -722,7 +721,7 @@ void TabStrip::OnMouseMove(POINT point, bool leftDown) {
         // zurueck an die Ansicht.
         focusBeforeDrag_ = GetFocus();
         SetFocus(hwnd_);
-        SetTimer(hwnd_, kAutoScrollTimerId, kAutoScrollMs, nullptr);
+        SetTimer(hwnd_, kAutoScrollTimerId, static_cast<UINT>(CurrentSettings().tabDragScrollMs), nullptr);
     }
     const int position = std::clamp(AxisPosition(point), 0, std::max(0, AvailableLength() - 1));
     const int slot = tabstrip::InsertionSlot(Extents(), first_, position);

@@ -140,6 +140,42 @@ const std::vector<OptionDef> kCatalog = {
      L"2048", 256, 262144, IDS_SETUNIT_KIB, {}},
     {L"FilterViewReloadMarginRows", nullptr, OptionKind::Int, {SettingsGroup::AdvancedBuffers}, IDS_OPT_FILTER_VIEW_RELOAD_MARGIN_ROWS_TITLE, IDS_OPT_FILTER_VIEW_RELOAD_MARGIN_ROWS_HELP,
      L"100", 10, 10000, IDS_SETUNIT_LINES, {}},
+    {L"PollIntervalMs", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_POLL_INTERVAL_MS_TITLE, IDS_OPT_POLL_INTERVAL_MS_HELP,
+     L"100", 10, 10000, IDS_SETUNIT_MS, {}},
+    {L"DeletedDebounceCycles", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_DELETED_DEBOUNCE_CYCLES_TITLE, IDS_OPT_DELETED_DEBOUNCE_CYCLES_HELP,
+     L"3", 1, 100, IDS_SETUNIT_CYCLES, {}},
+    {L"IndicatorRefreshMs", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_INDICATOR_REFRESH_MS_TITLE, IDS_OPT_INDICATOR_REFRESH_MS_HELP,
+     L"500", 100, 5000, IDS_SETUNIT_MS, {}},
+    {L"ToastVisibleMs", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_TOAST_VISIBLE_MS_TITLE, IDS_OPT_TOAST_VISIBLE_MS_HELP,
+     L"6000", 1000, 60000, IDS_SETUNIT_MS, {}},
+    {L"SelectionDragScrollMs", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_SELECTION_DRAG_SCROLL_MS_TITLE, IDS_OPT_SELECTION_DRAG_SCROLL_MS_HELP,
+     L"60", 10, 1000, IDS_SETUNIT_MS, {}},
+    {L"TabDragScrollMs", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_TAB_DRAG_SCROLL_MS_TITLE, IDS_OPT_TAB_DRAG_SCROLL_MS_HELP,
+     L"150", 10, 1000, IDS_SETUNIT_MS, {}},
+    {L"DoubleEscapeMs", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_DOUBLE_ESCAPE_MS_TITLE, IDS_OPT_DOUBLE_ESCAPE_MS_HELP,
+     L"1000", 200, 5000, IDS_SETUNIT_MS, {}},
+    {L"TripleEscapeMs", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_TRIPLE_ESCAPE_MS_TITLE, IDS_OPT_TRIPLE_ESCAPE_MS_HELP,
+     L"1500", 200, 5000, IDS_SETUNIT_MS, {}},
+    {L"ActivityWindowMs", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_ACTIVITY_WINDOW_MS_TITLE, IDS_OPT_ACTIVITY_WINDOW_MS_HELP,
+     L"3000", 500, 60000, IDS_SETUNIT_MS, {}},
+    {L"ActivityIdleMs", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_ACTIVITY_IDLE_MS_TITLE, IDS_OPT_ACTIVITY_IDLE_MS_HELP,
+     L"10000", 1000, 600000, IDS_SETUNIT_MS, {}},
+    {L"ActivityLevel1", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_ACTIVITY_LEVEL1_TITLE, IDS_OPT_ACTIVITY_LEVEL1_HELP,
+     L"10", 1, 10000000, IDS_SETUNIT_LINES_PER_S, {}},
+    {L"ActivityLevel2", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_ACTIVITY_LEVEL2_TITLE, IDS_OPT_ACTIVITY_LEVEL2_HELP,
+     L"20", 1, 10000000, IDS_SETUNIT_LINES_PER_S, {}},
+    {L"ActivityLevel3", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_ACTIVITY_LEVEL3_TITLE, IDS_OPT_ACTIVITY_LEVEL3_HELP,
+     L"50", 1, 10000000, IDS_SETUNIT_LINES_PER_S, {}},
+    {L"ActivityLevel4", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_ACTIVITY_LEVEL4_TITLE, IDS_OPT_ACTIVITY_LEVEL4_HELP,
+     L"100", 1, 10000000, IDS_SETUNIT_LINES_PER_S, {}},
+    {L"FilterActivityLevel1", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_FILTER_ACTIVITY_LEVEL1_TITLE, IDS_OPT_FILTER_ACTIVITY_LEVEL1_HELP,
+     L"10", 1, 10000000, IDS_SETUNIT_HITS_PER_S, {}},
+    {L"FilterActivityLevel2", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_FILTER_ACTIVITY_LEVEL2_TITLE, IDS_OPT_FILTER_ACTIVITY_LEVEL2_HELP,
+     L"20", 1, 10000000, IDS_SETUNIT_HITS_PER_S, {}},
+    {L"FilterActivityLevel3", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_FILTER_ACTIVITY_LEVEL3_TITLE, IDS_OPT_FILTER_ACTIVITY_LEVEL3_HELP,
+     L"50", 1, 10000000, IDS_SETUNIT_HITS_PER_S, {}},
+    {L"FilterActivityLevel4", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_FILTER_ACTIVITY_LEVEL4_TITLE, IDS_OPT_FILTER_ACTIVITY_LEVEL4_HELP,
+     L"100", 1, 10000000, IDS_SETUNIT_HITS_PER_S, {}},
 };
 
 std::wstring Trim(const std::wstring& text) {
@@ -182,6 +218,7 @@ bool StoredAsDword(const OptionDef& option) {
 UINT SettingsGroupTitleId(SettingsGroup group) {
     switch (group) {
         case SettingsGroup::AdvancedBuffers: return IDS_SETGROUP_ADVANCED_BUFFERS;
+        case SettingsGroup::AdvancedTiming: return IDS_SETGROUP_ADVANCED_TIMING;
         default: return IDS_SETGROUP_GENERAL + static_cast<UINT>(group);
     }
 }

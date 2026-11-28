@@ -106,6 +106,8 @@ public:
     // Praefix der Logmeldungen (z.B. "[tab 3] "), auch fuer den
     // FileWatchHandler. Vor Start() setzen.
     void SetLogTag(std::wstring tag);
+    // Siehe FileWatchHandler::SetDeletedThreshold(); vor Start() setzen.
+    void SetDeletedThreshold(int cycles);
 
     // Detects the initial encoding (docs/Decisions.md #12 - a dedicated
     // probe read, independent of the follow/display windows) synchronously

@@ -139,6 +139,24 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.filterViewTextBudgetBytes = static_cast<std::size_t>(Number(values, L"FilterViewTextBudgetKiB")) << 10;
     s.filterViewReloadMarginRows =
         std::min(static_cast<std::size_t>(Number(values, L"FilterViewReloadMarginRows")), s.filterViewWindowHits / 4);
+
+    s.pollIntervalMs = static_cast<int>(Number(values, L"PollIntervalMs"));
+    s.deletedDebounceCycles = static_cast<int>(Number(values, L"DeletedDebounceCycles"));
+    s.indicatorRefreshMs = static_cast<int>(Number(values, L"IndicatorRefreshMs"));
+    s.toastVisibleMs = static_cast<int>(Number(values, L"ToastVisibleMs"));
+    s.selectionDragScrollMs = static_cast<int>(Number(values, L"SelectionDragScrollMs"));
+    s.tabDragScrollMs = static_cast<int>(Number(values, L"TabDragScrollMs"));
+    s.doubleEscapeMs = static_cast<int>(Number(values, L"DoubleEscapeMs"));
+    s.tripleEscapeMs = static_cast<int>(Number(values, L"TripleEscapeMs"));
+    for (ActivityMeter::Config* config : {&s.tabActivity, &s.filterActivity}) {
+        config->windowMs = Number(values, L"ActivityWindowMs");
+        config->idleMs = Number(values, L"ActivityIdleMs");
+        const std::wstring prefix = config == &s.tabActivity ? L"ActivityLevel" : L"FilterActivityLevel";
+        for (int i = 0; i < 4; ++i) {
+            config->thresholds[i] = static_cast<double>(Number(values, (prefix + std::to_wstring(i + 1)).c_str()));
+        }
+        std::sort(std::begin(config->thresholds), std::end(config->thresholds));
+    }
     return s;
 }
 

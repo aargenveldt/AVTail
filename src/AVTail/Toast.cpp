@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "Strings.h"
+#include "AppSettings.h"
 #include "resource.h"
 
 namespace avtail {
@@ -12,7 +13,6 @@ namespace {
 constexpr wchar_t kClassName[] = L"AVTailToast";
 constexpr UINT_PTR kTimerId = 1;
 constexpr int kTickMs = 50;
-constexpr int kVisibleMs = 6000;
 constexpr int kFadeMs = 500;
 // Nach dem Verlassen mit der Maus bleibt mindestens so viel Zeit.
 constexpr int kAfterHoverMs = 2000;
@@ -81,7 +81,7 @@ void Toast::Show(HWND owner, HINSTANCE instance, HFONT font, HFONT boldFont, con
 
     SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA);
     size_ = Measure();
-    remainingMs_ = kVisibleMs;
+    remainingMs_ = CurrentSettings().toastVisibleMs;  // [14] Advanced.
     hovered_ = false;
     Reposition();
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
