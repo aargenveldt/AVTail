@@ -615,12 +615,41 @@ gebaut mit denselben Presets, MSVC 14.52:
 | x64 (`release`) | 2.465.280 B (2,35 MiB) | 3.071.488 B (2,93 MiB) | +592 KiB (+24,6 %) |
 | x86 (`x86-win7-release`) | 2.242.560 B (2,14 MiB) | 2.798.592 B (2,67 MiB) | +543 KiB (+24,8 %) |
 
-- **Inhalt des Zuwachses:** toml++ (Parser, nur in `AVTailCommon`),
-  eigener TOML-Writer und Zwischenbaum, Zuordnung/Prüfung/Zusammenführen,
-  Auswahl- und Importdialog, `ConfigStore` mit Datei-Backend, State-Datei,
-  Umschalten zur Laufzeit, Strings. Eine Aufteilung per Linker-Map wurde
-  diesmal nicht gemacht – bei Bedarf nachholen, vor allem um den Anteil von
-  toml++ zu kennen (Header-only, viele Template-Instanzen).
+- **Aufteilung per Linker-Map** (x64, `/MAP`, Build außerhalb des
+  Projekts mit identischer Größe 3.071.488 B; Größe je Objekt = Abstand der
+  Symbole in der Map, ohne `.pdata` – grobe, aber konsistente Werte):
+
+  | Teil | Größe |
+  |---|---|
+  | toml++ (`tomlplusplus.lib`, `toml.cpp.obj`) | 114 KB |
+  | STL `<charconv>`-Tabellen (Ryu, `xcharconv_ryu_tables` u.a.) | 121 KB |
+  | **toml++ zusammen** | **ca. 235 KB** |
+  | `ConfigExchange` (Zuordnung, Prüfung, Zusammenführen) | 107 KB |
+  | `ConfigFile` (Datei-Backend, Start, Umschalten) | 62 KB |
+  | `ConfigTransfer` (Dateidialoge, Lesen, Export) | 38 KB |
+  | `TomlFormat` (eigener Writer, Brücke zu toml++) | 32 KB |
+  | `ConfigExchangeDialog` | 12 KB |
+  | `ConfigStore`, `ConfigTree`, `ChoiceDialog` | 11 KB |
+  | Rest (Unwind-Daten `.pdata`, `MainWindow`, Menü, Strings, Registry-Umbau) | ca. 110 KB |
+
+  Die Ryu-Tabellen der STL braucht nur toml++ (per `dumpbin /symbols`
+  geprüft: kein eigenes Objekt verweist darauf); sie gehören zum Formatieren
+  von Gleitkommazahlen (`std::to_chars`). Gebraucht wird das nur an einer
+  Stelle: Der Reader (`TomlFormat.cpp`, `Convert`) gibt Gleitkomma- und
+  Datum/Zeit-Werte per `operator<<` von toml++ als Text in den Baum – die
+  Konfiguration selbst enthält keine Gleitkommawerte, sie werden nur für
+  Warnungen mitgeführt. toml++ macht damit rund 40 % des Zuwachses von [15]
+  aus.
+- **Mögliche Einsparung bei toml++ – nicht umgesetzt, nur Option:** vcpkg
+  liefert toml++ kompiliert (`TOML_HEADER_ONLY=0`) mit allen Formatierern.
+  Gleitkomma- und Datum/Zeit-Werte im Reader selbst formatieren (statt
+  `operator<<`), dazu toml++ header-only in `TomlFormat.cpp` mit
+  `TOML_ENABLE_FORMATTERS=0` (ggf. zusätzlich `TOML_FLOAT_CHARCONV=0`),
+  würde den Formatierer und vermutlich die Ryu-Tabellen weglassen.
+  Geschätzt 100–150 KB, nicht gemessen; vorher prüfen, ob der Parser selbst
+  `to_chars` braucht (z.B. für Fehlermeldungen). Aufwand gering (CMake,
+  ein `#define`, wenige Zeilen im Reader), aber nur nach ausdrücklicher
+  Entscheidung.
 - **Einordnung:** Die Erwartung aus dem Nachtrag vom 2026-11-22 („bald etwa
   3 MB“) ist mit der x64-EXE erreicht. Die dort genannten Optionen gegen
   weiteres Wachstum gelten unverändert; nichts davon ist beschlossen.
