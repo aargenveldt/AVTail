@@ -511,7 +511,7 @@ BEGIN
     IDS_OPTDLG_RESET_PAGE "Reset &Page"
     IDS_OPTDLG_UNDO_PAGE "&Undo Page"
     IDS_OPTDLG_RESET_ALL "Reset A&ll"
-    IDS_OPTDLG_UNDO_ALL "Undo All Chan&ges"
+    IDS_OPTDLG_UNDO_ALL "Undo All C&hanges"
     IDS_OPTDLG_RESET_PAGE_Q "Reset the options of the group ""%ls"" to their defaults?"
     IDS_OPTDLG_UNDO_PAGE_Q "Undo the changes in the group ""%ls""?"
     IDS_OPTDLG_RESET_ALL_Q "Reset all options of all groups to their defaults?"
@@ -774,7 +774,7 @@ BEGIN
         MENUITEM "&Configuration Sets...\tCtrl+Shift+K", ID_VIEW_CONFIG_SETS
     END
     // [14]: the configuration dialog.
-    POPUP "&Tools"
+    POPUP "T&ools"
     BEGIN
         MENUITEM "&Options...", ID_TOOLS_OPTIONS
     END

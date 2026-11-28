@@ -1,6 +1,14 @@
-# AVTail – Gruppen des Konfigurationsdialogs ([14]) – Entwurf
+# AVTail – Gruppen des Konfigurationsdialogs ([14])
 
-Erster Stand der Gruppen und Optionen für den Konfigurationsdialog aus
+**Stand 2026-11-28:** Stufe A und B sind umgesetzt (`docs/Decisions.md`
+#45; die Optionen selbst stehen in `src/AVTail/SettingsCatalog.cpp`).
+Abweichungen von der Spalte "Wirkung" unten: Text-/Hintergrundfarbe gelten
+für neue Tabs, Reset und den Wechsel des Konfigurationssatzes; die
+Wortgrenzen gelten für das Highlighting sofort, für Filter ab dem nächsten
+Start; Overwrite und der Hinweis "Logdatei nicht öffenbar" erst beim
+nächsten Start. Stufe C (Gruppe "Advanced") ist offen.
+
+Ursprünglich der erste Stand der Gruppen und Optionen für den Konfigurationsdialog aus
 [14] Konfigurationsmöglichkeiten und Konfigurationsdialog.md. Quelle der
 Optionen: `docs/ToDo.md`, Abschnitt "Konfigurierbare Parameter (künftig)",
 und die Konfigurationskandidaten von [14] selbst.
