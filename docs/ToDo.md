@@ -126,6 +126,13 @@ bereits eingetragen).
 
 ### Verhalten
 
+- *Diskutiert 2026-11-28, noch nicht umgesetzt.* **Zweite Ansicht:**
+  Option „leere Ansicht automatisch ausblenden“ (Standard aus: leere
+  Ansicht bleibt mit Infotext stehen); Farbe des Rahmens der fokussierten
+  Ansicht; Fast Open: Zielansicht (Standard erste).
+- **Sitzung speichern/wiederherstellen** (zurückgestellt): offene Tabs je
+  Ansicht, Position des Ansichtstrenners, ggf. Fensterposition.
+
 - **Automatikmodus – (De-)Aktivierungs-Policy:** aktuell nur die beiden
   Standard-Policies aus der Spezifikation fest verdrahtet (Scrollen weg vom
   Ende verlässt den Automodus; Erreichen des Endes reaktiviert ihn) – die
