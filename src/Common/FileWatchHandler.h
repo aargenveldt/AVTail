@@ -122,6 +122,10 @@ public:
     // (Loaded) event; there is no special case for startup.
     void SetEventCallback(EventCallback callback);
 
+    // Praefix der Logmeldungen (z.B. "[tab 3] "), damit sie sich einer
+    // Ansicht zuordnen lassen. Vor Start() setzen; ohne Angabe der Pfad.
+    void SetLogTag(std::wstring tag);
+
     // Opens the file (synchronously, on the calling thread) and starts the
     // background thread. Returns false if the initial open fails
     // (GetLastError()). Not safe to call twice without an intervening
@@ -180,6 +184,7 @@ private:
     void Fire(const FileChangeEvent& event);
 
     std::wstring path_;
+    std::wstring logTag_;
     std::chrono::milliseconds pollInterval_;
     std::size_t followWindowSize_;
     EventCallback eventCallback_;

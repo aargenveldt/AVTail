@@ -115,6 +115,25 @@ std::wstring ExpandEnvironment(const std::wstring& text) {
     return result;
 }
 
+std::wstring DescribeOpenSpec(const OpenSpec& spec) {
+    std::wstring text;
+    switch (spec.kind) {
+        case OpenSpec::Kind::Path: text = L"file \"" + spec.text + L"\""; break;
+        case OpenSpec::Kind::Glob: text = L"glob \"" + spec.text + L"\""; break;
+        case OpenSpec::Kind::Regex:
+            text = L"regex \"" + spec.text + L"\" in \"" + spec.folder + L"\"" +
+                   (spec.recursive ? L" with subfolders" : L"");
+            break;
+    }
+    if (!spec.baseDirectory.empty()) {
+        text += L", relative to \"" + spec.baseDirectory + L"\"";
+    }
+    if (spec.neverReopen) {
+        text += L", never reopen";
+    }
+    return text;
+}
+
 OpenSpec ClassifyArgument(const std::wstring& argument, bool noGlob, const std::wstring& baseDirectory) {
     OpenSpec spec;
     spec.text = argument;

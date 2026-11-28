@@ -3,7 +3,9 @@
 #include <windows.h>
 
 #include <cstring>
+#include <exception>
 
+#include "LogText.h"
 #include "Logging.h"
 
 namespace avtail {
@@ -21,7 +23,12 @@ constexpr int kConsecutiveErrorsBeforeDeletedEvent = 3;
 
 FileWatchHandler::FileWatchHandler(std::wstring path, std::chrono::milliseconds pollInterval,
                                     std::size_t followWindowSize)
-    : path_(std::move(path)), pollInterval_(pollInterval), followWindowSize_(followWindowSize) {}
+    : path_(std::move(path)), logTag_(path_ + L": "), pollInterval_(pollInterval),
+      followWindowSize_(followWindowSize) {}
+
+void FileWatchHandler::SetLogTag(std::wstring tag) {
+    logTag_ = std::move(tag);
+}
 
 FileWatchHandler::~FileWatchHandler() {
     Stop();
@@ -36,14 +43,20 @@ bool FileWatchHandler::Start() {
         return false;  // already started
     }
     if (!followWindow_.Open(path_)) {
+        const DWORD lastError = GetLastError();
+        AVTAIL_LOG_WRN(logTag_ + L"Cannot open " + path_ + L": " + log::ErrorText(lastError));
+        SetLastError(lastError);
         return false;
     }
     if (!displayWindow_.Open(path_)) {
         const DWORD lastError = GetLastError();
+        AVTAIL_LOG_WRN(logTag_ + L"Cannot open a second handle on " + path_ + L": " + log::ErrorText(lastError));
         followWindow_.Close();
         SetLastError(lastError);
         return false;
     }
+    AVTAIL_LOG_DBG(logTag_ + L"Watching started: poll interval " + std::to_wstring(pollInterval_.count()) +
+                   L" ms, follow window " + log::Bytes(followWindowSize_));
 
     {
         std::lock_guard<std::mutex> lock(requestMutex_);
@@ -61,6 +74,7 @@ void FileWatchHandler::Stop() {
     requestCv_.notify_one();
     if (thread_.joinable()) {
         thread_.join();
+        AVTAIL_LOG_DBG(logTag_ + L"Watching stopped");
     }
     followWindow_.Close();
     displayWindow_.Close();
@@ -120,9 +134,14 @@ void FileWatchHandler::ThreadMain() {
         event.kind = FileChangeKind::Loaded;
         event.fileSize = initialSize;
         event.followSnapshot = snapshot;
+        AVTAIL_LOG_DBG(logTag_ + L"Initial load: file size " + log::Bytes(static_cast<std::uint64_t>(initialSize)) +
+                       L", follow window from offset " + std::to_wstring(snapshot->windowStart) + L", " +
+                       log::Bytes(snapshot->data.size()));
         Fire(event);
+    } catch (const std::exception& e) {
+        AVTAIL_LOG_ERR(logTag_ + L"Exception during initial load: " + log::Narrow(e.what()));
     } catch (...) {
-        AVTAIL_LOG_ERR(L"FileWatchHandler: exception during initial load");
+        AVTAIL_LOG_ERR(logTag_ + L"Unknown exception during initial load");
     }
 
     for (;;) {
@@ -144,8 +163,10 @@ void FileWatchHandler::ThreadMain() {
         // stopping this thread.
         try {
             RunOneIteration();
+        } catch (const std::exception& e) {
+            AVTAIL_LOG_ERR(logTag_ + L"Exception during poll iteration: " + log::Narrow(e.what()));
         } catch (...) {
-            AVTAIL_LOG_ERR(L"FileWatchHandler: exception during poll iteration");
+            AVTAIL_LOG_ERR(logTag_ + L"Unknown exception during poll iteration");
         }
     }
 }
@@ -184,6 +205,13 @@ void FileWatchHandler::RunOneIteration() {
 void FileWatchHandler::PollFollowBuffer(Deadline deadline) {
     const RefreshResult result = followWindow_.Refresh();
     if (result != RefreshResult::Error) {
+        if (deletedEventFired_) {
+            AVTAIL_LOG_INF(logTag_ + L"File accessible again, size " +
+                           log::Bytes(static_cast<std::uint64_t>(followWindow_.FileSize())));
+        } else if (consecutiveProbeErrors_ > 0) {
+            AVTAIL_LOG_DBG(logTag_ + L"File accessible again after " + std::to_wstring(consecutiveProbeErrors_) +
+                           L" failed probe(s)");
+        }
         consecutiveProbeErrors_ = 0;
         deletedEventFired_ = false;
     }
@@ -232,6 +260,8 @@ void FileWatchHandler::HandleSizeChanged(Deadline deadline) {
         // combine with a pending growth backlog: a shrink always means
         // previousFileSize_ was already <= the old size, so there is
         // nothing left to resume.)
+        AVTAIL_LOG_INF(logTag_ + L"File truncated: size " + std::to_wstring(previousFileSize_) + L" -> " +
+                       std::to_wstring(newSize) + L" bytes");
         FireTruncatedInPlace(newSize);
         return;
     }
@@ -249,6 +279,8 @@ void FileWatchHandler::HandleSizeChanged(Deadline deadline) {
     // RunTruncateRewriteRaceSmokeTest, which reproduces it against a real
     // poll thread).
     if (!PreviousFollowWindowStillMatches()) {
+        AVTAIL_LOG_INF(logTag_ + L"File rewritten in place (known content changed while growing): size " +
+                       std::to_wstring(previousFileSize_) + L" -> " + std::to_wstring(newSize) + L" bytes");
         FireTruncatedInPlace(newSize);
         return;
     }
@@ -335,9 +367,17 @@ void FileWatchHandler::CatchUpGrowth(Deadline deadline) {
             std::lock_guard<std::mutex> lock(snapshotMutex_);
             overloaded_ = false;
         }
+        if (wasAlreadyOverloaded) {
+            AVTAIL_LOG_INF(logTag_ + L"Caught up with growth, size " + std::to_wstring(newSize) + L" bytes");
+        } else {
+            AVTAIL_LOG_VBS(logTag_ + L"Appended " + std::to_wstring(growth) + L" bytes, size " +
+                           std::to_wstring(newSize));
+        }
         Fire(event);
         return;
     }
+    AVTAIL_LOG_DBG(logTag_ + L"Rapid growth: " + log::Bytes(static_cast<std::uint64_t>(growth)) +
+                   L" to read in chunks, size " + std::to_wstring(oldSize) + L" -> " + std::to_wstring(newSize));
 
     // More than one window still outstanding. Tile the entire
     // [oldSize, newSize) gap in followWindowSize_-sized chunks and fire one
@@ -377,6 +417,14 @@ void FileWatchHandler::CatchUpGrowth(Deadline deadline) {
     }
 
     if (cutShort) {
+        if (!wasAlreadyOverloaded) {
+            AVTAIL_LOG_WRN(logTag_ + L"Overload: cannot keep up with the growth within one poll interval, read up to " +
+                           std::to_wstring(chunkStart) + L" of " + std::to_wstring(newSize) +
+                           L" bytes; continuing in the next cycles");
+        } else {
+            AVTAIL_LOG_VBS(logTag_ + L"Overload continues, read up to " + std::to_wstring(chunkStart) + L" of " +
+                           std::to_wstring(newSize) + L" bytes");
+        }
         previousFileSize_ = chunkStart;
         {
             std::lock_guard<std::mutex> lock(snapshotMutex_);
@@ -391,6 +439,9 @@ void FileWatchHandler::CatchUpGrowth(Deadline deadline) {
     }
 
     // Fully caught up - clear a previously set Overload status.
+    if (wasAlreadyOverloaded) {
+        AVTAIL_LOG_INF(logTag_ + L"Caught up with growth, size " + std::to_wstring(newSize) + L" bytes");
+    }
     {
         std::lock_guard<std::mutex> lock(snapshotMutex_);
         overloaded_ = false;
@@ -422,13 +473,25 @@ void FileWatchHandler::HandleRotated() {
     event.fileSize = newSize;
     event.rotatedFromPath = rotatedFrom;
     event.followSnapshot = snapshot;
+    AVTAIL_LOG_INF(logTag_ + L"File rotated: new file with " + log::Bytes(static_cast<std::uint64_t>(newSize)) +
+                   L" (previous size " + std::to_wstring(previousFileSize_) + L" bytes" +
+                   (rotatedFrom.empty() ? std::wstring(L", renamed file not found")
+                                        : L", previous file now " + rotatedFrom) +
+                   L")");
     previousFileSize_ = newSize;
     Fire(event);
 }
 
 void FileWatchHandler::HandleProbeError() {
+    const DWORD error = GetLastError();
     ++consecutiveProbeErrors_;
+    AVTAIL_LOG_VBS(logTag_ + L"Probe failed (" + std::to_wstring(consecutiveProbeErrors_) + L" in a row): " +
+                   log::ErrorText(error));
     if (!deletedEventFired_ && consecutiveProbeErrors_ >= kConsecutiveErrorsBeforeDeletedEvent) {
+        AVTAIL_LOG_WRN(logTag_ + L"File no longer accessible (deleted or renamed?) after " +
+                       std::to_wstring(consecutiveProbeErrors_) + L" failed probes, last error " +
+                       log::ErrorText(error) + L"; last known size " + std::to_wstring(previousFileSize_) +
+                       L" bytes");
         deletedEventFired_ = true;
         FileChangeEvent event;
         event.kind = FileChangeKind::Deleted;
@@ -439,20 +502,32 @@ void FileWatchHandler::HandleProbeError() {
 
 void FileWatchHandler::ServiceManualWindowRequest(std::int64_t offset, std::size_t length) {
     if (!displayWindow_.SetWindow(offset, length)) {
+        AVTAIL_LOG_WRN(logTag_ + L"Display window could not be read (offset " + std::to_wstring(offset) +
+                       L", " + std::to_wstring(length) + L" bytes): " + log::LastErrorText());
         return;  // leave the previous display snapshot untouched on failure.
     }
+    AVTAIL_LOG_VBS(logTag_ + L"Display window read: offset " + std::to_wstring(displayWindow_.WindowStart()) +
+                   L", " + std::to_wstring(displayWindow_.Size()) + L" bytes, file size " +
+                   std::to_wstring(displayWindow_.FileSize()));
     auto snapshot = std::make_shared<FileWindowSnapshot>();
     snapshot->data.assign(displayWindow_.Data(), displayWindow_.Data() + displayWindow_.Size());
     snapshot->windowStart = displayWindow_.WindowStart();
     snapshot->fileSize = displayWindow_.FileSize();
 
     std::lock_guard<std::mutex> lock(snapshotMutex_);
+    if (!manualModeActive_) {
+        AVTAIL_LOG_DBG(logTag_ + L"Manual mode: display decoupled from the tail at offset " +
+                       std::to_wstring(snapshot->windowStart));
+    }
     displaySnapshot_ = snapshot;
     manualModeActive_ = true;
 }
 
 void FileWatchHandler::ServiceManualRelease() {
     std::lock_guard<std::mutex> lock(snapshotMutex_);
+    if (manualModeActive_) {
+        AVTAIL_LOG_DBG(logTag_ + L"Manual mode ended: display follows the tail again");
+    }
     manualModeActive_ = false;
     displaySnapshot_ = followSnapshot_;
 }

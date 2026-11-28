@@ -6,6 +6,7 @@
 
 #include "AVTailVersion.h"
 #include "LogOptions.h"
+#include "LogText.h"
 #include "Logging.h"
 #include "Strings.h"
 #include "resource.h"
@@ -82,11 +83,77 @@ std::wstring SystemErrorText(DWORD error) {
 
 const wchar_t* SourceText(log::ActivationSource source) {
     switch (source) {
-        case log::ActivationSource::CommandLine: return L"Kommandozeile";
-        case log::ActivationSource::Registry: return L"Registry";
+        case log::ActivationSource::CommandLine: return L"command line";
+        case log::ActivationSource::Registry: return L"registry";
         case log::ActivationSource::None: break;
     }
     return L"-";
+}
+
+// Windows-Version ohne Kompatibilitaets-Shim (GetVersionEx luegt ohne
+// Manifest-Eintrag): RtlGetVersion aus ntdll.
+std::wstring WindowsVersionText() {
+    using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
+    OSVERSIONINFOW info{};
+    info.dwOSVersionInfoSize = sizeof(info);
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    const auto rtlGetVersion =
+        ntdll ? reinterpret_cast<RtlGetVersionFn>(reinterpret_cast<void*>(GetProcAddress(ntdll, "RtlGetVersion")))
+              : nullptr;
+    if (!rtlGetVersion || rtlGetVersion(&info) != 0) {
+        return L"unknown";
+    }
+    std::wstring text = std::to_wstring(info.dwMajorVersion) + L"." + std::to_wstring(info.dwMinorVersion) + L"." +
+                        std::to_wstring(info.dwBuildNumber);
+    if (info.szCSDVersion[0] != L'\0') {
+        text += L" " + std::wstring(info.szCSDVersion);
+    }
+    BOOL wow64 = FALSE;
+    if (IsWow64Process(GetCurrentProcess(), &wow64) && wow64) {
+        text += L" (WOW64)";
+    }
+    return text;
+}
+
+std::wstring LanguageName(LANGID language) {
+    wchar_t name[LOCALE_NAME_MAX_LENGTH] = {};
+    if (LCIDToLocaleName(MAKELCID(language, SORT_DEFAULT), name, LOCALE_NAME_MAX_LENGTH, 0) == 0) {
+        return std::to_wstring(language);
+    }
+    return name;
+}
+
+std::wstring ModulePath() {
+    std::wstring path(MAX_PATH, L'\0');
+    for (;;) {
+        const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (length < path.size()) {
+            path.resize(length);
+            return path;
+        }
+        path.resize(path.size() * 2);
+    }
+}
+
+std::wstring CurrentDirectory() {
+    std::wstring path(GetCurrentDirectoryW(0, nullptr), L'\0');
+    path.resize(GetCurrentDirectoryW(static_cast<DWORD>(path.size()), path.data()));
+    return path;
+}
+
+void WriteEnvironment() {
+    log::WriteAlways(__FUNCTION__, L"Windows " + WindowsVersionText() + L", executable " + ModulePath());
+    HDC screen = GetDC(nullptr);
+    const int dpi = screen ? GetDeviceCaps(screen, LOGPIXELSX) : 0;
+    if (screen) {
+        ReleaseDC(nullptr, screen);
+    }
+    log::WriteAlways(__FUNCTION__, L"UI language " + LanguageName(GetUserDefaultUILanguage()) + L", locale " +
+                                       LanguageName(LANGIDFROMLCID(GetUserDefaultLCID())) + L", ANSI code page " +
+                                       std::to_wstring(GetACP()) + L", OEM code page " + std::to_wstring(GetOEMCP()) +
+                                       L", system DPI " + std::to_wstring(dpi) + L", monitors " +
+                                       std::to_wstring(GetSystemMetrics(SM_CMONITORS)));
+    log::WriteAlways(__FUNCTION__, L"Current directory " + CurrentDirectory());
 }
 
 UINT ProblemStringId(CommandLineProblem::Kind kind) {
@@ -148,26 +215,35 @@ LoggingStart StartDiagnosticLogging(const CommandLineOptions& commandLine) {
     }
 
     const log::Options& options = config.options;
+    start.logPath = options.path;
     log::WriteAlways(__FUNCTION__, L"AVTail " AVTAIL_VERSION_WSTRING L" (" + std::wstring(kPlatform) + L"), PID " +
-                                       std::to_wstring(GetCurrentProcessId()) + L", Logging aktiviert ueber " +
+                                       std::to_wstring(GetCurrentProcessId()) + L", logging enabled via " +
                                        SourceText(config.source));
-    log::WriteAlways(__FUNCTION__, L"Level " + std::wstring(log::LevelName(options.minLevel)) + L", Datei " +
-                                       options.path + L", max. " + std::to_wstring(options.maxSizeBytes) +
-                                       L" Byte, " + std::to_wstring(options.generations) + L" Generation(en)" +
-                                       (options.overwrite ? L", ueberschreiben" : L""));
+    log::WriteAlways(__FUNCTION__, L"Log level " + std::wstring(log::LevelName(options.minLevel)) + L", file " +
+                                       options.path + L", max size " + log::Bytes(options.maxSizeBytes) + L", " +
+                                       std::to_wstring(options.generations) + L" generation(s), overwrite " +
+                                       log::OnOff(options.overwrite));
     if (result.overwriteSkipped) {
-        log::WriteAlways(__FUNCTION__,
-                         L"Ueberschreiben uebersprungen: die Datei wird von einer anderen Instanz verwendet");
+        log::WriteAlways(__FUNCTION__, L"Overwrite skipped: another instance is writing to the file");
     }
-    log::WriteAlways(__FUNCTION__, L"Kommandozeile: " + std::wstring(GetCommandLineW()));
+    log::WriteAlways(__FUNCTION__, L"Command line: " + std::wstring(GetCommandLineW()));
+    WriteEnvironment();
     for (const std::wstring& warning : config.warnings) {
         AVTAIL_LOG_WRN(warning);
     }
     for (const std::wstring& unknown : commandLine.unknown) {
-        AVTAIL_LOG_WRN(L"Unbekannter Parameter: " + unknown);
+        AVTAIL_LOG_WRN(L"Unknown command-line parameter: " + unknown);
     }
     for (const CommandLineProblem& problem : commandLine.problems) {
-        AVTAIL_LOG_WRN(L"Ungueltige Angabe: " + problem.argument);
+        AVTAIL_LOG_WRN(L"Invalid command-line value: " + problem.argument);
+    }
+    if (commandLine.noGlob) {
+        AVTAIL_LOG_INF(L"Wildcard expansion disabled (--no-glob)");
+    }
+    for (const OpenItem& item : commandLine.items) {
+        AVTAIL_LOG_DBG(std::wstring(item.kind == OpenItem::Kind::FastOpen ? L"Fast Open group from command line: "
+                                                                           : L"File argument: ") +
+                       log::Quote(item.value));
     }
     return start;
 }

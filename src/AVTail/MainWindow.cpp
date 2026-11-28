@@ -1,13 +1,16 @@
 #include "MainWindow.h"
 
 #include <commctrl.h>
+#include <psapi.h>
 
 #include <algorithm>
+#include <chrono>
 #include <vector>
 
 #include "AboutDialog.h"
 #include "ChoiceDialog.h"
 #include "DisplayText.h"
+#include "LogText.h"
 #include "Logging.h"
 #include "LongPath.h"
 #include "OpenFileDialog.h"
@@ -222,6 +225,8 @@ void MainWindow::SetTabConfigSet(FileTab& tab, const std::wstring& id) {
     if (tab.ConfigSetId() == setId) {
         return;
     }
+    AVTAIL_LOG_INF(tab.LogTag() + L"Config set changed by the user: " + log::Quote(ConfigSetById(tab.ConfigSetId()).name) +
+                   L" -> " + log::Quote(ConfigSetById(setId).name));
     tab.SetConfigSetId(setId);
     tab.SetHighlightRules(CompiledRulesFor(setId));
     ApplyDisplayDefaults(tab, tab.ExtraLineSpacingPx());
@@ -299,6 +304,15 @@ void MainWindow::ShowHighlightDialog() {
             }
             set.rules = changed.rules;
             SaveHighlightRules(ConfigSetRulesKey(set.id), set.rules);
+            AVTAIL_LOG_INF(L"Highlighting rules of config set " + log::Quote(set.name) + L" saved: " +
+                           std::to_wstring(set.rules.size()) + L" rule(s)");
+            for (std::size_t i = 0; i < set.rules.size(); ++i) {
+                const HighlightRuleEntry& entry = set.rules[i];
+                AVTAIL_LOG_DBG(L"  rule #" + std::to_wstring(i + 1) + L" " +
+                               DescribeSearchPattern(entry.rule.ToSearchPattern()) +
+                               (entry.rule.invert ? L", invert" : L"") +
+                               (entry.refSet.empty() ? L"" : L", reference to set " + entry.refSet));
+            }
         }
         RefreshReferences(configSets_);
         ApplyRulesOf(configSets_);
@@ -330,6 +344,8 @@ void MainWindow::ShowFavoritesDialog() {
             }
             set.favorites = changed.favorites;
             SaveFilterFavorites(ConfigSetFavoritesKey(set.id), set.favorites);
+            AVTAIL_LOG_INF(L"Filter favorites of config set " + log::Quote(set.name) + L" saved: " +
+                           std::to_wstring(set.favorites.size()) + L" favorite(s)");
         }
         RefreshReferences(configSets_);
         // Auch ein anderer aktiver Satz kann die Favoriten referenzieren.
@@ -369,17 +385,26 @@ bool MainWindow::Create(HINSTANCE instance, int showCommand) {
     // des aktiven Satzes.
     configSets_ = LoadConfigSets();
     bool repaired = DeduplicateEntryIds(configSets_, NewFilterGroupId);
+    if (repaired) {
+        AVTAIL_LOG_WRN(L"Duplicate entry ids in the config sets replaced by new ones");
+    }
     // Phase 14: Inhalt der Referenzen; solche ohne Original entfallen.
     if (const int dropped = RefreshReferences(configSets_); dropped > 0) {
-        AVTAIL_LOG_WRN(std::to_wstring(dropped) + L" Referenz(en) ohne Original entfernt");
+        AVTAIL_LOG_WRN(std::to_wstring(dropped) + L" reference(s) without an original removed");
         repaired = true;
     }
     if (repaired) {
         SaveConfigSets(configSets_);  // die neuen Ids bleiben.
     }
+    AVTAIL_LOG_INF(std::to_wstring(configSets_.size()) + L" config set(s) loaded");
+    for (const ConfigSet& set : configSets_) {
+        AVTAIL_LOG_DBG(L"Config set " + DescribeConfigSet(set));
+    }
     filterLibrary_.history.SetEntries(LoadFilterHistory());
     filterLibrary_.favorites = ConfigSetById(kDefaultConfigSetId).favorites;
+    AVTAIL_LOG_DBG(L"Filter history: " + std::to_wstring(filterLibrary_.history.Entries().size()) + L" entries");
     fastOpenGroups_ = LoadFastOpenGroups();
+    LogFastOpenGroups(L"loaded");
     fastOpenMenu_ = CreatePopupMenu();
 
     INITCOMMONCONTROLSEX icc{};
@@ -409,6 +434,7 @@ bool MainWindow::Create(HINSTANCE instance, int showCommand) {
     CreateWindowExW(0, kWindowClassName, LoadStr(IDS_APP_NAME).c_str(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                     CW_USEDEFAULT, CW_USEDEFAULT, 1000, 700, nullptr, nullptr, instance, this);
     if (!hwnd_) {
+        AVTAIL_LOG_ERR(L"Main window could not be created: " + log::LastErrorText());
         return false;
     }
     ShowWindow(hwnd_, showCommand);
@@ -431,8 +457,11 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail, bo
 
     // [12] Phase 13: der erste Satz mit passendem Namensmuster, sonst
     // [default].
-    const std::wstring setId =
-        configSets_[static_cast<std::size_t>(ChooseConfigSet(configSets_, path))].id;
+    const ConfigSet& chosenSet = configSets_[static_cast<std::size_t>(ChooseConfigSet(configSets_, path))];
+    const std::wstring setId = chosenSet.id;
+    const std::wstring setReason = chosenSet.IsDefault() ? std::wstring(L"no name pattern matched")
+                                                         : DescribeConfigSetPattern(chosenSet) + L" matched";
+    const std::wstring setName = chosenSet.name;
     auto tab = std::make_unique<FileTab>(path, followTail, CompiledRulesFor(setId));
     tab->SetConfigSetId(setId);
     tab->SetChangeCallback([this](FileTab& changed) { OnTabChanged(changed); });
@@ -452,12 +481,15 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail, bo
         }
     });
     if (!tab->Open(hwnd_, instance_)) {
-        AVTAIL_LOG_WRN(L"Datei nicht zu oeffnen: " + path);
+        AVTAIL_LOG_WRN(tab->LogTag() + L"Cannot open " + path + L": " + log::LastErrorText());
         MessageBoxW(hwnd_, FormatStr(IDS_ERROR_OPEN_FILE, path).c_str(), LoadStr(IDS_APP_NAME).c_str(),
                     MB_OK | MB_ICONERROR);
         return false;
     }
     tab->SetBounds(TabContentRect());
+    AVTAIL_LOG_INF(tab->LogTag() + L"Opened " + path + (existing >= 0 ? L" (additional view)" : L"") +
+                   L", follow tail " + log::OnOff(followTail) + L", config set " + log::Quote(setName) + L" (" +
+                   setReason + L")");
     ApplyDisplayDefaults(*tab, 0);  // Standards des Satzes (Phase 13).
 
     const int index = static_cast<int>(tabs_.size());
@@ -469,7 +501,6 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail, bo
     LayoutChildren();
     ActivateTab(index);
     AddToRecentFiles(path);
-    AVTAIL_LOG_INF(L"Datei geoeffnet: " + path + (existing >= 0 ? L" (weitere Ansicht)" : L""));
     return true;
 }
 
@@ -488,28 +519,35 @@ void MainWindow::OpenFiles(const std::vector<OpenSpec>& specs, bool followTail) 
             };
         }
         options.unreadable = [](const std::wstring& directory, DWORD error) {
-            AVTAIL_LOG_WRN(L"Verzeichnis nicht lesbar, uebersprungen: " + directory + L" (Fehler " +
-                           std::to_wstring(error) + L")");
+            AVTAIL_LOG_WRN(L"Folder not readable, skipped: " + directory + L" - " + log::ErrorText(error));
         };
         result = CollectFiles(specs, options);
     };
+    for (const OpenSpec& spec : specs) {
+        AVTAIL_LOG_DBG(L"Open request: " + DescribeOpenSpec(spec));
+    }
+    const auto searchStart = std::chrono::steady_clock::now();
     const bool search = std::any_of(specs.begin(), specs.end(),
                                     [](const OpenSpec& spec) { return spec.kind != OpenSpec::Kind::Path; });
     if (search) {
         // Wartecursor, ab einer spuerbaren Dauer ein Dialog mit Abbrechen.
         if (!RunSearchWithProgress(hwnd_, instance_, [&](SearchState& state) { collect(&state); })) {
-            AVTAIL_LOG_INF(L"Dateisuche abgebrochen");
+            AVTAIL_LOG_INF(L"File search cancelled by the user");
             return;
         }
+        AVTAIL_LOG_INF(L"File search: " + std::to_wstring(specs.size()) + L" request(s), " +
+                       std::to_wstring(result.files.size()) + L" file(s) found, " +
+                       std::to_wstring(result.patternsWithoutHits.size()) + L" pattern(s) without hits, " +
+                       log::Millis(std::chrono::steady_clock::now() - searchStart));
     } else {
         collect(nullptr);
     }
 
     for (const std::wstring& duplicate : result.duplicates) {
-        AVTAIL_LOG_VBS(L"Mehrfach angegeben, nur einmal geoeffnet: " + duplicate);
+        AVTAIL_LOG_DBG(L"Requested more than once, opened once: " + duplicate);
     }
     for (const std::wstring& pattern : result.patternsWithoutHits) {
-        AVTAIL_LOG_WRN(L"Keine Datei gefunden: " + pattern);
+        AVTAIL_LOG_WRN(L"No file matches " + log::Quote(pattern));
     }
 
     // Bereits geoeffnete Treffer eines Musters (Fast Open: nie erneut).
@@ -527,13 +565,13 @@ void MainWindow::OpenFiles(const std::vector<OpenSpec>& specs, bool followTail) 
     for (const CollectedFile& file : result.files) {
         const bool alreadyOpen = (file.fromPattern || file.neverReopen) && FindTab(file.path) >= 0;
         if (alreadyOpen && (file.neverReopen || !settings.askForDuplicates)) {
-            AVTAIL_LOG_VBS(L"Bereits geoeffnet, uebergangen: " + file.path);
+            AVTAIL_LOG_DBG(L"Already open, skipped: " + file.path);
             continue;
         }
         if (file.neverReopen && !file.fromPattern && !alreadyOpen) {
             const DWORD attributes = GetFileAttributesW(ToExtendedLengthPath(file.path).c_str());
             if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-                AVTAIL_LOG_WRN(L"Datei nicht gefunden: " + file.path);
+                AVTAIL_LOG_WRN(L"File not found: " + file.path);
                 missing.push_back(file.path);
                 continue;
             }
@@ -553,7 +591,10 @@ void MainWindow::OpenFiles(const std::vector<OpenSpec>& specs, bool followTail) 
         // Eine gemeinsame Rueckfrage statt einer je Datei.
         wchar_t text[512]{};
         swprintf_s(text, LoadStr(IDS_ALREADY_OPEN_MANY).c_str(), static_cast<unsigned>(alreadyOpenCount));
-        if (MessageBoxW(hwnd_, text, LoadStr(IDS_APP_NAME).c_str(), MB_YESNO | MB_ICONQUESTION) != IDYES) {
+        const bool reopen = MessageBoxW(hwnd_, text, LoadStr(IDS_APP_NAME).c_str(), MB_YESNO | MB_ICONQUESTION) == IDYES;
+        AVTAIL_LOG_INF(std::to_wstring(alreadyOpenCount) + L" matching file(s) already open, user chose " +
+                       (reopen ? L"to open them again" : L"to skip them"));
+        if (!reopen) {
             planned.erase(std::remove_if(planned.begin(), planned.end(),
                                          [](const Planned& entry) { return entry.alreadyOpen; }),
                           planned.end());
@@ -573,9 +614,12 @@ void MainWindow::OpenFiles(const std::vector<OpenSpec>& specs, bool followTail) 
             ShowChoiceDialog(hwnd_, LoadStr(IDS_APP_NAME), instruction, LoadStr(IDS_OPEN_MANY_CONTENT),
                              {{kAll, all}, {kFirst, first}, {IDCANCEL, LoadStr(IDS_OPEN_MANY_NONE)}}, kFirst, IDCANCEL);
         if (choice == IDCANCEL) {
-            AVTAIL_LOG_INF(L"Oeffnen von " + std::to_wstring(planned.size()) + L" Dateien abgelehnt");
+            AVTAIL_LOG_INF(L"Opening " + std::to_wstring(planned.size()) + L" files declined by the user");
             return;
         }
+        AVTAIL_LOG_INF(std::to_wstring(planned.size()) + L" files to open (threshold " +
+                       std::to_wstring(settings.confirmThreshold) + L"), user chose " +
+                       (choice == kFirst ? L"the first " + std::to_wstring(settings.confirmThreshold) : L"all"));
         if (choice == kFirst) {
             planned.resize(settings.confirmThreshold);
         }
@@ -903,6 +947,9 @@ void MainWindow::OnCommand(int id) {
         case ID_HELP_ABOUT:
             ShowAboutDialog(instance_, hwnd_);
             break;
+        case ID_HELP_DIAGNOSTIC_STATE:
+            WriteDiagnosticState();
+            break;
         case ID_VIEW_TABS_TOP:
         case ID_VIEW_TABS_BOTTOM:
         case ID_VIEW_TABS_LEFT:
@@ -1131,6 +1178,12 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
         EnableMenuItem(menu, ID_EDIT_GOTO_LINE, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
         return;
     }
+    const HMENU helpMenu = GetSubMenu(GetMenu(hwnd_), 3);
+    if (menu == helpMenu) {
+        // Ohne laufendes Logging gibt es kein Ziel.
+        EnableMenuItem(menu, ID_HELP_DIAGNOSTIC_STATE, MF_BYCOMMAND | (log::IsActive() ? MF_ENABLED : MF_GRAYED));
+        return;
+    }
     const HMENU viewMenu = GetSubMenu(GetMenu(hwnd_), 2);
     const HMENU tabPositionMenu = GetSubMenu(viewMenu, 0);
     if (menu == tabPositionMenu) {
@@ -1251,12 +1304,27 @@ void MainWindow::ShowConfigSetsDialog() {
         configSets_ = sets;
         RefreshReferences(configSets_);
         SaveConfigSets(configSets_);
+        AVTAIL_LOG_INF(L"Config sets saved: " + std::to_wstring(configSets_.size()) + L" set(s)");
+        for (const ConfigSet& set : configSets_) {
+            const int old = FindConfigSet(previous, set.id);
+            if (old < 0) {
+                AVTAIL_LOG_DBG(L"  new set " + DescribeConfigSet(set));
+            } else if (!previous[static_cast<std::size_t>(old)].SameContent(set)) {
+                AVTAIL_LOG_DBG(L"  changed set " + DescribeConfigSet(set));
+            }
+        }
+        for (const ConfigSet& set : previous) {
+            if (FindConfigSet(configSets_, set.id) < 0) {
+                AVTAIL_LOG_DBG(L"  deleted set " + log::Quote(set.name) + L" (id " + set.id + L")");
+            }
+        }
         compiledRules_.clear();
         compiledSource_.clear();
         for (const std::unique_ptr<FileTab>& tab : tabs_) {
             // Tabs geloeschter Saetze wechseln zu [default].
             const int before = FindConfigSet(previous, tab->ConfigSetId());
             if (FindConfigSet(configSets_, tab->ConfigSetId()) < 0) {
+                AVTAIL_LOG_INF(tab->LogTag() + L"Config set deleted, view switches to the default set");
                 tab->SetConfigSetId(kDefaultConfigSetId);
             }
             const ConfigSet& set = ConfigSetById(tab->ConfigSetId());
@@ -1425,38 +1493,110 @@ void MainWindow::LogFastOpenSkipped(const FastOpenGroup& group, const FastOpenRe
     for (const FastOpenSkipped& skip : resolution.skipped) {
         std::wstring reason;
         if (skip.check.macro) {
-            reason = L"Makrofehler an Position " + std::to_wstring(skip.check.macro->offset + 1);
+            reason = L"macro error at position " + std::to_wstring(skip.check.macro->offset + 1);
         } else if (skip.check.syntax) {
-            reason = L"Syntaxfehler an Position " + std::to_wstring(skip.check.syntax->offset + 1);
+            reason = L"syntax error at position " + std::to_wstring(skip.check.syntax->offset + 1);
         } else {
-            reason = L"leeres Muster";
+            reason = L"empty pattern";
         }
-        const std::wstring what = skip.entry < 0 ? std::wstring(L"Basisordner, Gruppe uebergangen")
-                                                 : L"Eintrag " + std::to_wstring(skip.entry + 1) +
-                                                       (skip.field == FastOpenSkipped::Field::Folder ? L" (Ordner)"
+        const std::wstring what = skip.entry < 0 ? std::wstring(L"base folder invalid, group skipped")
+                                                 : L"entry " + std::to_wstring(skip.entry + 1) +
+                                                       (skip.field == FastOpenSkipped::Field::Folder ? L" (folder)"
                                                                                                      : L"") +
-                                                       L" uebergangen";
-        AVTAIL_LOG_WRN(L"Fast-Open-Gruppe \"" + TrimFastOpenName(group.name) + L"\": " + what + L" - " + reason);
+                                                       L" skipped";
+        AVTAIL_LOG_WRN(L"Fast Open group \"" + TrimFastOpenName(group.name) + L"\": " + what + L" - " + reason);
+    }
+}
+
+void MainWindow::WriteDiagnosticState() {
+    // Unabhaengig vom Level ([08] "Zustand auf Anforderung").
+    log::WriteAlways(__FUNCTION__, L"=== Diagnostic state requested by the user ===");
+    RECT window{};
+    GetWindowRect(hwnd_, &window);
+    int dpi = 0;
+    if (HDC dc = GetDC(hwnd_)) {
+        dpi = GetDeviceCaps(dc, LOGPIXELSX);
+        ReleaseDC(hwnd_, dc);
+    }
+    log::WriteAlways(__FUNCTION__, L"Main window " + std::to_wstring(window.right - window.left) + L"x" +
+                                       std::to_wstring(window.bottom - window.top) + L" at " +
+                                       std::to_wstring(window.left) + L"," + std::to_wstring(window.top) + L", DPI " +
+                                       std::to_wstring(dpi) + L", tab position " +
+                                       std::to_wstring(static_cast<int>(tabStrip_.GetPosition())) + L", " +
+                                       std::to_wstring(tabs_.size()) + L" tab(s), active index " +
+                                       std::to_wstring(activeIndex_));
+    for (const std::unique_ptr<FileTab>& tab : tabs_) {
+        log::WriteAlways(__FUNCTION__, tab->DiagnosticState());
+    }
+    for (const ConfigSet& set : configSets_) {
+        log::WriteAlways(__FUNCTION__, L"Config set " + DescribeConfigSet(set));
+    }
+    log::WriteAlways(__FUNCTION__, L"Filter history " + std::to_wstring(filterLibrary_.history.Entries().size()) +
+                                       L" entries, " + std::to_wstring(fastOpenGroups_.size()) +
+                                       L" Fast Open group(s), start directory " + startDirectory_);
+    const OpenSettings settings = LoadOpenSettings();
+    log::WriteAlways(__FUNCTION__, std::wstring(L"Open settings: ask for duplicates ") +
+                                       log::OnOff(settings.askForDuplicates) + L", confirm threshold " +
+                                       std::to_wstring(settings.confirmThreshold));
+    PROCESS_MEMORY_COUNTERS memory{};
+    memory.cb = sizeof(memory);
+    if (GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory))) {
+        log::WriteAlways(__FUNCTION__, L"Memory: working set " + log::Bytes(memory.WorkingSetSize) + L", peak " +
+                                           log::Bytes(memory.PeakWorkingSetSize) + L", private " +
+                                           log::Bytes(memory.PagefileUsage));
+    }
+    DWORD handles = 0;
+    GetProcessHandleCount(GetCurrentProcess(), &handles);
+    log::WriteAlways(__FUNCTION__, L"Handles " + std::to_wstring(handles) + L", GDI objects " +
+                                       std::to_wstring(GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS)) +
+                                       L", USER objects " +
+                                       std::to_wstring(GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS)));
+    log::WriteAlways(__FUNCTION__, L"=== End of diagnostic state ===");
+}
+
+void MainWindow::LogFastOpenGroups(const wchar_t* what) const {
+    AVTAIL_LOG_INF(std::to_wstring(fastOpenGroups_.size()) + L" Fast Open group(s) " + what);
+    if (!log::IsEnabled(log::Level::Dbg)) {
+        return;
+    }
+    for (const FastOpenGroup& group : fastOpenGroups_) {
+        AVTAIL_LOG_DBG(L"Fast Open group " + log::Quote(group.name) + (group.enabled ? L"" : L" (disabled)") +
+                       L", base folder " + log::Quote(group.baseFolder) + L", " +
+                       std::to_wstring(group.entries.size()) + L" entr" + (group.entries.size() == 1 ? L"y" : L"ies"));
+        for (std::size_t i = 0; i < group.entries.size(); ++i) {
+            const FastOpenEntry& entry = group.entries[i];
+            std::wstring text = L"  #" + std::to_wstring(i + 1) + L" ";
+            if (entry.kind == FastOpenEntry::Kind::Regex) {
+                text += L"regex " + log::Quote(entry.pattern) + L" in folder " + log::Quote(entry.folder) +
+                        (entry.recursive ? L" with subfolders" : L"");
+            } else {
+                text += L"glob " + log::Quote(entry.pattern);
+            }
+            AVTAIL_LOG_DBG(text);
+        }
     }
 }
 
 bool MainWindow::AppendFastOpenSpecs(const std::wstring& name, std::vector<OpenSpec>& specs) {
     const int index = FindFastOpenGroupByName(fastOpenGroups_, name);
     if (index < 0) {
-        AVTAIL_LOG_WRN(L"Unbekannte Fast-Open-Gruppe, ignoriert: " + name);
+        AVTAIL_LOG_WRN(L"Unknown Fast Open group, ignored: " + log::Quote(name));
         return false;
     }
     const FastOpenGroup& group = fastOpenGroups_[static_cast<std::size_t>(index)];
     if (!group.enabled) {
-        AVTAIL_LOG_WRN(L"Fast-Open-Gruppe deaktiviert, ignoriert: " + name);
+        AVTAIL_LOG_WRN(L"Fast Open group is disabled, ignored: " + log::Quote(name));
         return false;
     }
     FILETIME now{};
     GetSystemTimeAsFileTime(&now);
     FastOpenResolution resolution = ResolveFastOpenGroup(group, startDirectory_, now);
     LogFastOpenSkipped(group, resolution);
-    AVTAIL_LOG_INF(L"Fast-Open-Gruppe \"" + TrimFastOpenName(group.name) + L"\": " +
-                   std::to_wstring(resolution.specs.size()) + L" Eintrag/Eintraege");
+    AVTAIL_LOG_INF(L"Fast Open group \"" + TrimFastOpenName(group.name) + L"\": " +
+                   std::to_wstring(resolution.specs.size()) + L" request(s) after macro expansion");
+    for (const OpenSpec& spec : resolution.specs) {
+        AVTAIL_LOG_DBG(L"  " + DescribeOpenSpec(spec));
+    }
     specs.insert(specs.end(), std::make_move_iterator(resolution.specs.begin()),
                  std::make_move_iterator(resolution.specs.end()));
     return !resolution.specs.empty();
@@ -1479,7 +1619,7 @@ void MainWindow::ShowFastOpenDialog() {
     callbacks.commit = [this](const std::vector<FastOpenGroup>& groups) {
         fastOpenGroups_ = groups;
         SaveFastOpenGroups(fastOpenGroups_);
-        AVTAIL_LOG_INF(L"Fast-Open-Gruppen gespeichert: " + std::to_wstring(groups.size()));
+        LogFastOpenGroups(L"saved");
     };
     HFONT uiFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
     FastOpenDialog dialog;
@@ -1496,8 +1636,11 @@ void MainWindow::AddToRecentFiles(const std::wstring& path) {
 void MainWindow::ShowOpenDialog() {
     const std::optional<OpenFileDialogResult> result = ShowOpenFileDialog(hwnd_, kDefaultFollowTail);
     if (!result) {
+        AVTAIL_LOG_DBG(L"Open dialog cancelled");
         return;
     }
+    AVTAIL_LOG_INF(L"Open dialog: " + std::to_wstring(result->paths.size()) + L" file(s), follow tail " +
+                   log::OnOff(result->followTail));
     // [13]: Wildcards wuerden auch hier expandiert (der Dialog selbst liefert
     // praktisch nie welche).
     std::vector<OpenSpec> specs;
@@ -1525,6 +1668,8 @@ void MainWindow::OnDropFiles(HDROP drop) {
         paths.push_back(std::move(path));
     }
     DragFinish(drop);
+    AVTAIL_LOG_INF(L"Drag and drop: " + std::to_wstring(count) + L" item(s), " + std::to_wstring(paths.size()) +
+                   L" file(s) (folders are skipped)");
     if (paths.empty()) {
         return;
     }
@@ -1581,6 +1726,8 @@ void MainWindow::CloseTabs(int first, int last, int keep) {
         if (i == keep) {
             continue;
         }
+        AVTAIL_LOG_INF(tabs_[static_cast<std::size_t>(i)]->LogTag() + L"Closed " +
+                       tabs_[static_cast<std::size_t>(i)]->Path());
         tabs_.erase(tabs_.begin() + i);  // FileTab's destructor stops and destroys everything.
         tabStrip_.RemoveItem(i);
         if (i < next) {
@@ -1782,6 +1929,7 @@ void MainWindow::OnToolbarEvent(const MainToolbar::Event& event) {
         case Kind::Reset:
             // [12]: Kodierung, Schrift, Groesse und Zeilenabstand auf die
             // Standardvorgaben - die des Konfigurationssatzes (Phase 13).
+            AVTAIL_LOG_DBG(tab->LogTag() + L"Display reset to the defaults of the config set");
             ApplyDisplayDefaults(*tab, 0);
             break;
         case Kind::Open:

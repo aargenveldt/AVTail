@@ -103,6 +103,10 @@ public:
 
     const std::wstring& Path() const { return path_; }
 
+    // Praefix der Logmeldungen (z.B. "[tab 3] "), auch fuer den
+    // FileWatchHandler. Vor Start() setzen.
+    void SetLogTag(std::wstring tag);
+
     // Detects the initial encoding (docs/Decisions.md #12 - a dedicated
     // probe read, independent of the follow/display windows) synchronously
     // on the calling thread, then starts FileWatchHandler.
@@ -183,7 +187,10 @@ private:
                               std::optional<TextLine> pendingLeftover);
 
     std::wstring path_;
+    std::wstring logTag_;
     LineEndingMode lineEndingMode_;
+    // Nur Hintergrund-Thread: Zustand der letzten Meldung zur Zeilenlaenge.
+    bool lineCapLogged_ = false;
 
     FileWatchHandler handler_;
     LineChangeCallback lineCallback_;

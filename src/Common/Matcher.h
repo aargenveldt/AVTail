@@ -112,6 +112,9 @@ std::optional<std::wstring> ValidateRegex(const std::wstring& pattern, bool case
 // AVTAIL_LOG_WRN, mit `logContext` als Hinweis, zu welchem Feature das
 // Muster gehoert.
 //
+// Fuer Logmeldungen: 'regex "a.b", ignore case' bzw. 'text "x", whole word'.
+std::wstring DescribeSearchPattern(const SearchPattern& pattern);
+
 // Nicht thread-sicher (eigene match_data) - wie WordBoundaryClassifier.
 class CompiledMatcher {
 public:

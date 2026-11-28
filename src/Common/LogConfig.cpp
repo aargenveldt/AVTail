@@ -63,7 +63,7 @@ Config ResolveConfig(const CommandLineOptions& commandLine, const RegistryValues
     // Eingeschaltet?
     bool registryEnabled = false;
     if (registry.enabledInvalid) {
-        warn(L"Registry-Wert Logging\\Enabled hat den falschen Typ (REG_DWORD erwartet)");
+        warn(L"Registry value Logging\\Enabled has the wrong type (REG_DWORD expected)");
     } else if (registry.enabled) {
         registryEnabled = *registry.enabled != 0;
     }
@@ -81,7 +81,7 @@ Config ResolveConfig(const CommandLineOptions& commandLine, const RegistryValues
     if (commandLine.logLevel) {
         config.options.minLevel = *commandLine.logLevel;
     } else if (registry.levelInvalid) {
-        warn(L"Registry-Wert Logging\\Level hat den falschen Typ (REG_SZ erwartet), Standard " +
+        warn(L"Registry value Logging\\Level has the wrong type (REG_SZ expected), using default " +
              std::wstring(LevelName(kDefaultLevel)));
         config.options.minLevel = kDefaultLevel;
     } else if (registry.level && !Trimmed(*registry.level).empty()) {
@@ -89,7 +89,7 @@ Config ResolveConfig(const CommandLineOptions& commandLine, const RegistryValues
         if (level) {
             config.options.minLevel = *level;
         } else {
-            warn(L"Registry-Wert Logging\\Level ungueltig (\"" + *registry.level + L"\"), Standard " +
+            warn(L"Registry value Logging\\Level is invalid (\"" + *registry.level + L"\"), using default " +
                  LevelName(kDefaultLevel));
             config.options.minLevel = kDefaultLevel;
         }
@@ -102,7 +102,7 @@ Config ResolveConfig(const CommandLineOptions& commandLine, const RegistryValues
     if (commandLine.logFile) {
         path = *commandLine.logFile;
     } else if (registry.fileInvalid) {
-        warn(L"Registry-Wert Logging\\File hat den falschen Typ (REG_SZ/REG_EXPAND_SZ erwartet), Standard-Pfad");
+        warn(L"Registry value Logging\\File has the wrong type (REG_SZ/REG_EXPAND_SZ expected), using the default path");
     } else if (registry.file) {
         path = Trimmed(*registry.file);
     }
@@ -112,7 +112,7 @@ Config ResolveConfig(const CommandLineOptions& commandLine, const RegistryValues
     if (commandLine.logGenerations) {
         config.options.generations = *commandLine.logGenerations;
     } else if (registry.generationsInvalid) {
-        warn(L"Registry-Wert Logging\\Generations hat den falschen Typ (REG_DWORD erwartet), Standard " +
+        warn(L"Registry value Logging\\Generations has the wrong type (REG_DWORD expected), using default " +
              std::to_wstring(kDefaultGenerations));
         config.options.generations = kDefaultGenerations;
     } else if (registry.generations) {
@@ -125,14 +125,14 @@ Config ResolveConfig(const CommandLineOptions& commandLine, const RegistryValues
     if (commandLine.logMaxSize) {
         config.options.maxSizeBytes = *commandLine.logMaxSize;
     } else if (registry.maxSizeInvalid) {
-        warn(L"Registry-Wert Logging\\MaxSize hat den falschen Typ (REG_SZ erwartet), Standard 10MB");
+        warn(L"Registry value Logging\\MaxSize has the wrong type (REG_SZ expected), using default 10MB");
         config.options.maxSizeBytes = kDefaultMaxSizeBytes;
     } else if (registry.maxSize && !Trimmed(*registry.maxSize).empty()) {
         const std::optional<std::uint64_t> size = ParseByteSize(*registry.maxSize);
         if (size) {
             config.options.maxSizeBytes = *size;
         } else {
-            warn(L"Registry-Wert Logging\\MaxSize ungueltig (\"" + *registry.maxSize + L"\"), Standard 10MB");
+            warn(L"Registry value Logging\\MaxSize is invalid (\"" + *registry.maxSize + L"\"), using default 10MB");
             config.options.maxSizeBytes = kDefaultMaxSizeBytes;
         }
     } else {
@@ -143,20 +143,20 @@ Config ResolveConfig(const CommandLineOptions& commandLine, const RegistryValues
     if (commandLine.logOverwrite) {
         config.options.overwrite = true;
     } else if (registry.overwriteInvalid) {
-        warn(L"Registry-Wert Logging\\Overwrite hat den falschen Typ (REG_DWORD erwartet), Standard 0");
+        warn(L"Registry value Logging\\Overwrite has the wrong type (REG_DWORD expected), using default 0");
     } else if (registry.overwrite) {
         config.options.overwrite = *registry.overwrite != 0;
     }
 
     // Hinweis bei nicht oeffenbarer Logdatei.
     if (registry.openErrorNoticeInvalid) {
-        warn(L"Registry-Wert Logging\\OpenErrorNotice hat den falschen Typ (REG_SZ erwartet), Standard Dialog");
+        warn(L"Registry value Logging\\OpenErrorNotice has the wrong type (REG_SZ expected), using default Dialog");
     } else if (registry.openErrorNotice && !Trimmed(*registry.openErrorNotice).empty()) {
         const std::wstring notice = Trimmed(*registry.openErrorNotice);
         if (EqualIgnoreCase(notice, L"Toast")) {
             config.openErrorNotice = NoticeStyle::Toast;
         } else if (!EqualIgnoreCase(notice, L"Dialog")) {
-            warn(L"Registry-Wert Logging\\OpenErrorNotice ungueltig (\"" + notice + L"\"), Standard Dialog");
+            warn(L"Registry value Logging\\OpenErrorNotice is invalid (\"" + notice + L"\"), using default Dialog");
         }
     }
 

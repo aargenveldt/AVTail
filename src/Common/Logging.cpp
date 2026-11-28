@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cwchar>
 #include <iterator>
+#include <atomic>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -24,6 +25,9 @@ HANDLE g_fileHandle = INVALID_HANDLE_VALUE;
 HANDLE g_crossMutex = nullptr;
 Options g_options;
 Level g_minLevel = Level::Err;
+// Schnelle Vorpruefung fuer IsEnabled() ohne Mutex: das Mindest-Level, -1
+// ohne offene Logdatei. Write() prueft unter g_mutex erneut.
+std::atomic<int> g_activeLevel{-1};
 // Nach einer gescheiterten Rotation (z.B. eine Generation ist ohne
 // FILE_SHARE_DELETE geoeffnet) erst ab dieser Groesse erneut versuchen -
 // sonst bei jeder Zeile.
@@ -326,6 +330,7 @@ bool CreateDirectories(const std::wstring& directory) {
 }
 
 void CloseLocked() {
+    g_activeLevel.store(-1);
     if (g_fileHandle != INVALID_HANDLE_VALUE) {
         FlushFileBuffers(g_fileHandle);
         CloseHandle(g_fileHandle);
@@ -386,6 +391,7 @@ InitializeResult Initialize(const Options& options) {
         return result;
     }
     g_minLevel = options.minLevel;
+    g_activeLevel.store(static_cast<int>(options.minLevel));
     result.ok = true;
     return result;
 }
@@ -403,8 +409,11 @@ void Shutdown() {
 }
 
 bool IsEnabled(Level level) {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    return g_fileHandle != INVALID_HANDLE_VALUE && level <= g_minLevel;
+    return static_cast<int>(level) <= g_activeLevel.load(std::memory_order_relaxed);
+}
+
+bool IsActive() {
+    return g_activeLevel.load(std::memory_order_relaxed) >= 0;
 }
 
 void Write(Level level, const char* funcSignature, const std::wstring& message) {

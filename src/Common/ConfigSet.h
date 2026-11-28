@@ -96,6 +96,13 @@ bool PathPatternMatches(PatternMode mode, const std::wstring& pattern, const std
 // [default]. Liefert den Index in `sets` (0, wenn [default] fehlt).
 int ChooseConfigSet(const std::vector<ConfigSet>& sets, const std::wstring& path);
 
+// Fuer Logmeldungen: 'glob "*.log"', 'regex "..." (disabled)', "default set".
+std::wstring DescribeConfigSetPattern(const ConfigSet& set);
+
+// Fuer Logmeldungen: Inhalt eines Satzes in einer Zeile (Name, Id, Muster,
+// Zahl der Regeln/Favoriten/Referenzen, gesetzte Anzeige-Standards).
+std::wstring DescribeConfigSet(const ConfigSet& set);
+
 // Reihenfolge der Auswahllisten (Symbolleiste, Menue): [default] zuerst,
 // dann die sichtbaren Saetze alphabetisch (ohne Gross-/Kleinschreibung) -
 // ein ausgeblendeter Satz nur, wenn er `currentId` ist. Indizes in `sets`.

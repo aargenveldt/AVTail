@@ -66,6 +66,8 @@ add_library(AVTailCommon STATIC
     CommandLine.cpp
     LogConfig.h
     LogConfig.cpp
+    LogText.h
+    LogText.cpp
     Glob.h
     Glob.cpp
     GlobSmokeTests.cpp

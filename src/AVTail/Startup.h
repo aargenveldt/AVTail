@@ -28,6 +28,8 @@ struct LoggingStart {
         std::wstring reason;
     };
     std::optional<OpenFailure> openFailure;
+    // Pfad der laufenden Logdatei; leer, wenn nicht geloggt wird.
+    std::wstring logPath;
 };
 
 // Schaltet das Logging ganz am Anfang ein (vor dem Hauptfenster), schreibt

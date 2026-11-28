@@ -68,6 +68,8 @@ struct DetectedEncoding {
     // StreamingTextDecoder/DecodeWindowedLines, which need this to align
     // multi-byte code-unit scanning correctly.
     std::size_t contentStartOffset = 0;
+    // Wie es zu dieser Kodierung kam - nur fuer das Log.
+    const wchar_t* reason = L"";
 };
 
 // Reads a small probe from the start of `path` (a dedicated, independent
@@ -101,6 +103,10 @@ struct DecoderConfig {
     LineEndingMode lineEndingMode = LineEndingMode::CrAndLf;
     unsigned int ansiCodePage = 0;
 };
+
+// Englische Namen fuer Logmeldungen: "UTF-8", "ANSI (code page 1252)" ...
+const wchar_t* EncodingName(Encoding encoding);
+std::wstring DescribeDecoderConfig(const DecoderConfig& config);
 
 // One recognized line - never owns a reference into someone else's buffer;
 // `bytes` is always an owned copy. Lines are typically small (a log line),

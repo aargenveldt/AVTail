@@ -72,7 +72,7 @@ bereits eingetragen).
   `TextViewControl::ManualStallStatusChangedCallback`) – die Infrastruktur
   (Event, aktueller Wert, Änderungserkennung) steht bereits bis `FileTab`
   (seit Abschnitt 24, vorher `main.cpp`), dort aber bewusst nur als
-  `OutputDebugStringW`-Diagnose verdrahtet, noch ohne sichtbare
+  Meldung im Diagnose-Log verdrahtet (Abschnitt 10), noch ohne sichtbare
   GUI-Anzeige (eine Statuszeile gibt es auch nach GUI-Phase 1 nicht).
 - Adaptive Fenstervergrößerung (Maßnahme 1 aus der ursprünglichen
   Diskussion) wurde nicht umgesetzt – bewusst zurückgestellt, da Maßnahme 2
@@ -575,6 +575,15 @@ außerhalb des Projekts), MSVC 14.52:
 - **Hinweis „Logdatei nicht öffenbar“ – Dialog oder Toast:** Registry-Wert
   `Logging\OpenErrorNotice` (`Dialog`/`Toast`, Standard `Dialog`) – in den
   Konfigurationsdialog aufnehmen.
+- **Absturz-Dump** (Decisions §10, 2026-11-28): fest „Logzeile + Minidump“
+  mit `MiniDumpNormal | WithThreadInfo | WithUnloadedModules` neben der
+  Logdatei. Kandidaten: Dump ein/aus, Dumptyp (klein / mit Heap für
+  schwierige Fälle – dann aber mit vollständigen Dateiinhalten), eigener
+  Dump-Ordner, Höchstzahl aufbewahrter Dumps (derzeit räumt niemand auf).
+- **Terminate-Handler nur im Hauptthread** (Grenze, kein Parameter):
+  `std::set_terminate` gilt in der MSVC-CRT je Thread. Bei Bedarf in den
+  Hintergrund-Threads (`FileWatchHandler`, `LineFilterEngine`) ebenfalls
+  setzen.
 
 ### Nicht als Kandidat vorgesehen (bewusst)
 

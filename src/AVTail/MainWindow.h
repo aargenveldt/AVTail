@@ -166,6 +166,10 @@ private:
     void OpenFastOpenGroup(const std::wstring& id);
     // Loggt die uebergangenen Eintraege einer Gruppe.
     void LogFastOpenSkipped(const FastOpenGroup& group, const FastOpenResolution& resolution);
+    // INF: Zahl der Gruppen; DBG: jede Gruppe mit ihren Eintraegen.
+    void LogFastOpenGroups(const wchar_t* what) const;
+    // Help -> Write Diagnostic State to Log ([08]).
+    void WriteDiagnosticState();
     // File -> Fast Open Groups...
     void ShowFastOpenDialog();
 
