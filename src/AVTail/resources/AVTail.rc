@@ -493,6 +493,39 @@ BEGIN
     IDS_TAB_TIP_PAUSED "Follow Tail: paused"
     IDS_FONT_GROUP_MONO "Monospaced (%ls)"
     IDS_FONT_GROUP_PROP "Proportional (%ls)"
+    IDS_OPTDLG_TITLE "Options"
+    IDS_OPTDLG_GROUPS "&Groups:"
+    IDS_OPTDLG_SEARCH_CUE "Search options (Ctrl+F)"
+    IDS_OPTDLG_SEARCH_CLEAR_TIP "Clear the search"
+    IDS_OPTDLG_MODE_ANY "Any word"
+    IDS_OPTDLG_MODE_ALL "All words"
+    IDS_OPTDLG_MODE_EXACT "Exact phrase"
+    IDS_OPTDLG_SHOW_MATCHES "Show only matches"
+    IDS_OPTDLG_GRAY_OTHERS "Gray out other options"
+    IDS_OPTDLG_NO_MATCHES "No option of this group matches the search."
+    IDS_OPTDLG_INFO "Info"
+    IDS_OPTDLG_INFO_TIP "Show the description in a separate window"
+    IDS_OPTDLG_INFO_TITLE "Info: %ls"
+    IDS_OPTDLG_RESET "Reset"
+    IDS_OPTDLG_RESET_TIP "Reset to the default: %ls"
+    IDS_OPTDLG_RESET_PAGE "Reset &Page"
+    IDS_OPTDLG_UNDO_PAGE "&Undo Page"
+    IDS_OPTDLG_RESET_ALL "Reset A&ll"
+    IDS_OPTDLG_UNDO_ALL "Undo All Chan&ges"
+    IDS_OPTDLG_RESET_PAGE_Q "Reset the options of the group ""%ls"" to their defaults?"
+    IDS_OPTDLG_UNDO_PAGE_Q "Undo the changes in the group ""%ls""?"
+    IDS_OPTDLG_RESET_ALL_Q "Reset all options of all groups to their defaults?"
+    IDS_OPTDLG_UNDO_ALL_Q "Undo all changes that have not been applied yet?"
+    IDS_OPTDLG_COUNT_CHANGE "Number of options that change: %d"
+    IDS_OPTDLG_CANCEL_Q "Discard the changes?"
+    IDS_OPTDLG_CANCEL_CONTENT "Changes that have not been applied: %d"
+    IDS_OPTDLG_DISCARD "&Discard Changes"
+    IDS_OPTDLG_BACK "&Back to the Dialog"
+    IDS_OPTDLG_INVALID_Q "Some values are invalid."
+    IDS_OPTDLG_INVALID_CONTENT "Correct the values marked in red first. The first of them is shown."
+    IDS_OPTDLG_SAVE_FAILED "Not all settings could be saved to the registry. See the log for details."
+    IDS_OPTDLG_LOG_FILTER "Log files (*.log)|*.log|All files (*.*)|*.*"
+    IDS_OPTDLG_COLOR_TIP "Current color: %ls"
     // [14] Konfigurationsdialog (SettingsCatalog.cpp).
     IDS_SETGROUP_GENERAL "General"
     IDS_SETGROUP_OPENING "Opening Files"
@@ -721,6 +754,11 @@ BEGIN
             MENUITEM "[default]", ID_VIEW_CONFIG_SET_FIRST
         END
         MENUITEM "&Configuration Sets...\tCtrl+Shift+K", ID_VIEW_CONFIG_SETS
+    END
+    // [14]: the configuration dialog.
+    POPUP "&Tools"
+    BEGIN
+        MENUITEM "&Options...", ID_TOOLS_OPTIONS
     END
     POPUP "&Help"
     BEGIN

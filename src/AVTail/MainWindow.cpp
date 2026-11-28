@@ -18,6 +18,7 @@
 #include "ConfigSetReferences.h"
 #include "ConfigSetRegistry.h"
 #include "ConfigSetsDialog.h"
+#include "OptionsDialog.h"
 #include "FastOpenDialog.h"
 #include "FastOpenRegistry.h"
 #include "FavoriteList.h"
@@ -969,6 +970,9 @@ void MainWindow::OnCommand(int id) {
         case ID_HELP_ABOUT:
             ShowAboutDialog(instance_, hwnd_);
             break;
+        case ID_TOOLS_OPTIONS:
+            ShowOptionsDialog();
+            break;
         case ID_HELP_DIAGNOSTIC_STATE:
             WriteDiagnosticState();
             break;
@@ -1206,7 +1210,7 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
         EnableMenuItem(menu, ID_EDIT_GOTO_LINE, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
         return;
     }
-    const HMENU helpMenu = GetSubMenu(GetMenu(hwnd_), 3);
+    const HMENU helpMenu = GetSubMenu(GetMenu(hwnd_), 4);  // File, Edit, View, Tools, Help.
     if (menu == helpMenu) {
         // Ohne laufendes Logging gibt es kein Ziel.
         EnableMenuItem(menu, ID_HELP_DIAGNOSTIC_STATE, MF_BYCOMMAND | (log::IsActive() ? MF_ENABLED : MF_GRAYED));
@@ -1376,6 +1380,35 @@ void MainWindow::ShowConfigSetsDialog() {
     ConfigSetsDialog dialog;
     dialog.Run(instance_, hwnd_, uiFont, filterInputFont_ ? filterInputFont_ : uiFont, &highlightHistory_,
                &favoritesHistory_, configSets_, ActiveConfigSetId(), std::move(callbacks));
+}
+
+void MainWindow::ShowOptionsDialog() {
+    OptionsDialog::Callbacks callbacks;
+    callbacks.applied = [this](const SettingsValues& before, const SettingsValues& after) {
+        OnSettingsApplied(before, after);
+    };
+    HFONT uiFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    OptionsDialog dialog;
+    dialog.Run(instance_, hwnd_, uiFont, CurrentSettingsValues(), std::move(callbacks));
+}
+
+// Nach OK/Apply im Konfigurationsdialog: CurrentSettings() ist schon neu.
+void MainWindow::OnSettingsApplied(const SettingsValues& before, const SettingsValues& after) {
+    for (const auto& [key, value] : after) {
+        const auto it = before.find(key);
+        if (it == before.end() || it->second != value) {
+            AVTAIL_LOG_INF(L"Setting changed: " + key + L" = " + log::Quote(value));
+        }
+    }
+    const AppSettings& settings = CurrentSettings();
+    toolbar_.SetLayout(settings.toolbar);
+    toolbar_.Refresh();
+    for (auto& tab : tabs_) {
+        tab->RefreshSettings();
+    }
+    tabStrip_.Remeasure();
+    LayoutChildren();
+    UpdateToolbar();
 }
 
 // [12] "Open Recent Files": zuletzt geoeffnete Datei zuerst, nur noch

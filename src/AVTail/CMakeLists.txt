@@ -84,6 +84,7 @@ add_executable(AVTail WIN32
     SettingsCatalog.cpp
     FollowBanner.h
     FollowBanner.cpp
+    OptionsDialog.cpp
     Startup.cpp
     CrashHandler.h
     CrashHandler.cpp
