@@ -25,18 +25,18 @@ Gruppe "Advanced" (Stufe C, `docs/Konfigurationsgruppen.md`) vorgesehen.
 
 ### Puffer-/Fenstergrößen und Zeittakte
 
-- **Manueller Anzeigepuffer – Fenstergröße:**
+- *Umgesetzt mit [14] (Advanced): `ManualWindowKiB`.* **Manueller Anzeigepuffer – Fenstergröße:**
   `ManualWindowPlanner::Config::windowSize` (Standard 1 MiB), Abschnitt 15.
-- **Manueller Anzeigepuffer – Reload-Triggergrenze (Sicherheitsabstand):**
+- *Umgesetzt mit [14] (Advanced): `ManualReloadMarginKiB` (höchstens ein Viertel des Fensters).* **Manueller Anzeigepuffer – Reload-Triggergrenze (Sicherheitsabstand):**
   `ManualWindowPlanner::Config::reloadMarginBytes` (Standard 100 KB),
   Abschnitt 15. Perspektivisch evtl. zusätzlich/alternativ als
   Bildschirmseiten-Vielfaches statt fixer Byte-Zahl (siehe Abschnitt 15,
   "Verworfene Alternative").
-- **Follow-Fenster (Rohbytes) beim `FileWatchHandler`:**
+- *Umgesetzt mit [14] (Advanced): `FollowWindowKiB`.* **Follow-Fenster (Rohbytes) beim `FileWatchHandler`:**
   Konstruktorparameter `followWindowSize` von `FileWatchHandler`/
   `FileViewManager` (Standard 1 MiB), Abschnitt 11. Aktuell nirgends
   überschrieben (`FileTab::Open()` nutzt den Default).
-- **Follow-Zeilenpuffer-Budget bei `TextViewControl`:** eigenständig von
+- *Umgesetzt mit [14] (Advanced): `FollowLinesBudgetKiB`.* **Follow-Zeilenpuffer-Budget bei `TextViewControl`:** eigenständig von
   obigem – begrenzt, wie viel *dekodierten* Zeileninhalt
   `TextViewControl::followLines_` vorhält, unabhängig von der
   Rohbyte-Fenstergröße des `FileWatchHandler`. Aktuell
@@ -44,17 +44,17 @@ Gruppe "Advanced" (Stufe C, `docs/Konfigurationsgruppen.md`) vorgesehen.
   dekodierte Größe) in `src/AVTail/TextViewControl.cpp`, Abschnitt 15. Siehe
   Abschnitt 16 (Speicherbedarf) zum Zusammenhang mit dem tatsächlichen
   Speicherverbrauch.
-- **Zykluszeit für Datei-Änderungs-Polling:** Konstruktorparameter
+- *Umgesetzt mit [14] (Advanced): `PollIntervalMs`.* **Zykluszeit für Datei-Änderungs-Polling:** Konstruktorparameter
   `pollInterval` von `FileWatchHandler`/`FileViewManager` (Standard 100 ms),
   Abschnitt 11.
-- **Debounce-Schwelle "Datei gelöscht":** `kConsecutiveErrorsBeforeDeletedEvent`
+- *Umgesetzt mit [14] (Advanced): `DeletedDebounceCycles`.* **Debounce-Schwelle "Datei gelöscht":** `kConsecutiveErrorsBeforeDeletedEvent`
   (Standard 3 Zyklen, `src/Common/FileWatchHandler.cpp`), Abschnitt 11 –
   niedrige Priorität, aber am selben Zeittakt hängend wie die Polling-Zykluszeit.
-- **Follow-Modus – harte Obergrenze für eine unterminierte Zeile:**
+- *Umgesetzt mit [14] (Advanced): `MaxLineMiB`.* **Follow-Modus – harte Obergrenze für eine unterminierte Zeile:**
   `StreamingTextDecoder::kDefaultMaxLineBytes`/Konstruktorparameter
   `maxLineBytes` (Standard 8 MiB, durchgereicht über
   `FileViewManager`s Konstruktorparameter gleichen Namens), Abschnitt 17.
-- **Manueller Modus – Obergrenze für aufeinanderfolgende erfolglose
+- *Umgesetzt mit [14] (Advanced): `ManualMaxEmptyReloads`.* **Manueller Modus – Obergrenze für aufeinanderfolgende erfolglose
   Nachlade-Versuche:** `ManualWindowPlanner::Config::maxConsecutiveEmptyReloads`
   (Standard 5), Abschnitt 17.
 
@@ -112,7 +112,7 @@ bereits eingetragen).
 - *Umgesetzt mit [14]: `WrapIndent`.* **Einzug der Folgezeilen beim Umbruch:** 2× die Breite von "W" der
   eingestellten Schrift (`wrapIndentPx_`, `TextViewBase::EnsureFont()`),
   laut [12] konfigurierbar, ≥ 0.
-- **Linke Leiste mit Zeilenanfangs-Markierung** (Abschnitt 29), laut [12]
+- *Umgesetzt mit [14] (Advanced): `GutterColor`, `GutterLineColor`, `MarkerBorderColor`, `MarkerFillColor`, `GutterWidthPx`, `MarkerDiameterPx`, `TextPaddingPx` (die Trennlinie bleibt 1 px).* **Linke Leiste mit Zeilenanfangs-Markierung** (Abschnitt 29), laut [12]
   später konfigurierbar, alle in `src/AVTail/TextViewBase.cpp`: Farben
   (`kGutterColor` RGB 96/96/96, `kGutterLineColor`, `kMarkerBorderColor`,
   `kMarkerFillColor`), Breite der Leiste `kGutterWidthPx` (12 px ohne
@@ -211,7 +211,7 @@ bereits eingetragen).
   (`BuildExampleFilters()`) und die Provisoriums-Tasten F5–F9 sind
   entfallen. Die Wortgrenzen der Filterung kommen seit [14] aus denselben
   Optionen wie die des Highlightings (je Filterstart).
-- **Trefferansicht – Fenstergröße/Nachladegrenze:**
+- *Umgesetzt mit [14] (Advanced): `FilterViewWindowHits`, `FilterViewTextBudgetKiB`, `FilterViewReloadMarginRows`.* **Trefferansicht – Fenstergröße/Nachladegrenze:**
   `FilterResultView::kWindowHits` (600 Einträge),
   `kWindowTextBudgetBytes` (2 MiB Rohtext), `kReloadMarginRows`
   (100 Zeilen), Abschnitt 23.
@@ -222,7 +222,7 @@ bereits eingetragen).
   (6 px), Mindesthöhe je Bereich `kMinPanePx` (60 px), Abschnitt 23/24.
   Perspektivisch auch: zuletzt benutzte Aufteilung merken.
 
-- **Trefferansicht – Marker-Zeichen/-Farbe:** `kMarkerEvicted`/
+- *Umgesetzt mit [14] (Advanced): `HitMarkerColor` (nur die Farbe; die Zeichen bleiben fest).* **Trefferansicht – Marker-Zeichen/-Farbe:** `kMarkerEvicted`/
   `kMarkerMissing`/`kMarkerGap` (↑/↓/…, je 20) und `kMarkerColor` (grau),
   `FilterResultView`, Abschnitt 23 – niedrige Priorität.
 
@@ -252,13 +252,13 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - *Umgesetzt mit [14]: `TabNameMaxChars`.* **Maximale Länge des Dateinamens auf dem Tab-Reiter (n):**
   `kTabNameMaxChars` (Standard 30, Minimum 20 – erzwungen in
   `AbbreviateFileName()`), `MainWindow.cpp`.
-- **Aktivitätsanzeige – Grenzwerte:** `ActivityMeter::Config::thresholds`
+- *Umgesetzt mit [14] (Advanced): `ActivityLevel1`–`4`.* **Aktivitätsanzeige – Grenzwerte:** `ActivityMeter::Config::thresholds`
   (Standard 10/20/50/100 Zeilen/s, `src/Common/ActivityMeter.h`).
-- **Aktivitätsanzeige – Zeitfenster für den Durchsatz und Idle-Grenze:**
+- *Umgesetzt mit [14] (Advanced): `ActivityWindowMs`, `ActivityIdleMs` (für Reiter und Filteransicht).* **Aktivitätsanzeige – Zeitfenster für den Durchsatz und Idle-Grenze:**
   `ActivityMeter::Config::windowMs` (3 s) und `idleMs` (10 s) – in [12]
   als feste Werte genannt, technisch aber bereits konfigurierbar.
   Niedrige Priorität.
-- **Aktualisierungstakt der Reiter-Anzeigen:** `kIndicatorRefreshMs`
+- *Umgesetzt mit [14] (Advanced): `IndicatorRefreshMs`.* **Aktualisierungstakt der Reiter-Anzeigen:** `kIndicatorRefreshMs`
   (500 ms, `MainWindow.cpp`) – niedrige Priorität.
 - *Umgesetzt mit [14]: `MiddleClickClosesTab`.* **Tab schließen per Mittelklick auf den Reiter – abwählbar:** heute immer
   aktiv (`TabStrip::WndProc()`, `WM_MBUTTONUP`, `src/AVTail/TabStrip.cpp`).
@@ -283,7 +283,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - **Mindestbreite der senkrechten Reiterleiste:** 12 Zeichenbreiten
   (`minVerticalWidth_`, `TabStrip::ComputeMetrics()`); die Breite folgt
   sonst dem längsten Reiter. Niedrige Priorität.
-- **Autoscroll-Takt beim Ziehen eines Reiters:** `kAutoScrollMs` (150 ms,
+- *Umgesetzt mit [14] (Advanced): `TabDragScrollMs`.* **Autoscroll-Takt beim Ziehen eines Reiters:** `kAutoScrollMs` (150 ms,
   `src/AVTail/TabStrip.cpp`) – niedrige Priorität.
 - Perspektivisch (nicht in [12]): Fenstergröße/-position und zuletzt
   geöffnete Tabs beim nächsten Start wiederherstellen – dann auch in der
@@ -298,11 +298,11 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - *Umgesetzt mit [14]: `CopyHtmlMaxMB`.* **Grenze für die HTML-Fassung bei "Copy with Highlighting":**
   `kCopyHtmlMaxChars` (~10 MB Text, `src/AVTail/FileTab.cpp`) – laut [12]
   später konfigurierbar.
-- **Automatisches Rollen beim Ziehen einer Markierung:** Takt `kDragTimerMs`
+- *Umgesetzt mit [14] (Advanced): `SelectionDragScrollMs` (nur der Takt; Beschleunigung und Höchstwert bleiben fest).* **Automatisches Rollen beim Ziehen einer Markierung:** Takt `kDragTimerMs`
   (60 ms), Beschleunigung 1 + d + d²/4 Zeilen je Takt (d = Abstand zum Rand
   in Zeilenhöhen) und Höchstwert `kDragMaxRowsPerTick` (2000 Zeilen),
   `src/AVTail/TextViewBase.cpp` – niedrige Priorität.
-- **Zeitfenster für "2x ESC verwirft die Markierung":** `kDoubleEscapeMs`
+- *Umgesetzt mit [14] (Advanced): `DoubleEscapeMs`.* **Zeitfenster für "2x ESC verwirft die Markierung":** `kDoubleEscapeMs`
   (1 s, `src/AVTail/TextViewBase.cpp`) – niedrige Priorität.
 - *Umgesetzt mit [14]: über `WordSeparators` und die Klassen-Schalter.* **Wort-Trennzeichen im Edit-Modus (GUI Phase 8, Abschnitt 32):** kommen
   bereits aus derselben Quelle wie die Suche nach ganzem Wort in [10]
@@ -330,7 +330,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   stattdessen "Neu starten" hervorheben –
   `kChangedWhilePausedHighlightsRestart` (Standard `false`,
   `FileTab.cpp`), in [12] als alternative Option beschrieben.
-- **Aktivitätsanzeige der Filteransicht – Grenzwerte:**
+- *Umgesetzt mit [14] (Advanced): `FilterActivityLevel1`–`4`.* **Aktivitätsanzeige der Filteransicht – Grenzwerte:**
   `kFilterActivityConfig` (`FileTab.cpp`, heute die Standardwerte von
   `ActivityMeter::Config`, 10/20/50/100 je s), unabhängig von denen des
   Reiters.
@@ -344,7 +344,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - **Schrift der Eingabezeile:** heute die Monospace-Standardschrift der
   Ansichten (`filterInputFont_`, `MainWindow.cpp`), Größe der
   Oberflächenschrift.
-- **Zeitfenster für 3x ESC in der Eingabezeile:** `kTripleEscapeMs`
+- *Umgesetzt mit [14] (Advanced): `TripleEscapeMs`.* **Zeitfenster für 3x ESC in der Eingabezeile:** `kTripleEscapeMs`
   (1,5 s, `FilterPanel.cpp`) – niedrige Priorität.
 - **Größe der Liste:** Standardhöhe `kVisibleRowsDefault` (12 Zeilen,
   `src/AVTail/FilterDropDown.cpp`); eine per Anfasser geänderte Größe gilt
@@ -443,7 +443,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 
 ### Referenzen (GUI Phase 14, Abschnitt 43)
 
-- **Farben der Spalte "Ref":** Symbol der Referenz `kReferenceGlyphColor`
+- *Umgesetzt mit [14] (Advanced): `ReferenceSymbolColor`, `ReferencedSymbolColor`, `ReferenceTint`, `ReferencedTint`.* **Farben der Spalte "Ref":** Symbol der Referenz `kReferenceGlyphColor`
   (dunkelblau), des referenzierten Originals `kReferencedGlyphColor`
   (dunkelmagenta), Tönung der Zeilen und der Eingabezeile
   `kReferenceTint`/`kReferencedTint` (pastell; `GlyphDrawing.h`) –
@@ -461,7 +461,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   Konfigurationsdialog aufnehmen.
 - **Verzögerung bis zum Fortschrittsdialog der Dateisuche:**
   `kSearchProgressDelayMs` (1 s, `SearchProgress.h`) – niedrige Priorität.
-- **Toast:** Anzeigedauer `kVisibleMs` (6 s), Ausblenden `kFadeMs` (0,5 s),
+- *Umgesetzt mit [14] (Advanced): `ToastVisibleMs` (nur die Anzeigedauer).* **Toast:** Anzeigedauer `kVisibleMs` (6 s), Ausblenden `kFadeMs` (0,5 s),
   Restzeit nach dem Verlassen mit der Maus `kAfterHoverMs` (2 s), höchstens
   `Toast::kMaxLines` (5) Zeilen, Breite höchstens 520 px bei 96 dpi
   (`Toast.cpp`) – niedrige Priorität.
