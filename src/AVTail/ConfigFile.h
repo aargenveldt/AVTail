@@ -60,6 +60,21 @@ struct FileInitialContent {
 std::unique_ptr<ConfigStore> OpenFileConfigStore(const std::wstring& path, bool create,
                                                  const FileInitialContent* initial, FileOpenResult& result);
 
+// --- Umschalten und Aufraeumen ---
+
+// Bietet vor einem Umschalten bzw. Loeschen den Export von `store` an
+// (Buttons "Export first...", `continueTextId`, "Cancel"; danach der
+// Speichern-Dialog). Cancelled auch bei Abbruch im Speichern-Dialog.
+enum class ExportOffer { Exported, Skipped, Cancelled };
+ExportOffer OfferExport(HWND owner, ConfigStore& store, const std::wstring& title, const std::wstring& instruction,
+                        const std::wstring& content, UINT continueTextId);
+
+// "Clear Configuration from Registry" (Menue und Kommandozeile): deutliche
+// Sicherheitsabfrage mit Export-Angebot (Export aus der Registry), loescht
+// den Root-Schluessel vollstaendig und meldet das Ergebnis.
+enum class ClearResult { Cancelled, Deleted, Nothing, Failed };
+ClearResult ClearConfigurationFromRegistry(HWND owner);
+
 // --- Start ---
 
 struct ConfigStartup {

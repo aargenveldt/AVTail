@@ -166,6 +166,8 @@ private:
     std::wstring startDirectory_;
     void RebuildFastOpenMenu(HMENU fileMenu);
     void OnMenuSelect(HMENU menu, UINT item, UINT flags);
+    // menuTipText_ neben dem Eintrag an `position` von `menu`.
+    void ShowMenuTip(HMENU menu, UINT position);
     void HideMenuTip();
     // Aus dem Menue: die Gruppe mit der Id `id` oeffnen.
     void OpenFastOpenGroup(const std::wstring& id);
@@ -208,10 +210,20 @@ private:
     // View -> Configuration Sets..., Strg+Umschalt+K, letzter Eintrag der
     // Satz-Auswahl in der Symbolleiste.
     void ShowConfigSetsDialog();
-    void CommitConfigSets(const std::vector<ConfigSet>& sets);
+    // `save` false: nur anzeigen (der Stand kommt schon aus dem Speicher).
+    void CommitConfigSets(const std::vector<ConfigSet>& sets, bool save = true);
     // [15] Tools > Export/Import Configuration. `path` leer: Datei-Dialog.
     void ExportConfiguration();
     void ImportConfiguration(std::wstring path);
+    // [15] Phase 2: Tools > Configuration from File... / from Registry.
+    void ConfigurationFromFile();
+    void ConfigurationFromRegistry();
+    // Offene Dialoge auf den Konfigurationssaetzen schliessen (fragen nach
+    // ihren Aenderungen); false = der Benutzer hat abgebrochen.
+    bool CloseConfigSetDialogs();
+    // Laedt alles aus dem aktiven Speicher und wendet es an wie "Apply" im
+    // Konfigurationsdialog - ohne zurueckzuschreiben.
+    void ReloadConfiguration();
     std::wstring pendingImport_;  // --import-config, nach dem Start.
     // [14] Tools > Options und das Uebernehmen geaenderter Einstellungen.
     void ShowOptionsDialog();

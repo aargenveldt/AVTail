@@ -10,6 +10,8 @@
 #include <string>
 
 #include "AVTailVersion.h"
+#include "ConfigStore.h"
+#include "TomlFormat.h"
 #include "Strings.h"
 #include "resource.h"
 
@@ -59,11 +61,14 @@ Component ComponentAt(int index) {
             // third_party/fugue-icons/LICENSE-ICONS.md.
             return {L"Fugue Icons (Yusuke Kamiyamane)", L"\u2013", L"CC BY 3.0",
                     L"https://p.yusukekamiyamane.com/"};
+        case 4:
+            // [15]: Lesen der Konfigurationsdateien.
+            return {L"toml++", cfg::TomlLibraryVersion(), L"MIT", L"https://github.com/marzer/tomlplusplus"};
         default:
             return {};
     }
 }
-constexpr int kComponentCount = 4;
+constexpr int kComponentCount = 5;
 
 struct AboutState {
     HFONT titleFont = nullptr;
@@ -112,6 +117,15 @@ void InitDialog(HWND dialog, AboutState& state) {
     state.linkFont = CreateFontIndirectW(&link);
 
     SetDlgItemTextW(dialog, IDC_ABOUT_VERSION, FormatStr(IDS_ABOUT_VERSION, AVTAIL_VERSION_WSTRING).c_str());
+    // [15] Phase 2: woher die Konfiguration stammt.
+    const ConfigStoreInfo config = ActiveConfigStore().Info();
+    std::wstring where = config.file ? config.configPath : LoadStr(IDS_CF_REGISTRY);
+    if (config.readOnly) {
+        where = FormatStr(IDS_ABOUT_READ_ONLY, where);
+    }
+    SetDlgItemTextW(dialog, IDC_ABOUT_CONFIG, FormatStr(IDS_ABOUT_CONFIG, where).c_str());
+    SetDlgItemTextW(dialog, IDC_ABOUT_STATE,
+                    config.file ? FormatStr(IDS_CF_STATE_FILE, config.statePath).c_str() : L"");
 
     HWND list = GetDlgItem(dialog, IDC_ABOUT_MODULES);
     SendMessageW(list, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);

@@ -71,6 +71,20 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     // Log fest - die Logging-Einstellungen stehen darin. Die Meldungen der
     // Auswahl sammelt der Startpuffer des Logs.
     avtail::log::BeginStartupBuffer();
+    // [15] Phase 2: reines Wartungskommando - vor der eigentlichen
+    // Anwendung, auf der Registry (deren Stand wird zum Export angeboten).
+    if (commandLine.clearRegistry) {
+        avtail::StartDiagnosticLogging(commandLine);
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        const avtail::ClearResult result = avtail::ClearConfigurationFromRegistry(nullptr);
+        if (SUCCEEDED(com)) {
+            CoUninitialize();
+        }
+        const int code = result == avtail::ClearResult::Failed ? 1 : 0;
+        AVTAIL_LOG_INF(L"AVTail exits after --clear-configuration-from-registry, exit code " + std::to_wstring(code));
+        avtail::log::Shutdown();
+        return code;
+    }
     const avtail::ConfigStartup configuration = avtail::InitializeConfiguration(commandLine, startDirectory);
     // Ganz am Anfang, damit auch das Laden der Konfiguration im Log landet.
     const avtail::LoggingStart logging = avtail::StartDiagnosticLogging(commandLine);
@@ -96,7 +110,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     if (commandLine.exportConfig) {
         const std::wstring path = avtail::AbsolutePath(*commandLine.exportConfig, startDirectory);
         std::wstring error;
-        if (avtail::ExportCompleteConfiguration(path, error)) {
+        if (avtail::ExportCompleteConfiguration(avtail::ActiveConfigStore(), path, error)) {
             MessageBoxW(nullptr, avtail::FormatStr(IDS_CX_EXPORTED_CLI, path).c_str(),
                         avtail::LoadStr(IDS_APP_NAME).c_str(), MB_OK | MB_ICONINFORMATION);
         } else {

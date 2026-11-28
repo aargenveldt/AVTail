@@ -260,6 +260,62 @@ std::wstring AbsolutePath(const std::wstring& path, const std::wstring& base) {
 
 namespace {
 
+// "Remember this file" im Dialog "Configuration from File..." ([15] Phase 2):
+// beim Markieren einer Datei, die ohnehin implizit geladen wird, gesperrt.
+constexpr DWORD kRememberControl = 1;
+
+class RememberEvents final : public IFileDialogEvents {
+public:
+    explicit RememberEvents(std::function<bool(const std::wstring&)> isImplicit)
+        : isImplicit_(std::move(isImplicit)) {}
+
+    IFACEMETHODIMP QueryInterface(REFIID riid, void** object) override {
+        if (!object) {
+            return E_POINTER;
+        }
+        if (riid == __uuidof(IUnknown) || riid == __uuidof(IFileDialogEvents)) {
+            *object = static_cast<IFileDialogEvents*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *object = nullptr;
+        return E_NOINTERFACE;
+    }
+    IFACEMETHODIMP_(ULONG) AddRef() override { return ++references_; }
+    IFACEMETHODIMP_(ULONG) Release() override {
+        const ULONG count = --references_;
+        if (count == 0) {
+            delete this;
+        }
+        return count;
+    }
+    IFACEMETHODIMP OnFileOk(IFileDialog*) override { return S_OK; }
+    IFACEMETHODIMP OnFolderChanging(IFileDialog*, IShellItem*) override { return S_OK; }
+    IFACEMETHODIMP OnFolderChange(IFileDialog*) override { return S_OK; }
+    IFACEMETHODIMP OnSelectionChange(IFileDialog* dialog) override {
+        ComPtr<IShellItem> item;
+        PWSTR path = nullptr;
+        if (FAILED(dialog->GetCurrentSelection(&item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+            return S_OK;
+        }
+        const bool implicit = isImplicit_(path);
+        CoTaskMemFree(path);
+        ComPtr<IFileDialogCustomize> customize;
+        if (SUCCEEDED(dialog->QueryInterface(IID_PPV_ARGS(&customize)))) {
+            customize->SetControlState(kRememberControl, implicit ? CDCS_VISIBLE : CDCS_ENABLEDVISIBLE);
+        }
+        return S_OK;
+    }
+    IFACEMETHODIMP OnShareViolation(IFileDialog*, IShellItem*, FDE_SHAREVIOLATION_RESPONSE*) override { return S_OK; }
+    IFACEMETHODIMP OnTypeChange(IFileDialog*) override { return S_OK; }
+    IFACEMETHODIMP OnOverwrite(IFileDialog*, IShellItem*, FDE_OVERWRITE_RESPONSE*) override { return S_OK; }
+
+private:
+    ~RememberEvents() = default;
+    std::function<bool(const std::wstring&)> isImplicit_;
+    ULONG references_ = 1;
+};
+
 std::optional<std::wstring> RunFileDialog(IFileDialog* dialog, HWND owner) {
     const std::wstring configFiles = LoadStr(IDS_CX_FILTER_CONFIG);
     const std::wstring allFiles = LoadStr(IDS_FILTER_ALL_FILES);
@@ -298,6 +354,59 @@ std::optional<std::wstring> ShowConfigSaveDialog(HWND owner, const std::wstring&
     return RunFileDialog(dialog.Get(), owner);
 }
 
+std::optional<std::wstring> ShowConfigFileDialog(HWND owner, const std::wstring& current,
+                                                 const std::function<bool(const std::wstring&)>& isImplicit,
+                                                 bool& remember) {
+    remember = false;
+    ComPtr<IFileOpenDialog> dialog;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
+        return std::nullopt;
+    }
+    FILEOPENDIALOGOPTIONS options = 0;
+    dialog->GetOptions(&options);
+    // Ohne FOS_FILEMUSTEXIST: ein neuer Name legt die Datei an.
+    dialog->SetOptions((options & ~FOS_FILEMUSTEXIST) | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    dialog->SetTitle(LoadStr(IDS_CF_DIALOG_TITLE).c_str());
+    dialog->SetOkButtonLabel(LoadStr(IDS_CF_DIALOG_OK).c_str());
+    if (!current.empty()) {
+        const std::size_t slash = current.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) {
+            ComPtr<IShellItem> folder;
+            if (SUCCEEDED(SHCreateItemFromParsingName(current.substr(0, slash).c_str(), nullptr,
+                                                      IID_PPV_ARGS(&folder)))) {
+                dialog->SetFolder(folder.Get());
+            }
+        }
+        dialog->SetFileName(current.substr(slash == std::wstring::npos ? 0 : slash + 1).c_str());
+    }
+    ComPtr<IFileDialogCustomize> customize;
+    if (SUCCEEDED(dialog.As(&customize))) {
+        customize->AddCheckButton(kRememberControl, LoadStr(IDS_CF_REMEMBER).c_str(), FALSE);
+        if (!current.empty() && isImplicit(current)) {
+            customize->SetControlState(kRememberControl, CDCS_VISIBLE);
+        }
+    }
+    RememberEvents* events = new RememberEvents(isImplicit);
+    DWORD cookie = 0;
+    const bool advised = SUCCEEDED(dialog->Advise(events, &cookie));
+    events->Release();
+    std::optional<std::wstring> result = RunFileDialog(dialog.Get(), owner);
+    if (advised) {
+        dialog->Unadvise(cookie);
+    }
+    if (result && customize) {
+        BOOL checked = FALSE;
+        customize->GetCheckButtonState(kRememberControl, &checked);
+        remember = checked != FALSE;
+        if (remember && isImplicit(*result)) {
+            // Nur eingetippt - die Sperre beim Markieren griff nicht.
+            AVTAIL_LOG_INF(L"\"Remember this file\" ignored: " + log::Quote(*result) + L" is found automatically");
+            remember = false;
+        }
+    }
+    return result;
+}
+
 std::optional<std::wstring> ShowConfigOpenDialog(HWND owner, UINT titleId) {
     ComPtr<IFileOpenDialog> dialog;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
@@ -310,12 +419,12 @@ std::optional<std::wstring> ShowConfigOpenDialog(HWND owner, UINT titleId) {
     return RunFileDialog(dialog.Get(), owner);
 }
 
-bool ExportCompleteConfiguration(const std::wstring& path, std::wstring& error) {
-    const SettingsValues options = ActiveConfigStore().LoadOptions();
-    std::vector<ConfigSet> sets = ActiveConfigStore().LoadConfigSets();
+bool ExportCompleteConfiguration(ConfigStore& store, const std::wstring& path, std::wstring& error) {
+    const SettingsValues options = store.LoadOptions();
+    std::vector<ConfigSet> sets = store.LoadConfigSets();
     DeduplicateEntryIds(sets, NewFilterGroupId);
     RefreshReferences(sets);
-    const std::vector<FastOpenGroup> groups = ActiveConfigStore().LoadFastOpenGroups();
+    const std::vector<FastOpenGroup> groups = store.LoadFastOpenGroups();
     ExchangeSelection selection;
     selection.options = true;
     selection.configSets = true;
@@ -331,7 +440,7 @@ bool ExportCompleteConfiguration(const std::wstring& path, std::wstring& error) 
         AVTAIL_LOG_ERR(L"Configuration export to " + log::Quote(path) + L" failed: " + error);
         return false;
     }
-    AVTAIL_LOG_INF(L"Configuration exported (command line) to " + log::Quote(path) + L": all options, " +
+    AVTAIL_LOG_INF(L"Complete configuration exported to " + log::Quote(path) + L": all options, " +
                    std::to_wstring(sets.size()) + L" config set(s), " + std::to_wstring(groups.size()) +
                    L" Fast Open group(s), " + log::Bytes(text.size()));
     return true;

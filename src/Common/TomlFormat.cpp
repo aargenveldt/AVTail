@@ -283,6 +283,11 @@ Node Convert(const toml::node& value) {
 
 std::string WriteToml(const Node& root) { return WideToUtf8(Writer().Run(root)); }
 
+std::wstring TomlLibraryVersion() {
+    return std::to_wstring(TOML_LIB_MAJOR) + L"." + std::to_wstring(TOML_LIB_MINOR) + L"." +
+           std::to_wstring(TOML_LIB_PATCH);
+}
+
 bool ReadToml(std::string_view utf8, Node& root, ReadError& error) {
     try {
         toml::table table = toml::parse(utf8);

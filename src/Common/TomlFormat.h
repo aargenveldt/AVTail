@@ -26,4 +26,7 @@ struct ReadError {
 };
 bool ReadToml(std::string_view utf8, Node& root, ReadError& error);
 
+// Version der eingebundenen TOML-Bibliothek (toml++), fuer den About-Dialog.
+std::wstring TomlLibraryVersion();
+
 }  // namespace avtail::cfg
