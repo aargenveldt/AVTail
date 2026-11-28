@@ -6,7 +6,8 @@ Abweichungen von der Spalte "Wirkung" unten: Text-/Hintergrundfarbe gelten
 für neue Tabs, Reset und den Wechsel des Konfigurationssatzes; die
 Wortgrenzen gelten für das Highlighting sofort, für Filter ab dem nächsten
 Start; Overwrite und der Hinweis "Logdatei nicht öffenbar" erst beim
-nächsten Start. Stufe C (Gruppe "Advanced") ist offen.
+nächsten Start. Stufe C ist ebenfalls umgesetzt: drei Seiten "Advanced: …"
+(Abschnitt 11 unten), jede mit einem hervorgehobenen Warnhinweis.
 
 Ursprünglich der erste Stand der Gruppen und Optionen für den Konfigurationsdialog aus
 [14] Konfigurationsmöglichkeiten und Konfigurationsdialog.md. Quelle der
@@ -137,9 +138,55 @@ Heute in der Registry unter `Logging` (Abschnitt 10/[13]).
 | Hinweis "Logdatei nicht öffenbar" | Combobox | Dialog | Dialog/Toast | A | sofort |
 | Minidump bei Absturz | Checkbox | an | – | B | sofort |
 
-## 11. Advanced (Stufe C, später)
+## 11. Advanced (Stufe C, umgesetzt)
 
-Puffergrößen (manuelles Fenster, Follow-Fenster, Zeilenbudget, Höchstlänge
-einer Zeile), Polling-Takt, Debounce "Datei gelöscht", Trefferansicht
-(Fenster, Nachladegrenze), Takte (Reiter, Toast, Autoscroll, ESC-Fenster),
-Aktivitätsanzeige-Grenzwerte, Farben von Leiste/Markern/Referenzen.
+Drei Seiten am Ende der Gruppenliste, jede mit einem hervorgehobenen
+Warnhinweis (Warnsymbol, bernsteinfarben) über den Optionen. Jede Option hat
+einen ausführlichen Hilfetext (Wirkung, Folgen von Erhöhen/Senken, wann eine
+Änderung sinnvoll ist, ab wann sie gilt).
+
+### Advanced: Buffers
+
+| Option (Schlüssel) | Standard | Bereich | Wirkung |
+|---|---|---|---|
+| Follow window (`FollowWindowKiB`) | 1024 KiB | 64–65536 | neue Tabs |
+| Lines kept while following (`FollowLinesBudgetKiB`) | 4096 KiB | 256–262144 | sofort |
+| Window read when scrolling or jumping (`ManualWindowKiB`) | 1024 KiB | 64–65536 | sofort (nächstes Fenster) |
+| Reload distance to the window edge (`ManualReloadMarginKiB`) | 100 KiB | 4–16384, höchstens ¼ Fenster | sofort |
+| Attempts to find a line break (`ManualMaxEmptyReloads`) | 5 | 1–100 | sofort |
+| Maximum length of one line (`MaxLineMiB`) | 8 MiB | 1–256 | neue Tabs |
+| Hits loaded at once in the hit view (`FilterViewWindowHits`) | 600 | 100–100000 | sofort (nächstes Laden) |
+| Text loaded at once in the hit view (`FilterViewTextBudgetKiB`) | 2048 KiB | 256–262144 | sofort (nächstes Laden) |
+| Reload distance in the hit view (`FilterViewReloadMarginRows`) | 100 Zeilen | 10–10000, höchstens ¼ Treffer | sofort |
+
+### Advanced: Timing & Activity
+
+| Option (Schlüssel) | Standard | Bereich | Wirkung |
+|---|---|---|---|
+| Poll interval (`PollIntervalMs`) | 100 ms | 10–10000 | neue Tabs |
+| Checks before a file counts as deleted (`DeletedDebounceCycles`) | 3 | 1–100 | neue Tabs |
+| Refresh interval of the tab indicators (`IndicatorRefreshMs`) | 500 ms | 100–5000 | sofort |
+| Display time of notices (`ToastVisibleMs`) | 6000 ms | 1000–60000 | nächster Hinweis |
+| Scroll step when selecting beyond the edge (`SelectionDragScrollMs`) | 60 ms | 10–1000 | sofort |
+| Scroll step when dragging a tab (`TabDragScrollMs`) | 150 ms | 10–1000 | sofort |
+| Time for Esc twice (`DoubleEscapeMs`) | 1000 ms | 200–5000 | sofort |
+| Time for Esc three times (`TripleEscapeMs`) | 1500 ms | 200–5000 | sofort |
+| Time span of the activity indicators (`ActivityWindowMs`) | 3000 ms | 500–60000 | sofort |
+| Idle time until gray (`ActivityIdleMs`) | 10000 ms | 1000–600000 | sofort |
+| Tab activity, levels 1–4 (`ActivityLevel1`–`4`) | 10/20/50/100 Zeilen/s | 1–10000000, sortiert | sofort |
+| Filter activity, levels 1–4 (`FilterActivityLevel1`–`4`) | 10/20/50/100 Treffer/s | 1–10000000, sortiert | sofort |
+
+### Advanced: Colors & Markers
+
+| Option (Schlüssel) | Standard | Bereich | Wirkung |
+|---|---|---|---|
+| Bar: background (`GutterColor`) | #606060 | – | sofort |
+| Bar: dividing line (`GutterLineColor`) | #000000 | – | sofort |
+| Marker: border (`MarkerBorderColor`) | #000000 | – | sofort |
+| Marker: fill (`MarkerFillColor`) | #D3D3D3 | – | sofort |
+| Bar: width (`GutterWidthPx`) | 12 px | 4–48 | sofort (Neuumbruch) |
+| Marker: diameter (`MarkerDiameterPx`) | 6 px | 2–48, höchstens Leistenbreite | sofort |
+| Space between bar and text (`TextPaddingPx`) | 3 px | 0–20 | sofort (Neuumbruch) |
+| Hit view: notice lines (`HitMarkerColor`) | #808080 | – | nächstes Laden |
+| References: symbol colors (`ReferenceSymbolColor`, `ReferencedSymbolColor`) | #195ABE / #A51E8C | – | nächstes Öffnen eines Editierdialogs |
+| References: tints (`ReferenceTint`, `ReferencedTint`) | #DDECFF / #FAE2F6 | – | nächstes Öffnen eines Editierdialogs |

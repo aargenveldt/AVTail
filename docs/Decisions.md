@@ -4624,8 +4624,8 @@ Rückfrage. Der „...“-Button (Shell-Dialog) wurde von Hand geprüft
 Commit):** Hervorhebung von „Follow Tail“, Schriftauswahl mit Gruppen,
 der Dialog Tools → Options mit den Optionen der Stufen A und B aus
 `docs/Konfigurationsgruppen.md`, der Editor der Symbolleiste und die
-Verdrahtung aller Optionen. Die Stufe C (Gruppe „Advanced“: Puffer, Takte,
-Farben von Leiste und Markern) folgt getrennt. Tasten:
+Verdrahtung aller Optionen. Die Stufe C (Gruppe „Advanced“) kam danach
+(`c66e3b0`, `af19da3`, `b3ea5ca`, Abschnitt „Stufe C“ unten). Tasten:
 `docs/Tastenbelegung.md`; erledigte Kandidaten sind in `docs/ToDo.md` als
 „Umgesetzt mit [14]“ markiert.
 
@@ -4751,3 +4751,43 @@ Namenslänge 20, Filterkopf nur Symbole), Apply zur Laufzeit (Namenslänge
 Loggings mit „Start Now“, Neuöffnen des Logs nach einem Wechsel des Levels.
 Beide Builds (x64, x86) mit den Smoke-Tests. Nicht automatisch geprüft:
 Hochkontrastmodus, Windows 7.
+
+### Stufe C: Advanced-Seiten
+
+**Gliederung (Rückfrage):** drei Seiten statt einer langen – „Advanced:
+Buffers“, „Advanced: Timing & Activity“, „Advanced: Colors & Markers“ – am
+Ende der Gruppenliste (`SettingsGroup::Advanced*`, `IsAdvancedGroup()`).
+Optionen und Standardwerte: `docs/Konfigurationsgruppen.md` Abschnitt 11.
+
+**Warnhinweis (Vorgabe):** Auf jeder Advanced-Seite steht zwischen Titel und
+Optionen ein selbst gezeichneter Hinweis (`SS_OWNERDRAW`, `DrawWarning()`):
+Warnsymbol (`IDI_WARNING`, 32 px skaliert), fetter Text, bernsteinfarbener
+Grund mit dunklem Rahmen; bei hohem Kontrast in den Systemfarben. Er rollt
+nicht mit; der Bereich der Optionen beginnt darunter.
+
+**Hilfetexte (Vorgabe):** ausführlich, in Absätzen (`\r\n\r\n` in der
+STRINGTABLE): was der Wert steuert, was Erhöhen und Senken bewirkt, wann
+eine Änderung sinnvoll ist, ab wann sie gilt.
+
+**Wirkung (Rückfrage):** Was beim Öffnen einer Datei festgelegt wird
+(Follow-Fenster, Höchstlänge einer Zeile, Polling-Takt, Debounce „gelöscht“
+– Parameter von `FileViewManager`/`FileWatchHandler`), gilt für danach
+geöffnete Dateien; ein laufender Watcher wird nicht neu aufgesetzt. Alles
+andere wirkt sofort: Puffergrenzen über `TextViewControl::SetBufferConfig()`
+und `FilterResultView::SetWindowConfig()` (ab dem nächsten Laden), die
+Aktivitätsanzeigen über `ActivityMeter::SetConfig()`, Takte und Farben werden
+an der Verwendungsstelle aus `CurrentSettings()` gelesen;
+`TextViewBase::RefreshGutter()` bricht neu um, wenn sich die Textposition
+ändert. Die Farben der Referenzen gelten beim nächsten Öffnen eines
+Editierdialogs (die Symbole werden beim Anlegen der Listen gerendert).
+
+**Abhängige Grenzen:** Der Katalog prüft jede Option für sich. Die
+Abhängigkeiten setzt `ToAppSettings()` durch, statt Fehler zu melden: der
+Nachladeabstand höchstens ein Viertel seines Fensters, der Durchmesser der
+Markierung höchstens die Leistenbreite, die vier Stufen einer
+Aktivitätsanzeige aufsteigend sortiert. Die Hilfetexte nennen das.
+
+**Nicht aufgenommen:** Page-Größe der Ergebnisliste, Blockgröße/Event-Takt/
+Thread-Priorität der Filterung, Lesebündelung der Trefferansicht, Zeichen
+der Marker und die Beschleunigung beim Ziehen bleiben fest (nicht in der
+Liste der Stufe C; `docs/ToDo.md`).
