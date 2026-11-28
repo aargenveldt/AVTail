@@ -153,6 +153,7 @@ std::string BuildExportText(const SettingsValues& options, const std::vector<Con
     header.program = ProgramText();
     header.timestamp = UtcTimestamp();
     header.comments = selection.comments;
+    header.note = selection.note;
     return cfg::WriteToml(exchange::BuildExportTree(content, CatalogOptionSpecs(), header));
 }
 
@@ -336,12 +337,13 @@ bool ExportCompleteConfiguration(const std::wstring& path, std::wstring& error) 
     return true;
 }
 
-bool LoadImportFile(const std::wstring& path, exchange::ImportData& data, std::wstring& error) {
+bool ReadConfigurationFile(const std::wstring& path, const std::wstring& what, exchange::ImportData& data,
+                           std::wstring& error) {
     std::string text;
     std::wstring readError;
     if (!ReadTextFile(path, text, readError)) {
         error = FormatStr(IDS_CX_READ_FAILED, path) + L"\n\n" + readError;
-        AVTAIL_LOG_ERR(L"Configuration import: " + log::Quote(path) + L" could not be read: " + readError);
+        AVTAIL_LOG_ERR(what + L": " + log::Quote(path) + L" could not be read: " + readError);
         return false;
     }
     cfg::Node root;
@@ -350,7 +352,7 @@ bool LoadImportFile(const std::wstring& path, exchange::ImportData& data, std::w
         wchar_t position[64]{};
         swprintf_s(position, LoadStr(IDS_CX_POSITION).c_str(), syntax.position.line, syntax.position.column);
         error = FormatStr(IDS_CX_SYNTAX, path) + L"\n\n" + position + L" " + syntax.message;
-        AVTAIL_LOG_ERR(L"Configuration import: syntax error in " + log::Quote(path) + L" at line " +
+        AVTAIL_LOG_ERR(what + L": syntax error in " + log::Quote(path) + L" at line " +
                        std::to_wstring(syntax.position.line) + L", column " + std::to_wstring(syntax.position.column) +
                        L": " + syntax.message);
         return false;
@@ -360,10 +362,10 @@ bool LoadImportFile(const std::wstring& path, exchange::ImportData& data, std::w
     std::wstring problem;
     if (!exchange::ParseImport(root, CatalogOptionSpecs(), NewFilterGroupId, now, data, problem)) {
         error = FormatStr(IDS_CX_INVALID, path) + L"\n\n" + problem;
-        AVTAIL_LOG_ERR(L"Configuration import: " + log::Quote(path) + L" rejected: " + problem);
+        AVTAIL_LOG_ERR(what + L": " + log::Quote(path) + L" rejected: " + problem);
         return false;
     }
-    AVTAIL_LOG_INF(L"Configuration file read: " + log::Quote(path) + L", format version " +
+    AVTAIL_LOG_INF(what + L": read " + log::Quote(path) + L", format version " +
                    std::to_wstring(data.formatVersion) + L", written by " + log::Quote(data.program) + L" at " +
                    log::Quote(data.exported) + L"; " + std::to_wstring(data.options.size()) + L" option(s), " +
                    std::to_wstring(data.configSets.size()) + L" config set(s), " +
@@ -372,13 +374,17 @@ bool LoadImportFile(const std::wstring& path, exchange::ImportData& data, std::w
     // Die Warnungen nennen Inhalte der Datei (Muster, Pfade) - im Einzelnen
     // nur ab Level Dbg ([15] "Validierung und Fehlertoleranz").
     if (!data.warnings.empty()) {
-        AVTAIL_LOG_WRN(L"Configuration import: " + std::to_wstring(data.warnings.size()) +
-                       L" warning(s) while reading " + log::Quote(path) + L" (details at level Dbg)");
+        AVTAIL_LOG_WRN(what + L": " + std::to_wstring(data.warnings.size()) +
+                       L" warning(s) in " + log::Quote(path) + L" (details at level Dbg)");
     }
     for (const std::wstring& warning : data.warnings) {
         AVTAIL_LOG_DBG(L"  " + warning);
     }
     return true;
+}
+
+bool LoadImportFile(const std::wstring& path, exchange::ImportData& data, std::wstring& error) {
+    return ReadConfigurationFile(path, L"Configuration import", data, error);
 }
 
 }  // namespace avtail

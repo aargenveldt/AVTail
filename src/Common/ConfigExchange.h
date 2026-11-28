@@ -60,6 +60,9 @@ struct ExportHeader {
     std::wstring program;    // z.B. "AVTail 1.0.0".
     std::wstring timestamp;  // RFC 3339, z.B. "2026-11-28T14:03:00Z".
     bool comments = true;    // "Mit Erlaeuterungen exportieren".
+    // Weitere Zeilen fuer den Kommentar am Dateianfang (nur mit `comments`),
+    // z.B. der Hinweis der Konfigurationsdatei ([15] Phase 2, "Schreiben").
+    std::wstring note;
 };
 
 // Was exportiert wird; nullptr = Bereich nicht exportiert. Konfigurations-
@@ -138,5 +141,35 @@ ApplyStats ApplyConfigSets(std::vector<ConfigSet>& current, std::vector<ConfigSe
 ApplyStats ApplyFastOpenGroups(std::vector<FastOpenGroup>& current, std::vector<FastOpenGroup> imported,
                                ImportMode mode, const ConflictResolver& resolve, const RenameFunction& rename,
                                const NewIdFunction& newId);
+
+// --- State-Datei ([15] Phase 2, "Umfang") ---
+//
+// Was Phase 1 bewusst nicht exportiert: Verlaeufe, Recent-Liste,
+// Sitzungswerte. Eigene, schlichte Datei neben der Konfigurationsdatei:
+//   [file]                 formatVersion, program, written
+//   [recentFiles]          paths = [...]
+//   [[filterHistory]]      eine Gruppe wie [[configSet.favorite]]
+//   [[highlightHistory]]   ebenso
+//   [optionsDialog]        searchMode, hideNonMatches
+// Fehlt ein Bereich, ist sein has*-Flag false (Standard bzw. leer).
+
+struct StateData {
+    bool hasRecentFiles = false;
+    std::vector<std::wstring> recentFiles;
+    bool hasFilterHistory = false;
+    std::vector<FilterGroup> filterHistory;
+    bool hasHighlightHistory = false;
+    std::vector<FilterGroup> highlightHistory;
+    bool hasOptionsDialog = false;
+    SettingsSearchMode searchMode = SettingsSearchMode::AnyWord;
+    bool hideNonMatches = true;
+    std::vector<std::wstring> warnings;
+};
+
+// Schreibt die Bereiche mit gesetztem has*-Flag.
+cfg::Node BuildStateTree(const StateData& data, const ExportHeader& header);
+// false = nicht verwendbar (neuere Formatversion): `error`. Ungueltige
+// Teile werden mit Warnung uebergangen.
+bool ParseState(const cfg::Node& root, StateData& data, std::wstring& error);
 
 }  // namespace avtail::exchange

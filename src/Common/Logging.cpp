@@ -10,6 +10,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "LongPath.h"
 
@@ -32,6 +33,18 @@ std::atomic<int> g_activeLevel{-1};
 // FILE_SHARE_DELETE geoeffnet) erst ab dieser Groesse erneut versuchen -
 // sonst bei jeder Zeile.
 std::uint64_t g_rotationRetrySize = 0;
+
+// Startpuffer (BeginStartupBuffer()).
+struct BufferedLine {
+    SYSTEMTIME time{};
+    DWORD threadId = 0;
+    Level level = Level::Inf;
+    const char* funcSignature = "";  // __FUNCTION__ - statisch.
+    std::wstring message;
+};
+constexpr std::size_t kMaxBufferedLines = 5000;
+bool g_buffering = false;
+std::vector<BufferedLine> g_buffer;
 
 const wchar_t* LevelText(Level level) {
     switch (level) {
@@ -236,13 +249,20 @@ void PrepareForWrite(std::uint64_t lineBytes) {
 }
 
 // Requires g_mutex to already be held by the caller.
-void WriteLocked(Level level, const char* funcSignature, const std::wstring& message) {
+// `when`/`threadId`: fuer Eintraege aus dem Startpuffer, sonst jetzt bzw.
+// der aktuelle Thread.
+void WriteLocked(Level level, const char* funcSignature, const std::wstring& message,
+                 const SYSTEMTIME* when = nullptr, DWORD threadId = 0) {
     if (g_fileHandle == INVALID_HANDLE_VALUE) {
         return;
     }
 
     SYSTEMTIME localTime{};
-    GetLocalTime(&localTime);
+    if (when) {
+        localTime = *when;
+    } else {
+        GetLocalTime(&localTime);
+    }
 
     wchar_t timestamp[32];
     std::swprintf(timestamp, std::size(timestamp), L"%04u-%02u-%02u %02u:%02u:%02u,%03u",
@@ -255,7 +275,8 @@ void WriteLocked(Level level, const char* funcSignature, const std::wstring& mes
 
     const std::wstring line = std::wstring(timestamp) + L" | " + LevelText(level) + L" | " +
                                std::to_wstring(GetCurrentProcessId()) + L" | " +
-                               std::to_wstring(GetCurrentThreadId()) + L" | " + classPart + L" | " +
+                               std::to_wstring(threadId != 0 ? threadId : GetCurrentThreadId()) + L" | " +
+                               classPart + L" | " +
                                methodPart + L" | " + message + L"\r\n";
 
     const int utf8Length = WideCharToMultiByte(CP_UTF8, 0, line.c_str(),
@@ -418,6 +439,18 @@ bool IsActive() {
 
 void Write(Level level, const char* funcSignature, const std::wstring& message) {
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_fileHandle == INVALID_HANDLE_VALUE && g_buffering) {
+        if (g_buffer.size() < kMaxBufferedLines) {
+            BufferedLine line;
+            GetLocalTime(&line.time);
+            line.threadId = GetCurrentThreadId();
+            line.level = level;
+            line.funcSignature = funcSignature;
+            line.message = message;
+            g_buffer.push_back(std::move(line));
+        }
+        return;
+    }
     if (g_fileHandle == INVALID_HANDLE_VALUE || level > g_minLevel) {
         return;
     }
@@ -427,6 +460,32 @@ void Write(Level level, const char* funcSignature, const std::wstring& message) 
 void WriteAlways(const char* funcSignature, const std::wstring& message) {
     std::lock_guard<std::mutex> lock(g_mutex);
     WriteLocked(Level::Inf, funcSignature, message);
+}
+
+void BeginStartupBuffer() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_fileHandle != INVALID_HANDLE_VALUE) {
+        return;
+    }
+    g_buffering = true;
+    g_activeLevel.store(static_cast<int>(Level::Vbs));  // alles sammeln.
+}
+
+void EndStartupBuffer(bool write) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (write && g_fileHandle != INVALID_HANDLE_VALUE) {
+        for (const BufferedLine& line : g_buffer) {
+            if (line.level <= g_minLevel) {
+                WriteLocked(line.level, line.funcSignature, line.message, &line.time, line.threadId);
+            }
+        }
+    }
+    g_buffer.clear();
+    g_buffer.shrink_to_fit();
+    g_buffering = false;
+    if (g_fileHandle == INVALID_HANDLE_VALUE) {
+        g_activeLevel.store(-1);
+    }
 }
 
 TraceScope::TraceScope(const char* funcSignature)

@@ -37,6 +37,7 @@ struct ExchangeSelection {
     exchange::ImportMode setsMode = exchange::ImportMode::Merge;
     exchange::ImportMode fastOpenMode = exchange::ImportMode::Merge;
     bool comments = true;  // "Mit Erlaeuterungen exportieren".
+    std::wstring note;     // weitere Kopfzeilen (exchange::ExportHeader::note).
 };
 
 // Der Text der Exportdatei (UTF-8 ohne BOM).
@@ -66,5 +67,9 @@ bool ExportCompleteConfiguration(const std::wstring& path, std::wstring& error);
 // fertige Meldung (Syntaxfehler mit Zeile und Spalte, neuere Formatversion,
 // Datei nicht lesbar).
 bool LoadImportFile(const std::wstring& path, exchange::ImportData& data, std::wstring& error);
+// Ebenso fuer die Konfigurationsdatei ([15] Phase 2); `what` leitet die
+// Log-Meldungen ein ("Configuration import", "Configuration file").
+bool ReadConfigurationFile(const std::wstring& path, const std::wstring& what, exchange::ImportData& data,
+                           std::wstring& error);
 
 }  // namespace avtail

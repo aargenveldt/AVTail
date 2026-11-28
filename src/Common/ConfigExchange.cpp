@@ -766,6 +766,9 @@ cfg::Node BuildExportTree(const ExportContent& content, const std::vector<Option
     if (header.comments) {
         root.comment = L"AVTail configuration (TOML 1.0, UTF-8).\n"
                        L"Comments are ignored on import. Strings in single quotes are not escaped.";
+        if (!header.note.empty()) {
+            root.comment += L"\n" + header.note;
+        }
     }
     Node& file = root.Add(kFileKey, Node::Table());
     file.Add(L"formatVersion", Node::Integer(kFormatVersion));
@@ -1220,6 +1223,150 @@ ApplyStats ApplyFastOpenGroups(std::vector<FastOpenGroup>& current, std::vector<
         current.push_back(std::move(group));
     }
     return stats;
+}
+
+// --- State-Datei ---
+
+namespace {
+
+constexpr std::int64_t kStateFormatVersion = 1;
+constexpr wchar_t kRecentFilesKey[] = L"recentFiles";
+constexpr wchar_t kFilterHistoryKey[] = L"filterHistory";
+constexpr wchar_t kHighlightHistoryKey[] = L"highlightHistory";
+constexpr wchar_t kOptionsDialogKey[] = L"optionsDialog";
+
+void ExportHistory(Node& root, const wchar_t* key, const std::vector<FilterGroup>& groups) {
+    if (groups.empty()) {
+        return;  // Leere Liste von Tabellen: Bereich fehlt = leer.
+    }
+    Node& list = root.Add(key, Node::Array());
+    for (const FilterGroup& group : groups) {
+        if (!group.IsReference()) {
+            list.Append(ExportFavorite(group));
+        }
+    }
+}
+
+std::vector<FilterGroup> ImportHistory(const Node& node, Context& context) {
+    std::vector<FilterGroup> groups;
+    if (!node.IsArray()) {
+        context.Warn(node, node.key, L"expected list of tables - ignored");
+        return groups;
+    }
+    for (std::size_t i = 0; i < node.children.size(); ++i) {
+        const std::wstring path = node.key + L"[" + std::to_wstring(i + 1) + L"]";
+        std::optional<FilterGroup> group = ImportFavorite(node.children[i], path, context);
+        if (!group) {
+            continue;
+        }
+        if (group->IsReference()) {
+            context.Warn(node.children[i], path, L"reference in a history - ignored");
+            continue;
+        }
+        groups.push_back(std::move(*group));
+    }
+    return groups;
+}
+
+}  // namespace
+
+cfg::Node BuildStateTree(const StateData& data, const ExportHeader& header) {
+    Node root = Node::Table();
+    if (header.comments) {
+        root.comment = L"AVTail session state (TOML 1.0, UTF-8): histories, recent files, dialog state.\n"
+                       L"Written by AVTail on every change - not meant for editing.";
+    }
+    Node& file = root.Add(kFileKey, Node::Table());
+    file.Add(L"formatVersion", Node::Integer(kStateFormatVersion));
+    file.Add(L"program", Node::String(header.program));
+    if (!header.timestamp.empty()) {
+        file.Add(L"written", Node::DateTime(header.timestamp));
+    }
+    if (data.hasOptionsDialog) {
+        Node& dialog = root.Add(kOptionsDialogKey, Node::Table());
+        dialog.Add(L"searchMode", Node::String(SearchModeName(data.searchMode)));
+        dialog.Add(L"hideNonMatches", Node::Boolean(data.hideNonMatches));
+    }
+    if (data.hasRecentFiles) {
+        Node& recent = root.Add(kRecentFilesKey, Node::Table());
+        Node& paths = recent.Add(L"paths", Node::Array());
+        for (const std::wstring& path : data.recentFiles) {
+            paths.Append(Node::String(path));
+        }
+    }
+    if (data.hasFilterHistory) {
+        ExportHistory(root, kFilterHistoryKey, data.filterHistory);
+    }
+    if (data.hasHighlightHistory) {
+        ExportHistory(root, kHighlightHistoryKey, data.highlightHistory);
+    }
+    return root;
+}
+
+bool ParseState(const cfg::Node& root, StateData& data, std::wstring& error) {
+    data = StateData{};
+    Context context(data.warnings);
+    for (const Node& child : root.children) {
+        if (child.key == kFileKey) {
+            if (!child.IsTable()) {
+                context.Warn(child, child.key, L"expected table - ignored");
+                continue;
+            }
+            Fields fields(child, kFileKey, context);
+            const Node* version = fields.Raw(L"formatVersion");
+            if (version && version->type == NodeType::Integer && version->integer > kStateFormatVersion) {
+                error = L"The state file has format version " + std::to_wstring(version->integer) +
+                        L"; this version of AVTail supports up to version " + std::to_wstring(kStateFormatVersion) +
+                        L".";
+                return false;
+            }
+            fields.Raw(L"program");
+            fields.Raw(L"written");
+            fields.Finish();
+        } else if (child.key == kRecentFilesKey) {
+            if (!child.IsTable()) {
+                context.Warn(child, child.key, L"expected table - ignored");
+                continue;
+            }
+            Fields fields(child, kRecentFilesKey, context);
+            data.hasRecentFiles = true;
+            if (const Node* paths = fields.List(L"paths")) {
+                for (const Node& item : paths->children) {
+                    if (item.type == NodeType::String && !item.text.empty()) {
+                        data.recentFiles.push_back(item.text);
+                    } else {
+                        context.Warn(item, L"recentFiles.paths", L"expected non-empty string - ignored");
+                    }
+                }
+            }
+            fields.Finish();
+        } else if (child.key == kFilterHistoryKey) {
+            data.hasFilterHistory = true;
+            data.filterHistory = ImportHistory(child, context);
+        } else if (child.key == kHighlightHistoryKey) {
+            data.hasHighlightHistory = true;
+            data.highlightHistory = ImportHistory(child, context);
+        } else if (child.key == kOptionsDialogKey) {
+            if (!child.IsTable()) {
+                context.Warn(child, child.key, L"expected table - ignored");
+                continue;
+            }
+            Fields fields(child, kOptionsDialogKey, context);
+            data.hasOptionsDialog = true;
+            if (const auto mode = fields.String(L"searchMode")) {
+                if (const auto parsed = ParseSearchMode(*mode)) {
+                    data.searchMode = *parsed;
+                } else {
+                    context.Warn(child, L"optionsDialog.searchMode", L"unknown value \"" + *mode + L"\" - ignored");
+                }
+            }
+            data.hideNonMatches = fields.Bool(L"hideNonMatches").value_or(true);
+            fields.Finish();
+        } else {
+            context.Warn(child, child.key, L"unknown key - ignored");
+        }
+    }
+    return true;
 }
 
 }  // namespace avtail::exchange

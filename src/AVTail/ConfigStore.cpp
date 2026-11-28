@@ -4,6 +4,7 @@
 #include "FastOpenRegistry.h"
 #include "FilterLibraryRegistry.h"
 #include "HighlightRulesRegistry.h"
+#include "Logging.h"
 #include "RecentFilesRegistry.h"
 #include "SettingsCatalog.h"
 #include "Startup.h"
@@ -14,6 +15,7 @@ namespace {
 
 class RegistryConfigStore final : public ConfigStore {
 public:
+    ConfigStoreInfo Info() const override { return ConfigStoreInfo{}; }
     SettingsValues LoadOptions() override { return reg::LoadSettingsValues(); }
     bool SaveOptions(const SettingsValues& values) override { return reg::SaveSettingsValues(values); }
     log::RegistryValues LoadLogging() override { return reg::ReadLoggingRegistry(); }
@@ -49,16 +51,47 @@ std::unique_ptr<ConfigStore>& ActiveSlot() {
     return store;
 }
 
+ConfigSource g_source = ConfigSource::Registry;
+ConfigNotifier g_notifier;
+
 }  // namespace
 
 std::unique_ptr<ConfigStore> CreateRegistryConfigStore() { return std::make_unique<RegistryConfigStore>(); }
 
 ConfigStore& ActiveConfigStore() { return *ActiveSlot(); }
 
-std::unique_ptr<ConfigStore> SetActiveConfigStore(std::unique_ptr<ConfigStore> store) {
+std::unique_ptr<ConfigStore> SetActiveConfigStore(std::unique_ptr<ConfigStore> store, ConfigSource source) {
     std::unique_ptr<ConfigStore> previous = std::move(ActiveSlot());
     ActiveSlot() = std::move(store);
+    g_source = source;
     return previous;
+}
+
+ConfigSource ActiveConfigSource() { return g_source; }
+
+const wchar_t* ConfigSourceText(ConfigSource source) {
+    switch (source) {
+        case ConfigSource::Registry: return L"registry";
+        case ConfigSource::CommandLine: return L"command line (--config-file)";
+        case ConfigSource::ExeFolder: return L"next to the executable";
+        case ConfigSource::AppData: return L"user AppData folder";
+        case ConfigSource::RegistryPointer: return L"remembered file (registry pointer)";
+        case ConfigSource::Menu: return L"chosen in the menu";
+    }
+    return L"?";
+}
+
+void SetConfigNotifier(ConfigNotifier notifier) { g_notifier = std::move(notifier); }
+
+void NotifyConfig(const std::wstring& title, const std::vector<std::wstring>& lines) {
+    std::wstring text = title;
+    for (const std::wstring& line : lines) {
+        text += L" | " + line;
+    }
+    AVTAIL_LOG_INF(L"Notice: " + text);
+    if (g_notifier) {
+        g_notifier(title, lines);
+    }
 }
 
 void UseInFilterHistory(FilterLibrary& library, const FilterGroup& group) {

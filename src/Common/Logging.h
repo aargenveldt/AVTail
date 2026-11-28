@@ -58,6 +58,15 @@ void Write(Level level, const char* funcSignature, const std::wstring& message);
 // Schreibt als INF unabhaengig vom Mindest-Level (die Kopfzeile beim Start).
 void WriteAlways(const char* funcSignature, const std::wstring& message);
 
+// Startpuffer ([15] Phase 2, "Start"): Die Konfiguration (und damit die
+// Logging-Einstellungen) wird gelesen, bevor das Log laeuft. Zwischen
+// BeginStartupBuffer() und EndStartupBuffer() sammelt Write() ohne offene
+// Logdatei alle Level (mit Zeitpunkt); EndStartupBuffer(true) schreibt die
+// Eintraege ab dem Mindest-Level in die inzwischen offene Datei, sonst
+// werden sie verworfen. Hoechstens einige tausend Eintraege.
+void BeginStartupBuffer();
+void EndStartupBuffer(bool write);
+
 // Name einer Generation: "C:\x\AVTail.log", 2 -> "C:\x\AVTail.2.log"
 // (ohne Endung: "C:\x\AVTail.2").
 std::wstring GenerationPath(const std::wstring& path, int generation);
