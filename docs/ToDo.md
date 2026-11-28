@@ -471,6 +471,15 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   des Fast-Open-Dialogs werden wie beim Dialog der Konfigurationssätze
   nicht gespeichert.
 
+### Konfigurationsdatei ([15] Phase 2, noch nicht umgesetzt)
+
+- **Anzahl der Sicherungen beim Schreiben:** eine Generation `<Datei>.bak`
+  (Anforderung [15] Phase 2, "Schreiben") – niedrige Priorität.
+- **Suchorte der impliziten Konfigurationsdatei:** fest EXE-Verzeichnis vor
+  `%APPDATA%\Aargenveldt\AVTail\` – ggf. Reihenfolge oder zusätzlicher Ort
+  (z.B. `%LOCALAPPDATA%`) konfigurierbar; niedrige Priorität (müsste selbst
+  außerhalb der Datei stehen, z.B. Kommandozeile).
+
 ### Leistung
 
 - **Highlighting sehr langer Zeilen – umgesetzt, siehe Abschnitt 30:** zwei
