@@ -80,6 +80,7 @@ struct AppSettings {
     // Diagnostic Logging: die Registry-Werte unter ...\Logging liest der
     // Programmstart selbst (Startup.cpp); hier nur, was zur Laufzeit gilt.
     bool crashDump = true;
+    bool loggingEnabled = false;  // nur fuer den Wechsel zur Laufzeit ([14]).
 };
 
 AppSettings ToAppSettings(const SettingsValues& values);

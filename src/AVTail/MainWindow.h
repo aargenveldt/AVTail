@@ -208,6 +208,10 @@ private:
     // [14] Tools > Options und das Uebernehmen geaenderter Einstellungen.
     void ShowOptionsDialog();
     void OnSettingsApplied(const SettingsValues& before, const SettingsValues& after);
+    void RefreshAppearance();
+    void ApplyLoggingChange(std::optional<bool> enabled);
+    void ApplyListCapacities();
+    void ApplyTabPosition(TabStrip::Position position);
 
     // Text-Highlighting ([10]): die uebersetzten Regeln je Satz, von allen
     // Tabs des Satzes gemeinsam genutzt (nur auf dem UI-Thread, siehe

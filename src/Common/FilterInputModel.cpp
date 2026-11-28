@@ -84,6 +84,13 @@ void FilterHistory::Use(const FilterGroup& group) {
     }
 }
 
+void FilterHistory::SetCapacity(std::size_t capacity) {
+    capacity_ = capacity;
+    if (entries_.size() > capacity_) {
+        entries_.resize(capacity_);
+    }
+}
+
 void FilterHistory::SetEntries(std::vector<FilterGroup> entries) {
     entries_ = std::move(entries);
     if (entries_.size() > capacity_) {

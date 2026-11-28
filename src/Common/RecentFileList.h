@@ -31,6 +31,8 @@ public:
 
     const std::vector<std::wstring>& Items() const { return items_; }
     std::size_t Capacity() const { return capacity_; }
+    // Neue Kapazitaet ([14] Konfigurationsoption); kuerzt sofort.
+    void SetCapacity(std::size_t capacity);
 
 private:
     std::size_t capacity_;

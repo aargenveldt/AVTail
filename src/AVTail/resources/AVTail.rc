@@ -540,6 +540,10 @@ BEGIN
     IDS_TLE_LABEL_TEXT "Text"
     IDS_TLE_LABEL_BOTH "Symbol + text"
     IDS_TLE_PATH_SPRING_SHORT "remaining width"
+    IDS_LOG_START_Q "Start the diagnostic log now?"
+    IDS_LOG_START_CONTENT "Logging has been switched on. It can start right away or with the next start of AVTail."
+    IDS_LOG_START_NOW "Start &Now"
+    IDS_LOG_START_LATER "At the Next &Start"
     // [14] Konfigurationsdialog (SettingsCatalog.cpp).
     IDS_SETGROUP_GENERAL "General"
     IDS_SETGROUP_OPENING "Opening Files"

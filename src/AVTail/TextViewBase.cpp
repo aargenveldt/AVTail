@@ -20,13 +20,6 @@ constexpr wchar_t kWindowClassName[] = L"AVTailTextView";
 // unterscheiden. Konfigurationskandidat (docs/ToDo.md).
 constexpr int kInactiveSelectionPercent = 45;
 
-// Highlighting einer ganzen Zeile (G-Regel): true = der Hintergrund reicht
-// bis zum rechten Rand - ohne Umbruch die Breite der laengsten Zeile
-// (maxLineWidthPx_), mit Umbruch die Breite der Ansicht; false = er endet
-// mit dem Text der Zeile (docs/Decisions.md #38). Konfigurationskandidat
-// (docs/ToDo.md).
-constexpr bool kWholeLineHighlightToRightEdge = true;
-
 COLORREF MixColor(COLORREF color, COLORREF base, int percent) {
     auto channel = [percent](int c, int b) { return (c * percent + b * (100 - percent) + 50) / 100; };
     return RGB(channel(GetRValue(color), GetRValue(base)), channel(GetGValue(color), GetGValue(base)),
@@ -365,7 +358,7 @@ void TextViewBase::EnsureFont() {
     lineHeightPx_ = fontLineHeightPx_ + extraLineSpacingPx_;
     charWidthPx_ = metrics.tmAveCharWidth;
     fontAscentPx_ = metrics.tmAscent;
-    wrapIndentPx_ = MeasureTextWidth(screenDc, L"WW");
+    wrapIndentPx_ = wrapIndentChars_ > 0 ? MeasureTextWidth(screenDc, std::wstring(wrapIndentChars_, L'W')) : 0;
     SelectObject(screenDc, oldFont);
 
     ReleaseDC(nullptr, screenDc);
@@ -472,6 +465,36 @@ void TextViewBase::SetWordWrap(bool enabled) {
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
+void TextViewBase::SetWrapIndentChars(int chars) {
+    chars = std::max(0, chars);
+    if (chars == wrapIndentChars_) {
+        return;
+    }
+    wrapIndentChars_ = chars;
+    if (font_) {
+        HDC screenDc = GetDC(nullptr);
+        HFONT oldFont = static_cast<HFONT>(SelectObject(screenDc, font_));
+        wrapIndentPx_ = chars > 0 ? MeasureTextWidth(screenDc, std::wstring(chars, L'W')) : 0;
+        SelectObject(screenDc, oldFont);
+        ReleaseDC(nullptr, screenDc);
+    }
+    ++wrapGeneration_;
+    if (hwnd_) {
+        OnLayoutChanged();
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+void TextViewBase::SetWholeLineToEdge(bool enabled) {
+    if (enabled == wholeLineToEdge_) {
+        return;
+    }
+    wholeLineToEdge_ = enabled;
+    if (hwnd_) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
 void TextViewBase::SetSegmentProvider(SegmentProvider provider) {
     segmentProvider_ = std::move(provider);
     // Bereits berechnete Segmente stammen vom alten Provider - verwerfen,
@@ -503,7 +526,7 @@ const std::vector<StyledSegment>& TextViewBase::SegmentsOf(const DisplayLine& li
 }
 
 std::optional<COLORREF> TextViewBase::LineFillOf(const DisplayLine& line) const {
-    if (!kWholeLineHighlightToRightEdge) {
+    if (!wholeLineToEdge_) {
         return std::nullopt;
     }
     SegmentsOf(line);  // berechnet lineBackground mit.
@@ -2455,7 +2478,7 @@ void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, std::si
     xPx = std::max(xPx, textLeft);
     if (const std::optional<COLORREF> fill = LineFillOf(line); fill && xPx < width) {
         // Ganzzeilen-Highlighting bis zum rechten Rand
-        // (kWholeLineHighlightToRightEdge): mit Umbruch die ganze Teilzeile,
+        // (wholeLineToEdge_): mit Umbruch die ganze Teilzeile,
         // ohne bis zum Ende der laengsten Zeile (ab ihrem Anfang x).
         const int rightEdge = wordWrap_ ? width : std::min(width, x + maxLineWidthPx_);
         if (rightEdge > xPx) {

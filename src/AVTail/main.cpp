@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "CommandLine.h"
+#include "AppSettings.h"
 #include "CrashHandler.h"
 #include "FileCollector.h"
 #include "LogText.h"
@@ -110,7 +111,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
                     mainWindow.AppendFastOpenSpecs(item.value, specs);
                 }
             }
-            mainWindow.OpenFiles(specs, /*followTail=*/true);
+            mainWindow.OpenFiles(specs, avtail::CurrentSettings().followTailOnOpen);  // [14]
 
             MSG msg{};
             while (GetMessageW(&msg, nullptr, 0, 0)) {

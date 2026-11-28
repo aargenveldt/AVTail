@@ -164,6 +164,9 @@ public:
     void SetFollowing(bool follow, const wchar_t* cause);
     // Einstellungen geaendert ([14]): Hinweisleiste, Farben.
     void RefreshSettings();
+    // [14] Anzeige-Optionen beider Ansichten (Einzug, Zeilenhintergrund,
+    // vertikale Ausrichtung).
+    void ApplyViewSettings();
 
     // Filteransicht aus-/einklappen ([12] Phase 9: Symbolleiste "Filter", F4,
     // Button im Kopfbereich). Eingeklappt bleibt der Kopfbereich unten sichtbar

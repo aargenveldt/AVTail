@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cwchar>
 
+#include "AppSettings.h"
 #include "ChoiceDialog.h"
 #include "ConfigSetReferences.h"
 #include "ConfigSetGeneralEditor.h"
@@ -335,10 +336,12 @@ bool ConfigSetsDialog::Create(HFONT inputFont, FilterLibrary* highlightHistory, 
     buttonWidth_ = Scale(hwnd_, 80);
     buttonHeight_ = metrics.tmHeight + Scale(hwnd_, 10);
 
-    // Mindestgroesse, mittig ueber dem Hauptfenster (wie die anderen
-    // Dialoge; die Groesse wird nicht gespeichert).
+    // Mindestgroesse bzw. ([14] DialogInitialSize) etwas groesser, mittig
+    // ueber dem Hauptfenster (wie die anderen Dialoge; die Groesse wird
+    // nicht gespeichert).
     const SIZE client = MinClientSize();
-    RECT frame{0, 0, client.cx, client.cy};
+    const bool optimized = CurrentSettings().dialogsOptimizedSize;
+    RECT frame{0, 0, client.cx + (optimized ? Scale(hwnd_, 160) : 0), client.cy + (optimized ? Scale(hwnd_, 60) : 0)};
     AdjustWindowRectEx(&frame, kStyle, FALSE, kExStyle);
     const int width = frame.right - frame.left;
     const int height = frame.bottom - frame.top;

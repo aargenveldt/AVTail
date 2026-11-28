@@ -48,6 +48,9 @@ std::wstring NewFilterGroupId();
 
 // Verlauf des Highlighting-Dialogs ([12] Phase 10) - gleiches Format, gleicher
 // Abgleich wie UseInFilterHistory(); `library.favorites` bleibt leer.
+// [14]: Laenge der Verlaeufe laut Konfiguration.
+std::size_t FilterHistoryCapacity();
+std::size_t HighlightHistoryCapacity();
 std::vector<FilterGroup> LoadHighlightHistory();
 void SaveHighlightHistory(const std::vector<FilterGroup>& groups);
 void UseInHighlightHistory(FilterLibrary& library, const FilterGroup& group);

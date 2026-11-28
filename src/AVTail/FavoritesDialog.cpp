@@ -4,6 +4,7 @@
 #include <cwchar>
 
 #include "ConfigSetReferences.h"
+#include "AppSettings.h"
 #include "Strings.h"
 #include "resource.h"
 
@@ -18,11 +19,9 @@ constexpr DWORD kExStyle = WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT;
 constexpr int kMargin = 8;
 constexpr int kIdApply = 3;  // OK = 1, Cancel = 2.
 // Anfangsgroesse des Dialogs - wie beim Highlighting-Dialog eine
-// Konfigurationsoption (docs/ToDo.md): "Minimal" = die Mindestgroesse des
+// Konfigurationsoption ([14] DialogInitialSize): "Minimal" = die Mindestgroesse des
 // Controls, "Optimiert" = die Mindestgroesse plus kExtraWidth x kExtraHeight
 // (bei 96 dpi). Standard: Minimal.
-enum class InitialSize { Minimal, Optimized };
-constexpr InitialSize kInitialSize = InitialSize::Minimal;
 constexpr int kExtraWidth = 160;
 constexpr int kExtraHeight = 60;
 
@@ -109,7 +108,7 @@ void FavoritesDialog::Show(HINSTANCE instance, HWND owner, HFONT uiFont, HFONT i
 
     // Standardgroesse, mittig ueber dem Hauptfenster.
     const SIZE client = MinClientSize();
-    const bool optimized = kInitialSize == InitialSize::Optimized;
+    const bool optimized = CurrentSettings().dialogsOptimizedSize;  // [14]
     RECT frame{0, 0, client.cx + (optimized ? Scale(hwnd_, kExtraWidth) : 0),
                client.cy + (optimized ? Scale(hwnd_, kExtraHeight) : 0)};
     AdjustWindowRectEx(&frame, kStyle, FALSE, kExStyle);

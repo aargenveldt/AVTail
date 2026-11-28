@@ -4,9 +4,11 @@
 
 #include <objbase.h>
 
+#include <algorithm>
 #include <iterator>
 #include <optional>
 
+#include "AppSettings.h"
 #include "RegistryValues.h"
 
 namespace avtail {
@@ -133,19 +135,29 @@ void SaveGroups(const wchar_t* path, const std::vector<FilterGroup>& groups, boo
 
 }  // namespace
 
+// Die Laenge der Verlaeufe ist eine Konfigurationsoption ([14]).
+std::size_t FilterHistoryCapacity() {
+    return static_cast<std::size_t>(std::max(0, CurrentSettings().filterHistorySize));
+}
+
+std::size_t HighlightHistoryCapacity() {
+    return static_cast<std::size_t>(std::max(0, CurrentSettings().highlightHistorySize));
+}
+
 std::vector<FilterGroup> LoadFilterHistory() {
-    return LoadGroups(kHistoryKey, FilterLibrary::kDefaultHistoryCapacity);
+    return LoadGroups(kHistoryKey, FilterHistoryCapacity());
 }
 
 void SaveFilterHistory(const std::vector<FilterGroup>& groups) { SaveGroups(kHistoryKey, groups); }
 
 std::vector<FilterGroup> LoadHighlightHistory() {
-    return LoadGroups(kHighlightHistoryKey, FilterLibrary::kDefaultHistoryCapacity);
+    return LoadGroups(kHighlightHistoryKey, HighlightHistoryCapacity());
 }
 
 void SaveHighlightHistory(const std::vector<FilterGroup>& groups) { SaveGroups(kHighlightHistoryKey, groups); }
 
 void UseInHighlightHistory(FilterLibrary& library, const FilterGroup& group) {
+    library.history.SetCapacity(HighlightHistoryCapacity());
     library.history.SetEntries(LoadHighlightHistory());
     library.history.Use(group);
     SaveHighlightHistory(library.history.Entries());
@@ -172,11 +184,13 @@ std::wstring NewFilterGroupId() {
 }
 
 void LoadFilterLibrary(FilterLibrary& library, const std::wstring& favoritesKey) {
+    library.history.SetCapacity(FilterHistoryCapacity());
     library.history.SetEntries(LoadFilterHistory());
     library.favorites = LoadFilterFavorites(favoritesKey);
 }
 
 void UseInFilterHistory(FilterLibrary& library, const FilterGroup& group) {
+    library.history.SetCapacity(FilterHistoryCapacity());
     library.history.SetEntries(LoadFilterHistory());
     library.history.Use(group);
     SaveFilterHistory(library.history.Entries());

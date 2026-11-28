@@ -159,9 +159,10 @@ LRESULT TabStrip::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             return 0;
         case WM_MBUTTONUP: {
-            // Mittelklick schliesst den Reiter ([12]-Rueckfrage 5 zu Phase 1).
+            // Mittelklick schliesst den Reiter ([12]-Rueckfrage 5 zu Phase 1;
+            // [14] abschaltbar).
             const int index = HitItem(POINT{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
-            if (index >= 0 && callbacks_.close) {
+            if (index >= 0 && callbacks_.close && CurrentSettings().middleClickClosesTab) {
                 callbacks_.close(index);
             }
             return 0;
