@@ -28,20 +28,9 @@ void Show(HWND dialog, const FontOptions& options) {
         CheckDlgButton(dialog, kExtraIds[i],
                        HasDecoration(options.decoration, kExtraDecorations[i]) ? BST_CHECKED : BST_UNCHECKED);
     }
-    HWND face = GetDlgItem(dialog, IDC_FO_FACE);
-    int faceIndex = 0;  // "(Default)".
-    if (options.face) {
-        const LRESULT found =
-            SendMessageW(face, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(options.face->c_str()));
-        if (found == CB_ERR) {
-            // Nicht installiert: trotzdem anzeigen und behalten.
-            faceIndex = static_cast<int>(
-                SendMessageW(face, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(options.face->c_str())));
-        } else {
-            faceIndex = static_cast<int>(found);
-        }
-    }
-    SendMessageW(face, CB_SETCURSEL, faceIndex, 0);
+    // Leer: "(Default)"; nicht installiert: trotzdem anzeigen und behalten.
+    auto* state = reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, DWLP_USER));
+    state->fonts.SelectFace(options.face ? *options.face : std::wstring());
     HWND size = GetDlgItem(dialog, IDC_FO_SIZE);
     if (!options.size) {
         SendMessageW(size, CB_SETCURSEL, 0, 0);  // "(Default)".
@@ -67,7 +56,7 @@ bool Read(HWND dialog, const DialogState& state, FontOptions& options) {
     HWND face = GetDlgItem(dialog, IDC_FO_FACE);
     const int faceIndex = static_cast<int>(SendMessageW(face, CB_GETCURSEL, 0, 0));
     options.face.reset();
-    if (faceIndex > 0 && faceIndex != state.fonts.SeparatorIndex()) {
+    if (faceIndex > 0 && !state.fonts.IsHeader(faceIndex)) {
         options.face = ComboItemText(face, faceIndex);
     }
     HWND size = GetDlgItem(dialog, IDC_FO_SIZE);
@@ -132,10 +121,8 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM lParam)
                     Show(dialog, FontOptions{});
                     return TRUE;
                 case IDC_FO_FACE:
-                    // Die Trennzeile ist kein Eintrag.
-                    if (HIWORD(wParam) == CBN_SELCHANGE &&
-                        SendMessageW(reinterpret_cast<HWND>(lParam), CB_GETCURSEL, 0, 0) ==
-                            state->fonts.SeparatorIndex()) {
+                    // Ueberschriften sind keine Eintraege.
+                    if (HIWORD(wParam) == CBN_SELCHANGE && state->fonts.SettleSelection() < 0) {
                         SendMessageW(reinterpret_cast<HWND>(lParam), CB_SETCURSEL, 0, 0);
                     }
                     return TRUE;

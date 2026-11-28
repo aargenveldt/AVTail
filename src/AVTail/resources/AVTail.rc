@@ -491,6 +491,8 @@ BEGIN
     IDS_FOLLOW_BANNER_NEW_DATA "New data: %ls"
     IDS_TAB_TIP_FOLLOWING "Follow Tail: on"
     IDS_TAB_TIP_PAUSED "Follow Tail: paused"
+    IDS_FONT_GROUP_MONO "Monospaced (%ls)"
+    IDS_FONT_GROUP_PROP "Proportional (%ls)"
     // [14] Konfigurationsdialog (SettingsCatalog.cpp).
     IDS_SETGROUP_GENERAL "General"
     IDS_SETGROUP_OPENING "Opening Files"
