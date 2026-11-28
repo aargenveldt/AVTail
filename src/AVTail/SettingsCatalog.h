@@ -93,6 +93,11 @@ std::optional<std::wstring> ValidateOptionValue(const OptionDef& option, const s
 std::wstring NormalizeOptionValue(const OptionDef& option, const std::wstring& value);
 
 SettingsValues DefaultSettingsValues();
+
+// Registry-Backend des ConfigStore (ConfigStore.h) - die uebrigen Module
+// greifen nur ueber ActiveConfigStore() zu.
+namespace reg {
+
 // Fehlende und ungueltige Werte ergeben den Standard (ungueltige mit WRN).
 SettingsValues LoadSettingsValues();
 // Speichert alle Werte (gleich dem Standard: Wert loeschen). false, wenn
@@ -103,5 +108,7 @@ bool SaveSettingsValues(const SettingsValues& values);
 SettingsSearchMode LoadDialogSearchMode();
 bool LoadDialogHideNonMatches();
 void SaveDialogSearchState(SettingsSearchMode mode, bool hideNonMatches);
+
+}  // namespace reg
 
 }  // namespace avtail

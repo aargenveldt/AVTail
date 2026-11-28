@@ -1,12 +1,13 @@
 #include "RecentFilesRegistry.h"
 
 #include <windows.h>
+#include "RegistryValues.h"
 
-namespace avtail {
+namespace avtail::reg {
 
 namespace {
 
-constexpr wchar_t kRecentFilesKey[] = L"Software\\Aargenveldt\\AVTail\\RecentFiles";
+constexpr wchar_t kRecentFilesKey[] = AVTAIL_REGISTRY_ROOT L"\\RecentFiles";
 
 }  // namespace
 
@@ -59,4 +60,4 @@ void SaveRecentFiles(const std::vector<std::wstring>& paths) {
     RegCloseKey(key);
 }
 
-}  // namespace avtail
+}  // namespace avtail::reg

@@ -9,6 +9,7 @@
 
 #include "AddReferencesDialog.h"
 #include "ConfigSetReferences.h"
+#include "ConfigStore.h"
 #include "FilterLibraryRegistry.h"
 #include "FontOptionsDialog.h"
 #include "GlyphDrawing.h"

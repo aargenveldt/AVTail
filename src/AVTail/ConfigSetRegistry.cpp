@@ -11,17 +11,17 @@
 #include "Logging.h"
 #include "RegistryValues.h"
 
-namespace avtail {
+namespace avtail::reg {
 
 namespace {
 
-constexpr wchar_t kRootKey[] = L"Software\\Aargenveldt\\AVTail";
-constexpr wchar_t kSetsKey[] = L"Software\\Aargenveldt\\AVTail\\ConfigSets";
+constexpr const wchar_t* kRootKey = kRegistryRootKey;
+constexpr wchar_t kSetsKey[] = AVTAIL_REGISTRY_ROOT L"\\ConfigSets";
 // Vor Phase 13.
-constexpr wchar_t kOldRulesKey[] = L"Software\\Aargenveldt\\AVTail\\HighlightRules\\[default]";
-constexpr wchar_t kOldRulesParentKey[] = L"Software\\Aargenveldt\\AVTail\\HighlightRules";
-constexpr wchar_t kOldFavoritesKey[] = L"Software\\Aargenveldt\\AVTail\\FilterFavorites\\[default]";
-constexpr wchar_t kOldFavoritesParentKey[] = L"Software\\Aargenveldt\\AVTail\\FilterFavorites";
+constexpr wchar_t kOldRulesKey[] = AVTAIL_REGISTRY_ROOT L"\\HighlightRules\\[default]";
+constexpr wchar_t kOldRulesParentKey[] = AVTAIL_REGISTRY_ROOT L"\\HighlightRules";
+constexpr wchar_t kOldFavoritesKey[] = AVTAIL_REGISTRY_ROOT L"\\FilterFavorites\\[default]";
+constexpr wchar_t kOldFavoritesParentKey[] = AVTAIL_REGISTRY_ROOT L"\\FilterFavorites";
 
 // Obergrenze beim Lesen - schuetzt vor einem beschaedigten Schluessel.
 constexpr std::size_t kMaxSets = 1000;
@@ -283,4 +283,4 @@ void SaveConfigSets(const std::vector<ConfigSet>& sets) {
     RegCloseKey(root);
 }
 
-}  // namespace avtail
+}  // namespace avtail::reg

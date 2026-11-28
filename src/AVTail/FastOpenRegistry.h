@@ -4,7 +4,7 @@
 
 #include "FastOpen.h"
 
-namespace avtail {
+namespace avtail::reg {
 
 // Persistenz der Fast-Open-Gruppen ([13]) unter
 // HKEY_CURRENT_USER\Software\Aargenveldt\AVTail:
@@ -24,4 +24,4 @@ std::vector<FastOpenGroup> LoadFastOpenGroups();
 // Schreibt alle Gruppen neu (geloeschte verschwinden).
 void SaveFastOpenGroups(const std::vector<FastOpenGroup>& groups);
 
-}  // namespace avtail
+}  // namespace avtail::reg

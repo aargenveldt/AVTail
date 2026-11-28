@@ -5,7 +5,7 @@
 
 #include "ConfigSet.h"
 
-namespace avtail {
+namespace avtail::reg {
 
 // Persistenz der Konfigurationssaetze ([12] GUI, Phase 13; [A1];
 // docs/Decisions.md #42) unter HKEY_CURRENT_USER\Software\Aargenveldt\AVTail:
@@ -44,4 +44,4 @@ std::vector<ConfigSet> LoadConfigSets();
 // `sets` stehen, werden geloescht.
 void SaveConfigSets(const std::vector<ConfigSet>& sets);
 
-}  // namespace avtail
+}  // namespace avtail::reg

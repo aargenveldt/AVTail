@@ -15,8 +15,8 @@ namespace avtail {
 
 namespace {
 
-constexpr wchar_t kHistoryKey[] = L"Software\\Aargenveldt\\AVTail\\FilterHistory";
-constexpr wchar_t kHighlightHistoryKey[] = L"Software\\Aargenveldt\\AVTail\\HighlightHistory";
+constexpr wchar_t kHistoryKey[] = AVTAIL_REGISTRY_ROOT L"\\FilterHistory";
+constexpr wchar_t kHighlightHistoryKey[] = AVTAIL_REGISTRY_ROOT L"\\HighlightHistory";
 
 // Obergrenzen beim Lesen - schuetzen vor einem beschaedigten oder fremd
 // geschriebenen Schluessel.
@@ -144,33 +144,6 @@ std::size_t HighlightHistoryCapacity() {
     return static_cast<std::size_t>(std::max(0, CurrentSettings().highlightHistorySize));
 }
 
-std::vector<FilterGroup> LoadFilterHistory() {
-    return LoadGroups(kHistoryKey, FilterHistoryCapacity());
-}
-
-void SaveFilterHistory(const std::vector<FilterGroup>& groups) { SaveGroups(kHistoryKey, groups); }
-
-std::vector<FilterGroup> LoadHighlightHistory() {
-    return LoadGroups(kHighlightHistoryKey, HighlightHistoryCapacity());
-}
-
-void SaveHighlightHistory(const std::vector<FilterGroup>& groups) { SaveGroups(kHighlightHistoryKey, groups); }
-
-void UseInHighlightHistory(FilterLibrary& library, const FilterGroup& group) {
-    library.history.SetCapacity(HighlightHistoryCapacity());
-    library.history.SetEntries(LoadHighlightHistory());
-    library.history.Use(group);
-    SaveHighlightHistory(library.history.Entries());
-}
-
-std::vector<FilterGroup> LoadFilterFavorites(const std::wstring& favoritesKey) {
-    return LoadGroups(favoritesKey.c_str(), kMaxFavorites, /*references=*/true);
-}
-
-void SaveFilterFavorites(const std::wstring& favoritesKey, const std::vector<FilterGroup>& groups) {
-    SaveGroups(favoritesKey.c_str(), groups, /*references=*/true);
-}
-
 std::wstring NewFilterGroupId() {
     GUID guid{};
     if (FAILED(CoCreateGuid(&guid))) {
@@ -183,30 +156,28 @@ std::wstring NewFilterGroupId() {
     return text;
 }
 
-void LoadFilterLibrary(FilterLibrary& library, const std::wstring& favoritesKey) {
-    library.history.SetCapacity(FilterHistoryCapacity());
-    library.history.SetEntries(LoadFilterHistory());
-    library.favorites = LoadFilterFavorites(favoritesKey);
+namespace reg {
+
+std::vector<FilterGroup> LoadFilterHistory() {
+    return LoadGroups(kHistoryKey, FilterHistoryCapacity());
 }
 
-void UseInFilterHistory(FilterLibrary& library, const FilterGroup& group) {
-    library.history.SetCapacity(FilterHistoryCapacity());
-    library.history.SetEntries(LoadFilterHistory());
-    library.history.Use(group);
-    SaveFilterHistory(library.history.Entries());
+void SaveFilterHistory(const std::vector<FilterGroup>& groups) { SaveGroups(kHistoryKey, groups); }
+
+std::vector<FilterGroup> LoadHighlightHistory() {
+    return LoadGroups(kHighlightHistoryKey, HighlightHistoryCapacity());
 }
 
-bool AddToFilterFavorites(FilterLibrary& library, const std::wstring& favoritesKey, FilterGroup group) {
-    if (group.id.empty()) {
-        group.id = NewFilterGroupId();
-    }
-    // library.favorites sind die (aufgeloesten) Favoriten des Satzes - frisch
-    // gelesen fehlte Referenzen der Inhalt fuer den Dublettenvergleich.
-    if (!AddFavorite(library.favorites, group)) {
-        return false;
-    }
-    SaveFilterFavorites(favoritesKey, library.favorites);
-    return true;
+void SaveHighlightHistory(const std::vector<FilterGroup>& groups) { SaveGroups(kHighlightHistoryKey, groups); }
+
+std::vector<FilterGroup> LoadFilterFavorites(const std::wstring& favoritesKey) {
+    return LoadGroups(favoritesKey.c_str(), kMaxFavorites, /*references=*/true);
 }
+
+void SaveFilterFavorites(const std::wstring& favoritesKey, const std::vector<FilterGroup>& groups) {
+    SaveGroups(favoritesKey.c_str(), groups, /*references=*/true);
+}
+
+}  // namespace reg
 
 }  // namespace avtail

@@ -5,6 +5,7 @@
 #include "EncodingChoice.h"
 #include "LogOptions.h"
 #include "Logging.h"
+#include "RegistryValues.h"
 #include "Strings.h"
 #include "resource.h"
 
@@ -12,7 +13,7 @@ namespace avtail {
 
 namespace {
 
-constexpr wchar_t kAppKey[] = L"Software\\Aargenveldt\\AVTail\\";
+constexpr wchar_t kAppKey[] = AVTAIL_REGISTRY_ROOT L"\\";
 constexpr wchar_t kSettingsSubkey[] = L"Settings";
 
 // Erzeugt einmalig aus einer Tabelle (Schluessel, Art, Gruppen, Standard,
@@ -438,6 +439,8 @@ SettingsValues DefaultSettingsValues() {
     return values;
 }
 
+namespace reg {
+
 SettingsValues LoadSettingsValues() {
     SettingsValues values = DefaultSettingsValues();
     for (const OptionDef& option : kCatalog) {
@@ -554,5 +557,7 @@ void SaveDialogSearchState(SettingsSearchMode mode, bool hideNonMatches) {
     const DWORD data = hideNonMatches ? 1 : 0;
     RegSetKeyValueW(HKEY_CURRENT_USER, path.c_str(), kDialogHideValue, REG_DWORD, &data, sizeof(data));
 }
+
+}  // namespace reg
 
 }  // namespace avtail

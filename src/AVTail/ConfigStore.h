@@ -1,0 +1,89 @@
+#pragma once
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "ConfigSet.h"
+#include "FastOpen.h"
+#include "FilterLibrary.h"
+#include "HighlightRuleList.h"
+#include "LogConfig.h"
+#include "SettingsModel.h"
+
+namespace avtail {
+
+// Speicher-Abstraktion der Konfiguration ([15] Phase 2, Architektur;
+// docs/Decisions.md #46): Die Module greifen nur ueber ActiveConfigStore()
+// zu, nicht mehr direkt auf die Registry. Backends: Registry (Standard) und
+// Datei (Konfigurations- und State-Datei).
+//
+// Lesen und Schreiben sind bereichsweise - jeder Aufruf ersetzt genau einen
+// Bereich, wie heute je Registry-Teilbaum. Damit kann das Datei-Backend
+// unter einem Mutex lesen, den Bereich mischen und schreiben, ohne die
+// Aenderungen einer anderen Instanz in anderen Bereichen zu verlieren.
+//
+// Fehler werden wie bisher geloggt und sonst still uebergangen; nur
+// SaveOptions() meldet sie (Konfigurationsdialog).
+
+// Zustand des Konfigurationsdialogs selbst (keine Option).
+struct DialogSearchState {
+    SettingsSearchMode mode = SettingsSearchMode::AnyWord;
+    bool hideNonMatches = true;  // [14]: "Nur Suchtreffer anzeigen" ist der Standard.
+};
+
+class ConfigStore {
+public:
+    virtual ~ConfigStore() = default;
+
+    // Konfigurationsoptionen ([14]) inkl. Logging. Fehlende und ungueltige
+    // Werte ergeben den Standard.
+    virtual SettingsValues LoadOptions() = 0;
+    // false, wenn mindestens ein Wert nicht gespeichert werden konnte.
+    virtual bool SaveOptions(const SettingsValues& values) = 0;
+    // Die Logging-Werte fuer den Programmstart ([08]), vor dem Hauptfenster.
+    virtual log::RegistryValues LoadLogging() = 0;
+
+    // Konfigurationssaetze in Listenreihenfolge, [default] immer zuerst.
+    virtual std::vector<ConfigSet> LoadConfigSets() = 0;
+    // Schreibt alle Saetze samt Reihenfolge; fehlende werden geloescht.
+    virtual void SaveConfigSets(const std::vector<ConfigSet>& sets) = 0;
+    // Nur die Regeln bzw. Favoriten eines Satzes.
+    virtual void SaveConfigSetRules(const std::wstring& setId, const std::vector<HighlightRuleEntry>& rules) = 0;
+    virtual void SaveConfigSetFavorites(const std::wstring& setId, const std::vector<FilterGroup>& favorites) = 0;
+
+    virtual std::vector<FastOpenGroup> LoadFastOpenGroups() = 0;
+    virtual void SaveFastOpenGroups(const std::vector<FastOpenGroup>& groups) = 0;
+
+    // Sitzungswerte (im Datei-Modus in der State-Datei).
+    virtual std::vector<std::wstring> LoadRecentFiles() = 0;
+    virtual void SaveRecentFiles(const std::vector<std::wstring>& paths) = 0;
+    virtual std::vector<FilterGroup> LoadFilterHistory() = 0;
+    virtual void SaveFilterHistory(const std::vector<FilterGroup>& groups) = 0;
+    virtual std::vector<FilterGroup> LoadHighlightHistory() = 0;
+    virtual void SaveHighlightHistory(const std::vector<FilterGroup>& groups) = 0;
+    virtual DialogSearchState LoadDialogSearchState() = 0;
+    virtual void SaveDialogSearchState(const DialogSearchState& state) = 0;
+};
+
+// Das Registry-Backend (HKCU, RegistryValues.h).
+std::unique_ptr<ConfigStore> CreateRegistryConfigStore();
+
+// Der aktive Speicher; ohne SetActiveConfigStore() die Registry. Nur im
+// UI-Thread verwenden.
+ConfigStore& ActiveConfigStore();
+// Setzt den aktiven Speicher und gibt den bisherigen zurueck.
+std::unique_ptr<ConfigStore> SetActiveConfigStore(std::unique_ptr<ConfigStore> store);
+
+// Logik ueber dem Speicher, fuer beide Backends gleich:
+
+// Aendern mit Abgleich: vorher frisch lesen (eine parallel laufende
+// AVTail-Instanz kann inzwischen gespeichert haben), aendern, zurueckschreiben.
+void UseInFilterHistory(FilterLibrary& library, const FilterGroup& group);
+// Verlauf des Highlighting-Dialogs; `library.favorites` bleibt leer.
+void UseInHighlightHistory(FilterLibrary& library, const FilterGroup& group);
+// Vergibt einer neuen Gruppe ohne Id eine GUID. true = hinzugefuegt (kein
+// inhaltsgleicher Favorit vorhanden).
+bool AddToFilterFavorites(FilterLibrary& library, const std::wstring& setId, FilterGroup group);
+
+}  // namespace avtail

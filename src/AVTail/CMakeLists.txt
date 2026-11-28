@@ -59,6 +59,8 @@ add_executable(AVTail WIN32
     HighlightRulesRegistry.cpp
     ConfigSetRegistry.h
     ConfigSetRegistry.cpp
+    ConfigStore.h
+    ConfigStore.cpp
     FastOpenRegistry.h
     FastOpenRegistry.cpp
     FastOpenDialog.h
