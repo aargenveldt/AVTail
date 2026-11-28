@@ -1056,8 +1056,15 @@ void TextViewBase::OnKeyDown(WPARAM key) {
         // F2: Edit-Modus fuer die aktuelle Zeile - die zuletzt bewegte
         // markierte, sonst die letzte ([12] Phase 8 / Phase 7 Rueckfrage 1).
         const std::vector<DisplayLine>& active = ActiveLines();
+        const auto current = selection_.Current();
+        // Die Zeile ist evtl. nicht (mehr) sichtbar oder geladen - z.B. nach
+        // dem Wiederaufnehmen von Follow Tail: dann holt die Ansicht sie
+        // erst, haelt dabei das Folgen an und beginnt den Edit-Modus selbst.
+        if (!active.empty() && DeferEditMode(current ? current->start : active.back().fileOffset)) {
+            lastEscapeMs_ = 0;
+            return;
+        }
         if (!active.empty()) {
-            const auto current = selection_.Current();
             int index = current ? FindLineIndexForOffset(active, current->start) : static_cast<int>(active.size()) - 1;
             index = SelectableIndexFrom(index, -1) >= 0 ? SelectableIndexFrom(index, -1) : SelectableIndexFrom(index, 1);
             if (index >= 0) {
@@ -1818,6 +1825,23 @@ void TextViewBase::EnterEditMode(int index, std::size_t caret) {
     EnsureCaretVisible();
     UpdateCaret();
     NotifySelectionChanged();
+}
+
+bool TextViewBase::EnterEditModeAt(std::int64_t lineStart) {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    if (active.empty() || lineStart < active.front().fileOffset || lineStart > active.back().fileOffset) {
+        return false;
+    }
+    int index = FindLineIndexForOffset(active, lineStart);
+    if (active[index].fileOffset != lineStart) {
+        return false;
+    }
+    index = SelectableIndexFrom(index, -1) >= 0 ? SelectableIndexFrom(index, -1) : SelectableIndexFrom(index, 1);
+    if (index < 0) {
+        return false;
+    }
+    EnterEditMode(index, 0);
+    return true;
 }
 
 void TextViewBase::ExitEditMode() {

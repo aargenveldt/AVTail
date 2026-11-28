@@ -253,6 +253,9 @@ protected:
     // Markieren haelt das Folgen an ([12] Phase 7, Rueckfrage 4) - wie
     // "Follow Tail" aus; Ctrl+End nimmt es wieder auf.
     void OnSelectionStarted() override;
+    // F2 waehrend des Folgens oder fuer eine nicht geladene Zeile: Folgen
+    // anhalten, die Zeile holen, dann erst der Edit-Modus.
+    bool DeferEditMode(std::int64_t lineStart) override;
 
 private:
     // A JUMP to an arbitrary file offset, as opposed to an incremental
@@ -345,6 +348,11 @@ private:
     // at content the swap is specifically trying to get AWAY from (see
     // JumpToOffset()'s .cpp comment).
     std::optional<std::int64_t> pendingJumpOffset_;
+    // F2 wartet auf das Manual-Fenster mit dieser Zeile (DeferEditMode());
+    // ProvideManualWindow() beginnt dann den Edit-Modus. Hoechstens ein
+    // Nachsprung, falls das erste Fenster die Zeile nicht enthielt.
+    std::optional<std::int64_t> pendingEditOffset_;
+    bool pendingEditJumped_ = false;
     // Der laufende Sprung kommt von ShowLineCentered(): die Zielzeile mittig
     // statt oben anzeigen.
     bool centerOnJump_ = false;

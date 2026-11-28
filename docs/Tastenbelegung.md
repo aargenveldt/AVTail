@@ -111,7 +111,7 @@ Eine Zeile wird nicht verändert, nur mit einem Caret durchsucht/markiert.
 
 | Taste | Funktion |
 |---|---|
-| F2, Doppelklick | Edit-Modus beginnen |
+| F2, Doppelklick | Edit-Modus beginnen. In der Hauptansicht hält F2 "Follow Tail" an und holt die aktuelle Zeile ins Bild, falls sie nicht (mehr) sichtbar ist. |
 | ESC | Edit-Modus beenden (Zeile bleibt markiert; danach 2x ESC verwirft) |
 | Cursor links/rechts | ein Zeichen |
 | Ctrl+Cursor links/rechts | wortweise (Trennzeichen wie "Whole word") |
@@ -130,6 +130,9 @@ Eine Zeile wird nicht verändert, nur mit einem Caret durchsucht/markiert.
 | Ziehen | Bereich markieren |
 | Ctrl+Ziehen | weiteren unabhängigen Bereich hinzufügen |
 | Klick auf eine andere Zeile | Edit-Modus beenden, wirkt wie in Abschnitt 2 |
+
+Wird "Follow Tail" wieder aufgenommen (Hinweiszeile, Symbolleiste, Ctrl+T,
+Ctrl+Ende), endet der Edit-Modus; die Zeile bleibt die aktuelle Zeile.
 
 ## 4. Filteransicht (Kopf- und Eingabebereich, #33)
 
