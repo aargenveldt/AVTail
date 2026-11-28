@@ -51,6 +51,12 @@ constexpr int kMinPanePx = 60;
 constexpr UINT_PTR kHeaderTimerId = 1;
 constexpr UINT kHeaderRefreshMs = 500;
 bool CollapsedKeepsHeader() { return CurrentSettings().collapsedKeepsHeader; }
+// [14] Speicher der Ergebnisliste je Filterlauf.
+FilterResultStore::Config FilterStoreConfig() {
+    FilterResultStore::Config config;
+    config.maxBytes = static_cast<std::size_t>(CurrentSettings().filterMaxResultsMiB) << 20;
+    return config;
+}
 bool ChangedWhilePausedHighlightsRestart() { return CurrentSettings().pausedChangeHighlightsRestart; }
 // Grenzwerte der Treffer-Aktivitaetsanzeige - unabhaengig von denen des
 // Reiters ([12]); Standard wie dort 10/20/50/100 Zeilen/s.
@@ -315,11 +321,10 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     // Engine als Line-Observer registriert. Der Event-Callback feuert auf dem
     // Worker-Thread der Engine - die Trefferansicht wird deshalb nur per
     // PostMessage benachrichtigt (gebuendelt, siehe filterMessagePosted_).
-    // [14]: Wortgrenzen und Speicher fuer die Treffer - gelten fuer die
-    // Filter dieses Tabs.
-    FilterResultStore::Config storeConfig;
-    storeConfig.maxBytes = static_cast<std::size_t>(CurrentSettings().filterMaxResultsMiB) << 20;
-    lineFilter_ = std::make_unique<LineFilterEngine>(*fileViewManager_, CurrentSettings().wordBoundaries, storeConfig);
+    // [14]: Wortgrenzen und Speicher fuer die Treffer - vor jedem Start neu
+    // aus den Einstellungen (StartFilter...).
+    lineFilter_ = std::make_unique<LineFilterEngine>(*fileViewManager_, CurrentSettings().wordBoundaries,
+                                                     FilterStoreConfig());
     lineFilter_->SetLogTag(logTag_);
     filterSource_ = std::make_unique<FilterViewSource>(*lineFilter_, *fileViewManager_);
     filterView_->SetSource(filterSource_.get());
@@ -656,6 +661,7 @@ void FileTab::StartFilter(std::optional<FilterMode> forcedMode) {
                                                       : FilterMode::CurrentFile;
     // Ohne Tail bleibt die Trefferansicht am Anfang der Ergebnisse.
     ApplyFollowPolicy(ModeHasTail(mode));
+    lineFilter_->SetConfig(CurrentSettings().wordBoundaries, FilterStoreConfig());
     if (lineFilter_->Start(mode, group.ToExpressions())) {
         runGroup_ = group;
         runExists_ = true;

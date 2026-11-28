@@ -210,6 +210,7 @@ private:
     void OnSettingsApplied(const SettingsValues& before, const SettingsValues& after);
     void RefreshAppearance();
     void ApplyLoggingChange(std::optional<bool> enabled);
+    void RestartLogging();
     void ApplyListCapacities();
     void ApplyTabPosition(TabStrip::Position position);
 

@@ -149,6 +149,9 @@ public:
     // Filterliste bedeutet "keine Filterung" ([11]) - dann passiert nichts,
     // Rueckgabe false.
     bool Start(FilterMode mode, std::vector<FilterExpression> filters);
+    // Wortgrenzen und Speicher der Ergebnisliste fuer die naechsten Starts
+    // ([14] Konfigurationsoptionen); eine laufende Filterung bleibt dabei.
+    void SetConfig(WordBoundaryConfig wordBoundaries, FilterResultStore::Config storeConfig);
 
     // CF-Steuerung - jeweils ohne Wirkung, wenn der Zustand nicht passt.
     void PauseCurrentFile();   // Running -> Paused
@@ -223,7 +226,6 @@ private:
     static std::wstring DecodeForMatching(const TextLine& line, const DecoderConfig& config);
 
     FileViewManager& fileViewManager_;
-    const WordBoundaryConfig wordBoundaries_;
     EventCallback eventCallback_;
 
     mutable std::mutex mutex_;
@@ -231,6 +233,10 @@ private:
     bool shutdown_ = false;
 
     // --- durch mutex_ geschuetzt ---
+    // Fuer den naechsten Start (SetConfig()) bzw. die laufende Filterung.
+    WordBoundaryConfig wordBoundaries_;
+    FilterResultStore::Config storeConfig_;
+    WordBoundaryConfig runBoundaries_;
     FilterResultStore store_;
     FilterMode mode_ = FilterMode::CurrentFile;
     std::vector<FilterExpression> filters_;

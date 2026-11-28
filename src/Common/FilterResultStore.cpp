@@ -8,6 +8,12 @@ FilterResultStore::FilterResultStore(Config config)
     : entriesPerPage_(std::max<std::size_t>(1, config.pageBytes / sizeof(FilterHit))),
       maxPages_(std::max<std::size_t>(1, config.pageBytes ? config.maxBytes / config.pageBytes : 1)) {}
 
+void FilterResultStore::Reconfigure(Config config, FilterMode mode) {
+    entriesPerPage_ = std::max<std::size_t>(1, config.pageBytes / sizeof(FilterHit));
+    maxPages_ = std::max<std::size_t>(1, config.pageBytes ? config.maxBytes / config.pageBytes : 1);
+    Reset(mode);
+}
+
 void FilterResultStore::Reset(FilterMode mode) {
     mode_ = mode;
     pages_.clear();
