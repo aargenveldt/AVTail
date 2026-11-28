@@ -494,7 +494,7 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   des Fast-Open-Dialogs werden wie beim Dialog der Konfigurationssätze
   nicht gespeichert.
 
-### Konfigurationsdatei ([15] Phase 2, noch nicht umgesetzt)
+### Export/Import und Konfigurationsdatei ([15], umgesetzt – Decisions §46)
 
 - **Anzahl der Sicherungen beim Schreiben:** eine Generation `<Datei>.bak`
   (Anforderung [15] Phase 2, "Schreiben") – niedrige Priorität.
@@ -502,6 +502,15 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
   `%APPDATA%\Aargenveldt\AVTail\` – ggf. Reihenfolge oder zusätzlicher Ort
   (z.B. `%LOCALAPPDATA%`) konfigurierbar; niedrige Priorität (müsste selbst
   außerhalb der Datei stehen, z.B. Kommandozeile).
+- **Wartezeit auf den Mutex der Konfigurationsdatei:** fest 10 s
+  (`ConfigFile.cpp`); danach geht es ohne Sperre weiter (WRN) – niedrige
+  Priorität.
+- **Größengrenze beim Lesen einer Konfigurations-/Importdatei:** fest 64 MiB
+  (`ConfigTransfer.cpp`) – niedrige Priorität.
+- **Zeilenbreite der Erläuterungen im Export:** fest 100 Zeichen
+  (`ConfigTransfer.cpp`) – niedrige Priorität.
+- **Sicherung auch der State-Datei:** derzeit keine `.bak` (ändert sich bei
+  jeder Eingabe) – nur bei Bedarf.
 
 ### Leistung
 
@@ -595,6 +604,26 @@ außerhalb des Projekts), MSVC 14.52:
   - **String-Hilfsfunktionen nicht inline:** Hilfsfunktionen mit
     `std::wstring_view` in einer `.cpp` statt Header-Templates, die jede
     Datei neu instanziiert.
+
+### Programmgröße – Nachtrag [15] (Stand 2026-11-28, nur dokumentiert – nichts umgesetzt)
+
+Release-Builds von `085726e` (vor [15]) und `02cafb2` (nach S6), beide neu
+gebaut mit denselben Presets, MSVC 14.52:
+
+| Build | vor [15] | nach [15] | Zuwachs |
+|---|---|---|---|
+| x64 (`release`) | 2.465.280 B (2,35 MiB) | 3.071.488 B (2,93 MiB) | +592 KiB (+24,6 %) |
+| x86 (`x86-win7-release`) | 2.242.560 B (2,14 MiB) | 2.798.592 B (2,67 MiB) | +543 KiB (+24,8 %) |
+
+- **Inhalt des Zuwachses:** toml++ (Parser, nur in `AVTailCommon`),
+  eigener TOML-Writer und Zwischenbaum, Zuordnung/Prüfung/Zusammenführen,
+  Auswahl- und Importdialog, `ConfigStore` mit Datei-Backend, State-Datei,
+  Umschalten zur Laufzeit, Strings. Eine Aufteilung per Linker-Map wurde
+  diesmal nicht gemacht – bei Bedarf nachholen, vor allem um den Anteil von
+  toml++ zu kennen (Header-only, viele Template-Instanzen).
+- **Einordnung:** Die Erwartung aus dem Nachtrag vom 2026-11-22 („bald etwa
+  3 MB“) ist mit der x64-EXE erreicht. Die dort genannten Optionen gegen
+  weiteres Wachstum gelten unverändert; nichts davon ist beschlossen.
 
 ### Diagnose
 
