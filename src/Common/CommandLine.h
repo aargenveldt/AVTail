@@ -48,6 +48,11 @@ struct CommandLineOptions {
     std::optional<int> logGenerations;
     std::optional<std::uint64_t> logMaxSize;
 
+    // [15]: Export ohne Rueckfrage (danach Ende) bzw. Import-Dialog beim
+    // Start - der Pfad wie angegeben.
+    std::optional<std::wstring> exportConfig;
+    std::optional<std::wstring> importConfig;
+
     std::vector<OpenItem> items;
     std::vector<std::wstring> unknown;  // Unbekannte Parameter, wie angegeben.
     std::vector<CommandLineProblem> problems;

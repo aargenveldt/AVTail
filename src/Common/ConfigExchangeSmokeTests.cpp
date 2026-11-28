@@ -275,6 +275,20 @@ bool RunConfigExchangeSmokeTest(std::vector<std::wstring>& log) {
         ok &= Expect(log, L"round trip: options applied", current == options);
     }
 
+    // --- Leerer Bereich: nur in "sections" ---
+    {
+        const std::vector<FastOpenGroup> none;
+        ExportContent onlyEmpty;
+        onlyEmpty.fastOpen = &none;
+        header.comments = true;
+        const std::string text = cfg::WriteToml(BuildExportTree(onlyEmpty, specs, header));
+        ok &= Expect(log, L"empty area not written", text.find("fastOpenGroup") == std::string::npos);
+        ImportData data;
+        std::wstring error;
+        ok &= Expect(log, L"empty area parses", Parse(text, data, error));
+        ok &= Expect(log, L"empty area present", data.hasFastOpen && data.fastOpen.empty() && !data.hasConfigSets);
+    }
+
     // --- Von Hand bearbeitet: umsortiert, ohne Kommentare, Fehler ---
     {
         const std::string text =

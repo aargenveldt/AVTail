@@ -9,6 +9,7 @@
 
 #include "CommandLine.h"
 #include "AppSettings.h"
+#include "ConfigTransfer.h"
 #include "CrashHandler.h"
 #include "FileCollector.h"
 #include "LogText.h"
@@ -80,6 +81,25 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     }
 
     int exitCode = 0;
+    // [15] --export-config: alles exportieren, Ergebnis melden, beenden.
+    if (commandLine.exportConfig) {
+        const std::wstring path = avtail::AbsolutePath(*commandLine.exportConfig, startDirectory);
+        std::wstring error;
+        if (avtail::ExportCompleteConfiguration(path, error)) {
+            MessageBoxW(nullptr, avtail::FormatStr(IDS_CX_EXPORTED_CLI, path).c_str(),
+                        avtail::LoadStr(IDS_APP_NAME).c_str(), MB_OK | MB_ICONINFORMATION);
+        } else {
+            MessageBoxW(nullptr, (avtail::FormatStr(IDS_CX_WRITE_FAILED, path) + L"\n\n" + error).c_str(),
+                        avtail::LoadStr(IDS_APP_NAME).c_str(), MB_OK | MB_ICONERROR);
+            exitCode = 1;
+        }
+        if (SUCCEEDED(comResult)) {
+            CoUninitialize();
+        }
+        AVTAIL_LOG_INF(L"AVTail exits after --export-config, exit code " + std::to_wstring(exitCode));
+        avtail::log::Shutdown();
+        return exitCode;
+    }
     {
         // Die Highlighting-Regeln laedt das Hauptfenster selbst (Registry,
         // [12] Phase 10).
@@ -112,6 +132,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
                 }
             }
             mainWindow.OpenFiles(specs, avtail::CurrentSettings().followTailOnOpen);  // [14]
+            if (commandLine.importConfig) {
+                mainWindow.ScheduleConfigImport(*commandLine.importConfig);  // [15]
+            }
 
             MSG msg{};
             while (GetMessageW(&msg, nullptr, 0, 0)) {
