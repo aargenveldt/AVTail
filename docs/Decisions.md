@@ -3164,6 +3164,14 @@ andere Zeile (wirkt dann wie in Phase 7), Goto Line, sowie jede
 programmatische Änderung der Zeilenmarkierung (Rotation, Neustart der
 Filterung).
 
+*Ergänzung:* Das Wiederaufnehmen des Folgens (`ResumeFollowing()`) beendet
+den Edit-Modus – sonst liefe die Zeile mit dem Caret aus dem Bild. Sie
+bleibt die aktuelle Zeile. F2 in der Hauptansicht hält dann wieder an und
+holt sie zurück (`DeferEditMode()`): Ist sie im Follow-Puffer, wird wie
+"Follow Tail" aus angehalten und nach dem Laden des Manual-Fensters der
+Edit-Modus begonnen (das Caret rückt die Zeile ins Bild); sonst ein Sprung
+auf die Zeile (mittig), danach der Edit-Modus.
+
 Tastatur: Links/Rechts (mit Ctrl wortweise), Pos1/Ende auf Zeilenanfang/
 -ende, Hoch/Runter nur bei Umbruch zwischen den dargestellten Zeilen an
 gleicher waagerechter Position (gemerkt über mehrere Schritte), nie aus der

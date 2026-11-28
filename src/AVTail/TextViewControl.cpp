@@ -322,6 +322,54 @@ void TextViewControl::ProvideManualWindow(std::vector<DisplayLine> lines, std::i
     ScrollVerticalTo(center    ? CenteredTopPos(topLineIndex_)
                      : context ? ContextTopPos(topLineIndex_, *context)
                                : TopPos());
+
+    // F2 wartete auf dieses Fenster (DeferEditMode()).
+    if (pendingEditOffset_ && !autoScroll_ && manualWindowLoaded_) {
+        const std::int64_t lineStart = *pendingEditOffset_;
+        pendingEditOffset_.reset();
+        if (!EnterEditModeAt(lineStart) && !pendingEditJumped_) {
+            // Nicht im Fenster um die bisherige Position: einmal direkt hin.
+            pendingEditJumped_ = true;
+            pendingEditOffset_ = lineStart;
+            centerOnJump_ = true;
+            contextOnJump_.reset();
+            JumpToOffset(lineStart);
+        }
+    }
+}
+
+bool TextViewControl::DeferEditMode(std::int64_t lineStart) {
+    const std::vector<DisplayLine>& active = ActiveLines();
+    bool loaded = false;
+    if (!active.empty() && lineStart >= active.front().fileOffset && lineStart <= active.back().fileOffset) {
+        loaded = active[FindLineIndexForOffset(active, lineStart)].fileOffset == lineStart;
+    }
+    if (!autoScroll_ && loaded) {
+        return false;  // angehalten und geladen: EnterEditMode() rollt sie selbst ins Bild.
+    }
+    pendingEditOffset_ = lineStart;
+    pendingEditJumped_ = false;
+    nextFollowCause_ = L"F2";
+    if (autoScroll_ && loaded) {
+        // Anhalten wie "Follow Tail" aus; das Manual-Fenster um die
+        // aktuelle Position enthaelt die Zeile in aller Regel - sonst
+        // springt ProvideManualWindow() einmal direkt hin.
+        SetAutoScroll(false);
+    } else {
+        followLocked_ = true;
+        pendingEditJumped_ = true;
+        centerOnJump_ = true;
+        contextOnJump_.reset();
+        JumpToOffset(lineStart);
+    }
+    nextFollowCause_ = nullptr;
+    if (pendingEditOffset_ && !autoScroll_ && manualWindowLoaded_) {
+        // Ohne Nachladen erledigt (Sprung innerhalb des Geladenen).
+        const std::int64_t start = *pendingEditOffset_;
+        pendingEditOffset_.reset();
+        EnterEditModeAt(start);
+    }
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -360,6 +408,14 @@ void TextViewControl::SetAutoScroll(bool enabled) {
 
 void TextViewControl::ResumeFollowing() {
     const bool wasManual = !autoScroll_;
+    // Folgen beendet den Edit-Modus: die Zeile liefe sonst mit dem Caret aus
+    // dem Bild. Sie bleibt die aktuelle Zeile - F2 haelt wieder an und holt
+    // sie zurueck (DeferEditMode()).
+    pendingEditOffset_.reset();
+    if (IsEditing()) {
+        ExitEditMode();
+        NotifySelectionChanged();
+    }
     followLocked_ = false;
     autoScroll_ = true;
     manualWindowLoaded_ = false;

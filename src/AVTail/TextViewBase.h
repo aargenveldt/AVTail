@@ -302,6 +302,15 @@ protected:
     // Markieren (Phase 7): der Moment, in dem der Benutzer zu markieren
     // beginnt (die Hauptansicht haelt dann das Folgen an - [12] Rueckfrage 4).
     virtual void OnSelectionStarted() {}
+    // F2 fuer die Zeile ab `lineStart`: false = sofort in den Edit-Modus.
+    // true = die Ansicht holt die Zeile erst (Folgen anhalten, Sprung,
+    // Nachladen) und beginnt den Edit-Modus danach selbst (EnterEditModeAt()).
+    virtual bool DeferEditMode(std::int64_t /*lineStart*/) { return false; }
+    // Edit-Modus fuer die Zeile ab `lineStart` in ActiveLines() (bzw. die
+    // naechste waehlbare); false, wenn sie dort nicht geladen ist.
+    bool EnterEditModeAt(std::int64_t lineStart);
+    // Markierung/Edit-Modus geaendert: neu zeichnen, Callback melden.
+    void NotifySelectionChanged();
     static bool IsSelectableLine(const DisplayLine& line) { return line.selectable; }
 
     // --- Hilfen fuer die abgeleitete Klasse ---
@@ -499,7 +508,6 @@ private:
     // Zeile beginnt sie bei der obersten sichtbaren.
     void MoveCurrentLineBy(int delta);
     void EnsureLineVisible(int index);
-    void NotifySelectionChanged();
 
     // --- Edit-Modus (Phase 8) ---
     void EnterEditMode(int index, std::size_t caret);
