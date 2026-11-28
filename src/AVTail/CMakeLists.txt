@@ -78,6 +78,10 @@ add_executable(AVTail WIN32
     Toast.cpp
     SearchProgress.h
     SearchProgress.cpp
+    AppSettings.h
+    AppSettings.cpp
+    SettingsCatalog.h
+    SettingsCatalog.cpp
     Startup.cpp
     CrashHandler.h
     CrashHandler.cpp

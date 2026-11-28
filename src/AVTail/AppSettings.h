@@ -1,0 +1,91 @@
+#pragma once
+
+#include <windows.h>
+
+#include <optional>
+#include <string>
+
+#include "EncodingChoice.h"
+#include "Matcher.h"
+#include "SettingsModel.h"
+
+namespace avtail {
+
+// Die Einstellungen des Konfigurationsdialogs in typisierter Form ([14];
+// docs/Decisions.md #45) - so liest sie die Anwendung. Erzeugt aus den
+// Textwerten des Katalogs (SettingsCatalog.h); die Standardwerte hier sind
+// die des Katalogs.
+//
+// CurrentSettings() gilt programmweit und wird nur auf dem UI-Thread
+// gelesen und (beim OK/Apply des Dialogs) ersetzt.
+struct AppSettings {
+    // General.
+    int tabPosition = 0;  // TabStrip::Position: Top, Bottom, Left, Right.
+    int tabNameMaxChars = 30;
+    bool middleClickClosesTab = true;
+    int recentFilesCount = 15;
+    int recentPathMaxChars = 50;
+    bool dialogsOptimizedSize = false;
+
+    // Opening Files.
+    bool followTailOnOpen = true;
+    bool askForDuplicates = false;
+    unsigned confirmThreshold = 50;
+
+    // Display (Programmstandard; ein Konfigurationssatz kann ihn ersetzen).
+    std::wstring fontFace;  // leer = automatisch (TextViewBase::DefaultFontFace()).
+    int fontPointSize = 10;
+    int lineSpacingPx = 0;
+    std::optional<COLORREF> textColor;        // leer = COLOR_WINDOWTEXT.
+    std::optional<COLORREF> backgroundColor;  // leer = COLOR_WINDOW.
+    bool wordWrap = false;
+    bool filterWordWrap = false;
+    int wrapIndentChars = 2;
+    bool wholeLineToEdge = true;
+    bool verticalCentered = false;
+
+    // Follow Tail.
+    COLORREF followColor = RGB(0x4C, 0xAF, 0x50);
+    COLORREF pausedColor = RGB(0xFF, 0xC1, 0x07);
+    bool pausedBanner = true;
+    bool pausedTabMarker = true;
+    int followFilterTail = 0;  // FilterPanel::Follow: Auto, Always, Never.
+
+    // Toolbar.
+    ToolbarLayout toolbar = DefaultToolbarLayout();
+    ButtonLabel filterHeaderLabels = ButtonLabel::IconAndText;
+    ButtonLabel filterInputLabels = ButtonLabel::Icon;
+
+    // Filter.
+    int filterHistorySize = 50;
+    int filterSyncContextLines = 3;
+    bool collapsedKeepsHeader = true;
+    bool pausedChangeHighlightsRestart = false;
+    int filterMaxResultsMiB = 8;
+
+    // Highlighting & Search.
+    int highlightHistorySize = 50;
+    WordBoundaryConfig wordBoundaries;
+
+    // Encoding & Line Endings.
+    EncodingChoice defaultEncoding;
+    bool fallbackUtf8 = false;  // sonst ANSI.
+    unsigned ansiCodePage = 0;
+    int lineEnding = 0;  // CrLf, Lf, Cr.
+
+    // Copy.
+    std::int64_t copyConfirmBytes = std::int64_t{100} << 20;
+    std::size_t copyHtmlMaxChars = std::size_t{10} << 20;
+
+    // Diagnostic Logging: die Registry-Werte unter ...\Logging liest der
+    // Programmstart selbst (Startup.cpp); hier nur, was zur Laufzeit gilt.
+    bool crashDump = true;
+};
+
+AppSettings ToAppSettings(const SettingsValues& values);
+
+const AppSettings& CurrentSettings();
+const SettingsValues& CurrentSettingsValues();
+void SetCurrentSettings(const SettingsValues& values);
+
+}  // namespace avtail

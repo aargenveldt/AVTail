@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "AboutDialog.h"
+#include "AppSettings.h"
 #include "ChoiceDialog.h"
 #include "DisplayText.h"
 #include "LogText.h"
@@ -25,6 +26,7 @@
 #include "HighlightRulesDialog.h"
 #include "RecentFilesRegistry.h"
 #include "SearchProgress.h"
+#include "SettingsCatalog.h"
 #include "Settings.h"
 #include "ShellActions.h"
 #include "Strings.h"
@@ -157,6 +159,19 @@ bool SameRuleList(const std::vector<HighlightRule>& a, const std::vector<Highlig
         }
     }
     return true;
+}
+
+// Logmeldung: alle Optionen, die vom Standard abweichen.
+void LogSettings(const wchar_t* what, const SettingsValues& values) {
+    int changed = 0;
+    for (const OptionDef& option : SettingsCatalog()) {
+        const auto it = values.find(option.key);
+        if (it != values.end() && it->second != option.defaultValue) {
+            ++changed;
+            AVTAIL_LOG_DBG(std::wstring(L"Setting ") + option.key + L" = \"" + it->second + L"\"");
+        }
+    }
+    AVTAIL_LOG_INF(L"Settings " + std::wstring(what) + L": " + std::to_wstring(changed) + L" differ from the defaults");
 }
 
 }  // namespace
@@ -380,6 +395,10 @@ MainWindow::~MainWindow() {
 
 bool MainWindow::Create(HINSTANCE instance, int showCommand) {
     instance_ = instance;
+    // [14] Einstellungen des Konfigurationsdialogs - vor allem anderen, die
+    // Fenster lesen sie beim Aufbau.
+    SetCurrentSettings(LoadSettingsValues());
+    LogSettings(L"loaded", CurrentSettingsValues());
     // Konfigurationssaetze ([12] Phase 13; migriert die Schluessel von
     // vorher) und der Filter-Verlauf ([12] Phase 9); die Favoriten sind die
     // des aktiven Satzes.
