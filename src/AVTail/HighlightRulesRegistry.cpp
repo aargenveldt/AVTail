@@ -7,7 +7,7 @@
 #include "FilterLibraryRegistry.h"
 #include "RegistryValues.h"
 
-namespace avtail {
+namespace avtail::reg {
 
 namespace {
 
@@ -141,4 +141,4 @@ void SaveHighlightRules(const std::wstring& keyPath, const std::vector<Highlight
     RegCloseKey(root);
 }
 
-}  // namespace avtail
+}  // namespace avtail::reg

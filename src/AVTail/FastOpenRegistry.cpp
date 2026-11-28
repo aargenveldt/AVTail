@@ -8,11 +8,11 @@
 #include "FilterLibraryRegistry.h"
 #include "RegistryValues.h"
 
-namespace avtail {
+namespace avtail::reg {
 
 namespace {
 
-constexpr wchar_t kFastOpenKey[] = L"Software\\Aargenveldt\\AVTail\\FastOpen";
+constexpr wchar_t kFastOpenKey[] = AVTAIL_REGISTRY_ROOT L"\\FastOpen";
 
 // Obergrenzen beim Lesen - schuetzen vor einem beschaedigten Schluessel.
 constexpr std::size_t kMaxGroups = 1000;
@@ -113,4 +113,4 @@ void SaveFastOpenGroups(const std::vector<FastOpenGroup>& groups) {
     RegCloseKey(root);
 }
 
-}  // namespace avtail
+}  // namespace avtail::reg

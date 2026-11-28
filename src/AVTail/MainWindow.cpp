@@ -17,18 +17,15 @@
 #include "LongPath.h"
 #include "OpenFileDialog.h"
 #include "ConfigSetReferences.h"
-#include "ConfigSetRegistry.h"
+#include "ConfigStore.h"
 #include "ConfigExchangeDialog.h"
 #include "ConfigSetsDialog.h"
 #include "ConfigTransfer.h"
 #include "OptionsDialog.h"
 #include "FastOpenDialog.h"
-#include "FastOpenRegistry.h"
 #include "FavoriteList.h"
 #include "FilterLibraryRegistry.h"
-#include "HighlightRulesRegistry.h"
 #include "HighlightRulesDialog.h"
-#include "RecentFilesRegistry.h"
 #include "SearchProgress.h"
 #include "SettingsCatalog.h"
 #include "Startup.h"
@@ -296,7 +293,7 @@ void MainWindow::SyncActiveConfigSet() {
 void MainWindow::ShowHighlightDialog() {
     // [12] Phase 10: bestueckt mit den Regeln des aktiven Satzes; jede
     // Aenderung sofort als Vorschau in dessen Tabs, endgueltig erst mit OK.
-    highlightHistory_.history.SetEntries(LoadHighlightHistory());
+    highlightHistory_.history.SetEntries(ActiveConfigStore().LoadHighlightHistory());
     if (!highlightDialog_.IsOpen()) {
         highlightDialogSet_ = ActiveConfigSetId();
     }
@@ -318,7 +315,7 @@ void MainWindow::ShowHighlightDialog() {
                 continue;
             }
             set.rules = changed.rules;
-            SaveHighlightRules(ConfigSetRulesKey(set.id), set.rules);
+            ActiveConfigStore().SaveConfigSetRules(set.id, set.rules);
             AVTAIL_LOG_INF(L"Highlighting rules of config set " + log::Quote(set.name) + L" saved: " +
                            std::to_wstring(set.rules.size()) + L" rule(s)");
             for (std::size_t i = 0; i < set.rules.size(); ++i) {
@@ -358,7 +355,7 @@ void MainWindow::ShowFavoritesDialog() {
                 continue;
             }
             set.favorites = changed.favorites;
-            SaveFilterFavorites(ConfigSetFavoritesKey(set.id), set.favorites);
+            ActiveConfigStore().SaveConfigSetFavorites(set.id, set.favorites);
             AVTAIL_LOG_INF(L"Filter favorites of config set " + log::Quote(set.name) + L" saved: " +
                            std::to_wstring(set.favorites.size()) + L" favorite(s)");
         }
@@ -397,14 +394,14 @@ bool MainWindow::Create(HINSTANCE instance, int showCommand) {
     instance_ = instance;
     // [14] Einstellungen des Konfigurationsdialogs - vor allem anderen, die
     // Fenster lesen sie beim Aufbau.
-    SetCurrentSettings(LoadSettingsValues());
+    SetCurrentSettings(ActiveConfigStore().LoadOptions());
     LogSettings(L"loaded", CurrentSettingsValues());
     ApplyListCapacities();
     SetCrashDumpEnabled(CurrentSettings().crashDump);
     // Konfigurationssaetze ([12] Phase 13; migriert die Schluessel von
     // vorher) und der Filter-Verlauf ([12] Phase 9); die Favoriten sind die
     // des aktiven Satzes.
-    configSets_ = LoadConfigSets();
+    configSets_ = ActiveConfigStore().LoadConfigSets();
     bool repaired = DeduplicateEntryIds(configSets_, NewFilterGroupId);
     if (repaired) {
         AVTAIL_LOG_WRN(L"Duplicate entry ids in the config sets replaced by new ones");
@@ -415,16 +412,16 @@ bool MainWindow::Create(HINSTANCE instance, int showCommand) {
         repaired = true;
     }
     if (repaired) {
-        SaveConfigSets(configSets_);  // die neuen Ids bleiben.
+        ActiveConfigStore().SaveConfigSets(configSets_);  // die neuen Ids bleiben.
     }
     AVTAIL_LOG_INF(std::to_wstring(configSets_.size()) + L" config set(s) loaded");
     for (const ConfigSet& set : configSets_) {
         AVTAIL_LOG_DBG(L"Config set " + DescribeConfigSet(set));
     }
-    filterLibrary_.history.SetEntries(LoadFilterHistory());
+    filterLibrary_.history.SetEntries(ActiveConfigStore().LoadFilterHistory());
     filterLibrary_.favorites = ConfigSetById(kDefaultConfigSetId).favorites;
     AVTAIL_LOG_DBG(L"Filter history: " + std::to_wstring(filterLibrary_.history.Entries().size()) + L" entries");
-    fastOpenGroups_ = LoadFastOpenGroups();
+    fastOpenGroups_ = ActiveConfigStore().LoadFastOpenGroups();
     LogFastOpenGroups(L"loaded");
     fastOpenMenu_ = CreatePopupMenu();
 
@@ -929,7 +926,7 @@ void MainWindow::SetTabPosition(TabStrip::Position position) {
     static const wchar_t* const kNames[] = {L"Top", L"Bottom", L"Left", L"Right"};
     SettingsValues values = CurrentSettingsValues();
     values[L"TabPosition"] = kNames[std::clamp(static_cast<int>(position), 0, 3)];
-    if (!SaveSettingsValues(values)) {
+    if (!ActiveConfigStore().SaveOptions(values)) {
         AVTAIL_LOG_WRN(L"Tab position could not be saved");
     }
     SetCurrentSettings(values);
@@ -1336,7 +1333,7 @@ void MainWindow::CommitConfigSets(const std::vector<ConfigSet>& sets) {
     const std::vector<ConfigSet> previous = configSets_;
     configSets_ = sets;
     RefreshReferences(configSets_);
-    SaveConfigSets(configSets_);
+    ActiveConfigStore().SaveConfigSets(configSets_);
     AVTAIL_LOG_INF(L"Config sets saved: " + std::to_wstring(configSets_.size()) + L" set(s)");
     for (const ConfigSet& set : configSets_) {
         const int old = FindConfigSet(previous, set.id);
@@ -1387,7 +1384,7 @@ void MainWindow::ShowConfigSetsDialog() {
     if (favoritesDialog_.IsOpen() && !favoritesDialog_.CloseForConfigSets()) {
         return;
     }
-    highlightHistory_.history.SetEntries(LoadHighlightHistory());
+    highlightHistory_.history.SetEntries(ActiveConfigStore().LoadHighlightHistory());
     favoritesHistory_.history.SetEntries(filterLibrary_.history.Entries());
 
     ConfigSetsDialog::Callbacks callbacks;
@@ -1551,7 +1548,7 @@ void MainWindow::ApplyListCapacities() {
 void MainWindow::RebuildRecentFilesMenu(HMENU fileMenu) {
     // Frisch aus der Registry: eine parallel laufende AVTail-Instanz kann
     // die Liste inzwischen ergaenzt haben.
-    recentFiles_.Assign(LoadRecentFiles());
+    recentFiles_.Assign(ActiveConfigStore().LoadRecentFiles());
     recentShown_.clear();
     for (const std::wstring& path : recentFiles_.Items()) {
         if (IsRecentFileAvailable(path)) {
@@ -1588,7 +1585,7 @@ void MainWindow::RebuildFastOpenMenu(HMENU fileMenu) {
     if (!fastOpenMenu_) {
         return;
     }
-    fastOpenGroups_ = LoadFastOpenGroups();
+    fastOpenGroups_ = ActiveConfigStore().LoadFastOpenGroups();
     const std::vector<int> order = FastOpenSortedOrder(fastOpenGroups_, /*enabledOnly=*/true);
     while (GetMenuItemCount(fastOpenMenu_) > 0) {
         DeleteMenu(fastOpenMenu_, 0, MF_BYPOSITION);
@@ -1805,11 +1802,11 @@ void MainWindow::OpenFastOpenGroup(const std::wstring& id) {
 }
 
 void MainWindow::ShowFastOpenDialog() {
-    fastOpenGroups_ = LoadFastOpenGroups();
+    fastOpenGroups_ = ActiveConfigStore().LoadFastOpenGroups();
     FastOpenDialog::Callbacks callbacks;
     callbacks.commit = [this](const std::vector<FastOpenGroup>& groups) {
         fastOpenGroups_ = groups;
-        SaveFastOpenGroups(fastOpenGroups_);
+        ActiveConfigStore().SaveFastOpenGroups(fastOpenGroups_);
         LogFastOpenGroups(L"saved");
     };
     HFONT uiFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
@@ -1819,9 +1816,9 @@ void MainWindow::ShowFastOpenDialog() {
 }
 
 void MainWindow::AddToRecentFiles(const std::wstring& path) {
-    recentFiles_.Assign(LoadRecentFiles());
+    recentFiles_.Assign(ActiveConfigStore().LoadRecentFiles());
     recentFiles_.Add(path);
-    SaveRecentFiles(recentFiles_.Items());
+    ActiveConfigStore().SaveRecentFiles(recentFiles_.Items());
 }
 
 void MainWindow::ShowOpenDialog() {
@@ -2172,7 +2169,7 @@ void MainWindow::ScheduleConfigImport(const std::wstring& path) {
 
 void MainWindow::ExportConfiguration() {
     // Fast Open frisch (eine andere Instanz kann gespeichert haben).
-    fastOpenGroups_ = LoadFastOpenGroups();
+    fastOpenGroups_ = ActiveConfigStore().LoadFastOpenGroups();
     const std::optional<ExchangeSelection> selection =
         ShowExportSelection(instance_, hwnd_, configSets_, fastOpenGroups_);
     if (!selection) {
@@ -2317,7 +2314,7 @@ void MainWindow::ImportConfiguration(std::wstring path) {
         setStats = exchange::ApplyConfigSets(sets, std::move(chosen), selection->setsMode, resolve, rename,
                                              NewFilterGroupId);
     }
-    std::vector<FastOpenGroup> groups = LoadFastOpenGroups();
+    std::vector<FastOpenGroup> groups = ActiveConfigStore().LoadFastOpenGroups();
     exchange::ApplyStats groupStats;
     if (selection->fastOpen && !cancelled) {
         std::vector<FastOpenGroup> chosen;
@@ -2337,7 +2334,7 @@ void MainWindow::ImportConfiguration(std::wstring path) {
     // Uebernehmen.
     if (selection->options && changedOptions > 0) {
         const SettingsValues before = CurrentSettingsValues();
-        const bool saved = SaveSettingsValues(values);
+        const bool saved = ActiveConfigStore().SaveOptions(values);
         SetCurrentSettings(values);
         OnSettingsApplied(before, values);
         if (!saved) {
@@ -2350,7 +2347,7 @@ void MainWindow::ImportConfiguration(std::wstring path) {
     }
     if (selection->fastOpen) {
         fastOpenGroups_ = std::move(groups);
-        SaveFastOpenGroups(fastOpenGroups_);
+        ActiveConfigStore().SaveFastOpenGroups(fastOpenGroups_);
         LogFastOpenGroups(L"imported");
     }
 

@@ -5,8 +5,7 @@
 
 #include "AVTailVersion.h"
 #include "ConfigSetReferences.h"
-#include "ConfigSetRegistry.h"
-#include "FastOpenRegistry.h"
+#include "ConfigStore.h"
 #include "FilterLibraryRegistry.h"
 #include "LogText.h"
 #include "Logging.h"
@@ -311,11 +310,11 @@ std::optional<std::wstring> ShowConfigOpenDialog(HWND owner, UINT titleId) {
 }
 
 bool ExportCompleteConfiguration(const std::wstring& path, std::wstring& error) {
-    const SettingsValues options = LoadSettingsValues();
-    std::vector<ConfigSet> sets = LoadConfigSets();
+    const SettingsValues options = ActiveConfigStore().LoadOptions();
+    std::vector<ConfigSet> sets = ActiveConfigStore().LoadConfigSets();
     DeduplicateEntryIds(sets, NewFilterGroupId);
     RefreshReferences(sets);
-    const std::vector<FastOpenGroup> groups = LoadFastOpenGroups();
+    const std::vector<FastOpenGroup> groups = ActiveConfigStore().LoadFastOpenGroups();
     ExchangeSelection selection;
     selection.options = true;
     selection.configSets = true;

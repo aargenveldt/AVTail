@@ -7,7 +7,9 @@
 #include "AVTailVersion.h"
 #include "LogOptions.h"
 #include "LogText.h"
+#include "ConfigStore.h"
 #include "Logging.h"
+#include "RegistryValues.h"
 #include "Strings.h"
 #include "resource.h"
 
@@ -15,7 +17,7 @@ namespace avtail {
 
 namespace {
 
-constexpr wchar_t kLoggingKey[] = L"Software\\Aargenveldt\\AVTail\\Logging";
+constexpr wchar_t kLoggingKey[] = AVTAIL_REGISTRY_ROOT L"\\Logging";
 
 #ifdef _WIN64
 constexpr wchar_t kPlatform[] = L"x64";
@@ -183,7 +185,7 @@ std::vector<std::wstring> GetCommandLineArguments() {
     return args;
 }
 
-log::RegistryValues ReadLoggingRegistry() {
+log::RegistryValues reg::ReadLoggingRegistry() {
     log::RegistryValues values;
     HKEY key = nullptr;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, kLoggingKey, 0, KEY_READ, &key) != ERROR_SUCCESS) {
@@ -201,7 +203,7 @@ log::RegistryValues ReadLoggingRegistry() {
 }
 
 LoggingStart StartDiagnosticLogging(const CommandLineOptions& commandLine) {
-    const log::Config config = log::ResolveConfig(commandLine, ReadLoggingRegistry());
+    const log::Config config = log::ResolveConfig(commandLine, ActiveConfigStore().LoadLogging());
     LoggingStart start;
     start.noticeStyle = config.openErrorNotice;
     if (!config.enabled) {

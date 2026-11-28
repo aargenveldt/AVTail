@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-namespace avtail {
+namespace avtail::reg {
 
 // Persistenz der Recent-Liste ([12] GUI, Phase 1; docs/Decisions.md #24):
 // HKEY_CURRENT_USER\Software\Aargenveldt\AVTail\RecentFiles, ein REG_SZ-Wert
@@ -19,4 +19,4 @@ namespace avtail {
 std::vector<std::wstring> LoadRecentFiles();
 void SaveRecentFiles(const std::vector<std::wstring>& paths);
 
-}  // namespace avtail
+}  // namespace avtail::reg

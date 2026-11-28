@@ -11,6 +11,7 @@
 #include "AppSettings.h"
 #include "ChoiceDialog.h"
 #include "ColorChooser.h"
+#include "ConfigStore.h"
 #include "EncodingChoice.h"
 #include "FontList.h"
 #include "Strings.h"
@@ -163,8 +164,9 @@ void OptionsDialog::Run(HINSTANCE instance, HWND owner, HFONT uiFont, const Sett
     callbacks_ = std::move(callbacks);
     values_ = values;
     applied_ = values;
-    searchMode_ = LoadDialogSearchMode();
-    hideNonMatches_ = LoadDialogHideNonMatches();
+    const DialogSearchState searchState = ActiveConfigStore().LoadDialogSearchState();
+    searchMode_ = searchState.mode;
+    hideNonMatches_ = searchState.hideNonMatches;
     for (const OptionDef& option : SettingsCatalog()) {
         std::wstring text = LoadStr(option.titleId) + L"\n" + LoadStr(option.helpId);
         for (SettingsGroup group : option.groups) {
@@ -207,7 +209,7 @@ void OptionsDialog::Run(HINSTANCE instance, HWND owner, HFONT uiFont, const Sett
         }
     }
     running_ = false;
-    SaveDialogSearchState(searchMode_, hideNonMatches_);
+    ActiveConfigStore().SaveDialogSearchState(DialogSearchState{searchMode_, hideNonMatches_});
     if (info_) {
         DestroyWindow(info_);
     }
@@ -1251,7 +1253,7 @@ bool OptionsDialog::Apply() {
         values[option.key] = Canonical(option, ValueOf(option));
     }
     const SettingsValues before = CurrentSettingsValues();
-    const bool saved = SaveSettingsValues(values);
+    const bool saved = ActiveConfigStore().SaveOptions(values);
     SetCurrentSettings(values);
     applied_ = values;
     values_ = values;

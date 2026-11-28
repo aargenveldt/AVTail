@@ -16,8 +16,11 @@ namespace avtail {
 // Die Argumente ohne Programmnamen (CommandLineToArgvW).
 std::vector<std::wstring> GetCommandLineArguments();
 
-// Liest HKCU\Software\Aargenveldt\AVTail\Logging.
+// Liest den Unterschluessel Logging des Registry-Roots (RegistryValues.h);
+// Registry-Backend des ConfigStore (ConfigStore.h).
+namespace reg {
 log::RegistryValues ReadLoggingRegistry();
+}
 
 struct LoggingStart {
     log::NoticeStyle noticeStyle = log::NoticeStyle::Dialog;

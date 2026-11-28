@@ -6,7 +6,15 @@
 #include <optional>
 #include <string>
 
+// Der Root-Schluessel der Anwendung unter HKEY_CURRENT_USER - die einzige
+// Stelle mit dem Pfad ([15] Phase 2, Architektur). Als Makro, damit die
+// Module ihre Unterschluessel als konstante Literale zusammensetzen koennen:
+//   constexpr wchar_t kKey[] = AVTAIL_REGISTRY_ROOT L"\\Sub";
+#define AVTAIL_REGISTRY_ROOT L"Software\\Aargenveldt\\AVTail"
+
 namespace avtail {
+
+inline constexpr wchar_t kRegistryRootKey[] = AVTAIL_REGISTRY_ROOT;
 
 // Kleine Helfer fuer die Registry-Persistenz (Filterdaten, Highlighting-
 // Regeln). Fehler werden still uebergangen - wie bei der Recent-Liste.

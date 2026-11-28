@@ -26,33 +26,29 @@ namespace avtail {
 //
 // Der Verlauf ist immer global ([12] Rueckfrage 4), die Favoriten gehoeren
 // zum Konfigurationssatz (Phase 13). `favoritesKey`: Schluessel der
-// Favoriten unterhalb von HKEY_CURRENT_USER.
+// Favoriten unterhalb von HKEY_CURRENT_USER (reg::ConfigSetFavoritesKey()).
 //
 // Fehler (Schluessel fehlt, keine Rechte) werden still uebergangen.
-void LoadFilterLibrary(FilterLibrary& library, const std::wstring& favoritesKey);
+//
+// Die Logik darueber (Verlauf mit Abgleich, Favorit hinzufuegen) liegt im
+// ConfigStore (ConfigStore.h) und gilt fuer Registry und Datei gleich.
 
-// Aendern mit Abgleich: vorher frisch aus der Registry lesen (eine parallel
-// laufende AVTail-Instanz kann inzwischen gespeichert haben), aendern,
-// zurueckschreiben.
-void UseInFilterHistory(FilterLibrary& library, const FilterGroup& group);
-// Vergibt einer neuen Gruppe ohne Id eine GUID. true = hinzugefuegt (kein
-// inhaltsgleicher Favorit vorhanden).
-bool AddToFilterFavorites(FilterLibrary& library, const std::wstring& favoritesKey, FilterGroup group);
+std::wstring NewFilterGroupId();
 
-// Einzeln, fuer Tests und spaetere Aufrufer.
+// [14]: Laenge der Verlaeufe laut Konfiguration.
+std::size_t FilterHistoryCapacity();
+std::size_t HighlightHistoryCapacity();
+
+namespace reg {
+
 std::vector<FilterGroup> LoadFilterHistory();
 void SaveFilterHistory(const std::vector<FilterGroup>& groups);
 std::vector<FilterGroup> LoadFilterFavorites(const std::wstring& favoritesKey);
 void SaveFilterFavorites(const std::wstring& favoritesKey, const std::vector<FilterGroup>& groups);
-std::wstring NewFilterGroupId();
-
-// Verlauf des Highlighting-Dialogs ([12] Phase 10) - gleiches Format, gleicher
-// Abgleich wie UseInFilterHistory(); `library.favorites` bleibt leer.
-// [14]: Laenge der Verlaeufe laut Konfiguration.
-std::size_t FilterHistoryCapacity();
-std::size_t HighlightHistoryCapacity();
+// Verlauf des Highlighting-Dialogs ([12] Phase 10) - gleiches Format.
 std::vector<FilterGroup> LoadHighlightHistory();
 void SaveHighlightHistory(const std::vector<FilterGroup>& groups);
-void UseInHighlightHistory(FilterLibrary& library, const FilterGroup& group);
+
+}  // namespace reg
 
 }  // namespace avtail

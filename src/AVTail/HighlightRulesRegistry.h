@@ -5,7 +5,7 @@
 
 #include "HighlightRuleList.h"
 
-namespace avtail {
+namespace avtail::reg {
 
 // Persistenz der Highlighting-Regeln ([12] GUI, Phase 10; [A1];
 // docs/Decisions.md #34, #42) unterhalb von HKEY_CURRENT_USER - `keyPath` ist
@@ -28,4 +28,4 @@ namespace avtail {
 std::vector<HighlightRuleEntry> LoadHighlightRules(const std::wstring& keyPath);
 void SaveHighlightRules(const std::wstring& keyPath, const std::vector<HighlightRuleEntry>& entries);
 
-}  // namespace avtail
+}  // namespace avtail::reg
