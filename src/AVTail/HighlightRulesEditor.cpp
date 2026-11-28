@@ -621,12 +621,9 @@ void HighlightRulesEditor::UpdateFontControls() {
 
 void HighlightRulesEditor::SelectFontFace(const std::optional<std::wstring>& face) {
     const std::wstring shown = face ? *face : TextViewBase::DefaultFontFace();
-    LRESULT index =
-        SendMessageW(fontCombo_, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(shown.c_str()));
-    if (index == CB_ERR && !shown.empty()) {
-        index = SendMessageW(fontCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(shown.c_str()));
+    if (shown.empty() || fontList_.SelectFace(shown) < 0) {
+        SendMessageW(fontCombo_, CB_SETCURSEL, 0, 0);
     }
-    SendMessageW(fontCombo_, CB_SETCURSEL, index == CB_ERR ? 0 : index, 0);
     CheckDlgButton(hwnd_, kIdFontCheck, face ? BST_CHECKED : BST_UNCHECKED);
 }
 
@@ -702,7 +699,7 @@ HighlightRuleEntry HighlightRulesEditor::BuildEntry() const {
     }
     if (IsDlgButtonChecked(hwnd_, kIdFontCheck) == BST_CHECKED) {
         const int index = static_cast<int>(SendMessageW(fontCombo_, CB_GETCURSEL, 0, 0));
-        if (index >= 0 && index != fontList_.SeparatorIndex()) {
+        if (index >= 0 && !fontList_.IsHeader(index)) {
             rule.style.fontFamily = ComboItemText(fontCombo_, index);
         }
     }
@@ -966,9 +963,8 @@ void HighlightRulesEditor::OnCommand(int id, int code, HWND) {
             if (code == CBN_SETFOCUS || code == CBN_DROPDOWN) {
                 fontList_.EnsureFilled();
             }
-            // Die Trennzeile ist kein Eintrag.
-            if (code == CBN_SELCHANGE &&
-                SendMessageW(fontCombo_, CB_GETCURSEL, 0, 0) == fontList_.SeparatorIndex()) {
+            // Ueberschriften sind keine Eintraege.
+            if (code == CBN_SELCHANGE && fontList_.SettleSelection() < 0) {
                 SendMessageW(fontCombo_, CB_SETCURSEL, 0, 0);
             }
             return;

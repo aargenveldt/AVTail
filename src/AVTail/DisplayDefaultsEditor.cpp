@@ -337,12 +337,9 @@ DisplayDefaults DisplayDefaultsEditor::Get() const {
 
 void DisplayDefaultsEditor::ShowFontFace(const std::optional<std::wstring>& face) {
     const std::wstring shown = face ? *face : TextViewBase::DefaultFontFace();
-    LRESULT index =
-        SendMessageW(fontCombo_, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(shown.c_str()));
-    if (index == CB_ERR && !shown.empty()) {
-        index = SendMessageW(fontCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(shown.c_str()));
+    if (shown.empty() || fontList_.SelectFace(shown) < 0) {
+        SendMessageW(fontCombo_, CB_SETCURSEL, 0, 0);
     }
-    SendMessageW(fontCombo_, CB_SETCURSEL, index == CB_ERR ? 0 : static_cast<WPARAM>(index), 0);
 }
 
 void DisplayDefaultsEditor::ShowSize(std::optional<int> size) {
@@ -456,10 +453,11 @@ void DisplayDefaultsEditor::OnCommand(int id, int code) {
                 fontList_.EnsureFilled();
             }
             if (code == CBN_SELCHANGE) {
-                const int index = static_cast<int>(SendMessageW(fontCombo_, CB_GETCURSEL, 0, 0));
-                if (index == fontList_.SeparatorIndex()) {
+                // Ueberschriften sind nicht waehlbar.
+                const int index = fontList_.SettleSelection();
+                if (index < 0) {
                     updating_ = true;
-                    ShowFontFace(shown_.fontFace);  // Trennzeile ist nicht waehlbar.
+                    ShowFontFace(shown_.fontFace);
                     updating_ = false;
                     return;
                 }

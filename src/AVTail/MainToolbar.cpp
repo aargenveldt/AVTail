@@ -603,8 +603,8 @@ void MainToolbar::OnCommand(int id, int code, HWND control) {
                     Fire(event);
                 }
             } else if (control == fontCombo_) {
-                if (index == fontList_.SeparatorIndex()) {
-                    ShowFont();  // Trennzeile ist nicht waehlbar.
+                if (fontList_.IsHeader(index)) {
+                    ShowFont();  // Ueberschriften sind nicht waehlbar.
                     return;
                 }
                 Event event{Event::Kind::FontFace};
@@ -671,15 +671,14 @@ void MainToolbar::CommitFontText() {
     if (!state_.hasTab) {
         return;
     }
-    const std::wstring text = WindowText(fontCombo_);
-    const int index = static_cast<int>(
-        SendMessageW(fontCombo_, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(text.c_str())));
-    if (text.empty() || index == CB_ERR || index == fontList_.SeparatorIndex()) {
+    // Auch Schriften einer eingeklappten Gruppe ([14]).
+    const std::optional<std::wstring> found = fontList_.FindFace(WindowText(fontCombo_));
+    if (!found) {
         MessageBeep(MB_ICONWARNING);
         ShowFont();
         return;
     }
-    const std::wstring face = ComboItemText(fontCombo_, index);  // Schreibweise aus der Liste.
+    const std::wstring& face = *found;  // Schreibweise aus der Liste.
     if (EqualsIgnoreCase(face, state_.fontFace)) {
         ShowFont();
         return;
@@ -726,12 +725,11 @@ void MainToolbar::AutoCompleteFont() {
     if (!grew || text.empty()) {
         return;
     }
-    const int index = static_cast<int>(
-        SendMessageW(fontCombo_, CB_FINDSTRING, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(text.c_str())));
-    if (index == CB_ERR || index == fontList_.SeparatorIndex()) {
+    const std::optional<std::wstring> found = fontList_.FindFace(text, true);
+    if (!found) {
         return;
     }
-    const std::wstring match = ComboItemText(fontCombo_, index);
+    const std::wstring& match = *found;
     updating_ = true;
     SetWindowTextW(fontCombo_, match.c_str());
     SendMessageW(fontCombo_, CB_SETEDITSEL, 0, MAKELPARAM(typedLength, -1));
@@ -766,11 +764,8 @@ void MainToolbar::ShowEncoding() {
 
 void MainToolbar::ShowFont() {
     updating_ = true;
-    const int index = static_cast<int>(SendMessageW(fontCombo_, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1),
-                                                    reinterpret_cast<LPARAM>(state_.fontFace.c_str())));
-    if (state_.hasTab && index != CB_ERR && !state_.fontFace.empty()) {
-        SendMessageW(fontCombo_, CB_SETCURSEL, index, 0);
-    } else {
+    const int index = fontList_.SelectFace(state_.hasTab ? state_.fontFace : std::wstring(), false);
+    if (index < 0) {
         SendMessageW(fontCombo_, CB_SETCURSEL, static_cast<WPARAM>(-1), 0);
         SetWindowTextW(fontCombo_, state_.hasTab ? state_.fontFace.c_str() : L"");
     }
