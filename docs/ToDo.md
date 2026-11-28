@@ -503,6 +503,65 @@ Bibliotheken oder Ressourcen gibt es nicht.
   Versuch, `CMAKE_MSVC_RUNTIME_LIBRARY` bzw. die vcpkg-Triplets
   (`*-windows-static`) zu ändern, ausdrücklich davor warnen.
 
+### Programmgröße – Nachtrag (Stand 2026-11-22, nur dokumentiert – nichts umgesetzt)
+
+Gemessen am x64-Release-Build mit Linker-Map (Map neu gelinkt, Builds
+außerhalb des Projekts), MSVC 14.52:
+
+| Stand | AVTail.exe |
+|---|---|
+| 2026-11-08 (oben) | ca. 1,2 MB |
+| vor [13] (`53167e1`, nach GUI-Phase 14) | 1,75 MB |
+| nach [13] (`cac0d6b`) | 2,01 MB |
+
+- **GUI-Phasen 10–14 (ca. +550 KB):** Highlighting-Dialog, Favoriten,
+  Konfigurationssätze, Referenzen. Heute die größten Teile davon:
+  `ReferenceEditing` 52 KB, `ConfigSetsDialog` 50 KB,
+  `HighlightRulesEditor` 45 KB, `FavoritesEditor` 36 KB,
+  `ConfigSetReferences` 33 KB.
+- **[13] (+241 KB, +14 %):** `FastOpenDialog` 78 KB, `MainWindow` +39 KB
+  (Öffnen mit Wildcards, Fast-Open-Menü), Logging-Aktivierung und
+  Kommandozeile zusammen 38 KB, Fast-Open-Modell und Registry 25 KB,
+  `PathMacros` 16 KB, `Glob` 16 KB, `FileCollector` und Toast 16 KB,
+  Ressourcen +9 KB. PCRE2 und CRT/STL sind praktisch nicht gewachsen.
+- **Aufteilung heute:**
+  - Eigener GUI-Code ca. 900 KB, `AVTailCommon` ca. 300 KB.
+  - PCRE2 286 KB (Unicode-Tabellen 118 KB).
+  - Ressourcen 252 KB (vor allem Icons), statische CRT/STL 202 KB.
+  - Der eigene Code ist gegenüber 2026-11-08 also auf gut das Dreifache
+    gewachsen.
+- **Ursache:** Jede Dialogdatei instanziiert die
+  `std::wstring`-/`std::vector`-/Lambda-Templates selbst, und für jede
+  Funktion mit Strings kommen Unwind-Daten hinzu (`.pdata`/`.xdata`
+  wachsen mit). Beispiele: `FastOpenDialog::Create` 9 KB, `OnPreview`
+  7 KB.
+- **Link-Time-Optimization (`/GL` + `/LTCG`) – NICHT umsetzen:** gemessen,
+  die EXE wird größer (2,03 MB statt 2,01 MB), weil der Compiler mehr
+  inlined.
+- **Unverändert gilt:** Die Icons als PNG-Frames zu speichern bleibt der
+  einzige sinnvolle Hebel (ca. −120 KB). `/O1` und `/MD` nicht (siehe
+  oben).
+- **Erwartung:** Mit weiteren Features ähnlicher Art (je großer Dialog
+  50–80 KB plus Anteil in Modell und `MainWindow`) liegt die EXE bald bei
+  etwa 3 MB. Laut Projektverantwortlichem nicht besorgniserregend.
+- **Optionen gegen weiteres Wachstum – ausdrücklich KEINE Anforderungen,
+  nicht direkt umsetzen.** Sie sind nur festgehalten, damit sie bei Bedarf
+  bekannt sind. In Frage kommen sie am ehesten, wenn ohnehin ein Dialog
+  überarbeitet wird; eine Umsetzung nur nach ausdrücklicher Entscheidung
+  des Projektverantwortlichen. Alle Einsparungen sind geschätzt, nicht
+  gemessen.
+  - **Gemeinsame Dialog-Bausteine:** Die Listen mit
+    Add/Remove/Move up/down, die Statuszeile mit laufender Prüfung und der
+    Testpfad wiederholen sich in den Dialogen für Highlighting, Favoriten,
+    Konfigurationssätze und Fast Open. Eine gemeinsame Implementierung
+    würde je neuem Dialog geschätzt 20–40 % sparen.
+  - **Layout als Daten statt als Code:** eine Tabelle aus Control,
+    Position und Anker statt vieler `CreateWindow`-Aufrufe mit eigener
+    Rechnung; das würde die `Create`-/`Arrange`-Funktionen verkleinern.
+  - **String-Hilfsfunktionen nicht inline:** Hilfsfunktionen mit
+    `std::wstring_view` in einer `.cpp` statt Header-Templates, die jede
+    Datei neu instanziiert.
+
 ### Diagnose
 
 - **Diagnose-Logging – Konfigurationsdialog** ([13], Abschnitt 10): Die
@@ -532,10 +591,11 @@ Bibliotheken oder Ressourcen gibt es nicht.
 
 ## Offene Prüfungen
 
-- **[13] von Hand** (Abschnitte 10, 44): Fast-Open-Dialog mit echter Maus
+- ~~**[13] von Hand** (Abschnitte 10, 44): Fast-Open-Dialog mit echter Maus
   und Tastatur, insbesondere der „...“-Button des Basisordners
   (Shell-Dialog, nicht automatisch getestet), Menü-Tooltips, Toast;
-  Logging mit mehreren gleichzeitig laufenden Instanzen im Alltag.
+  Logging mit mehreren gleichzeitig laufenden Instanzen im Alltag.~~ –
+  vom Projektverantwortlichen geprüft und in Ordnung (2026-11-28).
 
 - **Referenzen von Hand** (GUI-Phase 14, Abschnitt 43): bis auf die
   Darstellung der Glyphen bei hoher DPI geprüft und in Ordnung (siehe
