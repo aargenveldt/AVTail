@@ -176,6 +176,30 @@ const std::vector<OptionDef> kCatalog = {
      L"50", 1, 10000000, IDS_SETUNIT_HITS_PER_S, {}},
     {L"FilterActivityLevel4", nullptr, OptionKind::Int, {SettingsGroup::AdvancedTiming}, IDS_OPT_FILTER_ACTIVITY_LEVEL4_TITLE, IDS_OPT_FILTER_ACTIVITY_LEVEL4_HELP,
      L"100", 1, 10000000, IDS_SETUNIT_HITS_PER_S, {}},
+    {L"GutterColor", nullptr, OptionKind::Color, {SettingsGroup::AdvancedAppearance}, IDS_OPT_GUTTER_COLOR_TITLE, IDS_OPT_GUTTER_COLOR_HELP,
+     L"#606060", 0, 0, 0, {}},
+    {L"GutterLineColor", nullptr, OptionKind::Color, {SettingsGroup::AdvancedAppearance}, IDS_OPT_GUTTER_LINE_COLOR_TITLE, IDS_OPT_GUTTER_LINE_COLOR_HELP,
+     L"#000000", 0, 0, 0, {}},
+    {L"MarkerBorderColor", nullptr, OptionKind::Color, {SettingsGroup::AdvancedAppearance}, IDS_OPT_MARKER_BORDER_COLOR_TITLE, IDS_OPT_MARKER_BORDER_COLOR_HELP,
+     L"#000000", 0, 0, 0, {}},
+    {L"MarkerFillColor", nullptr, OptionKind::Color, {SettingsGroup::AdvancedAppearance}, IDS_OPT_MARKER_FILL_COLOR_TITLE, IDS_OPT_MARKER_FILL_COLOR_HELP,
+     L"#D3D3D3", 0, 0, 0, {}},
+    {L"GutterWidthPx", nullptr, OptionKind::Int, {SettingsGroup::AdvancedAppearance}, IDS_OPT_GUTTER_WIDTH_PX_TITLE, IDS_OPT_GUTTER_WIDTH_PX_HELP,
+     L"12", 4, 48, IDS_SETUNIT_PX, {}},
+    {L"MarkerDiameterPx", nullptr, OptionKind::Int, {SettingsGroup::AdvancedAppearance}, IDS_OPT_MARKER_DIAMETER_PX_TITLE, IDS_OPT_MARKER_DIAMETER_PX_HELP,
+     L"6", 2, 48, IDS_SETUNIT_PX, {}},
+    {L"TextPaddingPx", nullptr, OptionKind::Int, {SettingsGroup::AdvancedAppearance}, IDS_OPT_TEXT_PADDING_PX_TITLE, IDS_OPT_TEXT_PADDING_PX_HELP,
+     L"3", 0, 20, IDS_SETUNIT_PX, {}},
+    {L"HitMarkerColor", nullptr, OptionKind::Color, {SettingsGroup::AdvancedAppearance}, IDS_OPT_HIT_MARKER_COLOR_TITLE, IDS_OPT_HIT_MARKER_COLOR_HELP,
+     L"#808080", 0, 0, 0, {}},
+    {L"ReferenceSymbolColor", nullptr, OptionKind::Color, {SettingsGroup::AdvancedAppearance}, IDS_OPT_REFERENCE_SYMBOL_COLOR_TITLE, IDS_OPT_REFERENCE_SYMBOL_COLOR_HELP,
+     L"#195ABE", 0, 0, 0, {}},
+    {L"ReferencedSymbolColor", nullptr, OptionKind::Color, {SettingsGroup::AdvancedAppearance}, IDS_OPT_REFERENCED_SYMBOL_COLOR_TITLE, IDS_OPT_REFERENCED_SYMBOL_COLOR_HELP,
+     L"#A51E8C", 0, 0, 0, {}},
+    {L"ReferenceTint", nullptr, OptionKind::Color, {SettingsGroup::AdvancedAppearance}, IDS_OPT_REFERENCE_TINT_TITLE, IDS_OPT_REFERENCE_TINT_HELP,
+     L"#DDECFF", 0, 0, 0, {}},
+    {L"ReferencedTint", nullptr, OptionKind::Color, {SettingsGroup::AdvancedAppearance}, IDS_OPT_REFERENCED_TINT_TITLE, IDS_OPT_REFERENCED_TINT_HELP,
+     L"#FAE2F6", 0, 0, 0, {}},
 };
 
 std::wstring Trim(const std::wstring& text) {
@@ -219,6 +243,7 @@ UINT SettingsGroupTitleId(SettingsGroup group) {
     switch (group) {
         case SettingsGroup::AdvancedBuffers: return IDS_SETGROUP_ADVANCED_BUFFERS;
         case SettingsGroup::AdvancedTiming: return IDS_SETGROUP_ADVANCED_TIMING;
+        case SettingsGroup::AdvancedAppearance: return IDS_SETGROUP_ADVANCED_APPEARANCE;
         default: return IDS_SETGROUP_GENERAL + static_cast<UINT>(group);
     }
 }

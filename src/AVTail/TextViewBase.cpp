@@ -40,14 +40,10 @@ COLORREF SelectionForeground(bool focused, COLORREF text) {
 // docs/Decisions.md #29). Werte aus [12], spaeter konfigurierbar
 // (docs/ToDo.md). "Dunkelgrau" bewusst nicht zu dunkel, damit der schwarze
 // Rand der Markierung sichtbar bleibt (Rueckfrage 6).
-constexpr int kGutterWidthPx = 12;      // ohne die Trennlinie rechts.
+// Breite der Leiste, Abstand zum Text, Markierung und Farben: [14]
+// Advanced: Colors & Markers (CurrentSettings()). Fest bleibt nur die
+// Trennlinie.
 constexpr int kGutterLinePx = 1;
-constexpr int kTextPaddingPx = 3;       // Abstand Leiste -> Text, >= 0.
-constexpr int kMarkerDiameterPx = 6;
-constexpr COLORREF kGutterColor = RGB(96, 96, 96);
-constexpr COLORREF kGutterLineColor = RGB(0, 0, 0);
-constexpr COLORREF kMarkerBorderColor = RGB(0, 0, 0);
-constexpr COLORREF kMarkerFillColor = RGB(211, 211, 211);
 
 // Ziehen ueber den Fensterrand hinaus (Phase 7): Takt des automatischen
 // Rollens. Zeilen je Takt wachsen quadratisch mit dem Abstand zum Rand (in
@@ -462,6 +458,20 @@ void TextViewBase::SetWordWrap(bool enabled) {
     UpdateHorizontalScrollBar();
     OnLayoutChanged();
     InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void TextViewBase::RefreshGutter() {
+    const int textLeft = TextLeftPx();
+    if (textLeft != lastTextLeftPx_) {
+        lastTextLeftPx_ = textLeft;
+        ++wrapGeneration_;  // die Textbreite hat sich geaendert.
+        if (hwnd_) {
+            OnLayoutChanged();
+        }
+    }
+    if (hwnd_) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
 }
 
 void TextViewBase::SetWrapIndentChars(int chars) {
@@ -880,7 +890,8 @@ TextViewBase::ScrollPos TextViewBase::StepRows(ScrollPos pos, int deltaRows) con
 }
 
 int TextViewBase::TextLeftPx() {
-    return kGutterWidthPx + kGutterLinePx + std::max(0, kTextPaddingPx);
+    const AppSettings& settings = CurrentSettings();
+    return settings.gutterWidthPx + kGutterLinePx + std::max(0, settings.textPaddingPx);
 }
 
 int TextViewBase::TextAreaWidthPx() const {
@@ -1319,18 +1330,21 @@ void TextViewBase::PaintGutter(HDC dc, int height, const std::vector<int>& marke
         const RECT rect{left, 0, right, bottom};
         ExtTextOutW(dc, 0, 0, ETO_OPAQUE, &rect, nullptr, 0, nullptr);
     };
-    fill(0, kGutterWidthPx, height, kGutterColor);
-    fill(kGutterWidthPx, kGutterWidthPx + kGutterLinePx, height, kGutterLineColor);
-    fill(kGutterWidthPx + kGutterLinePx, TextLeftPx(), height, backgroundColor_);
+    const AppSettings& settings = CurrentSettings();
+    const int gutterWidth = settings.gutterWidthPx;
+    fill(0, gutterWidth, height, settings.gutterColor);
+    fill(gutterWidth, gutterWidth + kGutterLinePx, height, settings.gutterLineColor);
+    fill(gutterWidth + kGutterLinePx, TextLeftPx(), height, backgroundColor_);
 
-    HPEN pen = CreatePen(PS_SOLID, 1, kMarkerBorderColor);
-    HBRUSH brush = CreateSolidBrush(kMarkerFillColor);
+    HPEN pen = CreatePen(PS_SOLID, 1, settings.markerBorderColor);
+    HBRUSH brush = CreateSolidBrush(settings.markerFillColor);
     HGDIOBJ oldPen = SelectObject(dc, pen);
     HGDIOBJ oldBrush = SelectObject(dc, brush);
-    const int left = (kGutterWidthPx - kMarkerDiameterPx) / 2;
+    const int diameter = std::min(settings.markerDiameterPx, gutterWidth);
+    const int left = (gutterWidth - diameter) / 2;
     for (int centerY : markerCentersY) {
-        const int top = centerY - kMarkerDiameterPx / 2;
-        Ellipse(dc, left, top, left + kMarkerDiameterPx, top + kMarkerDiameterPx);
+        const int top = centerY - diameter / 2;
+        Ellipse(dc, left, top, left + diameter, top + diameter);
     }
     SelectObject(dc, oldBrush);
     SelectObject(dc, oldPen);

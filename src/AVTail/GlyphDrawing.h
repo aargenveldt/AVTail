@@ -56,11 +56,15 @@ HBITMAP RenderGlyphSmooth(int size, COLORREF color, const GlyphDraw& draw);
 // referenziert).
 void DrawGlyphReference(HDC dc, int size);
 void DrawGlyphReferenced(HDC dc, int size);
-constexpr COLORREF kReferenceGlyphColor = RGB(25, 90, 190);
-constexpr COLORREF kReferencedGlyphColor = RGB(165, 30, 140);
-// Pastellfarben der Zeilen und des Eingabefelds.
-constexpr COLORREF kReferenceTint = RGB(221, 236, 255);
-constexpr COLORREF kReferencedTint = RGB(250, 226, 246);
+// Farben der Symbole und Pastellfarben der Zeilen/des Eingabefelds: [14]
+// Advanced: Colors & Markers (CurrentSettings()).
+COLORREF ReferenceGlyphColor();
+COLORREF ReferencedGlyphColor();
+COLORREF ReferenceTint();
+COLORREF ReferencedTint();
+// Pinsel in der Toenung (referenced = false: Referenz) - gehoert der
+// Funktion; bei geaenderter Farbe neu erzeugt.
+HBRUSH ReferenceTintBrush(bool referenced);
 
 // Farbe des Follow-Symbols.
 constexpr COLORREF kFollowGlyphColor = RGB(30, 110, 220);

@@ -45,8 +45,8 @@ void CheckListView::EnableReferenceColumn() {
     refColumn_ = iconSize_ + Scale(18);
     referenceImages_ = ImageList_Create(iconSize_, iconSize_, ILC_COLOR32, 2, 0);
     if (referenceImages_) {
-        for (const auto& [color, draw] : {std::pair<COLORREF, GlyphDraw>{kReferenceGlyphColor, DrawGlyphReference},
-                                          std::pair<COLORREF, GlyphDraw>{kReferencedGlyphColor, DrawGlyphReferenced}}) {
+        for (const auto& [color, draw] : {std::pair<COLORREF, GlyphDraw>{ReferenceGlyphColor(), DrawGlyphReference},
+                                          std::pair<COLORREF, GlyphDraw>{ReferencedGlyphColor(), DrawGlyphReferenced}}) {
             HBITMAP bitmap = RenderGlyphSmooth(iconSize_, color, draw);
             ImageList_Add(referenceImages_, bitmap, nullptr);
             DeleteObject(bitmap);
@@ -164,7 +164,7 @@ void CheckListView::Relayout() {
 void CheckListView::FillRowBackground(HDC dc, const RECT& rect, int row, bool selected, bool focused) const {
     const ReferenceKind kind = ReferenceOf(row);
     if (!selected && kind != ReferenceKind::None) {
-        HBRUSH brush = CreateSolidBrush(kind == ReferenceKind::Reference ? kReferenceTint : kReferencedTint);
+        HBRUSH brush = CreateSolidBrush(kind == ReferenceKind::Reference ? ReferenceTint() : ReferencedTint());
         FillRect(dc, &rect, brush);
         DeleteObject(brush);
         return;
