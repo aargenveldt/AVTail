@@ -4791,3 +4791,177 @@ Aktivitätsanzeige aufsteigend sortiert. Die Hilfetexte nennen das.
 Thread-Priorität der Filterung, Lesebündelung der Trefferansicht, Zeichen
 der Marker und die Beschleunigung beim Ziehen bleiben fest (nicht in der
 Liste der Stufe C; `docs/ToDo.md`).
+
+## 46. Export, Import und Konfigurationsdatei ([15])
+
+**Umfang (2026-11-28, Commits `35a7250` … `02cafb2`, eine Stufe je
+Commit):** Phase 1 (Export und Import als TOML-Datei, Menü und
+Kommandozeile) in S1–S3, Phase 2 (Konfiguration in einer Datei statt in der
+Registry) in S4–S6. Tasten: `docs/Tastenbelegung.md`; Kandidaten und
+Programmgröße: `docs/ToDo.md`.
+
+| Stufe | Commit | Inhalt |
+|---|---|---|
+| S1 | `35a7250` | formatneutraler Baum, TOML-Writer, toml++-Reader |
+| S2 | `02d1dba` | Zuordnung, Prüfung, Versionen, Zusammenführen |
+| S3 | `48f3668` | Auswahl- und Importdialog, Menü, `--export-config`/`--import-config` |
+| S4 | `13000bc` | `ConfigStore` – alle Zugriffe über den Speicher, keine Verhaltensänderung |
+| S5 | `0d7c265` | Datei-Backend, Auswahl beim Start, State-Datei, Startpuffer des Logs |
+| S6 | `02cafb2` | Umschalten zur Laufzeit, Registry löschen, About, Tooltip |
+
+### Format und Bibliothek (Phase 1)
+
+**Entscheidung:** TOML 1.0. Gelesen wird mit toml++ 3.4 (vcpkg
+`tomlplusplus`, MIT, statisch; nur `AVTailCommon` bindet es, `PRIVATE`),
+geschrieben mit einem eigenen Writer (`src/Common/TomlFormat.*`), weil
+toml++ keine Kommentare ausgibt.
+
+- **Zwischenmodell:** `cfg::Node` (`src/Common/ConfigTree.*`) – Tabelle,
+  Liste, String, Integer, Boolean, Datum/Zeit, je mit Kommentar und
+  Position (Zeile/Spalte für Warnungen). Ein weiteres Format (vorgemerkt:
+  XML über XmlLite) braucht nur einen Reader und einen Writer.
+- **Aufbau:** verschachtelt, Einträge kompakt – `[file]`, `[options]` mit
+  `[options.<Unterschlüssel>]` (Logging, Open), `[[configSet]]` mit
+  `[[configSet.rule]]` und `[[configSet.favorite]]` (Einträge als Liste
+  einzeiliger Inline-Tabellen), `[[fastOpenGroup]]` (ebenso).
+- **Writer:** je Tabelle erst die einfachen Werte, dann Untertabellen, dann
+  Listen von Tabellen; verschachtelte Überschriften eingerückt. Strings mit
+  `\` oder `"` (ohne `'` und Steuerzeichen) als Literal-String in einfachen
+  Anführungszeichen – reguläre Ausdrücke und Pfade bleiben lesbar.
+- **Leere Bereiche:** Eine leere Liste von Tabellen gibt es in TOML nur als
+  `key = []` vor allen Tabellen. Ein leerer Bereich steht deshalb nur in
+  `file.sections`; der Import wertet `sections` aus.
+- **Kommentare:** aus dem Katalog des Konfigurationsdialogs (Titel und
+  Hilfetext, Standard in Dateischreibweise, Bereich bzw. zulässige Werte),
+  auf 100 Zeichen umbrochen – keine zweite Beschreibung.
+
+### Zuordnung, Prüfung, Zusammenführen (`src/Common/ConfigExchange.*`)
+
+**Entscheidung:** Zuordnung, Validierung, Versionen und Konfliktbehandlung
+liegen ohne Fensterbezug in `AVTailCommon` (Smoke-Tests); die Optionen
+kommen als `OptionSpec`-Liste herein (im Programm aus `SettingsCatalog`,
+`CatalogOptionSpecs()` in `ConfigTransfer.cpp`).
+
+- **Fehlertoleranz:** Unbekannte Schlüssel und falsche Typen: Warnung, der
+  Wert entfällt. Zahlen außerhalb des Bereichs werden geklemmt (Warnung).
+  Eine Regel mit ungültigem Ausdruck entfällt (wie im Highlighting-Dialog);
+  ein ungültiger Ausdruck in einem Favoriten bleibt mit Warnung (wie im
+  Favoriten-Dialog); ein ungültiges Muster eines Satzes wird abgeschaltet,
+  eine ungültige Fast-Open-Gruppe deaktiviert. Fehlt `mode` einer Regel,
+  gilt Regex – wie beim Lesen aus der Registry.
+- **Versionen:** `formatVersion` fehlt → Version 1 mit Warnung; neuer als
+  `kFormatVersion` → Ablehnung mit Meldung; älter → `MigrateTree()`.
+- **Ersetzen:** Die Ids der Datei bleiben. Fehlt `[default]` in der
+  Auswahl, bleibt der bisherige.
+- **Zusammenführen:** Namenskonflikt → überschreiben (Id und Name des
+  vorhandenen Eintrags bleiben), umbenennen („Name (Import)“, „Name
+  (Import 2)“) oder überspringen, einzeln oder „für alle weiteren“ je
+  Bereich, mit Abbruch. Ein umbenannter `[default]` wird ein normaler Satz.
+  Kollidierende Ids erhalten neue, Referenzen innerhalb der Datei werden
+  umgeschrieben; danach `DeduplicateEntryIds()` und
+  `RefreshReferences()` (Referenzen ohne Original entfallen mit Warnung).
+- **Ablauf in `MainWindow::ImportConfiguration()`:** Datei ganz lesen und
+  prüfen → Auswahl → Rückfrage bei Ersetzen → offene Highlighting-/
+  Favoriten-Dialoge schließen → alles auf Kopien anwenden → erst dann
+  speichern und anwenden wie nach „Apply“ → Zusammenfassung (höchstens 30
+  Warnungen, alle im Log; Inhalte nur ab Dbg).
+- **Kommandozeile:** `--export-config=<Datei>` exportiert alles mit
+  Erläuterungen ohne Rückfrage, meldet das Ergebnis und beendet sich;
+  `--import-config=<Datei>` öffnet nach dem Start den Importdialog.
+
+### Speicher-Abstraktion (`ConfigStore.*`, Phase 2)
+
+**Entscheidung:** Alle Module greifen über `ActiveConfigStore()` zu,
+bereichsweise (Optionen inkl. Logging, Sätze bzw. Regeln/Favoriten eines
+Satzes, Fast Open, Recent-Liste, Verläufe, Zustand des
+Konfigurationsdialogs). Der bisherige Registry-Code ist unverändert das
+Registry-Backend im Namensraum `avtail::reg`; der Root-Schlüssel steht nur
+noch in `RegistryValues.h` (`AVTAIL_REGISTRY_ROOT`). Die Logik darüber
+(Verlauf mit Abgleich, Favorit hinzufügen) gilt für beide Backends.
+
+### Datei-Backend (`ConfigFile.*`)
+
+**Entscheidung:** zwei Dateien – `<EXE>.config.toml` im Format von Phase 1
+mit allen Bereichen und immer mit Erläuterungen, `<EXE>.state.toml` für
+Verläufe, Recent-Liste und Dialogzustand (eigene, schlichte Zuordnung
+`BuildStateTree()`/`ParseState()`).
+
+- **Lesen-Mischen-Schreiben:** ein benannter Mutex je Datei
+  (`Local\AVTail.Config.<Hash des Pfads>`, Wartezeit 10 s). Vor jedem
+  Lesen und Schreiben wird über Zeitstempel und Größe erkannt, ob die Datei
+  von außen (andere Instanz, Editor) geändert wurde; dann wird sie neu
+  gelesen und nur der eigene Bereich ersetzt. Getestet mit einer laufenden
+  Instanz und einer von außen ergänzten Fast-Open-Gruppe: sie bleibt beim
+  Speichern der Optionen erhalten.
+- **Schreiben:** temporäre Datei im selben Verzeichnis, dann `MoveFileEx`;
+  vorher die bisherige Fassung als `<Datei>.bak` (eine Generation, nur die
+  Konfigurationsdatei – die State-Datei ändert sich bei jeder Eingabe).
+  Der Dateikopf weist darauf hin, dass eigene Kommentare verloren gehen.
+- **Nur-Lesen:** Datei oder Verzeichnis nicht beschreibbar (Prüfung beim
+  Öffnen mit einer Probedatei) → Toast beim Start, ein weiterer bei der
+  ersten nicht speicherbaren Änderung; die Änderungen gelten für die
+  Sitzung. Scheitert ein Schreiben, wechselt die Sitzung ebenso.
+  `SaveOptions()` meldet dann keinen Fehler (der Toast genügt).
+- **Logging-Werte:** nur die in der Datei stehenden Optionen zählen als
+  gesetzt (wie Registry-Werte); Kommandozeile > Datei > Standard.
+- **Von außen kaputt gemacht:** Lässt sich die Datei bei laufender Instanz
+  nicht mehr lesen, bleibt der bisherige Stand (WRN); das nächste Schreiben
+  überschreibt sie, die kaputte Fassung liegt dann in `.bak`.
+
+### Start
+
+**Entscheidung:** `InitializeConfiguration()` läuft vor
+`StartDiagnosticLogging()`: `--config-file` (relativ zum Startverzeichnis;
+fehlt die Datei, wird sie aus den Standardwerten angelegt) > neben der EXE
+> `%APPDATA%\Aargenveldt\AVTail\` > gemerkter Zeiger (Registry-Wert
+`ConfigFile` im Root-Schlüssel) > Registry. Liegen Dateien an beiden
+impliziten Orten, nennt ein Toast die verwendete.
+
+- **Startpuffer des Logs** (`log::BeginStartupBuffer()`/
+  `EndStartupBuffer()`): Bis das Log läuft, sammelt `Write()` alle Level mit
+  Zeitpunkt und Thread; nach der Kopfzeile werden die Einträge ab dem
+  Mindest-Level geschrieben, sonst verworfen (höchstens 5000). Das fängt
+  auch die Warnungen beim Lesen der Registry vor dem Log-Start ein, die
+  bisher verloren gingen.
+- **Fehler beim Laden** (Syntax, nicht lesbar, neuere Version, Verzeichnis
+  fehlt): TaskDialog mit „Exit AVTail“ (Exitcode 1) und „Use the registry
+  for this session“; die Datei bleibt unverändert. Warnungen führen nur zu
+  einem Toast mit der Anzahl.
+
+### Umschalten und Aufräumen
+
+**Entscheidung:** Tools → Configuration from File... / from Registry wirkt
+sofort; der Haken markiert die aktive Quelle, ein Tooltip (Mimik des
+Fast-Open-Menüs, `ShowMenuTip()`) nennt Datei, State-Datei und Nur-Lesen.
+
+- **Dialog:** `IFileOpenDialog` ohne `FOS_FILEMUSTEXIST` (ein neuer Name
+  legt die Datei an), vorbelegt mit der aktiven Datei bzw. der Datei neben
+  der EXE, Checkbox „Remember this file“ über `IFileDialogCustomize`. Beim
+  Markieren einer impliziten Datei wird sie gesperrt
+  (`OnSelectionChange`); ein nur eingetippter Name wird bei OK geprüft, die
+  Checkbox dann ignoriert (Log).
+- **Vorhandene Datei:** Export des bisherigen Stands angeboten, dann laden;
+  Fehler: Meldung, der bisherige Stand bleibt. **Neue Datei:** aus dem
+  aktuellen Stand, samt Verläufen und Recent-Liste für die State-Datei.
+- **Anwenden:** `ReloadConfiguration()` lädt alle Bereiche und wendet sie an
+  wie „Apply“, ohne zurückzuschreiben (`CommitConfigSets(sets, false)`).
+- **Zurück zur Registry:** Export angeboten, Zeiger entfernt; bei einer
+  impliziten Datei erklärt der Text, dass sie beim nächsten Start wieder
+  gilt.
+- **Clear Configuration from Registry** (Menü und
+  `--clear-configuration-from-registry`): Abfrage mit „Export first...“,
+  „Delete“, „Cancel“; exportiert wird der Stand der Registry (das, was
+  gelöscht wird). Nach dem Export folgt eine zweite Bestätigung. Gelöscht
+  wird der Root-Schlüssel vollständig; auf der Registry fällt das Programm
+  auf die Standardwerte zurück. Die Kommandozeile meldet das Ergebnis und
+  beendet sich (Exitcode 1 nur bei einem Fehler).
+- **About:** aktive Konfiguration (bzw. Registry, ggf. „read-only“) und
+  State-Datei; toml++ steht in der Komponentenliste.
+
+**Getestet** (x64, per PostMessage): Anlegen über `--config-file` ohne
+Registry-Änderung (Export vorher/nachher verglichen), State-Datei,
+Mischen mit Änderung von außen samt `.bak`, Nur-Lesen, kaputte Datei mit
+beiden Wegen, Reihenfolge EXE/AppData mit Toast, Zeiger merken, beim Start
+verwenden und beim Umschalten entfernen, neue Datei aus dem aktuellen Stand,
+`--clear-configuration-from-registry` mit Abbruch. **Nicht getestet:** das
+tatsächliche Löschen der Registry (hätte die echte Konfiguration gelöscht).
