@@ -1,6 +1,7 @@
 #include "FileTab.h"
 
 #include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <cwchar>
 #include <vector>
@@ -369,6 +370,7 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
         GetClientRect(container_, &client);
         if (releaseY < client.bottom - 2 * kMinPanePx) {
             splitterY_ = std::max(kMinPanePx, releaseY);
+            splitterRatioDirty_ = true;
         }
         SetFilterViewVisible(true);
     });
@@ -931,6 +933,7 @@ LRESULT FileTab::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                     return 0;
                 }
                 splitterY_ = newY;
+                splitterRatioDirty_ = true;
                 LayoutChildren();
                 // Sofort neu zeichnen: WM_PAINT kaeme erst, wenn keine
                 // Mausmeldungen mehr anstehen - waehrend des Ziehens also
@@ -1018,11 +1021,25 @@ void FileTab::LayoutChildren() {
     // Ausgeklappt: Hauptansicht, Trenner, Kopf- und Eingabebereich,
     // Trefferansicht.
     const int below = kSplitterPx + panelHeight;
+    const int available = height - below;
+    // Fenstergroesse geaendert (auch Maximieren/Wiederherstellen, auch
+    // waehrend die Filteransicht eingeklappt war): die zuletzt gewaehlte
+    // Aufteilung relativ uebernehmen statt die Hoehe der Hauptansicht
+    // beizubehalten. Das Begrenzen unten veraendert den Anteil nicht - nach
+    // Verkleinern und erneutem Vergroessern stimmt die Aufteilung wieder.
+    if (height != splitterLayoutHeight_ && !splitterRatioDirty_ && splitterRatio_ >= 0.0 && available > 0) {
+        splitterY_ = static_cast<int>(std::lround(splitterRatio_ * available));
+    }
     if (height >= 2 * kMinPanePx + below) {
         splitterY_ = std::clamp(splitterY_, kMinPanePx, height - below - kMinPanePx);
     } else {
-        splitterY_ = std::max(0, (height - below) / 2);
+        splitterY_ = std::max(0, available / 2);
     }
+    if ((splitterRatioDirty_ || splitterRatio_ < 0.0) && available > 0) {
+        splitterRatio_ = static_cast<double>(splitterY_) / available;
+        splitterRatioDirty_ = false;
+    }
+    splitterLayoutHeight_ = height;
     placeMain(splitterY_);
     if (panel_) {
         panel_->SetBounds(0, splitterY_ + kSplitterPx, width, /*withInput=*/true);
@@ -1425,6 +1442,7 @@ void FileTab::SetFilterViewVisible(bool visible) {
             RECT client{};
             GetClientRect(container_, &client);
             splitterY_ = (client.bottom - client.top) * 3 / 5;
+            splitterRatioDirty_ = true;
         }
         ShowWindow(filterView_->Handle(), SW_SHOWNA);
     } else {

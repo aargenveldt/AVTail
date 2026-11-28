@@ -79,7 +79,12 @@ Die gesamte Client-Fläche gehört der **Hauptansicht** (`TextViewControl`).
   Laufzeit sichtbar und kann nicht mehr geschlossen werden.
 - Beim Einblenden steht der Trenner bei 3/5 der Client-Höhe. Mit der Maus
   lässt er sich verschieben (Cursor `IDC_SIZENS`). Jeder Bereich ist
-  mindestens 60 px hoch. Die Trennerposition wird nicht gespeichert.
+  mindestens 60 px hoch. Ändert sich die Fenstergröße (auch Maximieren und
+  Wiederherstellen), bleibt die Aufteilung relativ erhalten: maßgeblich ist
+  der Anteil der Hauptansicht an der für beide Ansichten verfügbaren Höhe.
+  Die Mindesthöhe begrenzt nur die Anzeige, der Anteil bleibt – nach
+  Verkleinern und erneutem Vergrößern stimmt die Aufteilung wieder. Die
+  Trennerposition wird nicht gespeichert.
 - Der Trenner ist kein eigenes Control. Er ist ein Streifen des
   Hauptfenster-Hintergrunds (`COLOR_WINDOW`) und hat keinen sichtbaren Griff
   (#23).
