@@ -555,4 +555,23 @@ std::wstring EscapeRegex(const std::wstring& text) {
     return result;
 }
 
+const std::vector<MacroInfo>& Catalog() {
+    // Beispiele ohne ":" und "/" im Ergebnis - sie sollen als Dateiname
+    // taugen.
+    static const std::vector<MacroInfo> catalog = {
+        {L"DATE",
+         L"{x:DATE}",
+         {L"{x:DATE}", L"{x:DATE:-1}", L"{x:DATE::yyyyMMdd}", L"{x:DATE:-1:dd.MM.yyyy}", L"{x:DATE:+7:yy-MMM-dd}",
+          L"{x:DATE::MMMM yyyy}"}},
+        {L"TIMESTAMP",
+         L"{x:TIMESTAMP}",
+         {L"{x:TIMESTAMP}", L"{x:TIMESTAMP::yyyy-MM-dd_HH-mm}", L"{x:TIMESTAMP:-01:00:00:yyyyMMdd-HH}",
+          L"{x:TIMESTAMP:-1.00:00:00:yyyyMMdd}", L"{x:TIMESTAMP::ddd dd MMM yyyy}"}},
+        {L"TIMESTAMPUTC",
+         L"{x:TIMESTAMPUTC}",
+         {L"{x:TIMESTAMPUTC}", L"{x:TIMESTAMPUTC::yyyyMMdd\\THHmmssK}", L"{x:TIMESTAMPUTC:+02:00:00:HH}"}},
+    };
+    return catalog;
+}
+
 }  // namespace avtail::macros

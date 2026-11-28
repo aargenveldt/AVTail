@@ -250,7 +250,7 @@ Eine **Fast-Open-Gruppe** öffnet mehrere Dateien auf einmal: über **File → F
   - Regulärer Ausdruck auf den Dateinamen, mit Ordner und optional mit Unterordnern.
 - Ein Testpfad zeigt, ob ein Eintrag auf eine Datei passt. **Preview** listet die Dateien, die jetzt geöffnet würden.
 
-Pfade und Muster dürfen Umgebungsvariablen (`%TEMP%`) und Makros für Datum und Uhrzeit enthalten, etwa `{x:DATE}` (heute, `yyyy-MM-dd`), `{x:DATE:-1:yyyyMMdd}` (gestern), `{x:TIMESTAMP:-01:00:00:yyyyMMdd-HH}` (vor einer Stunde) oder `{x:TIMESTAMPUTC::HH}` (Format wie bei .NET). Ein relativer Basisordner bezieht sich auf das Startverzeichnis von AVTail. Gespeichert wird unter `HKCU\Software\Aargenveldt\AVTail\FastOpen` (Details: `docs/Decisions.md` §44, Tasten: `docs/Tastenbelegung.md`).
+Pfade und Muster dürfen Umgebungsvariablen (`%TEMP%`) und Makros für Datum und Uhrzeit enthalten, etwa `{x:DATE}` (heute, `yyyy-MM-dd`), `{x:DATE:-1:yyyyMMdd}` (gestern), `{x:TIMESTAMP:-01:00:00:yyyyMMdd-HH}` (vor einer Stunde) oder `{x:TIMESTAMPUTC::HH}` (Format wie bei .NET). Im Dialog fügt „Insert macro“ ein Makro an der Cursorposition ein; der Info-Button (i) zeigt Parameter, Formatelemente und Beispiele mit ihrem aktuellen Wert. Ein relativer Basisordner bezieht sich auf das Startverzeichnis von AVTail. Gespeichert wird unter `HKCU\Software\Aargenveldt\AVTail\FastOpen` (Details: `docs/Decisions.md` §44, Tasten: `docs/Tastenbelegung.md`).
 
 ### Bedienung
 

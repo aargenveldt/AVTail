@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace avtail::macros {
 
@@ -58,5 +59,16 @@ std::optional<Problem> Validate(const std::wstring& text);
 
 // Regulaere Metazeichen mit "\" schuetzen.
 std::wstring EscapeRegex(const std::wstring& text);
+
+// Die verfuegbaren Makros fuer die Makrohilfe im Fast-Open-Dialog ([13]
+// "Makrohilfe im Bearbeitungsdialog"): Name, einzufuegender Text und
+// Beispiele (die Smoke-Tests pruefen, dass alle gueltig sind). Die
+// Beschreibungen stehen als Ressourcen in AVTail.rc.
+struct MacroInfo {
+    const wchar_t* name;        // "DATE"
+    const wchar_t* insertText;  // "{x:DATE}"
+    std::vector<const wchar_t*> examples;
+};
+const std::vector<MacroInfo>& Catalog();
 
 }  // namespace avtail::macros

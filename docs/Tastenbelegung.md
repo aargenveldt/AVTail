@@ -300,13 +300,18 @@ Eingaben wirken sofort auf die gewählte Gruppe bzw. den gewählten Eintrag.
 | Alt+A / Alt+V / Alt+U / Alt+O / Alt+W | Add / Remove / Move up / Move down (Einträge) / Preview... |
 | Alt+G / Alt+X | Glob / Regex |
 | Alt+F / Alt+S / Alt+P / Alt+T | Folder / Include subfolders / Pattern / Test path |
+| Alt+I | Makro-Combobox („Insert macro“); Insert fügt in das zuletzt benutzte Feld Pattern/Folder/Base folder an der Cursorposition ein |
 | ENTER / ESC | OK / Cancel (in der Vorschau: Close) |
+| ESC / ENTER im Makro-Infofenster | Fenster schließen (nicht modal; der Dialog bleibt bedienbar) |
 
 | Maus | Funktion |
 |---|---|
 | über einer Gruppe | Tooltip mit Name und Beschreibung |
 | über einem Eintrag | Tooltip mit Art (`*?` Glob, `.*` Regex) und vollständigem Eintrag |
 | über "...", Preview, Glob, Regex | Tooltip mit der Bedeutung |
+| über "Insert" | Tooltip mit dem Zielfeld |
+| über der Makro-Combobox oder dem Info-Button (i) | Tooltip mit Parametern, Formatelementen und live expandierten Beispielen des gewählten Makros |
+| Klick auf den Info-Button (i) | dieselbe Information in einem nicht modalen Fenster |
 
 **Ausklappliste der Filteransicht:** Die Maus über einem Eintrag zeigt
 seinen vollständigen Ausdruck als Tooltip, bei einem Favoriten mit Name

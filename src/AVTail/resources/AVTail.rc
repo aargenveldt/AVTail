@@ -445,6 +445,19 @@ BEGIN
     IDS_FO_PREVIEW_CLOSE "Close"
     IDS_MENU_FAST_OPEN "&Fast Open"
     IDS_TOAST_NOT_FOUND "Not found:"
+    IDS_FO_MACRO_LABEL "&Insert macro:"
+    IDS_FO_MACRO_INSERT "Insert"
+    IDS_FO_MACRO_INSERT_TIP "Insert the selected macro at the cursor position in the field ""%ls"" (the macro field used last)"
+    IDS_FO_MACRO_INSERT_NONE "Insert the selected macro into a field - select or create a group first"
+    IDS_FO_MACRO_INFO_TITLE "Macro %ls"
+    IDS_FO_MACRO_EXAMPLES "Examples (expanded now):"
+    IDS_FO_MACRO_DATE_ITEM "DATE  -  local date"
+    IDS_FO_MACRO_DATE_INFO "{x:DATE[:days][:format]}\nThe current local date.\n\nParameter days (optional): offset in days, e.g. -1 = yesterday, +7 = in a week. Leave it empty to give only a format: {x:DATE::yyyyMMdd}.\n\nFormat (optional, default yyyy-MM-dd):\n  d, dd   day: 5, 05\n  M, MM   month: 3, 03\n  MMM, MMMM   month name: MAR, March\n  yy, yyyy   year: 26, 2026\n  .   date separator of Windows\n  \\c   the character c literally\n  All other characters are copied as they are."
+    IDS_FO_MACRO_TIMESTAMP_ITEM "TIMESTAMP  -  local date and time"
+    IDS_FO_MACRO_TIMESTAMP_INFO "{x:TIMESTAMP[:offset][:format]}\nThe current local date and time."
+    IDS_FO_MACRO_UTC_ITEM "TIMESTAMPUTC  -  date and time in UTC"
+    IDS_FO_MACRO_UTC_INFO "{x:TIMESTAMPUTC[:offset][:format]}\nThe current date and time in UTC (z, zz, zzz give +0, +00, +00:00; K gives Z)."
+    IDS_FO_MACRO_TIME_FORMAT "Parameter offset (optional): time span [+|-][d.]HH:mm:ss[.fffffff], e.g. -01:00:00 = one hour ago, -1.00:00:00 = one day ago, +00:30:00 = in half an hour. Leave it empty to give only a format.\n\nFormat (optional, default yyyyMMdd-HHmmss), like a .NET custom date format with English names:\n  d, dd / ddd, dddd   day: 5, 05 / Thu, Thursday\n  M, MM / MMM, MMMM   month: 3, 03 / Mar, March\n  yy, yyyy   year: 26, 2026\n  H, HH / h, hh   hour 0-23 / 1-12;  t, tt   A, AM\n  m, mm   minute;  s, ss   second\n  f ... fffffff   fraction of a second; F ... FFFFFFF without trailing zeros\n  z, zz, zzz   UTC offset: +1, +01, +01:00;  K   offset or Z\n  'text', ""text"", \\c   literal text\n  All other characters are copied; : and / are not allowed in file names."
 END
 
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled

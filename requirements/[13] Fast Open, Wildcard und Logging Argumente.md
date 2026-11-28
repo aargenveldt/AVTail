@@ -284,3 +284,5 @@ Im "Fast Open" Bearbeitungsdialog eine Hilfsfunktion für Makros ergänzen:
   * Beispiele zu den Parametern
   * bei Formatangaben eine kurze Zusammenfassung der möglichen Formatelemente
   * direkt rechts neben der Combobox (also zwischen Combobox und Button) wird ein Info Button (Symbol: "i" in einem Kreis) angzeigt. Dessen Tooltip zeigt dieselbe Information wie der Tooltip auf der Combobox (also spezifisch für den ausgewählten Makroeintrag) - und bei Betätigung öffnet sich ein einfacher, nicht modaler Dialog (stets im Vordergrund zum AVtail Hauptfenster), der dieselben Informationen wie im Tooltip in einer mehrzeiligen Textbox anzeigt.
+
+Umgesetzt 2026-11-28 (Details und Festlegungen: `docs/Decisions.md` §44 „Makrohilfe im Fast-Open-Dialog“): Insert fügt in das zuletzt benutzte Makrofeld (Pattern, Folder, Base folder) ein; die Beispiele erscheinen mit ihrem aktuellen Wert; das Infofenster gehört dem Fast-Open-Dialog (bleibt vor ihm und dem Hauptfenster und schließt mit ihm).
