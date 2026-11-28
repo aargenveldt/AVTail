@@ -713,10 +713,9 @@ ClearResult ClearConfigurationFromRegistry(HWND owner) {
         return ClearResult::Nothing;
     }
     RegCloseKey(key);
-    LSTATUS status = RegDeleteTreeW(HKEY_CURRENT_USER, kRegistryRootKey);
-    if (status == ERROR_SUCCESS) {
-        status = RegDeleteKeyW(HKEY_CURRENT_USER, kRegistryRootKey);
-    }
+    // RegDeleteTreeW mit Unterschluessel loescht auch den Schluessel selbst
+    // (ein weiteres RegDeleteKeyW faende ihn nicht mehr: Fehler 2).
+    const LSTATUS status = RegDeleteTreeW(HKEY_CURRENT_USER, kRegistryRootKey);
     if (status != ERROR_SUCCESS) {
         const std::wstring error = log::ErrorText(static_cast<DWORD>(status));
         AVTAIL_LOG_ERR(L"Clear configuration from registry failed: " + error);

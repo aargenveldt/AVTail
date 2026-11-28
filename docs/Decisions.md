@@ -4968,5 +4968,8 @@ Registry-Änderung (Export vorher/nachher verglichen), State-Datei,
 Mischen mit Änderung von außen samt `.bak`, Nur-Lesen, kaputte Datei mit
 beiden Wegen, Reihenfolge EXE/AppData mit Toast, Zeiger merken, beim Start
 verwenden und beim Umschalten entfernen, neue Datei aus dem aktuellen Stand,
-`--clear-configuration-from-registry` mit Abbruch. **Nicht getestet:** das
-tatsächliche Löschen der Registry (hätte die echte Konfiguration gelöscht).
+`--clear-configuration-from-registry` mit Abbruch und mit Löschen, Löschen
+über das Menü bei laufender Instanz (der Schlüssel bleibt auch nach dem
+Beenden weg). Ein erster Fehler beim Löschen (zusätzliches `RegDeleteKeyW`
+nach `RegDeleteTreeW`, das den Schlüssel schon selbst entfernt: Fehler 2)
+ist behoben.
