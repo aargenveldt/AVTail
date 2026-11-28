@@ -4227,8 +4227,9 @@ eine gemeinsame Glob-Implementierung mit Zeichenklassen, Wildcards beim
 Fast-Open-Gruppen mit Dialog und Menü. Bedienung: README „Kommandozeile“
 und „Fast Open“, Tasten: `docs/Tastenbelegung.md`. Offen (siehe
 docs/ToDo.md): die Bereiche Logging und Öffnen im künftigen
-Konfigurationsdialog; der „...“-Button des Basisordners ist nicht
-automatisch getestet.
+Konfigurationsdialog. Die Prüfung von Hand (Dialog samt „...“-Button,
+Menü-Tooltips, Toast, Logging mehrerer Instanzen) hat der
+Projektverantwortliche am 2026-11-28 ohne Befund abgeschlossen.
 
 ### Eine Glob-Implementierung (`src/Common/Glob.*`)
 
@@ -4465,4 +4466,5 @@ geöffnet, keine Rückfrage); Menü-Tooltip über `SC_KEYMENU` und
 Pfeiltasten an das Fenster (Bildschirmfoto); Dialog: Gruppenwechsel,
 Testpfad, Preview, leerer/doppelter Name, ungültiger Regex, Apply
 (Registry, Namen getrimmt), Cancel mit Rückfrage, New, Delete ohne
-Rückfrage. Nicht geprüft: der „...“-Button (Shell-Dialog).
+Rückfrage. Der „...“-Button (Shell-Dialog) wurde von Hand geprüft
+(2026-11-28, in Ordnung).
