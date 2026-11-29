@@ -80,7 +80,7 @@ bool FilterResultView::WindowReachesEnd() const {
     return WindowFirstRow() + lines_.size() >= TotalRows();
 }
 
-wchar_t FilterResultView::MarkerSymbol(const FilterHit& hit) {
+wchar_t FilterResultView::MarkerSymbol(const FilterResultEntry& hit) {
     return hit.filterIndex == kFilterMarkerTailGap ? kMarkerGap : kMarkerMissing;
 }
 
@@ -120,7 +120,7 @@ void FilterResultView::LoadHits(std::size_t hitFirst, std::size_t count, std::si
         const std::size_t focus =
             std::min(focusHit > window.first ? focusHit - window.first : 0, window.hits.size() - 1);
         std::size_t bytes = 0;
-        for (const FilterHit& hit : window.hits) {
+        for (const FilterResultEntry& hit : window.hits) {
             bytes += hit.lineLength;
         }
         while (bytes > windowTextBudgetBytes_ && hi - lo > 1) {
@@ -131,7 +131,7 @@ void FilterResultView::LoadHits(std::size_t hitFirst, std::size_t count, std::si
             }
         }
     }
-    std::vector<FilterHit> hits(window.hits.begin() + static_cast<std::ptrdiff_t>(lo),
+    std::vector<FilterResultEntry> hits(window.hits.begin() + static_cast<std::ptrdiff_t>(lo),
                                 window.hits.begin() + static_cast<std::ptrdiff_t>(hi));
     const std::size_t first = window.first + lo;
 
@@ -139,11 +139,11 @@ void FilterResultView::LoadHits(std::size_t hitFirst, std::size_t count, std::si
     // ein gemeinsamer Durchlauf genuegt). `reuse[i]` = Index in lines_ oder -1.
     const std::size_t oldLineBase = hasTopMarker_ ? 1 : 0;
     std::vector<std::ptrdiff_t> reuse(hits.size(), -1);
-    std::vector<FilterHit> toRead;
+    std::vector<FilterResultEntry> toRead;
     std::vector<std::size_t> toReadIndex;
     std::size_t oldIndex = 0;
     for (std::size_t i = 0; i < hits.size(); ++i) {
-        const FilterHit& hit = hits[i];
+        const FilterResultEntry& hit = hits[i];
         if (hit.IsMarker()) {
             continue;
         }
@@ -169,7 +169,7 @@ void FilterResultView::LoadHits(std::size_t hitFirst, std::size_t count, std::si
     }
     std::size_t readCursor = 0;
     for (std::size_t i = 0; i < hits.size(); ++i) {
-        const FilterHit& hit = hits[i];
+        const FilterResultEntry& hit = hits[i];
         if (hit.IsMarker()) {
             newLines.push_back(MakeMarkerLine(hit.fileOffset, MarkerSymbol(hit)));
         } else if (reuse[i] >= 0) {

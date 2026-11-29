@@ -60,9 +60,10 @@ std::wstring DescribeFilters(const std::vector<FilterExpression>& filters) {
 CompiledFilterList::CompiledFilterList(const std::vector<FilterExpression>& filters,
                                        const WordBoundaryConfig& wordBoundaries)
     : boundaries_(wordBoundaries) {
-    // FilterHit::filterIndex ist int16 - mehr Ausdruecke waeren ohnehin
-    // absurd ([11]: "im Regelfall [...] nur einen oder wenige").
-    const std::size_t limit = std::min<std::size_t>(filters.size(), std::numeric_limits<std::int16_t>::max());
+    // FilterHit::filterIndex hat 8 Bit ([16]: hoechstens 127 Ausdruecke) -
+    // mehr waeren ohnehin absurd ([11]: "im Regelfall [...] nur einen oder
+    // wenige"). Dialog und Import verhindern mehr bereits.
+    const std::size_t limit = std::min<std::size_t>(filters.size(), kMaxFilterExpressions);
     if (limit < filters.size()) {
         AVTAIL_LOG_WRN(L"Filter list truncated to " + std::to_wstring(limit) + L" expressions");
     }
@@ -299,7 +300,7 @@ void LineFilterEngine::ResumeTail() {
         AVTAIL_LOG_INF(logTag_ + L"Tail filtering resumed, " + std::to_wstring(tailSkippedLines_) +
                        L" line(s) written during the pause are not evaluated");
         if (tailSkippedLines_ > 0) {
-            FilterHit marker;
+            FilterResultEntry marker;
             marker.fileOffset = tailNextOffset_;
             marker.filterIndex = kFilterMarkerTailGap;
             if (store_.AppendTail(marker) == FilterResultStore::AppendOutcome::CurrentFileAborted &&
@@ -347,7 +348,7 @@ FilterStatus LineFilterEngine::StatusLocked() const {
     return status;
 }
 
-std::vector<FilterHit> LineFilterEngine::CopyHits(std::size_t first, std::size_t count) const {
+std::vector<FilterResultEntry> LineFilterEngine::CopyHits(std::size_t first, std::size_t count) const {
     std::lock_guard<std::mutex> lock(mutex_);
     return store_.CopyRange(first, count);
 }
@@ -442,7 +443,7 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
         tailNextOffset_ = seam_;
         if (tailGapPending_) {
             tailGapPending_ = false;
-            FilterHit marker;
+            FilterResultEntry marker;
             marker.fileOffset = seam_;
             marker.filterIndex = kFilterMarkerTailGap;
             store_.AppendTail(marker);
@@ -472,21 +473,26 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
         lock.unlock();
 
         const DecoderConfig config = fileViewManager_.CurrentDecoderConfig();
-        std::vector<FilterHit> hits;
+        // Erkennungszeitpunkt ([16] "Zeitstempel"): einer je Event, in UTC.
+        FILETIME now{};
+        GetSystemTimeAsFileTime(&now);
+        const std::uint64_t detectedUtc = (std::uint64_t{now.dwHighDateTime} << 32) | now.dwLowDateTime;
+        std::vector<FilterResultEntry> hits;
         for (const TextLine* line : candidates) {
             const int index = filters->FirstMatch(DecodeForMatching(*line, config));
             if (index >= 0) {
-                FilterHit hit;
+                FilterResultEntry hit;
                 hit.fileOffset = line->fileOffset;
                 hit.lineLength = static_cast<std::uint32_t>(line->bytes.size());
-                hit.filterIndex = static_cast<std::int16_t>(index);
+                hit.filterIndex = index;
+                hit.timeUtc = detectedUtc;
                 hits.push_back(hit);
             }
         }
 
         lock.lock();
         if (generation == generation_) {
-            for (const FilterHit& hit : hits) {
+            for (const FilterResultEntry& hit : hits) {
                 if (store_.AppendTail(hit) == FilterResultStore::AppendOutcome::CurrentFileAborted &&
                     IsCurrentFileActive(currentFileState_)) {
                     currentFileState_ = FilterPhaseState::Aborted;
@@ -574,7 +580,7 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
     const std::int64_t seam = seam_;
     lock.unlock();
 
-    std::vector<FilterHit> hits;
+    std::vector<FilterResultEntry> hits;
     std::int64_t target = 0;
     bool reachedEnd = false;
     bool ioProblem = false;
@@ -601,10 +607,10 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
                     }
                     const int index = scan.filters->FirstMatch(DecodeForMatching(line, scan.config));
                     if (index >= 0) {
-                        FilterHit hit;
+                        FilterResultEntry hit;
                         hit.fileOffset = line.fileOffset;
                         hit.lineLength = static_cast<std::uint32_t>(line.bytes.size());
-                        hit.filterIndex = static_cast<std::int16_t>(index);
+                        hit.filterIndex = index;
                         hits.push_back(hit);
                     }
                 }
@@ -634,7 +640,7 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
         // T wurde waehrend dieses Blocks zugeschaltet und hat seine
         // Nahtstelle schon: was ab ihr liegt, wertet T aus.
         hits.erase(std::remove_if(hits.begin(), hits.end(),
-                                  [this](const FilterHit& hit) { return hit.fileOffset >= seam_; }),
+                                  [this](const FilterResultEntry& hit) { return hit.fileOffset >= seam_; }),
                    hits.end());
     }
     currentFileTarget_ = target;
@@ -647,7 +653,7 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
         }
         return true;
     }
-    for (const FilterHit& hit : hits) {
+    for (const FilterResultEntry& hit : hits) {
         const auto outcome = store_.AppendCurrentFile(hit);
         if (outcome == FilterResultStore::AppendOutcome::RejectedFull) {
             // [11]: Modus CF endet beim ersten Treffer, der nicht mehr passt.

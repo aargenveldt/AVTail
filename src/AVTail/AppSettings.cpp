@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <climits>
 
+#include "FilterResultStore.h"
 #include "SettingsCatalog.h"
 
 namespace avtail {
@@ -136,7 +137,9 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.manualReloadMarginBytes = std::min(static_cast<std::int64_t>(Number(values, L"ManualReloadMarginKiB")) << 10,
                                          static_cast<std::int64_t>(s.manualWindowBytes / 4));
     s.manualMaxEmptyReloads = static_cast<int>(Number(values, L"ManualMaxEmptyReloads"));
-    s.maxLineBytes = static_cast<std::size_t>(Number(values, L"MaxLineMiB")) << 20;
+    // [16]: hoechstens 16 MiB (Katalog), gerechnet mit 16 MiB - 1 Byte - die
+    // Laenge einer Trefferzeile hat im Ergebnisrecord 24 Bit.
+    s.maxLineBytes = std::min(static_cast<std::size_t>(Number(values, L"MaxLineMiB")) << 20, kMaxFilterLineBytes);
     s.filterViewWindowHits = static_cast<std::size_t>(Number(values, L"FilterViewWindowHits"));
     s.filterViewTextBudgetBytes = static_cast<std::size_t>(Number(values, L"FilterViewTextBudgetKiB")) << 10;
     s.filterViewReloadMarginRows =

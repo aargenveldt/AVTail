@@ -138,7 +138,7 @@ const std::vector<OptionDef> kCatalog = {
     {L"ManualMaxEmptyReloads", nullptr, OptionKind::Int, {SettingsGroup::AdvancedBuffers}, IDS_OPT_MANUAL_MAX_EMPTY_RELOADS_TITLE, IDS_OPT_MANUAL_MAX_EMPTY_RELOADS_HELP,
      L"5", 1, 100, IDS_SETUNIT_ATTEMPTS, {}},
     {L"MaxLineMiB", nullptr, OptionKind::Int, {SettingsGroup::AdvancedBuffers}, IDS_OPT_MAX_LINE_MI_B_TITLE, IDS_OPT_MAX_LINE_MI_B_HELP,
-     L"8", 1, 256, IDS_SETUNIT_MIB, {}},
+     L"8", 1, 16, IDS_SETUNIT_MIB, {}},
     {L"FilterViewWindowHits", nullptr, OptionKind::Int, {SettingsGroup::AdvancedBuffers}, IDS_OPT_FILTER_VIEW_WINDOW_HITS_TITLE, IDS_OPT_FILTER_VIEW_WINDOW_HITS_HELP,
      L"600", 100, 100000, IDS_SETUNIT_ENTRIES, {}},
     {L"FilterViewTextBudgetKiB", nullptr, OptionKind::Int, {SettingsGroup::AdvancedBuffers}, IDS_OPT_FILTER_VIEW_TEXT_BUDGET_KI_B_TITLE, IDS_OPT_FILTER_VIEW_TEXT_BUDGET_KI_B_HELP,

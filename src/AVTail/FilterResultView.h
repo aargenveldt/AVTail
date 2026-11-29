@@ -69,7 +69,7 @@ public:
         // Ausschnitt der Liste plus Gesamtzahl/Merker aus EINEM Stand.
         struct Window {
             std::size_t first = 0;
-            std::vector<FilterHit> hits;
+            std::vector<FilterResultEntry> hits;
             std::size_t totalCount = 0;
             bool evictedAtStart = false;
             bool missingAtEnd = false;
@@ -78,7 +78,7 @@ public:
         virtual std::size_t LowerBound(std::int64_t fileOffset) = 0;
         // Dekodierter Text je Treffer (gleiche Reihenfolge, nur echte
         // Treffer - keine Marker).
-        virtual std::vector<std::wstring> LoadTexts(const std::vector<FilterHit>& hits) = 0;
+        virtual std::vector<std::wstring> LoadTexts(const std::vector<FilterResultEntry>& hits) = 0;
     };
 
     // Fenster-Grenzen ([14] Advanced: Buffers; Standard 600 Treffer,
@@ -173,14 +173,14 @@ private:
     void ApplyTop(ScrollPos newTop, ListPos previous);
 
     static DisplayLine MakeMarkerLine(std::int64_t offset, wchar_t symbol);
-    static wchar_t MarkerSymbol(const FilterHit& hit);
+    static wchar_t MarkerSymbol(const FilterResultEntry& hit);
 
     Source* source_ = nullptr;
 
     std::vector<DisplayLine> lines_;
     // Die Listeneintraege hinter lines_ (ohne die synthetischen
     // Anfangs-/Ende-Marker) und ihre Position in der Liste.
-    std::vector<FilterHit> windowHits_;
+    std::vector<FilterResultEntry> windowHits_;
     std::size_t windowHitFirst_ = 0;
     bool hasTopMarker_ = false;
     bool hasBottomMarker_ = false;

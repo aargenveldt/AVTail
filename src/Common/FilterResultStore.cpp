@@ -4,13 +4,68 @@
 
 namespace avtail {
 
+namespace {
+
+// FILETIME zaehlt in 100 ns.
+constexpr std::uint64_t kFileTimeTicksPerMs = 10'000;
+
+std::size_t EntriesPerPageFor(const FilterResultStore::Config& config) {
+    // Mindestens zwei: ein Anker und der Treffer, fuer den er steht.
+    return std::max<std::size_t>(2, config.pageBytes / sizeof(FilterHit));
+}
+
+std::size_t MaxPagesFor(const FilterResultStore::Config& config) {
+    return std::max<std::size_t>(1, config.pageBytes ? config.maxBytes / config.pageBytes : 1);
+}
+
+}  // namespace
+
+// --- FilterHit ---
+
+FilterHit FilterHit::Make(std::int64_t fileOffset, std::uint32_t lineLength, int filterIndex,
+                          std::uint64_t lineNumber, std::uint32_t timeDelta) {
+    const std::uint64_t offset = static_cast<std::uint64_t>(std::clamp<std::int64_t>(fileOffset, 0, kMaxFilterFileOffset));
+    const std::uint64_t length = std::min<std::uint64_t>(lineLength, kMaxFilterLineBytes);
+    const std::uint64_t index = static_cast<std::uint8_t>(static_cast<std::int8_t>(std::clamp(filterIndex, -128, 127)));
+    const std::uint64_t number = std::min<std::uint64_t>(lineNumber, kLineNumberOverflow);
+    const std::uint64_t delta = std::min<std::uint32_t>(timeDelta, kMaxTimeDelta);
+    FilterHit hit;
+    hit.lo = offset | ((length & 0xFFFFull) << 48);
+    hit.hi = (length >> 16) | (index << 8) | (number << 16) | (delta << 48);
+    return hit;
+}
+
+FilterHit FilterHit::MakeAnchor(std::uint64_t fileTimeUtc) {
+    FilterHit hit;
+    hit.lo = fileTimeUtc;
+    hit.hi = static_cast<std::uint64_t>(static_cast<std::uint8_t>(static_cast<std::int8_t>(kFilterMarkerAnchor))) << 8;
+    return hit;
+}
+
+// --- Page ---
+
+std::size_t FilterResultStore::Page::ArrayIndex(std::size_t visible) const {
+    std::size_t index = visible;
+    for (std::uint32_t anchor : anchors) {
+        if (anchor > index) {
+            break;
+        }
+        ++index;
+    }
+    return index;
+}
+
+// --- FilterResultStore ---
+
 FilterResultStore::FilterResultStore(Config config)
-    : entriesPerPage_(std::max<std::size_t>(1, config.pageBytes / sizeof(FilterHit))),
-      maxPages_(std::max<std::size_t>(1, config.pageBytes ? config.maxBytes / config.pageBytes : 1)) {}
+    : entriesPerPage_(EntriesPerPageFor(config)),
+      maxPages_(MaxPagesFor(config)),
+      timeStepMs_(std::max<std::uint32_t>(1, config.timeStepMs)) {}
 
 void FilterResultStore::Reconfigure(Config config, FilterMode mode) {
-    entriesPerPage_ = std::max<std::size_t>(1, config.pageBytes / sizeof(FilterHit));
-    maxPages_ = std::max<std::size_t>(1, config.pageBytes ? config.maxBytes / config.pageBytes : 1);
+    entriesPerPage_ = EntriesPerPageFor(config);
+    maxPages_ = MaxPagesFor(config);
+    timeStepMs_ = std::max<std::uint32_t>(1, config.timeStepMs);
     Reset(mode);
 }
 
@@ -20,6 +75,7 @@ void FilterResultStore::Reset(FilterMode mode) {
     cfPageCount_ = 0;
     cfOpen_ = ModeHasCurrentFile(mode);
     totalCount_ = 0;
+    tailLineBase_.reset();
     evictedAtStart_ = false;
     missingAtEnd_ = false;
     evictedHitCount_ = 0;
@@ -50,7 +106,7 @@ std::size_t FilterResultStore::PageLimit() const {
 }
 
 void FilterResultStore::EvictFrontPage() {
-    const std::size_t evicted = pages_.front()->count;
+    const std::size_t evicted = pages_.front()->Visible();
     pages_.pop_front();
     if (cfPageCount_ > 0) {
         --cfPageCount_;
@@ -60,7 +116,7 @@ void FilterResultStore::EvictFrontPage() {
     evictedAtStart_ = true;
 }
 
-FilterResultStore::AppendOutcome FilterResultStore::AppendCurrentFile(const FilterHit& hit) {
+FilterResultStore::AppendOutcome FilterResultStore::AppendCurrentFile(const FilterResultEntry& entry) {
     if (!cfOpen_) {
         return AppendOutcome::CurrentFileAborted;
     }
@@ -86,32 +142,78 @@ FilterResultStore::AppendOutcome FilterResultStore::AppendCurrentFile(const Filt
         ++cfPageCount_;
     }
     Page& page = *pages_[cfPageCount_ - 1];
-    page.entries[page.count++] = hit;
+    page.entries[page.count++] = FilterHit::Make(entry.fileOffset, entry.lineLength, entry.filterIndex,
+                                                 entry.IsMarker() ? 0 : entry.lineNumber);
     ++totalCount_;
     ++changeSerial_;
     return AppendOutcome::Stored;
 }
 
-FilterResultStore::AppendOutcome FilterResultStore::AppendTail(const FilterHit& hit) {
+std::optional<std::uint32_t> FilterResultStore::DeltaToAnchor(const Page& page, std::uint64_t timeUtc) const {
+    if (page.anchors.empty()) {
+        return std::nullopt;
+    }
+    const std::uint64_t anchorTime = page.entries[page.anchors.back()].AnchorTime();
+    if (timeUtc < anchorTime) {
+        return std::nullopt;  // Uhr zurueckgestellt - neuer Anker.
+    }
+    const std::uint64_t steps = (timeUtc - anchorTime) / (kFileTimeTicksPerMs * timeStepMs_);
+    if (steps > FilterHit::kMaxTimeDelta) {
+        return std::nullopt;
+    }
+    return static_cast<std::uint32_t>(steps);
+}
+
+bool FilterResultStore::EnsureTailRoom(std::size_t slots) {
     bool aborted = false;
     const bool backIsTailPage = pages_.size() > cfPageCount_;
-    if (!backIsTailPage || pages_.back()->count >= entriesPerPage_) {
-        while (pages_.size() >= PageLimit()) {
-            if (cfOpen_ && cfPageCount_ == 0) {
-                // Es muesste eine T-Page verdraengt werden, waehrend CF noch
-                // Treffer VOR ihr liefern koennte - die laegen dann vor
-                // bereits verdraengten Treffern. CF abbrechen ([11],
-                // Diskussion "Page Verwaltung": "kann eine laufende CF
-                // Filterung abgebrochen werden").
-                CloseCurrentFile();
-                aborted = true;
-            }
-            EvictFrontPage();
-        }
-        pages_.push_back(NewPage());
+    if (backIsTailPage && pages_.back()->count + slots <= entriesPerPage_) {
+        return false;
     }
-    Page& page = *pages_.back();
-    page.entries[page.count++] = hit;
+    while (pages_.size() >= PageLimit()) {
+        if (cfOpen_ && cfPageCount_ == 0) {
+            // Es muesste eine T-Page verdraengt werden, waehrend CF noch
+            // Treffer VOR ihr liefern koennte - die laegen dann vor
+            // bereits verdraengten Treffern. CF abbrechen ([11],
+            // Diskussion "Page Verwaltung": "kann eine laufende CF
+            // Filterung abgebrochen werden").
+            CloseCurrentFile();
+            aborted = true;
+        }
+        EvictFrontPage();
+    }
+    pages_.push_back(NewPage());
+    return aborted;
+}
+
+FilterResultStore::AppendOutcome FilterResultStore::AppendTail(const FilterResultEntry& entry) {
+    bool aborted = false;
+    if (entry.IsMarker()) {
+        aborted = EnsureTailRoom(1);
+        Page& page = *pages_.back();
+        page.entries[page.count++] = FilterHit::Make(entry.fileOffset, 0, entry.filterIndex);
+    } else {
+        // Passt der Treffer samt Abstand in die letzte T-Page, genuegt ein
+        // Eintrag; sonst braucht er einen Anker davor - ggf. in einer neuen
+        // Page, die dann ohnehin einen Anker braucht.
+        const bool backIsTailPage = pages_.size() > cfPageCount_;
+        std::optional<std::uint32_t> delta;
+        if (backIsTailPage && pages_.back()->count < entriesPerPage_) {
+            delta = DeltaToAnchor(*pages_.back(), entry.timeUtc);
+        }
+        aborted = EnsureTailRoom(delta ? 1 : 2);
+        Page& page = *pages_.back();
+        if (page.count == 0 || !delta) {
+            delta = DeltaToAnchor(page, entry.timeUtc);
+        }
+        if (!delta) {
+            page.anchors.push_back(static_cast<std::uint32_t>(page.count));
+            page.entries[page.count++] = FilterHit::MakeAnchor(entry.timeUtc);
+            delta = 0;
+        }
+        page.entries[page.count++] =
+            FilterHit::Make(entry.fileOffset, entry.lineLength, entry.filterIndex, entry.lineNumber, *delta);
+    }
     ++totalCount_;
     ++changeSerial_;
     return aborted ? AppendOutcome::CurrentFileAborted : AppendOutcome::Stored;
@@ -154,7 +256,7 @@ void FilterResultStore::MarkCurrentFileStopped(std::int64_t atOffset) {
     if (!cfOpen_) {
         return;
     }
-    FilterHit marker;
+    FilterResultEntry marker;
     marker.fileOffset = atOffset;
     marker.filterIndex = kFilterMarkerCfStopped;
     if (AppendCurrentFile(marker) == AppendOutcome::Stored) {
@@ -165,44 +267,96 @@ void FilterResultStore::MarkCurrentFileStopped(std::int64_t atOffset) {
     // die Luecke bereits an.
 }
 
-void FilterResultStore::Locate(std::size_t index, std::size_t& pageIndex, std::size_t& inPage) const {
-    for (pageIndex = 0; pageIndex < pages_.size(); ++pageIndex) {
-        const std::size_t count = pages_[pageIndex]->count;
-        if (index < count) {
-            inPage = index;
-            return;
-        }
-        index -= count;
+void FilterResultStore::SetTailLineBase(std::uint64_t linesBeforeStart) {
+    if (tailLineBase_ != linesBeforeStart) {
+        tailLineBase_ = linesBeforeStart;
+        ++changeSerial_;
     }
-    inPage = 0;
 }
 
-FilterHit FilterResultStore::At(std::size_t index) const {
+std::size_t FilterResultStore::AnchorCount() const {
+    std::size_t count = 0;
+    for (const auto& page : pages_) {
+        count += page->anchors.size();
+    }
+    return count;
+}
+
+void FilterResultStore::Locate(std::size_t index, std::size_t& pageIndex, std::size_t& arrayIndex) const {
+    for (pageIndex = 0; pageIndex < pages_.size(); ++pageIndex) {
+        const std::size_t visible = pages_[pageIndex]->Visible();
+        if (index < visible) {
+            arrayIndex = pages_[pageIndex]->ArrayIndex(index);
+            return;
+        }
+        index -= visible;
+    }
+    arrayIndex = 0;
+}
+
+FilterResultEntry FilterResultStore::Unpack(const Page& page, std::size_t arrayIndex) const {
+    const FilterHit& hit = page.entries[arrayIndex];
+    FilterResultEntry entry;
+    entry.fileOffset = hit.FileOffset();
+    entry.lineLength = hit.LineLength();
+    entry.filterIndex = hit.FilterIndex();
+    if (entry.IsMarker()) {
+        return entry;
+    }
+    // Der letzte Anker vor dem Eintrag - gibt es einen, ist es ein T-Treffer.
+    const auto anchor = std::lower_bound(page.anchors.begin(), page.anchors.end(),
+                                         static_cast<std::uint32_t>(arrayIndex));
+    const bool tail = anchor != page.anchors.begin();
+    const std::uint32_t number = hit.LineNumber();
+    if (number == FilterHit::kLineNumberOverflow) {
+        entry.lineOverflow = true;
+    } else if (number != 0) {
+        entry.lineNumber = number;
+        if (tail) {
+            if (tailLineBase_) {
+                entry.lineNumber += *tailLineBase_;
+                entry.lineOverflow = entry.lineNumber >= FilterHit::kLineNumberOverflow;
+            } else {
+                entry.lineRelative = true;
+            }
+        }
+    }
+    if (tail) {
+        const std::uint64_t anchorTime = page.entries[*(anchor - 1)].AnchorTime();
+        entry.timeUtc = anchorTime + std::uint64_t{hit.TimeDelta()} * kFileTimeTicksPerMs * timeStepMs_;
+    }
+    return entry;
+}
+
+FilterResultEntry FilterResultStore::At(std::size_t index) const {
     if (index >= totalCount_) {
         return {};
     }
     std::size_t pageIndex = 0;
-    std::size_t inPage = 0;
-    Locate(index, pageIndex, inPage);
-    return pages_[pageIndex]->entries[inPage];
+    std::size_t arrayIndex = 0;
+    Locate(index, pageIndex, arrayIndex);
+    return Unpack(*pages_[pageIndex], arrayIndex);
 }
 
-std::vector<FilterHit> FilterResultStore::CopyRange(std::size_t first, std::size_t count) const {
-    std::vector<FilterHit> result;
+std::vector<FilterResultEntry> FilterResultStore::CopyRange(std::size_t first, std::size_t count) const {
+    std::vector<FilterResultEntry> result;
     if (first >= totalCount_) {
         return result;
     }
     count = std::min(count, totalCount_ - first);
     result.reserve(count);
     std::size_t pageIndex = 0;
-    std::size_t inPage = 0;
-    Locate(first, pageIndex, inPage);
+    std::size_t arrayIndex = 0;
+    Locate(first, pageIndex, arrayIndex);
     while (result.size() < count && pageIndex < pages_.size()) {
         const Page& page = *pages_[pageIndex];
-        const std::size_t take = std::min(page.count - inPage, count - result.size());
-        result.insert(result.end(), page.entries.get() + inPage, page.entries.get() + inPage + take);
+        for (; arrayIndex < page.count && result.size() < count; ++arrayIndex) {
+            if (!page.entries[arrayIndex].IsAnchor()) {
+                result.push_back(Unpack(page, arrayIndex));
+            }
+        }
         ++pageIndex;
-        inPage = 0;
+        arrayIndex = 0;
     }
     return result;
 }
@@ -210,14 +364,22 @@ std::vector<FilterHit> FilterResultStore::CopyRange(std::size_t first, std::size
 std::size_t FilterResultStore::LowerBound(std::int64_t offset) const {
     std::size_t base = 0;
     for (const auto& page : pages_) {
-        if (page->count > 0 && page->entries[page->count - 1].fileOffset >= offset) {
-            const FilterHit* begin = page->entries.get();
-            const FilterHit* it = std::lower_bound(
-                begin, begin + page->count, offset,
-                [](const FilterHit& hit, std::int64_t value) { return hit.fileOffset < value; });
-            return base + static_cast<std::size_t>(it - begin);
+        const std::size_t visible = page->Visible();
+        if (visible > 0 && page->entries[page->ArrayIndex(visible - 1)].FileOffset() >= offset) {
+            // Binaersuche ueber die sichtbaren Positionen der Page.
+            std::size_t lo = 0;
+            std::size_t hi = visible;
+            while (lo < hi) {
+                const std::size_t mid = lo + (hi - lo) / 2;
+                if (page->entries[page->ArrayIndex(mid)].FileOffset() < offset) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            return base + lo;
         }
-        base += page->count;
+        base += visible;
     }
     return totalCount_;
 }

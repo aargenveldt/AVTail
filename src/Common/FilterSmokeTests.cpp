@@ -70,7 +70,7 @@ bool WaitUntil(const std::function<bool()>& predicate, std::chrono::milliseconds
     return true;
 }
 
-bool IsSortedByOffset(const std::vector<FilterHit>& hits) {
+bool IsSortedByOffset(const std::vector<FilterResultEntry>& hits) {
     for (std::size_t i = 1; i < hits.size(); ++i) {
         if (hits[i].fileOffset < hits[i - 1].fileOffset) {
             return false;
@@ -79,8 +79,8 @@ bool IsSortedByOffset(const std::vector<FilterHit>& hits) {
     return true;
 }
 
-FilterHit Hit(std::int64_t offset, std::int16_t index = 0) {
-    FilterHit hit;
+FilterResultEntry Hit(std::int64_t offset, int index = 0) {
+    FilterResultEntry hit;
     hit.fileOffset = offset;
     hit.lineLength = 10;
     hit.filterIndex = index;
@@ -124,9 +124,9 @@ GeneratedLines GenerateLines(int firstNumber, int count, int errorEvery, int war
     return result;
 }
 
-std::vector<std::int64_t> OffsetsOf(const std::vector<FilterHit>& hits, bool includeMarkers = false) {
+std::vector<std::int64_t> OffsetsOf(const std::vector<FilterResultEntry>& hits, bool includeMarkers = false) {
     std::vector<std::int64_t> offsets;
-    for (const FilterHit& hit : hits) {
+    for (const FilterResultEntry& hit : hits) {
         if (includeMarkers || !hit.IsMarker()) {
             offsets.push_back(hit.fileOffset);
         }
@@ -167,9 +167,12 @@ bool RunFilterResultStoreSmokeTest(std::vector<std::wstring>& log) {
         for (int i = 0; i < 20; ++i) {
             store.AppendTail(Hit(i * 10));
         }
+        // Jede T-Page traegt einen Anker ([16]) - 3 Treffer je Page: Pages
+        // 0..6, die ersten drei verdraengt, es bleiben die Treffer 9..19.
         const auto hits = store.CopyRange(0, store.Count());
-        check(store.Count() == 16 && store.PageCount() == 4 && store.EvictedAtStart() &&
-                  store.EvictedHitCount() == 4 && hits.front().fileOffset == 40 && hits.back().fileOffset == 190,
+        check(store.Count() == 11 && store.PageCount() == 4 && store.EvictedAtStart() &&
+                  store.EvictedHitCount() == 9 && store.AnchorCount() == 4 && hits.front().fileOffset == 90 &&
+                  hits.back().fileOffset == 190,
               L"T: overflow evicts the first page (no block copy of the rest)");
     }
 
@@ -213,7 +216,8 @@ bool RunFilterResultStoreSmokeTest(std::vector<std::wstring>& log) {
         store.Reset(FilterMode::CurrentFileAndTail);
         for (int i = 0; i < 20; ++i) store.AppendTail(Hit(1000 + i));
         const auto outcome = store.AppendCurrentFile(Hit(1));
-        check(outcome == FilterResultStore::AppendOutcome::CurrentFileAborted && store.Count() == 20 &&
+        // 5 Pages a 3 T-Treffer (Anker): es bleiben die Treffer 6..19.
+        check(outcome == FilterResultStore::AppendOutcome::CurrentFileAborted && store.Count() == 14 &&
                   store.PageCount() == 5,
               L"CF+T: a CF hit never evicts T pages (CF aborted instead), one extra page allowed");
     }
@@ -243,6 +247,124 @@ bool RunFilterResultStoreSmokeTest(std::vector<std::wstring>& log) {
         store.AppendTail(Hit(2));
         check(cfClearOk && store.Count() == 1 && !store.EvictedAtStart(),
               L"Clear(): flags 'missing at start' only while CF is still running");
+    }
+
+    // --- [16] Gepackter Record: alle Felder an ihren Grenzen ---
+    {
+        const FilterHit max = FilterHit::Make(kMaxFilterFileOffset, static_cast<std::uint32_t>(kMaxFilterLineBytes),
+                                              static_cast<int>(kMaxFilterExpressions) - 1,
+                                              FilterHit::kLineNumberOverflow - 1, FilterHit::kMaxTimeDelta);
+        const FilterHit min = FilterHit::Make(0, 0, 0, 0, 0);
+        const FilterHit marker = FilterHit::Make(12345, 0, kFilterMarkerTailGap);
+        const FilterHit anchor = FilterHit::MakeAnchor(0xFEDC'BA98'7654'3210ull);
+        check(sizeof(FilterHit) == 16 && max.FileOffset() == kMaxFilterFileOffset &&
+                  max.LineLength() == kMaxFilterLineBytes && max.FilterIndex() == 126 &&
+                  max.LineNumber() == FilterHit::kLineNumberOverflow - 1 &&
+                  max.TimeDelta() == FilterHit::kMaxTimeDelta && !max.IsMarker() && min.FileOffset() == 0 &&
+                  min.LineLength() == 0 && min.FilterIndex() == 0 && min.LineNumber() == 0 && min.TimeDelta() == 0 &&
+                  marker.IsMarker() && marker.FilterIndex() == kFilterMarkerTailGap && marker.FileOffset() == 12345 &&
+                  anchor.IsAnchor() && anchor.AnchorTime() == 0xFEDC'BA98'7654'3210ull,
+              L"FilterHit packs and unpacks every field at its limits (16 bytes)");
+        const FilterHit over = FilterHit::Make(kMaxFilterFileOffset + 5, 0x0200'0000u, 0, 0x1'0000'0005ull, 0x1'0000u);
+        const FilterHit neighbours = FilterHit::Make(0x1234'5678'9ABCll, 0xABCDEFu, 77, 0x8765'4321u, 0xBEEFu);
+        check(over.FileOffset() == kMaxFilterFileOffset && over.LineLength() == kMaxFilterLineBytes &&
+                  over.LineNumber() == FilterHit::kLineNumberOverflow && over.TimeDelta() == FilterHit::kMaxTimeDelta &&
+                  neighbours.FileOffset() == 0x1234'5678'9ABCll && neighbours.LineLength() == 0xABCDEFu &&
+                  neighbours.FilterIndex() == 77 && neighbours.LineNumber() == 0x8765'4321u &&
+                  neighbours.TimeDelta() == 0xBEEFu,
+              L"FilterHit saturates out-of-range values, fields do not bleed into each other");
+    }
+
+    // --- [16] Anker-Marker ---
+    constexpr std::uint64_t kSecond = 10'000'000;  // FILETIME-Ticks.
+    constexpr std::uint64_t kT0 = 133'000'000'000'000'000ull;
+    auto tailHit = [](std::int64_t offset, std::uint64_t time, std::uint64_t line = 0) {
+        FilterResultEntry hit = Hit(offset);
+        hit.timeUtc = time;
+        hit.lineNumber = line;
+        return hit;
+    };
+    {
+        FilterResultStore store(SmallStoreConfig());
+        store.Reset(FilterMode::CurrentFileAndTail);
+        store.AppendCurrentFile(Hit(5));
+        store.AppendTail(tailHit(100, kT0));
+        store.AppendTail(tailHit(110, kT0 + 5 * kSecond + 4'000'000));  // 5,4 s -> 5 s
+        store.AppendTail(tailHit(120, kT0 + 9 * kSecond));
+        store.AppendTail(tailHit(130, kT0 + 9 * kSecond));  // naechste Page: neuer Anker
+        const auto hits = store.CopyRange(0, store.Count());
+        check(store.Count() == 5 && hits.size() == 5 && store.AnchorCount() == 2 && hits[0].timeUtc == 0 &&
+                  hits[1].timeUtc == kT0 && hits[2].timeUtc == kT0 + 5 * kSecond &&
+                  hits[3].timeUtc == kT0 + 9 * kSecond && hits[4].timeUtc == kT0 + 9 * kSecond &&
+                  store.At(2).fileOffset == 110 && store.LowerBound(101) == 2 && store.LowerBound(130) == 4 &&
+                  store.LowerBound(131) == 5 && OffsetsOf(hits) == std::vector<std::int64_t>{5, 100, 110, 120, 130},
+              L"anchors are invisible to Count, positions, CopyRange and LowerBound; first T hit of a page gets one");
+    }
+    {
+        FilterResultStore::Config config;
+        config.timeStepMs = 1000;
+        FilterResultStore store(config);
+        store.Reset(FilterMode::Tail);
+        store.AppendTail(tailHit(0, kT0));
+        store.AppendTail(tailHit(10, kT0 + 65535 * kSecond));  // passt gerade
+        const std::size_t anchorsBefore = store.AnchorCount();
+        store.AppendTail(tailHit(20, kT0 + 65536 * kSecond));  // Ueberlauf
+        store.AppendTail(tailHit(30, kT0 + 65536 * kSecond - kSecond));  // Uhr zurueck
+        const auto hits = store.CopyRange(0, 10);
+        check(anchorsBefore == 1 && store.AnchorCount() == 3 && store.Count() == 4 &&
+                  hits[1].timeUtc == kT0 + 65535 * kSecond && hits[2].timeUtc == kT0 + 65536 * kSecond &&
+                  hits[3].timeUtc == kT0 + 65535 * kSecond,
+              L"a delta overflow (or a clock set back) writes a new anchor");
+        config.timeStepMs = 100;
+        FilterResultStore fine(config);
+        fine.Reset(FilterMode::Tail);
+        fine.AppendTail(tailHit(0, kT0));
+        fine.AppendTail(tailHit(10, kT0 + 1'234'5678));  // 123,45678 ms * 10 -> 1,2 s
+        fine.AppendTail(tailHit(20, kT0 + 6554 * kSecond));  // > 65535 * 100 ms
+        const auto fineHits = fine.CopyRange(0, 10);
+        check(fineHits[1].timeUtc == kT0 + 12 * 1'000'000 && fine.AnchorCount() == 2,
+              L"100 ms resolution: rounded down to the step, overflow after 1.8 h");
+    }
+    {
+        // Verdraengung nimmt die Anker ihrer Page mit; Clear() verwirft alle.
+        FilterResultStore store(SmallStoreConfig());
+        store.Reset(FilterMode::Tail);
+        for (int i = 0; i < 40; ++i) {
+            store.AppendTail(tailHit(i * 10, kT0 + static_cast<std::uint64_t>(i) * kSecond));
+        }
+        const bool evictedOk = store.AnchorCount() == store.PageCount() && store.Count() == 10 &&
+                               store.CopyRange(0, 100).back().timeUtc == kT0 + 39 * kSecond;
+        store.Clear();
+        store.AppendTail(tailHit(500, kT0));
+        check(evictedOk && store.AnchorCount() == 1 && store.Count() == 1 && store.At(0).timeUtc == kT0,
+              L"anchors vanish with their page and with Clear()");
+    }
+
+    // --- [16] Zeilennummern im Store ---
+    {
+        FilterResultStore store(SmallStoreConfig());
+        store.Reset(FilterMode::CurrentFileAndTail);
+        FilterResultEntry cf = Hit(5);
+        cf.lineNumber = 3;
+        store.AppendCurrentFile(cf);
+        store.AppendTail(tailHit(100, kT0, 7));
+        store.AppendTail(tailHit(110, kT0, 0xFFFF'FFFEull));
+        auto hits = store.CopyRange(0, 10);
+        const bool relativeOk = hits[0].lineNumber == 3 && !hits[0].lineRelative && hits[1].lineNumber == 7 &&
+                                hits[1].lineRelative && !store.TailLineBase();
+        const std::uint64_t serial = store.ChangeSerial();
+        store.SetTailLineBase(1000);
+        hits = store.CopyRange(0, 10);
+        check(relativeOk && store.ChangeSerial() != serial && hits[0].lineNumber == 3 && hits[1].lineNumber == 1007 &&
+                  !hits[1].lineRelative && hits[2].lineOverflow,
+              L"line numbers: CF absolute, T relative until the base is known, then base + distance; overflow");
+        store.Clear();
+        store.AppendTail(tailHit(200, kT0, 9));
+        const bool keptBase = store.At(0).lineNumber == 1009;
+        store.Reset(FilterMode::Tail);
+        store.AppendTail(tailHit(0, kT0, 2));
+        check(keptBase && store.At(0).lineRelative && store.At(0).lineNumber == 2,
+              L"Clear() keeps the base, Reset() (start/rollover) forgets it");
     }
 
     return allPassed;
@@ -322,7 +444,7 @@ bool RunLineFilterEngineSmokeTest(std::vector<std::wstring>& log) {
             }
         }
         bool indicesOk = true;
-        for (const FilterHit& hit : hits) {
+        for (const FilterResultEntry& hit : hits) {
             const bool isError = std::binary_search(initial.errorOffsets.begin(), initial.errorOffsets.end(),
                                                     hit.fileOffset);
             indicesOk &= hit.filterIndex == (isError ? 0 : 1);
@@ -387,7 +509,7 @@ bool RunLineFilterEngineSmokeTest(std::vector<std::wstring>& log) {
                      afterResume[0].filterIndex == kFilterMarkerTailGap &&
                      afterResume[0].fileOffset > paused.errorOffsets.back() &&
                      afterResume[0].fileOffset <= resumed.errorOffsets.front();
-        std::vector<FilterHit> resumedHits(afterResume.begin() + (afterResume.empty() ? 0 : 1), afterResume.end());
+        std::vector<FilterResultEntry> resumedHits(afterResume.begin() + (afterResume.empty() ? 0 : 1), afterResume.end());
         gapOk = gapOk && OffsetsOf(resumedHits) == resumed.errorOffsets;
         check(gapOk, L"T pause drops lines written during the pause and marks the gap on resume");
 
@@ -426,7 +548,7 @@ bool RunLineFilterEngineSmokeTest(std::vector<std::wstring>& log) {
         engine.StopCurrentFile();
         const bool markerPlaced = WaitUntil(
             [&] {
-                for (const FilterHit& hit : engine.CopyHits(0, 1000000)) {
+                for (const FilterResultEntry& hit : engine.CopyHits(0, 1000000)) {
                     if (hit.filterIndex == kFilterMarkerCfStopped) return true;
                 }
                 return false;
@@ -434,7 +556,7 @@ bool RunLineFilterEngineSmokeTest(std::vector<std::wstring>& log) {
             kTimeout);
         const auto hits = engine.CopyHits(0, 1000000);
         int markers = 0;
-        for (const FilterHit& hit : hits) markers += hit.filterIndex == kFilterMarkerCfStopped ? 1 : 0;
+        for (const FilterResultEntry& hit : hits) markers += hit.filterIndex == kFilterMarkerCfStopped ? 1 : 0;
         check(markerPlaced && markers == 1 && IsSortedByOffset(hits) &&
                   engine.Status().currentFile == FilterPhaseState::Stopped,
               L"stopping CF records exactly one stop marker and keeps the list");
@@ -623,7 +745,7 @@ bool RunFilterLineReaderSmokeTest(std::vector<std::wstring>& log) {
         return false;
     }
     auto hitAt = [&](int i) {
-        FilterHit hit;
+        FilterResultEntry hit;
         hit.fileOffset = offsets[i];
         hit.lineLength = 8;
         return hit;
@@ -636,10 +758,10 @@ bool RunFilterLineReaderSmokeTest(std::vector<std::wstring>& log) {
     {
         // 0,1,2 direkt hintereinander, 5 mit kleiner Luecke, 399 weit weg
         // (> kMaxGapBytes), dazwischen ein Marker.
-        FilterHit marker;
+        FilterResultEntry marker;
         marker.fileOffset = offsets[100];
         marker.filterIndex = kFilterMarkerTailGap;
-        const std::vector<FilterHit> hits{hitAt(0), hitAt(1), hitAt(2), hitAt(5), marker, hitAt(399)};
+        const std::vector<FilterResultEntry> hits{hitAt(0), hitAt(1), hitAt(2), hitAt(5), marker, hitAt(399)};
         const FilterLineReader::Result result = reader.Read(hits);
         const bool textOk = result.lines.size() == 6 && text(result.lines[0]) == "line 000" &&
                             text(result.lines[1]) == "line 001" && text(result.lines[2]) == "line 002" &&
@@ -655,10 +777,10 @@ bool RunFilterLineReaderSmokeTest(std::vector<std::wstring>& log) {
     std::string padded = content + std::string(10000, 'x') + "\nfar away\n";
     WriteWholeFile(path, padded);
     {
-        FilterHit farHit;
+        FilterResultEntry farHit;
         farHit.fileOffset = static_cast<std::int64_t>(content.size()) + 10001;
         farHit.lineLength = 8;
-        FilterHit beyond;
+        FilterResultEntry beyond;
         beyond.fileOffset = static_cast<std::int64_t>(padded.size()) + 50;
         beyond.lineLength = 8;
         const FilterLineReader::Result result = reader.Read({hitAt(3), farHit, beyond});

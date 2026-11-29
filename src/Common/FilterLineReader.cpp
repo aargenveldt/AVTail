@@ -20,7 +20,7 @@ bool FilterLineReader::EnsureOpen() {
     return true;
 }
 
-FilterLineReader::Result FilterLineReader::Read(const std::vector<FilterHit>& hits) {
+FilterLineReader::Result FilterLineReader::Read(const std::vector<FilterResultEntry>& hits) {
     Result result;
     result.lines.resize(hits.size());
     if (hits.empty()) {
@@ -59,7 +59,7 @@ FilterLineReader::Result FilterLineReader::Read(const std::vector<FilterHit>& hi
         const bool ok = window_.SetWindow(runStart, static_cast<std::size_t>(runEnd - runStart));
         const std::int64_t gotEnd = ok ? window_.WindowStart() + static_cast<std::int64_t>(window_.Size()) : runStart;
         for (std::size_t k = i; k <= last; ++k) {
-            const FilterHit& hit = hits[k];
+            const FilterResultEntry& hit = hits[k];
             if (hit.IsMarker() || hit.lineLength == 0) {
                 continue;
             }

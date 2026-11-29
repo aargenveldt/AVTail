@@ -8,6 +8,7 @@
 
 #include "ConfigSetReferences.h"
 #include "EncodingChoice.h"
+#include "FilterResultStore.h"
 #include "HighlightRuleList.h"
 #include "Matcher.h"
 
@@ -608,6 +609,14 @@ std::optional<FilterGroup> ImportFavorite(const Node& node, const std::wstring& 
     if (group.entries.empty()) {
         context.Warn(node, path, L"favorite without entries - ignored");
         return std::nullopt;
+    }
+    // [16]: hoechstens kMaxFilterExpressions Ausdruecke je Gruppe (8 Bit im
+    // Ergebnisrecord) - weitere werden mit Warnung weggelassen.
+    if (group.entries.size() > kMaxFilterExpressions) {
+        context.Warn(node, path, L"favorite \"" + group.name + L"\" has " + std::to_wstring(group.entries.size()) +
+                                     L" entries, only the first " + std::to_wstring(kMaxFilterExpressions) +
+                                     L" are kept");
+        group.entries.resize(kMaxFilterExpressions);
     }
     return group;
 }

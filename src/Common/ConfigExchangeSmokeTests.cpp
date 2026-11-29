@@ -289,6 +289,24 @@ bool RunConfigExchangeSmokeTest(std::vector<std::wstring>& log) {
         ok &= Expect(log, L"empty area present", data.hasFastOpen && data.fastOpen.empty() && !data.hasConfigSets);
     }
 
+    // --- [16]: hoechstens 127 Ausdruecke je Filtergruppe ---
+    {
+        std::string text = "[[configSet]]\nname = 'Many'\n  [[configSet.favorite]]\n  name = 'Big'\n  entries = [";
+        for (int i = 0; i < 130; ++i) {
+            text += (i ? ", " : " ") + std::string("{ text = 'e") + std::to_string(i) + "' }";
+        }
+        text += " ]\n";
+        ImportData data;
+        std::wstring error;
+        const bool parsed = Parse(text, data, error);
+        ok &= Expect(log, L"127 limit: parses", parsed);
+        ok &= Expect(log, L"127 limit: group truncated",
+                     parsed && data.configSets.size() == 1 && data.configSets[0].favorites.size() == 1 &&
+                         data.configSets[0].favorites[0].entries.size() == 127 &&
+                         data.configSets[0].favorites[0].entries.back().text == L"e126");
+        ok &= Expect(log, L"127 limit: warning", HasWarning(data.warnings, L"only the first 127 are kept"));
+    }
+
     // --- Von Hand bearbeitet: umsortiert, ohne Kommentare, Fehler ---
     {
         const std::string text =
