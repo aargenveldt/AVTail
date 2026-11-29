@@ -113,8 +113,25 @@ add_executable(AVTail WIN32
 )
 
 # AVTailVersion.h is generated from the project() version (root
-# CMakeLists.txt) - shared by the C++ code and AVTail.rc's VERSIONINFO.
-configure_file(resources/AVTailVersion.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/AVTailVersion.h" @ONLY)
+# CMakeLists.txt) plus the git state (commit count, short hash, "+" for
+# uncommitted changes) - shared by the C++ code and AVTail.rc's VERSIONINFO.
+# The script runs on every build so the hash is never stale; it only rewrites
+# the header when the content changes (no needless rebuilds).
+set(AVTAIL_VERSION_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/AVTailVersion.h")
+add_custom_target(AVTailVersionHeader
+    COMMAND "${CMAKE_COMMAND}"
+        "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DTEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/resources/AVTailVersion.h.in"
+        "-DOUTPUT=${AVTAIL_VERSION_HEADER}"
+        "-DVERSION_MAJOR=${PROJECT_VERSION_MAJOR}"
+        "-DVERSION_MINOR=${PROJECT_VERSION_MINOR}"
+        "-DVERSION_PATCH=${PROJECT_VERSION_PATCH}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/resources/GenerateVersion.cmake"
+    BYPRODUCTS "${AVTAIL_VERSION_HEADER}"
+    COMMENT "Updating AVTailVersion.h from git"
+    VERBATIM
+)
+add_dependencies(AVTail AVTailVersionHeader)
 target_include_directories(AVTail PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}/generated"
     "${CMAKE_CURRENT_SOURCE_DIR}/resources"
