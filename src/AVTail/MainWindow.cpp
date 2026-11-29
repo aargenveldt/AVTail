@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include <commctrl.h>
+#include <commdlg.h>
 #include <psapi.h>
 
 #include <algorithm>
@@ -1088,6 +1089,49 @@ void MainWindow::OnCommand(int id) {
                 tab->SetFilterViewWordWrap(!tab->IsFilterViewWordWrap());
             }
             break;
+        // Gegenstuecke der Symbolleiste (sie ist frei belegbar, das Menue
+        // bleibt vollstaendig). Ctrl+Plus/Ctrl+Minus: Schrift groesser/kleiner.
+        case ID_VIEW_FILTER_VIEW:
+            if (FileTab* tab = ActiveTab()) {
+                MainToolbar::Event event;
+                event.kind = MainToolbar::Event::Kind::Filter;
+                event.flag = !tab->IsFilterViewVisible();
+                OnToolbarEvent(event, /*fromToolbar=*/false);
+            }
+            break;
+        case ID_VIEW_FONT_BIGGER:
+            FireDisplayCommand(MainToolbar::Event::Kind::FontBigger);
+            break;
+        case ID_VIEW_FONT_SMALLER:
+            FireDisplayCommand(MainToolbar::Event::Kind::FontSmaller);
+            break;
+        case ID_VIEW_SPACING_BIGGER:
+            FireDisplayCommand(MainToolbar::Event::Kind::SpacingBigger);
+            break;
+        case ID_VIEW_SPACING_SMALLER:
+            FireDisplayCommand(MainToolbar::Event::Kind::SpacingSmaller);
+            break;
+        case ID_VIEW_RESET_DISPLAY:
+            FireDisplayCommand(MainToolbar::Event::Kind::Reset);
+            break;
+        case ID_VIEW_FONT_FACE:
+            if (FileTab* tab = ActiveTab()) {
+                ChooseTabFont(*tab);
+            }
+            break;
+        case ID_VIEW_CODE_PAGE:
+            if (FileTab* tab = ActiveTab()) {
+                ChooseCodePage(*tab);
+            }
+            break;
+        case ID_EDIT_COPY_PATH:
+            if (FileTab* tab = ActiveTab()) {
+                if (!CopyTextToClipboard(hwnd_, tab->Path())) {
+                    MessageBoxW(hwnd_, FormatStr(IDS_ERROR_TAB_ACTION, tab->Path()).c_str(),
+                                LoadStr(IDS_APP_NAME).c_str(), MB_OK | MB_ICONERROR);
+                }
+            }
+            break;
         case ID_VIEW_HIGHLIGHTING:
             ShowHighlightDialog();
             break;
@@ -1108,6 +1152,28 @@ void MainWindow::OnCommand(int id) {
             }
             break;
         default:
+            if (id >= ID_VIEW_ENCODING_FIRST && id <= ID_VIEW_ENCODING_LAST) {
+                const auto kinds = MainToolbar::EncodingKinds();
+                const std::size_t index = static_cast<std::size_t>(id - ID_VIEW_ENCODING_FIRST);
+                if (index < kinds.size()) {
+                    MainToolbar::Event event;
+                    event.kind = MainToolbar::Event::Kind::Encoding;
+                    event.encoding = EncodingChoice{kinds[index], 0};
+                    OnToolbarEvent(event, /*fromToolbar=*/false);
+                }
+                break;
+            }
+            if (id >= ID_VIEW_FONT_SIZE_FIRST && id <= ID_VIEW_FONT_SIZE_LAST) {
+                const auto sizes = MainToolbar::FontSizes();
+                const std::size_t index = static_cast<std::size_t>(id - ID_VIEW_FONT_SIZE_FIRST);
+                if (index < sizes.size()) {
+                    MainToolbar::Event event;
+                    event.kind = MainToolbar::Event::Kind::FontSize;
+                    event.value = sizes[index];
+                    OnToolbarEvent(event, /*fromToolbar=*/false);
+                }
+                break;
+            }
             if (id >= ID_VIEW_CONFIG_SET_FIRST && id <= ID_VIEW_CONFIG_SET_LAST) {
                 const std::size_t index = static_cast<std::size_t>(id - ID_VIEW_CONFIG_SET_FIRST);
                 if (FileTab* tab = ActiveTab(); tab && index < configSetMenuIds_.size()) {
@@ -1295,6 +1361,22 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
         EnableMenuItem(menu, ID_EDIT_COPY, MF_BYCOMMAND | (hasSelection ? MF_ENABLED : MF_GRAYED));
         EnableMenuItem(menu, ID_EDIT_COPY_HIGHLIGHTING, MF_BYCOMMAND | (hasSelection ? MF_ENABLED : MF_GRAYED));
         EnableMenuItem(menu, ID_EDIT_GOTO_LINE, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
+        EnableMenuItem(menu, ID_EDIT_COPY_PATH, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
+        return;
+    }
+    // Untermenues von View (am ersten Eintrag erkannt - WM_INITMENUPOPUP
+    // kommt fuer jedes aufklappende Untermenue).
+    const UINT firstId = GetMenuItemCount(menu) > 0 ? GetMenuItemID(menu, 0) : 0;
+    if (firstId >= ID_VIEW_ENCODING_FIRST && firstId <= ID_VIEW_ENCODING_LAST) {
+        UpdateEncodingMenu(menu);
+        return;
+    }
+    if (firstId >= ID_VIEW_FONT_SIZE_FIRST && firstId <= ID_VIEW_FONT_SIZE_LAST) {
+        UpdateFontSizeMenu(menu);
+        return;
+    }
+    if (firstId == ID_VIEW_FONT_BIGGER) {
+        UpdateFontMenu(menu);
         return;
     }
     const HMENU toolsMenu = GetSubMenu(GetMenu(hwnd_), 3);
@@ -1328,6 +1410,8 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
         setItem(ID_VIEW_FOLLOW_TAIL, tab && tab->IsFollowing());
         setItem(ID_VIEW_WORD_WRAP, tab && tab->IsWordWrap());
         setItem(ID_VIEW_FILTER_WORD_WRAP, tab && tab->IsFilterViewWordWrap());
+        setItem(ID_VIEW_FILTER_VIEW, tab && tab->IsFilterViewVisible());
+        setItem(ID_VIEW_RESET_DISPLAY, false);
         RebuildConfigSetMenu(menu);
         return;
     }
@@ -1346,6 +1430,69 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
     enable(ID_FILE_CLOSE_RIGHT, activeIndex_ >= 0 && activeIndex_ < count - 1);
     enable(ID_FILE_CLOSE_LEFT, activeIndex_ > 0);
     enable(ID_FILE_CLOSE_ALL, count > 0);
+}
+
+// View -> Encoding: die Eintraege der Kodierungsauswahl der Symbolleiste,
+// dahinter "Code Page..."; die Wahl des aktiven Tabs mit Optionspunkt.
+void MainWindow::UpdateEncodingMenu(HMENU menu) {
+    while (GetMenuItemCount(menu) > 0) {
+        DeleteMenu(menu, 0, MF_BYPOSITION);
+    }
+    const FileTab* tab = ActiveTab();
+    const UINT enabled = MF_STRING | (tab ? MF_ENABLED : MF_GRAYED);
+    const auto kinds = MainToolbar::EncodingKinds();
+    for (std::size_t i = 0; i < kinds.size(); ++i) {
+        AppendMenuW(menu, enabled, ID_VIEW_ENCODING_FIRST + static_cast<UINT>(i),
+                    EscapeMenuText(EncodingChoiceLabel(EncodingChoice{kinds[i], 0})).c_str());
+    }
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    std::wstring codePage = LoadStr(IDS_MENU_CODE_PAGE);
+    if (tab && tab->CurrentEncodingChoice().kind == EncodingChoice::Kind::CodePage) {
+        codePage += L" (" + EncodingChoiceLabel(tab->CurrentEncodingChoice()) + L")";
+    }
+    AppendMenuW(menu, enabled, ID_VIEW_CODE_PAGE, codePage.c_str());
+    if (!tab) {
+        return;
+    }
+    const EncodingChoice current = tab->CurrentEncodingChoice();
+    if (current.kind == EncodingChoice::Kind::CodePage) {
+        CheckMenuRadioItem(menu, ID_VIEW_CODE_PAGE, ID_VIEW_CODE_PAGE, ID_VIEW_CODE_PAGE, MF_BYCOMMAND);
+        return;
+    }
+    for (std::size_t i = 0; i < kinds.size(); ++i) {
+        if (kinds[i] == current.kind) {
+            CheckMenuRadioItem(menu, ID_VIEW_ENCODING_FIRST,
+                               ID_VIEW_ENCODING_FIRST + static_cast<UINT>(kinds.size()) - 1,
+                               ID_VIEW_ENCODING_FIRST + static_cast<UINT>(i), MF_BYCOMMAND);
+        }
+    }
+}
+
+void MainWindow::UpdateFontMenu(HMENU menu) {
+    const bool tab = ActiveTab() != nullptr;
+    for (UINT id : {ID_VIEW_FONT_BIGGER, ID_VIEW_FONT_SMALLER, ID_VIEW_FONT_FACE, ID_VIEW_SPACING_BIGGER,
+                    ID_VIEW_SPACING_SMALLER}) {
+        EnableMenuItem(menu, id, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
+    }
+}
+
+// View -> Font -> Font Size: die Groessen der Auswahl der Symbolleiste, die
+// des aktiven Tabs mit Optionspunkt (eine andere, getippte Groesse: keiner).
+void MainWindow::UpdateFontSizeMenu(HMENU menu) {
+    while (GetMenuItemCount(menu) > 0) {
+        DeleteMenu(menu, 0, MF_BYPOSITION);
+    }
+    const FileTab* tab = ActiveTab();
+    const auto sizes = MainToolbar::FontSizes();
+    for (std::size_t i = 0; i < sizes.size(); ++i) {
+        AppendMenuW(menu, MF_STRING | (tab ? MF_ENABLED : MF_GRAYED), ID_VIEW_FONT_SIZE_FIRST + static_cast<UINT>(i),
+                    std::to_wstring(sizes[i]).c_str());
+        if (tab && tab->FontPointSize() == sizes[i]) {
+            CheckMenuRadioItem(menu, ID_VIEW_FONT_SIZE_FIRST,
+                               ID_VIEW_FONT_SIZE_FIRST + static_cast<UINT>(sizes.size()) - 1,
+                               ID_VIEW_FONT_SIZE_FIRST + static_cast<UINT>(i), MF_BYCOMMAND);
+        }
+    }
 }
 
 // [12] Phase 13: View -> Configuration Set - die Saetze wie in der Auswahl
@@ -2153,7 +2300,111 @@ void MainWindow::ApplyFont(FileTab& tab, const std::wstring& face, int pointSize
     }
 }
 
-void MainWindow::OnToolbarEvent(const MainToolbar::Event& event) {
+void MainWindow::FireDisplayCommand(MainToolbar::Event::Kind kind) {
+    MainToolbar::Event event;
+    event.kind = kind;
+    OnToolbarEvent(event, /*fromToolbar=*/false);
+}
+
+namespace {
+
+struct CodePageRequest {
+    std::wstring text;
+    EncodingChoice choice;
+};
+
+INT_PTR CALLBACK CodePageDialogProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM lParam) {
+    auto* request = reinterpret_cast<CodePageRequest*>(GetWindowLongPtrW(dialog, DWLP_USER));
+    switch (msg) {
+        case WM_INITDIALOG:
+            SetWindowLongPtrW(dialog, DWLP_USER, lParam);
+            request = reinterpret_cast<CodePageRequest*>(lParam);
+            SetDlgItemTextW(dialog, IDC_CP_VALUE, request->text.c_str());
+            SendDlgItemMessageW(dialog, IDC_CP_VALUE, EM_SETSEL, 0, -1);
+            SetFocus(GetDlgItem(dialog, IDC_CP_VALUE));
+            return FALSE;  // Fokus selbst gesetzt.
+        case WM_COMMAND:
+            if (LOWORD(wParam) == IDOK) {
+                wchar_t buffer[64]{};
+                GetDlgItemTextW(dialog, IDC_CP_VALUE, buffer, ARRAYSIZE(buffer));
+                const std::optional<EncodingChoice> choice = ParseEncodingChoice(buffer);
+                if (!choice ||
+                    (choice->kind == EncodingChoice::Kind::CodePage && !IsValidCodePage(choice->codePage))) {
+                    MessageBoxW(dialog, FormatStr(IDS_CP_INVALID, buffer).c_str(), LoadStr(IDS_APP_NAME).c_str(),
+                                MB_OK | MB_ICONWARNING);
+                    SetFocus(GetDlgItem(dialog, IDC_CP_VALUE));
+                    SendDlgItemMessageW(dialog, IDC_CP_VALUE, EM_SETSEL, 0, -1);
+                    return TRUE;
+                }
+                request->choice = *choice;
+                EndDialog(dialog, IDOK);
+                return TRUE;
+            }
+            if (LOWORD(wParam) == IDCANCEL) {
+                EndDialog(dialog, IDCANCEL);
+                return TRUE;
+            }
+            break;
+        default:
+            break;
+    }
+    return FALSE;
+}
+
+}  // namespace
+
+// View -> Encoding -> Code Page...: das Gegenstueck zur Eingabe einer
+// Codepage-Nummer in der Kodierungsauswahl der Symbolleiste.
+void MainWindow::ChooseCodePage(FileTab& tab) {
+    CodePageRequest request;
+    if (tab.CurrentEncodingChoice().kind == EncodingChoice::Kind::CodePage) {
+        request.text = EncodingChoiceLabel(tab.CurrentEncodingChoice());
+    }
+    if (DialogBoxParamW(instance_, MAKEINTRESOURCEW(IDD_CODE_PAGE), hwnd_, &CodePageDialogProc,
+                        reinterpret_cast<LPARAM>(&request)) != IDOK) {
+        return;
+    }
+    AVTAIL_LOG_DBG(tab.LogTag() + L"Code page dialog: " + EncodingChoiceLabel(request.choice));
+    MainToolbar::Event event;
+    event.kind = MainToolbar::Event::Kind::Encoding;
+    event.encoding = request.choice;
+    OnToolbarEvent(event, /*fromToolbar=*/false);
+}
+
+// View -> Font -> Font...: Schriftart und -groesse ueber den Standarddialog
+// (das Gegenstueck zur Schrift- und Groessenauswahl der Symbolleiste).
+// Schnitt und Effekte des Dialogs werden nicht verwendet.
+void MainWindow::ChooseTabFont(FileTab& tab) {
+    LOGFONTW logFont{};
+    const std::wstring face = tab.FontFace().empty() ? TextViewBase::DefaultFontFace() : tab.FontFace();
+    wcsncpy_s(logFont.lfFaceName, face.c_str(), _TRUNCATE);
+    HDC dc = GetDC(hwnd_);
+    const int dpi = GetDeviceCaps(dc, LOGPIXELSY);
+    ReleaseDC(hwnd_, dc);
+    logFont.lfHeight = -MulDiv(tab.FontPointSize(), dpi, 72);
+    logFont.lfWeight = FW_NORMAL;
+    logFont.lfCharSet = DEFAULT_CHARSET;
+    CHOOSEFONTW choose{};
+    choose.lStructSize = sizeof(choose);
+    choose.hwndOwner = hwnd_;
+    choose.lpLogFont = &logFont;
+    choose.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT | CF_NOVERTFONTS | CF_NOSCRIPTSEL | CF_LIMITSIZE;
+    choose.nSizeMin = MainToolbar::kMinFontSize;
+    choose.nSizeMax = MainToolbar::kMaxFontSize;
+    if (!ChooseFontW(&choose)) {
+        return;
+    }
+    const std::wstring chosen = logFont.lfFaceName;
+    const int size = (choose.iPointSize + 5) / 10;
+    AVTAIL_LOG_DBG(tab.LogTag() + L"Font chosen in the font dialog: " + log::Quote(chosen) + L", " +
+                   std::to_wstring(size) + L" pt");
+    // Die Standardschrift wird als "Standard" (leer) gemerkt.
+    ApplyFont(tab, chosen == TextViewBase::DefaultFontFace() ? std::wstring() : chosen, size,
+              tab.ExtraLineSpacingPx());
+    UpdateToolbar();
+}
+
+void MainWindow::OnToolbarEvent(const MainToolbar::Event& event, bool fromToolbar) {
     using Kind = MainToolbar::Event::Kind;
     if (event.kind == Kind::Open) {
         ShowOpenDialog();
@@ -2177,7 +2428,8 @@ void MainWindow::OnToolbarEvent(const MainToolbar::Event& event) {
     // Nach Buttons/Checkbox geht der Tastaturfokus zurueck an die Ansicht;
     // nach Combobox-Eingaben nicht - die kommen auch beim Verlassen der
     // Combobox, und dann hat der Benutzer den Fokus schon woanders hin gesetzt.
-    bool refocus = true;
+    // Aus Menue oder Tastenkuerzel: der Fokus bleibt, wo er ist.
+    bool refocus = fromToolbar;
     switch (event.kind) {
         case Kind::Close:
             CloseTab(activeIndex_);

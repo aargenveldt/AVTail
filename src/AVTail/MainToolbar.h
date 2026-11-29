@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <map>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -111,6 +112,11 @@ public:
     // Farben/Hochkontrast geaendert: neu zeichnen.
     void Refresh();
 
+    // Eintraege der Groessen- und der Kodierungsauswahl - auch fuer die
+    // Gegenstuecke im Hauptmenue (View -> Font Size, View -> Encoding).
+    static std::span<const int> FontSizes();
+    static std::span<const EncodingChoice::Kind> EncodingKinds();
+
 private:
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);
@@ -128,6 +134,10 @@ private:
     LRESULT OnCustomDraw(NMTBCUSTOMDRAW& draw);
     bool DrawFollowButton(NMTBCUSTOMDRAW& draw);
     void OnGetInfoTip(NMTBGETINFOTIPW& tip);
+    // Tooltips der Comboboxen und des Pfadfelds (eigenes Tooltip-Fenster:
+    // sie sind keine Buttons des Toolbar-Controls).
+    void CreateControlTips();
+    void OnControlTip(NMTTDISPINFOW& info);
 
     void OnCommand(int id, int code, HWND control);
     void CommitCombo(HWND combo);
@@ -149,6 +159,8 @@ private:
     HWND fontCombo_ = nullptr;
     HWND sizeCombo_ = nullptr;
     HWND pathEdit_ = nullptr;
+    HWND controlTips_ = nullptr;
+    std::wstring controlTipText_;  // Puffer fuer TTN_GETDISPINFO.
     HFONT uiFont_ = nullptr;
     HIMAGELIST images_ = nullptr;
     int iconSize_ = 16;
