@@ -1369,4 +1369,66 @@ bool ParseState(const cfg::Node& root, StateData& data, std::wstring& error) {
     return true;
 }
 
+namespace {
+
+bool Digits(const std::wstring& text, std::size_t pos, std::size_t count, int& value) {
+    if (pos + count > text.size()) {
+        return false;
+    }
+    value = 0;
+    for (std::size_t i = pos; i < pos + count; ++i) {
+        if (text[i] < L'0' || text[i] > L'9') {
+            return false;
+        }
+        value = value * 10 + (text[i] - L'0');
+    }
+    return true;
+}
+
+}  // namespace
+
+std::optional<TimestampParts> ParseTimestamp(const std::wstring& text) {
+    TimestampParts parts;
+    // YYYY-MM-DD(T|t| )HH:MM:SS
+    if (text.size() < 19 || text[4] != L'-' || text[7] != L'-' || text[13] != L':' || text[16] != L':' ||
+        (text[10] != L'T' && text[10] != L't' && text[10] != L' ')) {
+        return std::nullopt;
+    }
+    if (!Digits(text, 0, 4, parts.year) || !Digits(text, 5, 2, parts.month) || !Digits(text, 8, 2, parts.day) ||
+        !Digits(text, 11, 2, parts.hour) || !Digits(text, 14, 2, parts.minute) ||
+        !Digits(text, 17, 2, parts.second)) {
+        return std::nullopt;
+    }
+    if (parts.month < 1 || parts.month > 12 || parts.day < 1 || parts.day > 31 || parts.hour > 23 ||
+        parts.minute > 59 || parts.second > 60) {
+        return std::nullopt;
+    }
+    std::size_t pos = 19;
+    if (pos < text.size() && text[pos] == L'.') {
+        ++pos;
+        const std::size_t start = pos;
+        while (pos < text.size() && text[pos] >= L'0' && text[pos] <= L'9') {
+            ++pos;
+        }
+        if (pos == start) {
+            return std::nullopt;
+        }
+    }
+    if (pos == text.size()) {
+        return parts;  // lokale Zeit.
+    }
+    if ((text[pos] == L'Z' || text[pos] == L'z') && pos + 1 == text.size()) {
+        parts.offsetMinutes = 0;
+        return parts;
+    }
+    int hours = 0;
+    int minutes = 0;
+    if ((text[pos] != L'+' && text[pos] != L'-') || pos + 6 != text.size() || text[pos + 3] != L':' ||
+        !Digits(text, pos + 1, 2, hours) || !Digits(text, pos + 4, 2, minutes) || hours > 23 || minutes > 59) {
+        return std::nullopt;
+    }
+    parts.offsetMinutes = (text[pos] == L'-' ? -1 : 1) * (hours * 60 + minutes);
+    return parts;
+}
+
 }  // namespace avtail::exchange

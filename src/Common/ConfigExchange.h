@@ -172,4 +172,19 @@ cfg::Node BuildStateTree(const StateData& data, const ExportHeader& header);
 // Teile werden mit Warnung uebergangen.
 bool ParseState(const cfg::Node& root, StateData& data, std::wstring& error);
 
+// Zeitstempel des Dateikopfs (`[file] exported`, RFC 3339 bzw. TOML-
+// Datum-Zeit wie "2026-11-28T14:03:00Z" oder "...+01:00"; ohne Offset:
+// lokale Zeit). Sekundenbruchteile werden ignoriert. Fuer die Anzeige im
+// Importdialog ([15] Phase 3).
+struct TimestampParts {
+    int year = 0;
+    int month = 0;
+    int day = 0;
+    int hour = 0;
+    int minute = 0;
+    int second = 0;
+    std::optional<int> offsetMinutes;  // leer = lokale Zeit.
+};
+std::optional<TimestampParts> ParseTimestamp(const std::wstring& text);
+
 }  // namespace avtail::exchange
