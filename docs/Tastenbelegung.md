@@ -46,6 +46,13 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | Ctrl+H | Highlighting-Dialog öffnen bzw. nach vorn holen |
 | Ctrl+Shift+D | Favoriten-Dialog öffnen bzw. nach vorn holen (auch ohne offene Datei; View → Filter Favorites...) |
 | Ctrl+Shift+K | Dialog der Konfigurationssätze (modal; View → Configuration Sets..., #42) |
+| Ctrl+Plus / Ctrl+Minus (Haupttastatur und Ziffernblock) | Schrift des aktiven Tabs um einen Punkt größer / kleiner (View → Font → Larger / Smaller, wie Symbolleiste "Font +"/"Font -"); der Fokus bleibt, wo er ist (#45, 2026-11-29) |
+| View → Filter Results View (Alt+V, R) | Filteransicht ein-/ausklappen (wie F4 und Symbolleiste "Filter"; Haken = ausgeklappt) |
+| View → Encoding (Alt+V, N) → Eintrag | Kodierung des aktiven Tabs (die Einträge der Kodierungsauswahl der Symbolleiste, Optionspunkt am aktuellen) |
+| View → Encoding → Code Page... (Alt+V, N, P) | Codepage-Nummer eingeben (wie Eingabe in der Kodierungsauswahl); ENTER = OK, ESC = Cancel; ungültige Nummer: Meldung, Dialog bleibt offen |
+| View → Font (Alt+V, O) | Larger (L), Smaller (S), Font Size (Z) → Größe, Font... (F: Standarddialog für Schriftart und -größe), Line Spacing Larger (A) / Smaller (M) |
+| View → Reset Display (Alt+V, D) | Kodierung, Schrift, Größe und Zeilenabstand auf die Vorgaben des Konfigurationssatzes (wie Symbolleiste "Reset") |
+| Edit → Copy Full Path (Alt+E, P) | vollständigen Pfad der Datei des aktiven Tabs kopieren (Gegenstück zum Pfadfeld der Symbolleiste) |
 | View → Configuration Set → Eintrag | Konfigurationssatz des aktiven Tabs wechseln |
 | ESC | bricht ein laufendes "Goto Line" der Hauptansicht ab (Wartecursor) |
 | Alt+Buchstabe | Menüs per Mnemonic (File, Edit, View, Tools = Alt+O, Help); Alt+T bleibt "Textsearch" der Filteransicht |
@@ -63,6 +70,7 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | Maus | Funktion |
 |---|---|
 | Symbolleiste "Following"/"Paused" (grün/bernstein) | "Follow Tail" des aktiven Tabs umschalten ([14]); Tooltip mit Zustand und Ctrl+T |
+| Maus über Button, Auswahlfeld oder Pfadfeld der Symbolleiste | Tooltip: Beschreibung (mit Tastenkürzel, wo es eines gibt) – auch bei Buttons mit Textbeschriftung; über dem Pfadfeld der volle Pfad (#45, 2026-11-29) |
 | Klick auf die Hinweisleiste "Follow Tail paused" unten in der Hauptansicht | Folgen wieder aufnehmen (wie Ctrl+Ende, [14]) |
 | Dateien aus dem Explorer auf das Fenster ziehen (beliebige Stelle) | öffnen wie über File → Open... mit "Follow Tail" an, jede in einem eigenen Tab; Ordner werden übergangen (#39) |
 

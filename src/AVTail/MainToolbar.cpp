@@ -41,12 +41,12 @@ struct ButtonInfo {
     bool check;      // Umschalt-Button.
 };
 constexpr ButtonInfo kButtons[] = {
-    {ToolbarItem::Open, IDI_TB_OPEN, IDS_TB_OPEN, 0, false},
-    {ToolbarItem::Close, IDI_TB_CLOSE, IDS_TB_CLOSE, 0, false},
+    {ToolbarItem::Open, IDI_TB_OPEN, IDS_TB_OPEN, IDS_TB_TIP_OPEN, false},
+    {ToolbarItem::Close, IDI_TB_CLOSE, IDS_TB_CLOSE, IDS_TB_TIP_CLOSE, false},
     {ToolbarItem::FollowTail, 0, IDS_TB_FOLLOWING, 0, false},
-    {ToolbarItem::Filter, IDI_TB_FILTER, IDS_TB_FILTER, 0, true},
-    {ToolbarItem::WordWrap, IDI_TB_WORD_WRAP, IDS_TB_WORD_WRAP, 0, true},
-    {ToolbarItem::Highlighting, IDI_TB_HIGHLIGHTING, IDS_TB_HIGHLIGHTING, 0, false},
+    {ToolbarItem::Filter, IDI_TB_FILTER, IDS_TB_FILTER, IDS_TB_TIP_FILTER, true},
+    {ToolbarItem::WordWrap, IDI_TB_WORD_WRAP, IDS_TB_WORD_WRAP, IDS_TB_TIP_WORD_WRAP, true},
+    {ToolbarItem::Highlighting, IDI_TB_HIGHLIGHTING, IDS_TB_HIGHLIGHTING, IDS_TB_TIP_HIGHLIGHTING, false},
     {ToolbarItem::FontBigger, IDI_TB_FONT_BIGGER, IDS_TB_FONT_BIGGER_SHORT, IDS_TB_FONT_BIGGER, false},
     {ToolbarItem::FontSmaller, IDI_TB_FONT_SMALLER, IDS_TB_FONT_SMALLER_SHORT, IDS_TB_FONT_SMALLER, false},
     {ToolbarItem::SpacingBigger, IDI_TB_SPACING_BIGGER, IDS_TB_SPACING_BIGGER_SHORT, IDS_TB_SPACING_BIGGER, false},
@@ -198,6 +198,10 @@ LRESULT MainToolbar::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
         }
         case WM_NOTIFY: {
             auto* header = reinterpret_cast<NMHDR*>(lParam);
+            if (header->hwndFrom == controlTips_ && header->code == TTN_GETDISPINFOW) {
+                OnControlTip(*reinterpret_cast<NMTTDISPINFOW*>(lParam));
+                return 0;
+            }
             if (header->hwndFrom == toolbar_) {
                 if (header->code == NM_CUSTOMDRAW) {
                     return OnCustomDraw(*reinterpret_cast<NMTBCUSTOMDRAW*>(lParam));
@@ -428,7 +432,67 @@ void MainToolbar::CreateControls() {
                               reinterpret_cast<DWORD_PTR>(this));
         }
     }
+    CreateControlTips();
+}
 
+std::span<const int> MainToolbar::FontSizes() {
+    return kFontSizes;
+}
+
+std::span<const EncodingChoice::Kind> MainToolbar::EncodingKinds() {
+    return kEncodingKinds;
+}
+
+void MainToolbar::CreateControlTips() {
+    controlTips_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
+                                   CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, host_, nullptr,
+                                   instance_, nullptr);
+    if (!controlTips_) {
+        return;
+    }
+    // Ueber dem Eingabefeld einer Combobox kommt die Maus beim Edit-Control
+    // an, nicht bei der Combobox - beide bekommen denselben Text.
+    auto add = [this](HWND window) {
+        TTTOOLINFOW tool{};
+        tool.cbSize = sizeof(tool);
+        tool.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+        tool.hwnd = host_;
+        tool.uId = reinterpret_cast<UINT_PTR>(window);
+        tool.lpszText = LPSTR_TEXTCALLBACKW;
+        SendMessageW(controlTips_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
+    };
+    for (HWND control : {configSetCombo_, encodingCombo_, fontCombo_, sizeCombo_, pathEdit_}) {
+        add(control);
+        COMBOBOXINFO info{};
+        info.cbSize = sizeof(info);
+        if (control != pathEdit_ && GetComboBoxInfo(control, &info) && info.hwndItem) {
+            add(info.hwndItem);
+        }
+    }
+}
+
+void MainToolbar::OnControlTip(NMTTDISPINFOW& info) {
+    HWND window = reinterpret_cast<HWND>(info.hdr.idFrom);
+    if (window && GetParent(window) != host_) {
+        window = GetParent(window);  // Eingabefeld einer Combobox.
+    }
+    UINT id = 0;
+    if (window == configSetCombo_) {
+        id = IDS_TB_TIP_CONFIG_SET;
+    } else if (window == encodingCombo_) {
+        id = IDS_TB_TIP_ENCODING;
+    } else if (window == fontCombo_) {
+        id = IDS_TB_TIP_FONT_FACE;
+    } else if (window == sizeCombo_) {
+        id = IDS_TB_TIP_FONT_SIZE;
+    }
+    if (window == pathEdit_) {
+        // Der volle Pfad - das Feld kuerzt ihn bei schmaler Leiste.
+        controlTipText_ = state_.hasTab && !state_.pathText.empty() ? state_.pathText : LoadStr(IDS_TB_TIP_PATH);
+    } else {
+        controlTipText_ = id ? LoadStr(id) : std::wstring();
+    }
+    info.lpszText = controlTipText_.data();
 }
 
 LRESULT CALLBACK MainToolbar::ComboEditSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR,
@@ -1026,11 +1090,9 @@ void MainToolbar::OnGetInfoTip(NMTBGETINFOTIPW& tip) {
                            : state_.following ? IDS_TB_FOLLOW_TIP_ON
                                               : IDS_TB_FOLLOW_TIP_OFF);
         } else if (const ButtonInfo* info = FindButton(entry.item)) {
-            const std::wstring shown = LoadStr(info->textId);
-            const std::wstring description = info->tipId ? LoadStr(info->tipId) : shown;
-            if (entry.label == ButtonLabel::Icon || description != shown) {
-                text = description;
-            }
+            // Immer ein Tooltip - auch bei Beschriftung mit Text (die
+            // Beschreibung nennt zusaetzlich das Tastenkuerzel).
+            text = LoadStr(info->tipId ? info->tipId : info->textId);
         }
         break;
     }

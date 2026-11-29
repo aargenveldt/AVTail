@@ -4792,6 +4792,47 @@ Thread-Priorität der Filterung, Lesebündelung der Trefferansicht, Zeichen
 der Marker und die Beschleunigung beim Ziehen bleiben fest (nicht in der
 Liste der Stufe C; `docs/ToDo.md`).
 
+### Menü-Gegenstücke, Ctrl+Plus/Minus und Tooltips der Symbolleiste (2026-11-29)
+
+Anlass: Seit [14] ist die Symbolleiste frei belegbar. Was nur dort
+erreichbar war, fiel mit einem geänderten Layout weg; Buttons mit
+Textbeschriftung und die Auswahlfelder hatten keinen Tooltip.
+
+- **Regel:** Jede Funktion, die die Symbolleiste auslösen kann, hat ein
+  Gegenstück im Hauptmenü. Neu: View → Filter Results View (F4 als
+  Anzeige, die Taste behandelt weiter der Tab), View → Encoding (Einträge
+  der Kodierungsauswahl, `MainToolbar::EncodingKinds()`, plus
+  „Code Page...“ mit kleinem Eingabedialog `IDD_CODE_PAGE`, geprüft mit
+  `ParseEncodingChoice()`/`IsValidCodePage()`), View → Font (Larger,
+  Smaller, Font Size mit `MainToolbar::FontSizes()`, „Font...“ über
+  `ChooseFontW` – Schnitt und Effekte des Standarddialogs bleiben
+  unbenutzt –, Line Spacing Larger/Smaller), View → Reset Display, Edit →
+  Copy Full Path (Gegenstück zum Pfadfeld). Open, Close, Follow Tail, Word
+  Wrap, Highlighting und Konfigurationssatz hatten schon eins.
+- **Ein Weg:** Die Menübefehle bauen ein `MainToolbar::Event` und gehen
+  durch `OnToolbarEvent(event, fromToolbar=false)` – gleiche Grenzen und
+  Logik wie die Leiste; nur der Fokus bleibt, wo er ist (die Leiste gibt
+  ihn nach Buttons an die Ansicht zurück). Untermenüs werden in
+  `WM_INITMENUPOPUP` am ersten Eintrag erkannt und neu aufgebaut
+  (Optionspunkt am Stand des aktiven Tabs, ohne Tab ausgegraut).
+- **Ctrl+Plus / Ctrl+Minus:** Accelerators auf `VK_OEM_PLUS`/`VK_ADD` bzw.
+  `VK_OEM_MINUS`/`VK_SUBTRACT` (Haupttastatur und Ziffernblock; bei
+  US-Belegung ist die Taste „=/+“ `VK_OEM_PLUS`). Menütext „Ctrl+Plus“.
+- **Tooltips:** Buttons zeigen immer ihre Beschreibung (neue Texte mit
+  Tastenkürzel für Open, Close, Filter, Word Wrap, Highlighting, Font +/-),
+  auch bei Beschriftung mit Text. Comboboxen und Pfadfeld sind Geschwister
+  des Toolbar-Controls und bekommen ein eigenes Tooltip-Fenster
+  (`TTF_IDISHWND | TTF_SUBCLASS`, Text per `TTN_GETDISPINFOW`); bei
+  Comboboxen mit Eingabefeld ist auch das Edit-Control angemeldet (dort
+  kommt die Maus an). Über dem Pfadfeld steht der volle Pfad.
+
+**Getestet** (x64 und x86-win7 Debug, Befehle per `WM_COMMAND`, Menü per
+`WM_INITMENUPOPUP` ausgelesen): alle neuen Befehle samt Log, Codepage mit
+ungültiger und gültiger Eingabe, Schriftdialog OK/Cancel, Copy Full Path,
+Accelerator-Tabelle aus der EXE; Tooltips per Mauszeiger über Button,
+Comboboxen (Eingabefeld und Pfeil) und Pfadfeld (x64). Die Tasten selbst
+nicht per echter Tastatureingabe geprüft.
+
 ## 46. Export, Import und Konfigurationsdatei ([15])
 
 **Umfang (2026-11-28, Commits `35a7250` … `02cafb2`, eine Stufe je

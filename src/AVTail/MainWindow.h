@@ -125,7 +125,16 @@ private:
     std::wstring TabTooltip(const FileTab& tab) const;
     void UpdateWindowTitle();
     void UpdateToolbar();
-    void OnToolbarEvent(const MainToolbar::Event& event);
+    // `fromToolbar`: danach geht der Fokus an die Ansicht zurueck (bei
+    // Menue und Tastenkuerzel bleibt er, wo er ist).
+    void OnToolbarEvent(const MainToolbar::Event& event, bool fromToolbar = true);
+    // Gegenstuecke der Symbolleiste im Hauptmenue.
+    void FireDisplayCommand(MainToolbar::Event::Kind kind);
+    void ChooseTabFont(FileTab& tab);
+    void ChooseCodePage(FileTab& tab);
+    void UpdateEncodingMenu(HMENU menu);
+    void UpdateFontMenu(HMENU menu);
+    void UpdateFontSizeMenu(HMENU menu);
     void ApplyFont(FileTab& tab, const std::wstring& face, int pointSize, int spacing);
     void OnTabChanged(FileTab& tab);
 

@@ -100,8 +100,8 @@ BEGIN
     IDS_TB_CLOSE "Close"
     IDS_TB_FILTER "Filter"
     IDS_TB_HIGHLIGHTING "Highlighting"
-    IDS_TB_FONT_BIGGER "Increase font size"
-    IDS_TB_FONT_SMALLER "Decrease font size"
+    IDS_TB_FONT_BIGGER "Increase font size (Ctrl+Plus)"
+    IDS_TB_FONT_SMALLER "Decrease font size (Ctrl+Minus)"
     IDS_TB_SPACING_BIGGER "Increase line spacing"
     IDS_TB_SPACING_SMALLER "Decrease line spacing"
     IDS_TB_RESET "Reset encoding, font, font size and line spacing to the defaults"
@@ -842,6 +842,8 @@ BEGIN
         MENUITEM "Copy with &Highlighting\tCtrl+Shift+C", ID_EDIT_COPY_HIGHLIGHTING
         MENUITEM SEPARATOR
         MENUITEM "&Goto Line...\tCtrl+G", ID_EDIT_GOTO_LINE
+        MENUITEM SEPARATOR
+        MENUITEM "Copy Full &Path", ID_EDIT_COPY_PATH
     END
     // [12] GUI, Phase 5: position of the tab bar (user setting, saved).
     // Phase 6: word wrap of the active tab, main view and filter result view
@@ -859,6 +861,30 @@ BEGIN
         MENUITEM "&Follow Tail\tCtrl+T", ID_VIEW_FOLLOW_TAIL
         MENUITEM "&Word Wrap\tAlt+Z", ID_VIEW_WORD_WRAP
         MENUITEM "Word Wrap in &Filter Results", ID_VIEW_FILTER_WORD_WRAP
+        MENUITEM "Filter &Results View\tF4", ID_VIEW_FILTER_VIEW
+        MENUITEM SEPARATOR
+        // Counterparts of the toolbar (encoding, font, line spacing, reset):
+        // the toolbar is configurable, the menu stays complete.
+        POPUP "E&ncoding"
+        BEGIN
+            MENUITEM "Auto", ID_VIEW_ENCODING_FIRST
+            MENUITEM SEPARATOR
+            MENUITEM "Code &Page...", ID_VIEW_CODE_PAGE
+        END
+        POPUP "F&ont"
+        BEGIN
+            MENUITEM "&Larger\tCtrl+Plus", ID_VIEW_FONT_BIGGER
+            MENUITEM "&Smaller\tCtrl+Minus", ID_VIEW_FONT_SMALLER
+            POPUP "Font Si&ze"
+            BEGIN
+                MENUITEM "8", ID_VIEW_FONT_SIZE_FIRST
+            END
+            MENUITEM "&Font...", ID_VIEW_FONT_FACE
+            MENUITEM SEPARATOR
+            MENUITEM "Line Spacing L&arger", ID_VIEW_SPACING_BIGGER
+            MENUITEM "Line Spacing S&maller", ID_VIEW_SPACING_SMALLER
+        END
+        MENUITEM "Reset &Display", ID_VIEW_RESET_DISPLAY
         MENUITEM SEPARATOR
         MENUITEM "&Highlighting Rules...\tCtrl+H", ID_VIEW_HIGHLIGHTING
         MENUITEM "Filter Fa&vorites...\tCtrl+Shift+D", ID_VIEW_FILTER_FAVORITES
@@ -959,6 +985,19 @@ BEGIN
     AUTOCHECKBOX "&Select range", IDC_GOTO_SELECT_RANGE, 7, 39, 206, 10
     DEFPUSHBUTTON "OK", IDOK, 109, 59, 50, 14
     PUSHBUTTON "Cancel", IDCANCEL, 163, 59, 50, 14
+END
+
+// View -> Encoding -> Code Page: a code page number (or an entry text such
+// as "UTF8") for the active file.
+IDD_CODE_PAGE DIALOGEX 0, 0, 200, 62
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Code Page"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    LTEXT "&Code page number (e.g. 1252, 850, 932):", IDC_CP_LABEL, 7, 7, 186, 10
+    EDITTEXT IDC_CP_VALUE, 7, 19, 186, 13, ES_AUTOHSCROLL
+    DEFPUSHBUTTON "OK", IDOK, 89, 41, 50, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 143, 41, 50, 14
 END
 
 // [13]: progress of a file search (wildcards, Fast Open) - appears after
@@ -1078,6 +1117,18 @@ BEGIN
     IDS_TOAST_CF_NOT_TAKEN "Changed configuration file not taken over"
     IDS_CF_PREVIOUS_KEPT "The previous configuration stays active."
     IDS_TOAST_CF_RELOADED "Configuration reloaded"
+    IDS_TB_TIP_OPEN "Open a file (Ctrl+O)"
+    IDS_TB_TIP_CLOSE "Close the active tab (Ctrl+W)"
+    IDS_TB_TIP_FILTER "Show or hide the filter view (F4)"
+    IDS_TB_TIP_WORD_WRAP "Word wrap in the main view (Alt+Z)"
+    IDS_TB_TIP_HIGHLIGHTING "Highlighting rules (Ctrl+H)"
+    IDS_TB_TIP_CONFIG_SET "Configuration set of the active tab"
+    IDS_TB_TIP_ENCODING "Encoding of the active file - choose an entry or type a code page number"
+    IDS_TB_TIP_FONT_FACE "Font of the active tab"
+    IDS_TB_TIP_FONT_SIZE "Font size in points (Ctrl+Plus / Ctrl+Minus)"
+    IDS_TB_TIP_PATH "Full path of the active file"
+    IDS_MENU_CODE_PAGE "Code &Page..."
+    IDS_CP_INVALID """%ls"" is not a code page available on this system."
     IDS_CF_STATE_FILE "State file: %ls"
     IDS_CF_REGISTRY "Registry (HKEY_CURRENT_USER\\Software\\Aargenveldt\\AVTail)"
     IDS_CF_DIALOG_TITLE "Configuration from File"
@@ -1148,4 +1199,8 @@ BEGIN
     "H", ID_VIEW_HIGHLIGHTING, VIRTKEY, CONTROL
     "D", ID_VIEW_FILTER_FAVORITES, VIRTKEY, CONTROL, SHIFT
     "K", ID_VIEW_CONFIG_SETS, VIRTKEY, CONTROL, SHIFT
+    VK_OEM_PLUS, ID_VIEW_FONT_BIGGER, VIRTKEY, CONTROL
+    VK_ADD, ID_VIEW_FONT_BIGGER, VIRTKEY, CONTROL
+    VK_OEM_MINUS, ID_VIEW_FONT_SMALLER, VIRTKEY, CONTROL
+    VK_SUBTRACT, ID_VIEW_FONT_SMALLER, VIRTKEY, CONTROL
 END
