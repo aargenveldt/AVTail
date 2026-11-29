@@ -9,6 +9,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Highlighting.h"
@@ -305,6 +306,43 @@ protected:
     // Markieren (Phase 7): der Moment, in dem der Benutzer zu markieren
     // beginnt (die Hauptansicht haelt dann das Folgen an - [12] Rueckfrage 4).
     virtual void OnSelectionStarted() {}
+
+    // --- Erweiterungen fuer die Filteransicht ([16] Spalten) ---
+    // Breite der linken Leiste (Standard: GutterWidthPx).
+    virtual int GutterWidthPx() const;
+    // Breite eines Bereichs VOR dem Text einer Zeile (Spalten der
+    // Filteransicht), der waagerecht mit dem Text rollt; 0 = keiner. Mit
+    // Umbruch beginnen auch die Folge-Teilzeilen rechts davon.
+    virtual int LinePrefixPx(const DisplayLine& /*line*/) const { return 0; }
+    // Zeichnet diesen Bereich fuer die erste Teilzeile einer Zeile ab `left`
+    // (bereits um das waagerechte Rollen verschoben; links von TextLeftPx()
+    // abgeschnitten). Der Hintergrund ist schon gefuellt; `textY` = y fuer
+    // Text in der Grundschrift auf der Grundlinie der Zeile.
+    virtual void PaintLinePrefix(HDC /*dc*/, const DisplayLine& /*line*/, int /*left*/, int /*y*/,
+                                 int /*rowHeight*/, int /*textY*/, bool /*selected*/) const {}
+    // Zeichnet die Zeilenanfangs-Markierung selbst (statt des Kreises) -
+    // true, wenn erledigt.
+    virtual bool PaintGutterMarker(HDC /*dc*/, const DisplayLine& /*line*/, int /*centerY*/,
+                                   int /*gutterWidth*/) const {
+        return false;
+    }
+    // Vor der eigenen Behandlung jeder Nachricht (Tooltips): true = erledigt
+    // mit `result`.
+    virtual bool PreviewMessage(UINT /*msg*/, WPARAM /*wParam*/, LPARAM /*lParam*/, LRESULT& /*result*/) {
+        return false;
+    }
+    // Nach jeder Aenderung des waagerechten Rollens.
+    virtual void OnHorizontalScrolled() {}
+    // Prefix-Breiten haben sich geaendert: Umbruch, Breite, Rollbalken neu.
+    // `relayout` = false: ohne OnLayoutChanged() (aus einem Ladevorgang heraus).
+    void InvalidateLinePrefixes(bool relayout = true);
+    int HorizontalScrollPx() const { return wordWrap_ ? 0 : horizontalScrollPx_; }
+    HFONT TextFont() const { return font_; }
+    COLORREF TextColor() const { return textColor_; }
+    COLORREF BackgroundColor() const { return backgroundColor_; }
+    // Farben markierter Zeilen (ohne Fokus heller).
+    static COLORREF SelectedBackground(bool focused, COLORREF background);
+    static COLORREF SelectedText(bool focused, COLORREF text);
     // F2 fuer die Zeile ab `lineStart`: false = sofort in den Edit-Modus.
     // true = die Ansicht holt die Zeile erst (Folgen anhalten, Sprung,
     // Nachladen) und beginnt den Edit-Modus danach selbst (EnterEditModeAt()).
@@ -337,8 +375,14 @@ protected:
     // Linker Rand des Textes: Leiste mit den Zeilenanfangs-Markierungen,
     // Trennlinie und Abstand ([12] GUI, Phase 6) - und die Breite, die
     // rechts davon fuer Text bleibt.
-    static int TextLeftPx();
+    int TextLeftPx() const;
     int lastTextLeftPx_ = -1;
+    // Index der Zeile unter y (Client-Koordinate) in ActiveLines(); unterhalb
+    // der letzten Zeile die letzte, -1 ohne Zeilen.
+    int LineIndexAtY(int y) const;
+    // y-Position (oberste Teilzeile) der Zeile `index`, relativ zum Fenster.
+    int LineTopY(int index) const;
+    int ClientWidthPx() const { return clientWidthPx_; }
     int TextAreaWidthPx() const;
 
     // Lines that fit on screen starting at TopPos() (variable row heights,
@@ -490,9 +534,6 @@ private:
     // --- Markieren (Phase 7) ---
     // Index der Zeile unter y (Client-Koordinate) in ActiveLines(); unterhalb
     // der letzten Zeile die letzte, -1 ohne Zeilen.
-    int LineIndexAtY(int y) const;
-    // y-Position (oberste Teilzeile) der Zeile `index`, relativ zum Fenster.
-    int LineTopY(int index) const;
     // [fileOffset, fileOffset der Folgezeile) - siehe LineSelection.
     LineSelection::Range LineRangeAt(int index) const;
     // Naechste markierbare Zeile ab `index` in Richtung `step` (+1/-1), -1
@@ -541,7 +582,7 @@ private:
     void ResizeBackBuffer(int width, int height);
     void ReleaseBackBuffer();
     void PaintToBackBuffer(HDC dc, int width, int height);
-    void PaintGutter(HDC dc, int height, const std::vector<int>& markerCentersY) const;
+    void PaintGutter(HDC dc, int height, const std::vector<std::pair<int, const DisplayLine*>>& markers) const;
 
     HFONT font_ = nullptr;
     std::wstring fontFace_;  // leer = DefaultFontFace().

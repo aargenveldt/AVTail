@@ -171,6 +171,9 @@ LRESULT CALLBACK TextViewBase::StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam,
 }
 
 LRESULT TextViewBase::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (LRESULT result = 0; PreviewMessage(msg, wParam, lParam, result)) {
+        return result;
+    }
     switch (msg) {
         case WM_CREATE:
             OnCreate();
@@ -449,6 +452,7 @@ void TextViewBase::SetWordWrap(bool enabled) {
     wordWrap_ = enabled;
     ++wrapGeneration_;
     horizontalScrollPx_ = 0;
+    OnHorizontalScrolled();
     if (!hwnd_) {
         return;
     }
@@ -457,6 +461,24 @@ void TextViewBase::SetWordWrap(bool enabled) {
     // geklemmt.
     UpdateHorizontalScrollBar();
     OnLayoutChanged();
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void TextViewBase::InvalidateLinePrefixes(bool relayout) {
+    ++wrapGeneration_;
+    if (!hwnd_) {
+        return;
+    }
+    RecomputeMaxLineWidth();
+    UpdateHorizontalScrollBar();
+    if (horizontalScrollPx_ > MaxHorizontalScroll()) {
+        horizontalScrollPx_ = MaxHorizontalScroll();
+        UpdateHorizontalScrollBar();
+    }
+    if (relayout) {
+        OnLayoutChanged();
+    }
+    OnHorizontalScrolled();
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -558,7 +580,7 @@ int TextViewBase::MeasureMaxTextWidth(const std::vector<DisplayLine>& lines) con
     HFONT oldFont = static_cast<HFONT>(SelectObject(dc, font_));
     int maxWidth = 0;
     for (const auto& line : lines) {
-        maxWidth = std::max(maxWidth, MeasureTextWidth(dc, line.text));
+        maxWidth = std::max(maxWidth, LinePrefixPx(line) + MeasureTextWidth(dc, line.text));
     }
     SelectObject(dc, oldFont);
     ReleaseDC(hwnd_, dc);
@@ -693,7 +715,7 @@ void TextViewBase::EnsureWrapCached(const DisplayLine& line, HDC dc) const {
     if (line.text.empty()) {
         return;
     }
-    const int firstRowWidth = TextAreaWidthPx();
+    const int firstRowWidth = std::max(0, TextAreaWidthPx() - LinePrefixPx(line));
     const int continuationRowWidth = std::max(0, firstRowWidth - wrapIndentPx_);
 
     HDC ownDc = dc ? nullptr : GetDC(hwnd_);
@@ -889,9 +911,20 @@ TextViewBase::ScrollPos TextViewBase::StepRows(ScrollPos pos, int deltaRows) con
     return pos;
 }
 
-int TextViewBase::TextLeftPx() {
-    const AppSettings& settings = CurrentSettings();
-    return settings.gutterWidthPx + kGutterLinePx + std::max(0, settings.textPaddingPx);
+COLORREF TextViewBase::SelectedBackground(bool focused, COLORREF background) {
+    return SelectionBackground(focused, background);
+}
+
+COLORREF TextViewBase::SelectedText(bool focused, COLORREF text) {
+    return SelectionForeground(focused, text);
+}
+
+int TextViewBase::GutterWidthPx() const {
+    return CurrentSettings().gutterWidthPx;
+}
+
+int TextViewBase::TextLeftPx() const {
+    return GutterWidthPx() + kGutterLinePx + std::max(0, CurrentSettings().textPaddingPx);
 }
 
 int TextViewBase::TextAreaWidthPx() const {
@@ -954,9 +987,13 @@ void TextViewBase::UpdateHorizontalScrollBar() {
 
 void TextViewBase::ScrollHorizontalTo(int newLeftPx) {
     newLeftPx = std::clamp(newLeftPx, 0, MaxHorizontalScroll());
+    const bool changed = newLeftPx != horizontalScrollPx_;
     horizontalScrollPx_ = newLeftPx;
     UpdateHorizontalScrollBar();
     InvalidateRect(hwnd_, nullptr, FALSE);
+    if (changed) {
+        OnHorizontalScrolled();
+    }
 }
 
 void TextViewBase::OnSize(int width, int height) {
@@ -1258,7 +1295,7 @@ void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
     // fern; die Leiste wird danach ohne Clip darueber gezeichnet.
     const int textLeft = TextLeftPx();
     IntersectClipRect(dc, textLeft, 0, width, height);
-    std::vector<int> markerCentersY;
+    std::vector<std::pair<int, const DisplayLine*>> markers;
     const std::vector<DisplayLine>& active = ActiveLines();
     int lineIndex = topLineIndex_;
     int y = 0;
@@ -1287,7 +1324,7 @@ void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
         if (y >= 0) {
             // Markierung mittig auf der (ersten) Textzeile, ohne den
             // zusaetzlichen Zeilenabstand darunter.
-            markerCentersY.push_back(y + (rowHeight - extraLineSpacingPx_) / 2);
+            markers.emplace_back(y + (rowHeight - extraLineSpacingPx_) / 2, &line);
         }
         // Variable Zeilenhoehe (#18) und Umbruch (#29): je Zeile so viele
         // Teilzeilen ihrer Hoehe, wie sie hat - gezeichnet nur die sichtbaren.
@@ -1302,6 +1339,13 @@ void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
                 break;
             }
             DrawRow(dc, rowY, line, row, width, selected);
+            if (row == 0 && LinePrefixPx(line) > 0) {
+                const int textY = verticalAlignment_ == VerticalAlignment::SharedBaseline
+                                      ? rowY + LineBaselineOffsetPx(line, dc) - fontAscentPx_
+                                      : rowY + (rowHeight - extraLineSpacingPx_ - fontLineHeightPx_) / 2;
+                PaintLinePrefix(dc, line, textLeft - (wordWrap_ ? 0 : horizontalScrollPx_), rowY, rowHeight, textY,
+                                selected);
+            }
         }
         if (editing) {
             PaintEditOverlay(dc, y, line, width, height);
@@ -1311,7 +1355,7 @@ void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
     }
 
     SelectClipRgn(dc, nullptr);
-    PaintGutter(dc, height, markerCentersY);
+    PaintGutter(dc, height, markers);
     if (gripVisible_ && gripCallback_) {
         PaintGrip(dc);
     }
@@ -1321,7 +1365,8 @@ void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
 // Linke Leiste ([12] GUI, Phase 6): Hintergrund, Trennlinie, Abstand zum
 // Text und je Zeilenanfang ein Kreis - waagerecht in der Leiste, senkrecht
 // auf der (ersten) Textzeile zentriert.
-void TextViewBase::PaintGutter(HDC dc, int height, const std::vector<int>& markerCentersY) const {
+void TextViewBase::PaintGutter(HDC dc, int height,
+                               const std::vector<std::pair<int, const DisplayLine*>>& markers) const {
     auto fill = [dc](int left, int right, int bottom, COLORREF color) {
         if (right <= left) {
             return;
@@ -1331,7 +1376,7 @@ void TextViewBase::PaintGutter(HDC dc, int height, const std::vector<int>& marke
         ExtTextOutW(dc, 0, 0, ETO_OPAQUE, &rect, nullptr, 0, nullptr);
     };
     const AppSettings& settings = CurrentSettings();
-    const int gutterWidth = settings.gutterWidthPx;
+    const int gutterWidth = GutterWidthPx();
     fill(0, gutterWidth, height, settings.gutterColor);
     fill(gutterWidth, gutterWidth + kGutterLinePx, height, settings.gutterLineColor);
     fill(gutterWidth + kGutterLinePx, TextLeftPx(), height, backgroundColor_);
@@ -1342,7 +1387,12 @@ void TextViewBase::PaintGutter(HDC dc, int height, const std::vector<int>& marke
     HGDIOBJ oldBrush = SelectObject(dc, brush);
     const int diameter = std::min(settings.markerDiameterPx, gutterWidth);
     const int left = (gutterWidth - diameter) / 2;
-    for (int centerY : markerCentersY) {
+    for (const auto& [centerY, line] : markers) {
+        if (PaintGutterMarker(dc, *line, centerY, gutterWidth)) {
+            SelectObject(dc, pen);
+            SelectObject(dc, brush);
+            continue;
+        }
         const int top = centerY - diameter / 2;
         Ellipse(dc, left, top, left + diameter, top + diameter);
     }
@@ -1964,7 +2014,7 @@ std::size_t TextViewBase::EditPosAt(int index, int x, int y, bool* atRowEnd) con
     const int rowHeight = std::max(1, LineHeightPx(line));
     const int rows = RowCount(line);
     const int row = std::clamp((y - LineTopY(index)) / rowHeight - (y < LineTopY(index) ? 1 : 0), 0, rows - 1);
-    const int rowX = x - TextLeftPx() + (wordWrap_ ? 0 : horizontalScrollPx_);
+    const int rowX = x - TextLeftPx() - LinePrefixPx(line) + (wordWrap_ ? 0 : horizontalScrollPx_);
     return EditPosNearX(line, static_cast<std::size_t>(row), rowX, atRowEnd);
 }
 
@@ -2072,7 +2122,7 @@ void TextViewBase::EnsureCaretVisible() {
     }
     // Waagerecht (ohne Umbruch): mit etwas Abstand zum Rand.
     if (!wordWrap_) {
-        const int x = EditCharX(line)[caret];
+        const int x = LinePrefixPx(line) + EditCharX(line)[caret];
         const int margin = 4 * std::max(1, charWidthPx_);
         const int area = TextAreaWidthPx();
         if (x < horizontalScrollPx_) {
@@ -2107,7 +2157,8 @@ void TextViewBase::UpdateCaret() {
     }
     const std::size_t caret = std::min(charSelection_.Caret(), line.text.size());
     const int row = static_cast<int>(EditCaretRow(line, caret, editCaretAtRowEnd_));
-    const int x = TextLeftPx() + EditRowX(line, caret, editCaretAtRowEnd_) - (wordWrap_ ? 0 : horizontalScrollPx_);
+    const int x = TextLeftPx() + LinePrefixPx(line) + EditRowX(line, caret, editCaretAtRowEnd_) -
+                  (wordWrap_ ? 0 : horizontalScrollPx_);
     const int y = LineTopY(index) + row * std::max(1, LineHeightPx(line));
     const bool visible = x >= TextLeftPx() && x < clientWidthPx_ && y + rowHeight > 0 && y < clientHeightPx_;
     SetCaretPos(visible ? x : -100, visible ? y : -100);
@@ -2117,7 +2168,7 @@ void TextViewBase::PaintEditOverlay(HDC dc, int lineY, const DisplayLine& line, 
     const bool focused = GetFocus() == hwnd_;
     const int rowHeight = std::max(1, LineHeightPx(line, dc));
     const int rows = RowCount(line, dc);
-    const int textLeft = TextLeftPx();
+    const int textLeft = TextLeftPx() + LinePrefixPx(line);
     const std::vector<int>& charX = EditCharX(line);
     const std::vector<std::size_t> breaks = EditBreaks(line);
     const std::vector<CharSelection::Range> ranges = charSelection_.Ranges();
@@ -2176,7 +2227,8 @@ void TextViewBase::PaintEditOverlay(HDC dc, int lineY, const DisplayLine& line, 
 
     // Rahmen um alle dargestellten Zeilen der Edit-Zeile.
     HBRUSH frame = CreateSolidBrush(GetSysColor(focused ? COLOR_HIGHLIGHT : COLOR_BTNSHADOW));
-    const RECT outline{textLeft, lineY, width, lineY + rows * rowHeight - extraLineSpacingPx_};
+    const int outlineLeft = TextLeftPx() + std::max(0, LinePrefixPx(line) - (wordWrap_ ? 0 : horizontalScrollPx_));
+    const RECT outline{outlineLeft, lineY, width, lineY + rows * rowHeight - extraLineSpacingPx_};
     FrameRect(dc, &outline, frame);
     DeleteObject(frame);
 }
@@ -2377,7 +2429,8 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
     const int textLeft = TextLeftPx();
     std::size_t start = 0;
     std::size_t end = line.text.size();
-    int x = textLeft - horizontalScrollPx_;
+    const int prefix = LinePrefixPx(line);
+    int x = textLeft + prefix - horizontalScrollPx_;
     if (wordWrap_) {
         EnsureWrapCached(line, dc);
         if (row > 0) {
@@ -2386,7 +2439,7 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
         if (static_cast<std::size_t>(row) < line.wrapBreaks.size()) {
             end = line.wrapBreaks[static_cast<std::size_t>(row)];
         }
-        x = textLeft + (row > 0 ? wrapIndentPx_ : 0);
+        x = textLeft + prefix + (row > 0 ? wrapIndentPx_ : 0);
     }
     if (selected) {
         // Markierte Zeile ([12] Phase 7, Rueckfrage 5): Systemfarben ueber die
@@ -2517,7 +2570,7 @@ void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, std::si
         // Ganzzeilen-Highlighting bis zum rechten Rand
         // (wholeLineToEdge_): mit Umbruch die ganze Teilzeile,
         // ohne bis zum Ende der laengsten Zeile (ab ihrem Anfang x).
-        const int rightEdge = wordWrap_ ? width : std::min(width, x + maxLineWidthPx_);
+        const int rightEdge = wordWrap_ ? width : std::min(width, x - LinePrefixPx(line) + maxLineWidthPx_);
         if (rightEdge > xPx) {
             SetBkColor(dc, *fill);
             const RECT filled{xPx, rowRect.top, rightEdge, rowRect.bottom};

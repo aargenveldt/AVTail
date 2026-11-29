@@ -13,6 +13,7 @@
 #include "ClipboardHtml.h"
 #include "DisplayText.h"
 #include "FileLineScanner.h"
+#include "FilterColumnHeader.h"
 #include "FilterLibrary.h"
 #include "FilterLineReader.h"
 #include "ConfigStore.h"
@@ -56,7 +57,25 @@ bool CollapsedKeepsHeader() { return CurrentSettings().collapsedKeepsHeader; }
 FilterResultStore::Config FilterStoreConfig() {
     FilterResultStore::Config config;
     config.maxBytes = static_cast<std::size_t>(CurrentSettings().filterMaxResultsMiB) << 20;
+    // [16]: Zaehlschritt der Zeitstempel.
+    config.timeStepMs = CurrentSettings().filterTimeStepMs == 100 ? 100 : 1000;
     return config;
+}
+// [16] Startwerte der Spalten der Filteransicht.
+FilterResultView::ColumnOptions FilterColumnDefaults() {
+    const AppSettings& settings = CurrentSettings();
+    FilterResultView::ColumnOptions options;
+    options.showLine = settings.filterColumnLine;
+    options.showTime = settings.filterColumnTime;
+    options.showGroups = settings.filterColumnGroups;
+    options.textOnly = settings.filterTextOnly;
+    options.timeOnly = settings.filterTimeFormat == 1;
+    options.tenths = settings.filterTimeStepMs == 100;
+    options.initialWidth = settings.filterColumnWidthMode == 0   ? FilterResultView::InitialColumnWidth::Minimal
+                           : settings.filterColumnWidthMode == 2 ? FilterResultView::InitialColumnWidth::Pixels
+                                                                 : FilterResultView::InitialColumnWidth::Optimal;
+    options.initialWidthPx = settings.filterColumnWidthPx;
+    return options;
 }
 bool ChangedWhilePausedHighlightsRestart() { return CurrentSettings().pausedChangeHighlightsRestart; }
 // Grenzwerte der Treffer-Aktivitaetsanzeige - unabhaengig von denen des
@@ -226,6 +245,16 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     filterView_ = std::make_unique<FilterResultView>();
     filterView_->Create(container_, instance, /*id=*/2, 0, 0, 0, 0);
     ShowWindow(filterView_->Handle(), SW_HIDE);
+    // [16] Spaltenkopf ueber der Trefferansicht.
+    const HFONT headerFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    filterView_->SetUiFont(headerFont);
+    filterHeader_ = std::make_unique<FilterColumnHeader>(*filterView_);
+    filterHeader_->Create(container_, instance, headerFont);
+    filterView_->SetColumnsChangedCallback([this]() {
+        if (filterHeader_) {
+            filterHeader_->Refresh();
+        }
+    });
     ConnectHighlightRules();
     // [14] Anzeige-Optionen; der Zeilenumbruch nur als Startwert (danach je
     // Tab ueber die Symbolleiste).
@@ -409,6 +438,7 @@ void FileTab::Close() {
     }
     // Trefferansicht + Datenquelle vor der Engine abbauen - die Quelle
     // verweist auf sie. Die Engine joint ihren Worker im Destruktor.
+    filterHeader_.reset();  // verweist auf die Trefferansicht.
     filterView_.reset();
     filterSource_.reset();
     lineFilter_.reset();
@@ -668,7 +698,14 @@ void FileTab::StartFilter(std::optional<FilterMode> forcedMode) {
     // Ohne Tail bleibt die Trefferansicht am Anfang der Ergebnisse.
     ApplyFollowPolicy(ModeHasTail(mode));
     lineFilter_->SetConfig(CurrentSettings().wordBoundaries, FilterStoreConfig());
-    if (lineFilter_->Start(mode, group.ToExpressions())) {
+    lineFilter_->SetLineCountPass(CurrentSettings().filterLineCountPass);
+    const std::vector<FilterExpression> expressions = group.ToExpressions();
+    if (lineFilter_->Start(mode, expressions)) {
+        // [16]: Gruppenspalten und Ausdrucksnummern gelten fuer diesen Lauf.
+        filterView_->SetFilterExpressions(expressions,
+                                          CurrentSettings().filterGroupScope == 1 ? FilterGroupScope::MainExpression
+                                                                                  : FilterGroupScope::AllExpressions,
+                                          static_cast<std::size_t>(std::max(0, CurrentSettings().filterMaxGroupColumns)));
         runGroup_ = group;
         runExists_ = true;
         stoppedByUser_ = false;
@@ -1044,7 +1081,13 @@ void FileTab::LayoutChildren() {
     if (panel_) {
         panel_->SetBounds(0, splitterY_ + kSplitterPx, width, /*withInput=*/true);
     }
-    const int filterTop = splitterY_ + below;
+    int filterTop = splitterY_ + below;
+    if (filterHeader_ && filterHeader_->Handle()) {
+        const int headerPx = std::min(filterHeader_->HeightPx(), std::max(0, height - filterTop));
+        SetWindowPos(filterHeader_->Handle(), nullptr, 0, filterTop, width, headerPx,
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        filterTop += headerPx;
+    }
     SetWindowPos(filterView_->Handle(), nullptr, 0, filterTop, width, std::max(0, height - filterTop),
                  SWP_NOZORDER | SWP_NOACTIVATE);
 }
@@ -1446,6 +1489,9 @@ void FileTab::SetFilterViewVisible(bool visible) {
             splitterRatioDirty_ = true;
         }
         ShowWindow(filterView_->Handle(), SW_SHOWNA);
+        if (filterHeader_ && filterHeader_->Handle()) {
+            ShowWindow(filterHeader_->Handle(), SW_SHOWNA);
+        }
     } else {
         // Hatte die Trefferansicht oder die Eingabe den Fokus, geht er an die
         // Hauptansicht.
@@ -1454,6 +1500,9 @@ void FileTab::SetFilterViewVisible(bool visible) {
             Focus();
         }
         ShowWindow(filterView_->Handle(), SW_HIDE);
+        if (filterHeader_ && filterHeader_->Handle()) {
+            ShowWindow(filterHeader_->Handle(), SW_HIDE);
+        }
     }
     if (textView_) {
         // Anfasser nur eingeklappt (Konfigurationsoption, siehe Open()).
@@ -1644,7 +1693,37 @@ void FileTab::ApplyViewSettings() {
     if (filterView_) {
         filterView_->SetWindowConfig(settings.filterViewWindowHits, settings.filterViewTextBudgetBytes,
                                      settings.filterViewReloadMarginRows);
+        // [16]: Startwerte der Spalten - nur wenn sich die Konfiguration
+        // geaendert hat, sonst bliebe eine Wahl im Spaltenkopf-Menue nicht
+        // stehen.
+        const FilterResultView::ColumnOptions defaults = FilterColumnDefaults();
+        if (!columnDefaultsApplied_ || defaults != *columnDefaultsApplied_) {
+            columnDefaultsApplied_ = defaults;
+            filterView_->SetColumnOptions(defaults);
+        }
     }
+}
+
+bool FileTab::FilterAreaHasFocus() const {
+    const HWND focus = GetFocus();
+    return focus && filterViewVisible_ &&
+           ((filterView_ && focus == filterView_->Handle()) ||
+            (filterHeader_ && focus == filterHeader_->Handle()) || (panel_ && IsChild(panel_->Handle(), focus)));
+}
+
+void FileTab::ToggleFilterTextOnly() {
+    if (!filterView_) {
+        return;
+    }
+    FilterResultView::ColumnOptions options = filterView_->GetColumnOptions();
+    options.textOnly = !options.textOnly;
+    filterView_->SetColumnOptions(options);
+    AVTAIL_LOG_DBG(logTag_ + L"Filter view text only " + log::OnOff(options.textOnly));
+    NotifyChanged();
+}
+
+bool FileTab::IsFilterTextOnly() const {
+    return filterView_ && filterView_->GetColumnOptions().textOnly;
 }
 
 void FileTab::RefreshSettings() {

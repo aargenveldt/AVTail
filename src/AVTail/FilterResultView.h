@@ -5,10 +5,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "FilterGroupColumns.h"
 #include "FilterResultStore.h"
 #include "TextViewBase.h"
 
@@ -137,6 +141,72 @@ public:
     // senkrecht mittig.
     void ShowHitCentered(std::size_t hitIndex);
 
+    // --- Spalten ([16] Filteransicht: Spalten, Zeilennummer, Zeitstempel und
+    // Regex-Gruppen) ---
+    // Vor dem Fundtext stehen optional die Spalten Zeile, Zeit und je
+    // Regex-Gruppe eine; sie rollen waagerecht mit dem Text (LinePrefixPx()).
+    // Der Spaltenkopf (FilterColumnHeader) ist ein eigenes Fenster darueber
+    // und fragt die Lage hier ab (HeaderItems()).
+    enum class InitialColumnWidth { Minimal, Optimal, Pixels };
+    struct ColumnOptions {
+        bool showLine = true;
+        bool showTime = true;
+        bool showGroups = true;
+        bool textOnly = false;  // "Nur Fundtext": blendet alle Spalten aus, ohne die Auswahl zu aendern.
+        bool timeOnly = false;  // Zeitformat: nur Uhrzeit statt Datum und Uhrzeit.
+        bool tenths = false;    // Zaehlschritt 100 ms: Zehntelsekunden anzeigen.
+        InitialColumnWidth initialWidth = InitialColumnWidth::Optimal;
+        int initialWidthPx = 80;
+        bool operator==(const ColumnOptions&) const = default;
+    };
+    void SetColumnOptions(const ColumnOptions& options);
+    const ColumnOptions& GetColumnOptions() const { return columnOptions_; }
+
+    // Schrift des Spaltenkopfs und (verkleinert) der Ausdrucksnummer im
+    // Gutter. Muss die Ansicht ueberleben.
+    void SetUiFont(HFONT uiFont);
+
+    // Neuer Filterlauf: bestimmt die Gruppenspalten und die Ausdrucksnummern
+    // im Gutter ([16] "Die Spalten werden beim Start des Filters [...]
+    // bestimmt und gelten fuer diesen Lauf").
+    void SetFilterExpressions(const std::vector<FilterExpression>& filters, FilterGroupScope scope,
+                              std::size_t maxGroupColumns);
+
+    // Ein Abschnitt des Spaltenkopfs, x in Client-Koordinaten der Ansicht
+    // (gerollt). Der letzte ist immer der Fundtext (bis zum rechten Rand,
+    // nicht in der Breite aenderbar).
+    struct HeaderItem {
+        std::wstring title;
+        std::wstring tooltip;
+        int left = 0;
+        int width = 0;
+        bool resizable = false;
+    };
+    std::vector<HeaderItem> HeaderItems() const;
+    // Linker Rand des Textbereichs (rechts vom Gutter) - links davon zeigt
+    // der Kopf keine Spalten.
+    int ContentLeftPx() const { return TextLeftPx(); }
+    // Sichtbare Spalten (ohne Fundtext).
+    std::size_t VisibleColumnCount() const { return visibleColumns_.size(); }
+    bool HasVisibleColumns() const { return !visibleColumns_.empty(); }
+    void SetColumnWidthPx(std::size_t visibleIndex, int width);
+    // Doppelklick auf den Trenner bzw. Kontextmenue: kleiner als optimal ->
+    // optimal; groesser als optimal + 3 px -> optimal; sonst minimal.
+    void ToggleColumnWidth(std::size_t visibleIndex);
+    bool ToggleMinimizes(std::size_t visibleIndex) const;
+    void SetAllColumnsOptimal();
+    void SetAllColumnsMinimal();
+    int MinimalColumnWidthPx() const;
+
+    // Spaltenkopf neu zeichnen (Breite, Rollen, Spalten geaendert).
+    using ColumnsChangedCallback = std::function<void()>;
+    void SetColumnsChangedCallback(ColumnsChangedCallback callback) { columnsChangedCallback_ = std::move(callback); }
+
+    // Fuer das Kopieren ([16] "Kopieren"): Ueberschriften und Zelltexte der
+    // sichtbaren Spalten (ohne Fundtext), wie angezeigt.
+    std::vector<std::wstring> VisibleColumnTitles() const;
+    std::vector<std::wstring> VisibleCells(const FilterResultEntry& entry, const std::wstring& text) const;
+
 protected:
     const std::vector<DisplayLine>& ActiveLines() const override { return lines_; }
     void OnSelectionStarted() override;
@@ -147,8 +217,41 @@ protected:
     void OnVerticalThumb(int trackPos) override;
     void ForEachLineBuffer(const std::function<void(std::vector<DisplayLine>&)>& visit) override;
     void OnLayoutChanged() override;
+    int GutterWidthPx() const override;
+    int LinePrefixPx(const DisplayLine& line) const override;
+    void PaintLinePrefix(HDC dc, const DisplayLine& line, int left, int y, int rowHeight, int textY,
+                         bool selected) const override;
+    bool PaintGutterMarker(HDC dc, const DisplayLine& line, int centerY, int gutterWidth) const override;
+    bool PreviewMessage(UINT msg, WPARAM wParam, LPARAM lParam, LRESULT& result) override;
+    void OnHorizontalScrolled() override;
 
 private:
+    // Alle moeglichen Spalten vor dem Fundtext: Zeile, Zeit, Gruppen.
+    enum class ColumnKind { Line, Time, Group };
+    struct Column {
+        ColumnKind kind = ColumnKind::Line;
+        std::size_t group = 0;  // Index in FilterGroupLayout::columns.
+        std::wstring key;       // Schluessel der Breite.
+    };
+    void RebuildColumns();
+    int WidthOf(const Column& column) const;
+    std::wstring TitleOf(const Column& column) const;
+    std::wstring TooltipOf(const Column& column) const;
+    // Zelltexte ALLER Spalten (columns_) eines Treffers.
+    std::vector<std::wstring> FormatCells(const FilterResultEntry& entry, const std::wstring& text) const;
+    const FilterResultEntry* EntryOf(const DisplayLine& line) const;
+    const std::vector<std::wstring>* CachedCells(const DisplayLine& line) const;
+    int OptimalWidthPx(const Column& column) const;
+    int MeasureUi(HDC dc, const std::wstring& text) const;
+    void ColumnsChanged(bool prefixChanged);
+    // Spalten im Modus "optimal" an den Inhalt der geladenen Zeilen anpassen.
+    void GrowAutoWidths(bool relayout);
+    void ApplyInitialWidths();
+    std::wstring TooltipAt(int x, int y, RECT& rect) const;
+    void UpdateTip(int x, int y);
+    void EnsureTip();
+    void ResetCellCache() { cellCache_.clear(); }
+
     // Zeilenmodell (siehe Klassenkommentar): Zeile eines Treffers h =
     // TopRows() + h.
     std::size_t TopRows() const { return evictedAtStart_ ? 1 : 0; }
@@ -199,6 +302,25 @@ private:
     std::size_t maxWindowHits_ = 600;
     std::size_t windowTextBudgetBytes_ = std::size_t{2} << 20;
     std::size_t reloadMarginRows_ = 100;
+
+    // --- Spalten ---
+    ColumnOptions columnOptions_;
+    HFONT uiFont_ = nullptr;
+    HFONT gutterFont_ = nullptr;  // verkleinerte UI-Schrift, eigene.
+    std::unique_ptr<FilterGroupExtractor> groups_;
+    int expressionCount_ = 0;
+    std::vector<Column> columns_;
+    std::vector<std::size_t> visibleColumns_;  // Indizes in columns_.
+    int prefixPx_ = 0;                         // Summe der sichtbaren Breiten.
+    std::map<std::wstring, int> widthByKey_;   // gilt fuer diesen Tab, ueber Laeufe hinweg.
+    // Spalten im Modus "optimal zu Beginn", die der Benutzer noch nicht
+    // geaendert hat: wachsen mit dem Inhalt der geladenen Zeilen mit.
+    std::set<std::wstring> autoWidthKeys_;
+    mutable std::map<std::int64_t, std::vector<std::wstring>> cellCache_;
+    ColumnsChangedCallback columnsChangedCallback_;
+    HWND tip_ = nullptr;
+    std::wstring tipText_;
+    RECT tipRect_{};
 };
 
 }  // namespace avtail

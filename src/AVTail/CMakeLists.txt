@@ -104,6 +104,9 @@ add_executable(AVTail WIN32
     TextViewControl.h
     FilterResultView.h
     FilterResultView.cpp
+    FilterResultColumns.cpp
+    FilterColumnHeader.h
+    FilterColumnHeader.cpp
     TextViewControl.cpp
     resources/AVTail.rc
     resources/resource.h
