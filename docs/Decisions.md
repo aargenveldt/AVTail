@@ -5113,6 +5113,19 @@ sind Marker, darunter der Zeitanker), Zeilennummer 32 Bit (gesättigt, Anzeige
   1 s oder 100 ms). Passt das Delta nicht mehr in 16 Bit (oder hat die
   Seite noch keinen Anker), wird ein neuer Anker gesetzt.
   CF-Treffer haben keine Zeit (die Zelle bleibt leer).
+- **Auflösung je Lauf:** Der Speicher übernimmt `FilterTimeStep` beim
+  Start des Filters; die Zehntel in der Zeitspalte folgen ebenfalls dem
+  Lauf (`SetFilterExpressions(..., timeTenths)`), nicht der aktuellen
+  Option. Zuerst folgten sie der Option: Wurde während eines Laufs auf
+  100 ms umgestellt, rechnete der Speicher weiter in ganzen Sekunden ab
+  dem Anker, und jeder Treffer zeigte das Zehntel des Ankers (gemeldet
+  vom Projektverantwortlichen: „immer .5“). Die Umstellung wirkt jetzt
+  erst beim nächsten Start.
+- **Gemessen wird die Erkennung, nicht das Schreiben:** Die Zeit ist der
+  Zeitpunkt des Ereignisses, in dem T die Zeile sieht – also auf das
+  Abfrageraster gerundet. Schreibt ein Programm in festem Takt (etwa
+  jede volle Sekunde), haben alle Treffer dieselbe Phase zum Raster und
+  damit dasselbe Zehntel; das ist kein Fehler.
 - **Grenzen aus der Packung:** höchstens 127 Ausdrücke je Filter (der
   Import kürzt mit Warnung), `MaxLineMiB` höchstens 16.
 
@@ -5196,8 +5209,16 @@ schaltet ihn ab und bekommt die Basis dann mit CF.
 
 ### Bekannte Randfälle
 
-- Ein zweites `EnableTail` auf demselben Tab kann Treffer doppelt
-  liefern (vorher schon so, nicht Teil von [16]).
+- **Doppelte Treffer nach `StopTail` + `EnableTail` bei laufendem CF**
+  (nur Engine-Schnittstelle, vorher schon so, nicht Teil von [16]):
+  T hat ab der Nahtstelle S1 schon gefiltert, wird allein gestoppt und
+  wieder zugeschaltet; die neue Nahtstelle S2 liegt weiter hinten, CF
+  läuft jetzt bis S2 und wertet die Zeilen zwischen S1 und dem Stopp
+  ein zweites Mal aus. Die Tail-Nummern bleiben auf S1 bezogen und
+  stimmen. Die GUI erreicht den Fall nicht: der Tail-Haken pausiert und
+  setzt fort (`PauseTail`/`ResumeTail`, Nahtstelle bleibt), „Stop“ hält
+  CF und T gemeinsam an (danach nur T mit Lücken-Marker). Relevant erst
+  bei einem eigenen Stopp nur für T.
 - Die Teilung überlanger Zeilen kann vom Chunk-Raster abhängen, wenn eine
   überlange Zeile über eine Chunk-Grenze reicht; die Nummern dahinter
   können dann zwischen den Zählern abweichen.

@@ -40,6 +40,11 @@
 
 Der Zählpass ist rund 2,8-mal so schnell wie CF und bleibt standardmäßig an (`FilterLineCountPass` = 1).
 
+### Nachtrag nach der Durchsicht
+
+- **„Immer .5“ bei 100 ms** (vom Projektverantwortlichen gemeldet): Die Zehntel der Zeitspalte folgten sofort der Option, der Ergebnisspeicher übernimmt den Zählschritt aber erst beim Filterstart. Nach einem Wechsel während eines Laufs rechnete er weiter in ganzen Sekunden ab dem Anker, alle Treffer zeigten das Zehntel des Ankers. Die Anzeige folgt jetzt dem Lauf. In der GUI geprüft: Nach einem Start mit 100 ms wechseln die Zehntel bei unregelmäßig angehängten Zeilen. Ein Schreiber mit festem Takt ergibt weiter gleiche Zehntel, weil die Erkennungszeit gemessen wird (§47).
+- **Randfall `StopTail` + `EnableTail`** in §47 präzisiert: nur über die Engine-Schnittstelle erreichbar, nicht aus der GUI.
+
 ### Programmgröße (Release, gegen `efbcf2f`)
 
 | Build | vorher | nachher |
@@ -70,7 +75,7 @@ Der Zählpass ist rund 2,8-mal so schnell wie CF und bleibt standardmäßig an (
 ### Offen
 
 - **Von Hand prüfen** (`docs/ToDo.md`, Offene Prüfungen): Ctrl+L mit echter Tastatur, Ziehen und Doppelklick der Trenner, Kopfmenü, Tooltips, Gutter-Nummern bei mehreren Ausdrücken, Ctrl+Shift+C in eine Tabellenkalkulation.
-- **Bekannte Randfälle** (§47): ein zweites `EnableTail` kann Treffer doppelt liefern (älter als [16]); die Teilung überlanger Zeilen kann vom Chunk-Raster abhängen.
+- **Bekannte Randfälle** (§47): `StopTail` und erneutes `EnableTail` bei laufendem CF liefern Treffer zwischen alter und neuer Nahtstelle doppelt (älter als [16], nur über die Engine-Schnittstelle, in der GUI nicht erreichbar); die Teilung überlanger Zeilen kann vom Chunk-Raster abhängen.
 - **Review und Merge** nach `master` durch den Projektverantwortlichen.
 
 ### Befehle

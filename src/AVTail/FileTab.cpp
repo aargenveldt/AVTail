@@ -70,7 +70,6 @@ FilterResultView::ColumnOptions FilterColumnDefaults() {
     options.showGroups = settings.filterColumnGroups;
     options.textOnly = settings.filterTextOnly;
     options.timeOnly = settings.filterTimeFormat == 1;
-    options.tenths = settings.filterTimeStepMs == 100;
     options.initialWidth = settings.filterColumnWidthMode == 0   ? FilterResultView::InitialColumnWidth::Minimal
                            : settings.filterColumnWidthMode == 2 ? FilterResultView::InitialColumnWidth::Pixels
                                                                  : FilterResultView::InitialColumnWidth::Optimal;
@@ -697,15 +696,18 @@ void FileTab::StartFilter(std::optional<FilterMode> forcedMode) {
                                                       : FilterMode::CurrentFile;
     // Ohne Tail bleibt die Trefferansicht am Anfang der Ergebnisse.
     ApplyFollowPolicy(ModeHasTail(mode));
-    lineFilter_->SetConfig(CurrentSettings().wordBoundaries, FilterStoreConfig());
+    const FilterResultStore::Config storeConfig = FilterStoreConfig();
+    lineFilter_->SetConfig(CurrentSettings().wordBoundaries, storeConfig);
     lineFilter_->SetLineCountPass(CurrentSettings().filterLineCountPass);
     const std::vector<FilterExpression> expressions = group.ToExpressions();
     if (lineFilter_->Start(mode, expressions)) {
-        // [16]: Gruppenspalten und Ausdrucksnummern gelten fuer diesen Lauf.
+        // [16]: Gruppenspalten, Ausdrucksnummern und Zeitaufloesung gelten
+        // fuer diesen Lauf.
         filterView_->SetFilterExpressions(expressions,
                                           CurrentSettings().filterGroupScope == 1 ? FilterGroupScope::MainExpression
                                                                                   : FilterGroupScope::AllExpressions,
-                                          static_cast<std::size_t>(std::max(0, CurrentSettings().filterMaxGroupColumns)));
+                                          static_cast<std::size_t>(std::max(0, CurrentSettings().filterMaxGroupColumns)),
+                                          storeConfig.timeStepMs == 100);
         runGroup_ = group;
         runExists_ = true;
         stoppedByUser_ = false;

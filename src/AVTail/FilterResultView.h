@@ -154,7 +154,6 @@ public:
         bool showGroups = true;
         bool textOnly = false;  // "Nur Fundtext": blendet alle Spalten aus, ohne die Auswahl zu aendern.
         bool timeOnly = false;  // Zeitformat: nur Uhrzeit statt Datum und Uhrzeit.
-        bool tenths = false;    // Zaehlschritt 100 ms: Zehntelsekunden anzeigen.
         InitialColumnWidth initialWidth = InitialColumnWidth::Optimal;
         int initialWidthPx = 80;
         bool operator==(const ColumnOptions&) const = default;
@@ -168,9 +167,12 @@ public:
 
     // Neuer Filterlauf: bestimmt die Gruppenspalten und die Ausdrucksnummern
     // im Gutter ([16] "Die Spalten werden beim Start des Filters [...]
-    // bestimmt und gelten fuer diesen Lauf").
+    // bestimmt und gelten fuer diesen Lauf"). timeTenths: Zehntelsekunden
+    // anzeigen - folgt dem Zaehlschritt, mit dem der Ergebnisspeicher dieses
+    // Laufs rechnet, nicht der aktuellen Option (sonst zeigte ein Wechsel
+    // auf 100 ms waehrend des Laufs nur das Zehntel des Ankers).
     void SetFilterExpressions(const std::vector<FilterExpression>& filters, FilterGroupScope scope,
-                              std::size_t maxGroupColumns);
+                              std::size_t maxGroupColumns, bool timeTenths);
 
     // Ein Abschnitt des Spaltenkopfs, x in Client-Koordinaten der Ansicht
     // (gerollt). Der letzte ist immer der Fundtext (bis zum rechten Rand,
@@ -309,6 +311,7 @@ private:
     HFONT gutterFont_ = nullptr;  // verkleinerte UI-Schrift, eigene.
     std::unique_ptr<FilterGroupExtractor> groups_;
     int expressionCount_ = 0;
+    bool timeTenths_ = false;  // Zaehlschritt des laufenden Filters: 100 ms.
     std::vector<Column> columns_;
     std::vector<std::size_t> visibleColumns_;  // Indizes in columns_.
     int prefixPx_ = 0;                         // Summe der sichtbaren Breiten.
