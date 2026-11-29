@@ -110,14 +110,17 @@ void TabStrip::ComputeMetrics() {
     minVerticalWidth_ = 12 * charWidth;
 }
 
-int TabStrip::MeasureNaturalWidth(const std::wstring& label) const {
+int TabStrip::MeasureNaturalWidth(const std::wstring& label, bool spool) const {
     HDC dc = GetDC(hwnd_);
     const int textWidth = TextWidth(dc, boldFont_, label);  // fett: so breit wie der aktive Reiter.
     ReleaseDC(hwnd_, dc);
     // [14]: Platz fuer die Pause-Markierung vor dem Namen - immer, solange sie
     // eingeschaltet ist, damit der Reiter beim Umschalten nicht springt.
     const int pause = CurrentSettings().pausedTabMarker ? PauseMarkerWidth() + gap_ / 2 : 0;
-    return paddingX_ + pause + textWidth + gap_ + symbolWidth_ + gap_ / 3 + meterWidth_ + paddingX_;
+    // [18] Ein laufender Spool: roter Punkt rechts neben der Aktivitaetsanzeige
+    // - der Reiter wird dafuer breiter, solange der Spool laeuft.
+    const int spoolDot = spool ? gap_ / 3 + SpoolDotSize() : 0;
+    return paddingX_ + pause + textWidth + gap_ + symbolWidth_ + gap_ / 3 + meterWidth_ + spoolDot + paddingX_;
 }
 
 LRESULT CALLBACK TabStrip::StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -331,7 +334,7 @@ void TabStrip::SetItemText(int index, const std::wstring& label, const std::wstr
     Item& item = items_[static_cast<std::size_t>(index)];
     item.label = label;
     item.tooltip = tooltip;
-    item.naturalWidth = MeasureNaturalWidth(label);
+    item.naturalWidth = MeasureNaturalWidth(label, item.spoolSpace);
     if (PreferredThickness() != thickness && callbacks_.layoutChanged) {
         callbacks_.layoutChanged();
     }
@@ -347,7 +350,7 @@ void TabStrip::SetItemTooltip(int index, const std::wstring& tooltip) {
 void TabStrip::Remeasure() {
     const int thickness = PreferredThickness();
     for (Item& item : items_) {
-        item.naturalWidth = MeasureNaturalWidth(item.label);
+        item.naturalWidth = MeasureNaturalWidth(item.label, item.spoolSpace);
     }
     if (PreferredThickness() != thickness && callbacks_.layoutChanged) {
         callbacks_.layoutChanged();
@@ -368,6 +371,26 @@ void TabStrip::RefreshIndicators() {
         return;
     }
     const std::int64_t now = static_cast<std::int64_t>(GetTickCount64());
+    // [18] Spool begonnen/beendet: der Reiter braucht mehr bzw. weniger Platz.
+    const int thickness = PreferredThickness();
+    bool remeasured = false;
+    for (int i = 0; i < Count(); ++i) {
+        Item& item = items_[static_cast<std::size_t>(i)];
+        const bool spool = callbacks_.indicators(i, now).spool;
+        if (spool != item.spoolSpace) {
+            item.spoolSpace = spool;
+            item.naturalWidth = MeasureNaturalWidth(item.label, spool);
+            remeasured = true;
+        }
+    }
+    if (remeasured) {
+        if (PreferredThickness() != thickness && callbacks_.layoutChanged) {
+            callbacks_.layoutChanged();
+        }
+        UpdateLayout();
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return;
+    }
     const RECT area = ItemArea();
     for (int i = 0; i < Count(); ++i) {
         if (callbacks_.indicators(i, now) != items_[static_cast<std::size_t>(i)].drawn) {
@@ -696,6 +719,25 @@ void TabStrip::PaintItem(HDC dc, int index, std::int64_t now) {
     // Inhalt: links der Name, rechts Filtersymbol und Aktivitaetsanzeige.
     const int symbolPadding = std::max(3, rowHeight_ / 6);
     RECT content{rect.left + paddingX_, rect.top, rect.right - paddingX_, rect.bottom};
+    // [18] Laufender Spool: roter Punkt ganz rechts, vertikal mittig - die
+    // Aktivitaetsanzeige rueckt nach links (MeasureNaturalWidth() hat den
+    // Platz eingerechnet).
+    if (indicators.spool) {
+        const int dot = SpoolDotSize();
+        const int right = static_cast<int>(content.right);
+        const int top = (static_cast<int>(rect.top) + static_cast<int>(rect.bottom) - dot) / 2;
+        const COLORREF red = HighContrastOn() ? GetSysColor(COLOR_HIGHLIGHT) : RGB(220, 0, 0);
+        HPEN pen = CreatePen(PS_SOLID, 1, red);
+        HBRUSH brush = CreateSolidBrush(red);
+        HGDIOBJ oldPen = SelectObject(dc, pen);
+        HGDIOBJ oldBrush = SelectObject(dc, brush);
+        Ellipse(dc, right - dot, top, right, top + dot);
+        SelectObject(dc, oldBrush);
+        SelectObject(dc, oldPen);
+        DeleteObject(brush);
+        DeleteObject(pen);
+        content.right -= dot + gap_ / 3;
+    }
     const RECT meter{content.right - meterWidth_, rect.top + symbolPadding, content.right, rect.bottom - symbolPadding};
     DrawActivityMeter(dc, meter, indicators.litBars);
     const int symbolRight = meter.left - gap_ / 3;

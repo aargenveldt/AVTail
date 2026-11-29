@@ -113,6 +113,11 @@ void LineFilterEngine::SetEventCallback(EventCallback callback) {
     eventCallback_ = std::move(callback);
 }
 
+void LineFilterEngine::SetHitSink(std::shared_ptr<FilterHitSink> sink) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    hitSink_ = std::move(sink);
+}
+
 void LineFilterEngine::SetConfig(WordBoundaryConfig wordBoundaries, FilterResultStore::Config storeConfig) {
     std::lock_guard<std::mutex> lock(mutex_);
     wordBoundaries_ = std::move(wordBoundaries);
@@ -153,6 +158,9 @@ bool LineFilterEngine::Start(FilterMode mode, std::vector<FilterExpression> filt
         ++generation_;
         mode_ = mode;
         filters_ = std::move(filters);
+        if (hitSink_) {
+            hitSink_->OnFilterStarted(filters_);
+        }
         runBoundaries_ = std::move(boundaries);
         store_.Reconfigure(storeConfig_, mode);
 
@@ -325,6 +333,9 @@ void LineFilterEngine::ResumeTail() {
                 IsCurrentFileActive(currentFileState_)) {
                 currentFileState_ = FilterPhaseState::Aborted;
             }
+            if (hitSink_) {
+                hitSink_->OnTailEntries({marker}, {std::wstring()});
+            }
             tailSkippedLines_ = 0;
         }
     }
@@ -386,6 +397,9 @@ LineFilterEngine::HitWindow LineFilterEngine::CopyWindow(std::size_t first, std:
     window.hits = store_.CopyRange(window.first, count);
     window.evictedAtStart = store_.EvictedAtStart();
     window.missingAtEnd = store_.MissingAtEnd();
+    window.generation = generation_;
+    window.clearCount = clearCount_;
+    window.evictedHitCount = store_.EvictedHitCount();
     return window;
 }
 
@@ -460,6 +474,9 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
         // "Anfang fehlt"-Merker (bezogen auf die neue Datei fehlt nichts).
         ++generation_;
         store_.Reset(mode_);
+        if (hitSink_) {
+            hitSink_->OnFileRollover(event.kind == FileChangeKind::TruncatedInPlace);
+        }
         if (IsCurrentFileActive(currentFileState_)) {
             // [11]: "Bei einem Rollover wird die aktuell erreichte Position
             // auf 0 zurueckgesetzt."
@@ -519,6 +536,9 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
             marker.fileOffset = seam_;
             marker.filterIndex = kFilterMarkerTailGap;
             store_.AppendTail(marker);
+            if (hitSink_) {
+                hitSink_->OnTailEntries({marker}, {std::wstring()});
+            }
         }
         if (ModeHasCurrentFile(mode_)) {
             currentFileTarget_ = seam_;
@@ -550,9 +570,11 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
         GetSystemTimeAsFileTime(&now);
         const std::uint64_t detectedUtc = (std::uint64_t{now.dwHighDateTime} << 32) | now.dwLowDateTime;
         std::vector<FilterResultEntry> hits;
+        std::vector<const TextLine*> hitLines;  // [18] Spool: Text der Treffer.
         for (const auto& [line, number] : candidates) {
             const int index = filters->FirstMatch(DecodeForMatching(*line, config));
             if (index >= 0) {
+                hitLines.push_back(line);
                 FilterResultEntry hit;
                 hit.fileOffset = line->fileOffset;
                 hit.lineLength = static_cast<std::uint32_t>(line->bytes.size());
@@ -571,6 +593,15 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
                     currentFileState_ = FilterPhaseState::Aborted;
                     stopMarkerPending_ = false;
                 }
+            }
+            if (hitSink_ && !hits.empty()) {
+                // Wie die Anzeige (FilterViewSource::LoadTexts()): DecodeLineText().
+                std::vector<std::wstring> texts;
+                texts.reserve(hits.size());
+                for (const TextLine* line : hitLines) {
+                    texts.push_back(DecodeLineText(*line, config));
+                }
+                hitSink_->OnTailEntries(hits, texts);
             }
             wake = wake || !hits.empty();
         }

@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstddef>
 #include <functional>
+#include <string>
 
 namespace avtail {
 
@@ -21,6 +22,12 @@ struct SearchState {
 // Hauptfenster ist dann gesperrt). Kehrt zurueck, wenn `work` fertig ist.
 // false = abgebrochen.
 bool RunSearchWithProgress(HWND owner, HINSTANCE instance, const std::function<void(SearchState&)>& work);
+
+// Allgemein ([18] Textexport): `work` im eigenen Thread, nach kDelayMs der
+// Dialog mit `text()` (alle 100 ms neu) und "Cancel", das `cancel` setzt.
+// false = abgebrochen.
+bool RunWithProgress(HWND owner, HINSTANCE instance, std::atomic<bool>& cancel, const std::function<void()>& work,
+                     const std::function<std::wstring()>& text);
 
 inline constexpr DWORD kSearchProgressDelayMs = 1000;
 

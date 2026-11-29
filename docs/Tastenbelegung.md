@@ -41,6 +41,9 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | Ctrl+Shift+F6 | zur anderen Ansicht wechseln (View → Switch to Other View, Alt+V, I; nur bei zwei Ansichten, [17], #48) |
 | Ctrl+C, Ctrl+Einfg | Copy – markierte Zeilen der Zielansicht (im Edit-Modus: markierte Zeichen). In einem Eingabefeld kopiert es dessen Text. |
 | Ctrl+Shift+C | Copy with Highlighting (Text + HTML) |
+| Ctrl+A | Edit → Select All ([18], #49) – alle Zeilen der Zielansicht: Hauptansicht = die ganze Datei, Trefferansicht = alle Treffer der Ergebnisliste (Marker bleiben unmarkiert). Der Stand jetzt; später eintreffende Zeilen/Treffer werden nicht nachmarkiert. Im Edit-Modus alle Zeichen der Zeile (Abschnitt 3); in einem Eingabefeld markiert es dessen Text. |
+| Ctrl+S | File → Save Filter Results... ([18], #49): Inhalt der Trefferansicht des aktiven Tabs in eine Datei – Speichern-Dialog mit Dateityp (= Format: Text only / All columns, TAB / JSON Lines), Encoding und "Append if file exists"; ausgegraut ohne Filterlauf. Auch im Kontextmenü der Trefferansicht. |
+| Ctrl+Shift+S | File → Start Spooling... bzw. Stop Spooling (Dateiname) ([18] Phase 2, #49): neue Treffer des aktiven Tabs laufend in eine Datei schreiben – derselbe Speichern-Dialog wie bei Ctrl+S, Append vorausgewählt, dazu "Write current results first"; noch einmal gedrückt beendet es den Spool. Auch im Kontextmenü der Trefferansicht. |
 | Ctrl+G | Goto Line... (Abschnitt 6) |
 | Ctrl+T | "Follow Tail" des aktiven Tabs umschalten (an ↔ aus; View → Follow Tail, Haken = folgt); wirkt auch bei Fokus in der Trefferansicht und in Eingabefeldern, die Ctrl+T selbst nicht belegen ([14]) |
 | Alt+Z | Zeilenumbruch der Hauptansicht ein/aus |
@@ -105,7 +108,7 @@ Gilt für beide Ansichten gleich (#31, #35).
 | F2 | Edit-Modus für die aktuelle Zeile (Abschnitt 3) |
 | F6, Shift+F6 | Fokus zwischen Haupt- und Trefferansicht wechseln (aus der Hauptansicht in die Trefferansicht, klappt sie ggf. aus; von überall sonst im Tab – auch aus Kopf-/Eingabebereich – in die Hauptansicht; #36) |
 | 2x ESC (kurz hintereinander) | Markierung verwerfen |
-| Shift+F10, Kontextmenü-Taste | Kontextmenü (Copy, Copy with Highlighting, Goto Line) |
+| Shift+F10, Kontextmenü-Taste | Kontextmenü (Copy, Copy with Highlighting, Select All, Goto Line; in der Trefferansicht zusätzlich Save Filter Results... und Start/Stop Spooling, [18]) |
 
 | Maus | Funktion |
 |---|---|

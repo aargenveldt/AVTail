@@ -2081,15 +2081,23 @@ bool TextViewBase::OnEditKey(WPARAM key, bool shift, bool ctrl) {
             if (!ctrl) {
                 return false;
             }
-            charSelection_.SelectAll(text.size());  // Ctrl+A: die ganze Zeile.
-            editCaretAtRowEnd_ = false;
-            EnsureCaretVisible();
-            UpdateCaret();
-            NotifySelectionChanged();
-            return true;
+            return SelectAllEditText();  // Ctrl+A: die ganze Zeile.
         default:
             return false;
     }
+}
+
+bool TextViewBase::SelectAllEditText() {
+    const int index = IsEditing() ? EditLineIndex() : -1;
+    if (index < 0) {
+        return false;
+    }
+    charSelection_.SelectAll(ActiveLines()[index].text.size());
+    editCaretAtRowEnd_ = false;
+    EnsureCaretVisible();
+    UpdateCaret();
+    NotifySelectionChanged();
+    return true;
 }
 
 void TextViewBase::MoveEditCaret(std::size_t pos, bool extend, bool keepDesiredX, bool atRowEnd) {
