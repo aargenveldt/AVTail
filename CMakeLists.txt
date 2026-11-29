@@ -26,6 +26,16 @@ set(AVTAIL_MIN_WINDOWS_VERSION "0x0A00" CACHE STRING
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_PDB_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
+# No local traces in the binaries (published builds): the PDB path in the
+# debug directory is only the file name instead of the full build path, and
+# /Brepro drops the time stamps (reproducible builds). Release builds are
+# checked after linking (cmake/CheckNoLocalTraces.cmake, below).
+if(MSVC)
+    add_link_options("/PDBALTPATH:%_PDB%")
+    add_compile_options("$<$<NOT:$<CONFIG:Debug>>:/Brepro>")
+    add_link_options("$<$<NOT:$<CONFIG:Debug>>:/Brepro>")
+endif()
+
 find_package(pcre2 CONFIG REQUIRED)
 
 # Each target lives in its own src/<Target>/ directory (with its own
@@ -36,6 +46,20 @@ add_subdirectory(src/Common)
 add_subdirectory(src/AVTail)
 add_subdirectory(src/AVTailSmokeTests)
 add_subdirectory(src/TestDataGenerator)
+
+# Release: fail the build if AVTail.exe contains local paths or private terms
+# (environment variable AVTAIL_PRIVATE_TRACES, semicolon-separated).
+if(CMAKE_BUILD_TYPE MATCHES "^(Release|MinSizeRel)$")
+    add_custom_target(CheckNoLocalTraces ALL
+        COMMAND ${CMAKE_COMMAND}
+            -DBINARY=$<TARGET_FILE:AVTail>
+            -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
+            -DBINARY_DIR=${CMAKE_BINARY_DIR}
+            -P ${CMAKE_SOURCE_DIR}/cmake/CheckNoLocalTraces.cmake
+        DEPENDS AVTail
+        COMMENT "Checking AVTail.exe for local traces"
+        VERBATIM)
+endif()
 
 enable_testing()
 add_test(NAME FileWindowSmokeTests COMMAND AVTailSmokeTests)

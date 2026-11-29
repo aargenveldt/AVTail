@@ -44,4 +44,4 @@
 
 ## Hinweis zu Gedächtnisdateien
 
-Die projektspezifischen Erinnerungen liegen unter dem AVTail-Projektpfad (`C:\Users\MJ\.claude\projects\D--dev-AVTail\memory\`), nicht mehr unter dem alten CoReFiFe-Pfad – das Arbeitsverzeichnis hat während der Session gewechselt. Eine neue Regel kam von dort dazu: **Konfigurierbare Parameter gehören in `docs/ToDo.md`**, nicht nur ins Chat-Gespräch (siehe `feedback_config_todo_list.md`) – das war noch nicht Teil dieser Session, sollte aber ab jetzt beachtet werden.
+Die projektspezifischen Erinnerungen liegen unter dem AVTail-Projektpfad (`%USERPROFILE%\.claude\projects\D--dev-AVTail\memory\`), nicht mehr unter dem alten CoReFiFe-Pfad – das Arbeitsverzeichnis hat während der Session gewechselt. Eine neue Regel kam von dort dazu: **Konfigurierbare Parameter gehören in `docs/ToDo.md`**, nicht nur ins Chat-Gespräch (siehe `feedback_config_todo_list.md`) – das war noch nicht Teil dieser Session, sollte aber ab jetzt beachtet werden.
