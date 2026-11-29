@@ -20,6 +20,8 @@ add_executable(AVTail WIN32
     MainToolbar.cpp
     TabStrip.h
     TabStrip.cpp
+    TabView.h
+    TabView.cpp
     IndicatorDrawing.h
     IndicatorDrawing.cpp
     GlyphDrawing.h

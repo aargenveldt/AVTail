@@ -71,7 +71,8 @@ const wchar_t* AreaComment(Area area) {
                    L"decoration: \"bold\", \"italic\", \"underline\", \"strikethrough\", \"doubleStrikethrough\", "
                    L"\"letterSpaced\".";
         case Area::FastOpen:
-            return L"Fast Open groups. Entries: kind \"glob\" | \"regex\"; folder and recursive only for \"regex\".";
+            return L"Fast Open groups. Entries: kind \"glob\" | \"regex\"; folder and recursive only for \"regex\";\n"
+                   L"view 2 opens the entry in the second view (default: the first).";
     }
     return L"";
 }
@@ -260,6 +261,10 @@ Node ExportFastOpenGroup(const FastOpenGroup& group) {
         if (regex) {
             item.Add(L"folder", Node::String(entry.folder));
             item.Add(L"recursive", Node::Boolean(entry.recursive));
+        }
+        // [17] Zielansicht - nur die zweite (Standard: die erste).
+        if (entry.view == 2) {
+            item.Add(L"view", Node::Integer(2));
         }
     }
     return node;
@@ -723,6 +728,13 @@ std::optional<FastOpenGroup> ImportFastOpenGroup(const Node& node, const std::ws
             entry.pattern = entryFields.String(L"pattern").value_or(L"");
             entry.folder = entryFields.String(L"folder").value_or(L"");
             entry.recursive = entryFields.Bool(L"recursive").value_or(false);
+            if (const auto view = entryFields.Int(L"view")) {
+                if (*view == 1 || *view == 2) {
+                    entry.view = static_cast<int>(*view);
+                } else {
+                    context.Warn(item, Join(itemPath, L"view"), L"expected 1 or 2 - the first view is used");
+                }
+            }
             entryFields.Finish();
             group.entries.push_back(std::move(entry));
         }

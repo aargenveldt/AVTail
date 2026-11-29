@@ -165,6 +165,7 @@ UINT ProblemStringId(CommandLineProblem::Kind kind) {
         case CommandLineProblem::Kind::InvalidLevel: return IDS_CMD_INVALID_LEVEL;
         case CommandLineProblem::Kind::InvalidGenerations: return IDS_CMD_INVALID_GENERATIONS;
         case CommandLineProblem::Kind::InvalidSize: return IDS_CMD_INVALID_SIZE;
+        case CommandLineProblem::Kind::InvalidView: return IDS_CMD_INVALID_VIEW;
     }
     return IDS_CMD_MISSING_VALUE;
 }

@@ -158,6 +158,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
             for (const avtail::OpenItem& item : commandLine.items) {
                 if (item.kind == avtail::OpenItem::Kind::File) {
                     specs.push_back(avtail::ClassifyArgument(item.value, commandLine.noGlob, startDirectory));
+                    specs.back().view = item.view;  // [17] Praefix 1:/2:, sonst die erste.
                 } else {
                     // Gemeinsam mit den Dateien: eine Dubletten-Erkennung.
                     mainWindow.AppendFastOpenSpecs(item.value, specs);

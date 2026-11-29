@@ -239,6 +239,19 @@ public:
     TabIndicators Indicators(std::int64_t nowMs);
     FilterStatus CurrentFilterStatus() const;
 
+    // --- [17] Duplizieren in die andere Ansicht ---
+    // Oberste sichtbare Position der Hauptansicht, wenn sie nicht folgt.
+    std::optional<std::int64_t> ScrollPosition() const;
+    // Vor Open(): nach dem ersten Laden an diese Position (statt ans Ende
+    // bzw. an den Anfang).
+    void SetStartPosition(std::int64_t offset) { startOffset_ = offset; }
+    // Die Filtereingabe (Suchtext bzw. Filtergruppe mit ihren Optionen,
+    // Haken "Tail") - ohne Lauf.
+    FilterGroup FilterInput() const { return CurrentInputGroup(); }
+    bool FilterTailChecked() const;
+    // Belegt die Filtereingabe vor; eine Filterung wird nicht gestartet.
+    void PresetFilterInput(const FilterGroup& group, bool tail);
+
     // Hotkeys der Filteransicht ([12] Phase 9, Rueckfrage 3; docs/
     // Decisions.md #36): F3 (Eingabezeile), F4, F6 (Ansicht wechseln), F9
     // (Ctrl/Shift), F7, Ctrl+F8, Ctrl+D, Ctrl+Shift+D, Ctrl+E und Alt+R/T/C/W/I
@@ -315,6 +328,7 @@ private:
     bool bannerUpdatePending_ = false;  // waehrenddessen erneut angefordert.
     std::int64_t pausedAtSize_ = 0;  // Dateigroesse beim Ende des Folgens.
     bool firstLoadSeen_ = false;
+    std::optional<std::int64_t> startOffset_;  // [17] SetStartPosition().
     int viewNumber_ = 0;
     std::shared_ptr<CompiledHighlightRules> highlightRules_;
     void ConnectHighlightRules();

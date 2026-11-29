@@ -171,6 +171,7 @@ std::vector<FastOpenGroup> SampleFastOpen() {
     regex.pattern = L"app-\\d+\\.txt";
     regex.folder = L"sub";
     regex.recursive = true;
+    regex.view = 2;  // [17] Zielansicht - geht ueber SameContent() in den Vergleich ein.
     group.entries = {glob, regex};
     FastOpenGroup disabled;
     disabled.id = L"G2";
@@ -311,7 +312,7 @@ bool RunConfigExchangeSmokeTest(std::vector<std::wstring>& log) {
     {
         const std::string text =
             "[[fastOpenGroup]]\n"
-            "entries = [ { pattern = '*.txt' } ]\n"
+            "entries = [ { pattern = '*.txt' }, { pattern = 'b.txt', view = 2 }, { pattern = 'c.txt', view = 3 } ]\n"
             "name = 'Hand'\n"
             "\n"
             "[options]\n"
@@ -357,7 +358,13 @@ bool RunConfigExchangeSmokeTest(std::vector<std::wstring>& log) {
         ok &= Expect(log, L"hand: regex warning", HasWarning(data.warnings, L"invalid regular expression"));
         ok &= Expect(log, L"hand: color warning", HasWarning(data.warnings, L"invalid color \"#12\""));
         ok &= Expect(log, L"hand: unknown rule key", HasWarning(data.warnings, L"configSet[1].rule[2].color: unknown key"));
-        ok &= Expect(log, L"hand: fast open", data.fastOpen.size() == 1 && data.fastOpen[0].entries.size() == 1);
+        ok &= Expect(log, L"hand: fast open", data.fastOpen.size() == 1 && data.fastOpen[0].entries.size() == 3);
+        // [17] Zielansicht je Eintrag: fehlt = erste, 2 = zweite, sonst Warnung.
+        ok &= Expect(log, L"hand: fast open views",
+                     data.fastOpen.size() == 1 && data.fastOpen[0].entries.size() == 3 &&
+                         data.fastOpen[0].entries[0].view == 1 && data.fastOpen[0].entries[1].view == 2 &&
+                         data.fastOpen[0].entries[2].view == 1);
+        ok &= Expect(log, L"hand: fast open view warning", HasWarning(data.warnings, L"expected 1 or 2"));
 
         // Optionen, die fehlen, behalten ihren Wert.
         SettingsValues current = {{L"TabPosition", L"Bottom"}, {L"FontSize", L"10"}, {L"WordWrap", L"1"}, {L"Level", L"Inf"}};
