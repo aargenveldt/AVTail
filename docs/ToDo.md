@@ -558,6 +558,46 @@ Weitere Kandidaten (fest im Code):
   Zeilen (Fenster um die Anzeige, Standard 600 Treffer) – bei Bedarf über
   alle Treffer (teuer: Matching je Zeile).
 
+### Textexport der Filteransicht ([18], Decisions §49)
+
+Phase 1 (Select All, Save Filter Results) – Kandidaten (fest im Code):
+
+- **Wahl des Speichern-Dialogs dauerhaft merken:** Ordner, Dateityp,
+  Encoding und Append gelten nur für die Sitzung
+  (`MainWindow::filterExportMemory_`) – Kandidat: in Registry bzw.
+  State-Datei ablegen (wie `DialogSearchState`).
+- **Vorgabe für Dateityp und Encoding:** Text only, UTF-8 ohne BOM
+  (`FilterExportMemory`) – niedrige Priorität.
+- **Vorgeschlagener Dateiname:** Name der überwachten Datei ohne Endung plus
+  `_filter` (`MainWindow::SaveFilterResults()`) – niedrige Priorität.
+- **Kopfzeile bei "All columns":** immer in eine neue bzw. leere Datei, nie
+  beim Anhängen – Kandidat als Option (mit/ohne Kopfzeile).
+- **Lesepaket und Schreibpuffer:** `kExportBatch` (1000 Einträge je
+  Durchgang), `kFlushBytes` (1 MiB, `FilterExport.cpp`) – niedrige
+  Priorität.
+- **Nicht lesbare Zeile:** wird als leerer Text exportiert (die Anzeige
+  zeigt "[Zeile nicht lesbar]") – bei Bedarf als Marker in JSON Lines.
+
+Phase 2 (Spool) – umgesetzt als Optionen der Seite "Filter"
+(Konfigurationsdialog, Export/Import):
+
+- *Umgesetzt:* `SpoolMaxFileMiB` (Höchstgröße der Spool-Datei, Standard
+  100 MiB, 1–4096), `SpoolMaxHours` (Höchstdauer, Standard 24 h, 0 = ohne
+  Grenze, bis 720), `SpoolMinFreeDiskMiB` (mindestens freier Platz auf dem
+  Ziellaufwerk, Standard 10240 MiB, 0 = keine Prüfung).
+
+Weitere Kandidaten (fest im Code):
+
+- **Warteschlange des Spools:** `FilterSpool::kMaxQueuedEntries` (100000
+  Einträge; darüber werden Treffer verworfen und als Lücke vermerkt) –
+  niedrige Priorität, greift nur bei einem sehr langsamen Ziel.
+- **Prüftakt des Spools:** `kCheckIntervalMs` (1 s, Dauer) und
+  `kDiskCheckEvery` (freier Platz alle 5 Prüfungen) – niedrige Priorität.
+- **Vorgeschlagener Dateiname:** `_spool` an den Namen der überwachten
+  Datei (`MainWindow::StartSpool()`) – niedrige Priorität.
+- **Wahl des Spool-Dialogs dauerhaft merken:** wie beim Export nur für die
+  Sitzung (`MainWindow::spoolMemory_`).
+
 ### Leistung
 
 - **Highlighting sehr langer Zeilen – umgesetzt, siehe Abschnitt 30:** zwei
@@ -760,6 +800,28 @@ gebaut mit denselben Presets, MSVC 14.52:
   aktiven und des abgeschwächten Reiters, Duplikat mit ausgeklappter
   Filteransicht. Noch nicht geprüft: Explorer-Drop auf die Ansicht unter
   der Maus, nicht modale Dialoge beim Fokuswechsel.
+
+- **Textexport von Hand** ([18] Phase 1, §49): Ctrl+A und Ctrl+S mit
+  echter Tastatur (getestet nur über die Menübefehle per `WM_COMMAND`),
+  Ctrl+A im Suchfeld und im Edit-Modus (markiert weiter dort), im
+  Speichern-Dialog den Wechsel des Dateityps (Endung im Namen folgt,
+  Encoding bei JSON Lines gesperrt auf UTF-8 und danach wieder die vorige
+  Wahl), Export als "All columns" mit Gruppenspalten und als JSON Lines
+  sowie in UTF-8 mit BOM, UTF-16 LE und ANSI, die Warnung beim Anhängen mit
+  anderem Encoding, der Fortschrittsdialog bei einer großen Liste
+  (Abbrechen), Export während Tail läuft, der Toast nach dem Speichern.
+
+- **Spool von Hand** ([18] Phase 2, §49): Ctrl+Shift+S mit echter Tastatur
+  (getestet nur über `WM_COMMAND`), die Spool-Anzeige im Kopf der
+  Filteransicht (Text, Größe wächst mit, Tooltip, Platz bei schmalem
+  Fenster) und der rote Punkt am Reiter (auch vertikale Reiter, hoher
+  Kontrast), ein Stopp an der Größengrenze über die GUI (Option klein
+  setzen: Hinweis, "Spool stopped: ...", Klick quittiert), Rollover durch
+  Umbenennen (TestDataGenerator), Spool als JSON Lines und Spalten über den
+  Dialog, Encoding-Wechsel des Tabs während des Spools (Abschnittsmarke),
+  zwei Tabs in dieselbe Datei (abgelehnt), die Spool-Datei in einem zweiten
+  Tab mitlesen, Schließen des Tabs bzw. des Programms während des Spools
+  (Abschlussmarke "tab closed"), "Write Diagnostic State to Log".
 
 - **Spalten der Filteransicht von Hand** ([16], §47): Ctrl+L mit echter
   Tastatur (getestet nur über den Menübefehl per `WM_COMMAND`), Ziehen und

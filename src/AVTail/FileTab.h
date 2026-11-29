@@ -15,8 +15,10 @@
 #include "ConfigSet.h"
 #include "EncodingChoice.h"
 #include "FileViewManager.h"
+#include "FilterExport.h"
 #include "FilterInputModel.h"
 #include "FilterResultView.h"
+#include "FilterSpool.h"
 #include "FollowBanner.h"
 #include "GotoLineDialog.h"
 #include "Highlighting.h"
@@ -47,9 +49,11 @@ struct TabIndicators {
     int litBars = -1;
     // Der Tab folgt nicht ([14]: Pause-Markierung im Reiter, abschaltbar).
     bool paused = false;
+    // [18] Ein Spool laeuft (roter Punkt am Reiter).
+    bool spool = false;
 
     bool operator==(const TabIndicators& other) const {
-        return filter == other.filter && litBars == other.litBars && paused == other.paused;
+        return filter == other.filter && litBars == other.litBars && paused == other.paused && spool == other.spool;
     }
     bool operator!=(const TabIndicators& other) const { return !(*this == other); }
 };
@@ -194,6 +198,37 @@ public:
     // `textOnly`: aus der Trefferansicht nur den Zeilentext, ohne Spalten
     // ([16] "Nur Fundtext kopieren").
     void CopySelection(View view, bool withHighlighting, HWND owner, bool textOnly = false);
+    // [18] "Select All" (Ctrl+A): alle Zeilen der Hauptansicht bzw. alle
+    // Treffer der Ergebnisliste - der Stand jetzt, spaeter eintreffende
+    // bleiben unmarkiert. Im Edit-Modus alle Zeichen der Zeile.
+    void SelectAll(View view);
+
+    // --- [18] Textexport der Filteransicht ---
+    // Es gibt einen Filterlauf (auch einen beendeten) - "Save Filter
+    // Results..." ist dann verfuegbar.
+    bool HasFilterRun() const { return runExists_; }
+    const LineFilterEngine& FilterEngine() const { return *lineFilter_; }
+    // Was der Export zum Lesen braucht (Kopien, fuer den Export-Thread) und
+    // die Spaltenkoepfe des Laufs.
+    FilterExportSource ExportSource() const;
+    FilterExportColumns ExportColumns() const;
+    // --- [18] Phase 2: Spool ---
+    // Startet einen Spool in `config.path` (ein vorheriger, gestoppter wird
+    // verworfen); Quelle, Ausdruecke, Gruppenregeln und Spaltentitel ergaenzt
+    // der Tab. Rueckgabe: der Spool - Status() sagt, ob er laeuft bzw. warum
+    // nicht (dann behaelt der Tab ihn nicht).
+    std::shared_ptr<FilterSpool> StartSpool(FilterSpoolConfig config);
+    void StopSpool(FilterSpoolStop reason);
+    bool IsSpooling() const;
+    // Laufender bzw. von selbst gestoppter, noch nicht quittierter Spool.
+    const FilterSpool* Spool() const { return spool_.get(); }
+    // Kopfanzeige "gestoppt: Grund" quittieren.
+    void AcknowledgeSpool();
+    // Ein Spool hat von selbst gestoppt (Groesse, Dauer, Platz, Fehler) - auf
+    // dem UI-Thread, fuer den Hinweis.
+    using SpoolStoppedCallback = std::function<void(FileTab& tab, const FilterSpoolStatus& status)>;
+    void SetSpoolStoppedCallback(SpoolStoppedCallback callback) { spoolStoppedCallback_ = std::move(callback); }
+
     // Die Trefferansicht zeigt Spalten (fuer "Copy Text Only" im Kontextmenue).
     bool FilterViewHasColumns() const { return filterView_ && filterView_->HasVisibleColumns(); }
 
@@ -342,6 +377,13 @@ private:
     std::function<void(const FilterGroup& group)> favoriteAddedCallback_;
     View selectionView_ = View::Main;  // siehe TargetView().
 
+    // [18] Spool: Nachricht vom Spool-Thread (hoechstens eine unterwegs).
+    void OnSpoolChange();
+    std::shared_ptr<FilterSpool> spool_;
+    bool spoolStopReported_ = false;
+    std::atomic<bool> spoolMessagePosted_{false};
+    SpoolStoppedCallback spoolStoppedCallback_;
+
     // Laufender "Goto Line" der Hauptansicht (siehe GotoLine()).
     std::thread gotoThread_;
     std::atomic<bool> gotoCancel_{false};
@@ -379,6 +421,11 @@ private:
     FilterLibrary* library_ = nullptr;
     FilterGroup runGroup_;           // womit der aktuelle Lauf gestartet wurde.
     bool runExists_ = false;
+    // [18]: Ausdruecke und Spaltenregeln des aktuellen Laufs (fuer den Export).
+    std::vector<FilterExpression> runExpressions_;
+    FilterGroupScope runGroupScope_ = FilterGroupScope::AllExpressions;
+    std::size_t runMaxGroupColumns_ = kDefaultMaxFilterGroupColumns;
+    bool runTimeTenths_ = false;
     bool stoppedByUser_ = false;
     bool runPaused_ = false;  // Pause per Button/Ctrl+F9 (nicht per Haken).
     bool rolledOver_ = false;        // Rotation/Loeschen seit dem Start.

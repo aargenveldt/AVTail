@@ -5378,3 +5378,158 @@ ausgeklappter Filteransicht und gleichem Trenner, Ablage auf die
 Inhaltsfläche (Ende der Leiste, Zielrahmen), Geisterbild während des
 Ziehens, Trenner der gemeinsamen Leiste. Offen von Hand: Cursor mit "+",
 Flackern des Trenners, Aussehen der Reiter.
+
+## 49. Textexport der Filteransicht ([18])
+
+Anforderung `requirements/[18] Textexport der Filteransicht.md`: Ctrl+A
+("Select All") für Haupt- und Trefferansicht, Speichern der Ergebnisliste
+in eine Datei (Phase 1), laufendes Mitschreiben ("Spool", Phase 2).
+
+### Select All (Ctrl+A)
+
+- **Ein Bereich statt vieler Zeilen:** `FileTab::SelectAll()` setzt in der
+  Hauptansicht den laufenden Bereich von Offset 0 bis zum Anfang der
+  letzten Zeile (`LastLineOffset()`, der Folge-Puffer reicht immer bis zum
+  Dateiende), in der Trefferansicht vom ersten bis zum letzten Treffer
+  (Marker an den Enden übersprungen). Das kostet nichts, auch bei großen
+  Dateien; Copy liest wie bisher aus der Datei bzw. der Liste und fragt
+  oberhalb von `copyConfirmBytes`.
+- **Ohne Mitführen:** Select All in der Trefferansicht ruft den
+  Markierungs-Callback nicht auf – die Hauptansicht bliebe sonst am letzten
+  Treffer stehen und das Folgen endete. Es setzt nur die Zielansicht
+  (`selectionView_`).
+- **Edit-Modus und Eingabefelder:** Im Edit-Modus markiert der Befehl alle
+  Zeichen der Zeile (`TextViewBase::SelectAllEditText()`, dieselbe Funktion
+  wie das bisherige Ctrl+A dort). In `Edit`-Feldern (Symbolleiste, Suchfeld
+  der Filteransicht) lässt `PreTranslateMessage` Ctrl+A wie Ctrl+C durch.
+
+### Export: Bedienung
+
+- **Ein Menüpunkt, Format über den Dateityp:** "File → Save Filter
+  Results..." (Ctrl+S, auch im Kontextmenü der Trefferansicht) öffnet den
+  Speichern-Dialog von Windows (`IFileSaveDialog`) mit
+  `IFileDialogCustomize`: Dateityp = Format (Text only, All columns TAB,
+  JSON Lines, All files = Text), Combobox Encoding, Checkbox "Append if
+  file exists". Mit dem Projektverantwortlichen so entschieden – ein
+  Dialog statt dreier Menüpunkte.
+- **JSON Lines statt JSON-Dokument:** ein Objekt je Zeile, immer UTF-8
+  (`EffectiveExportEncoding`, die Combobox ist dann gesperrt). Anhängen und
+  Spoolen gehen ohne Umschreiben der Datei, und jq/PowerShell/Python lesen
+  zeilenweise. Escaping selbst geschrieben (`JsonEscape`): Steuerzeichen,
+  Anführungszeichen, Backslash; ein vollständiges Surrogatpaar bleibt, ein
+  einzelnes Surrogat wird als `\uXXXX` geschrieben (sonst würde es beim
+  Kodieren zu U+FFFD).
+- **Append ohne Überschreib-Rückfrage:** `OnOverwrite` antwortet bei
+  gesetzter Checkbox mit `FDEOR_ACCEPT`, sonst fragt der Dialog wie üblich.
+  Passt das gewählte Encoding nicht zum BOM der bestehenden Datei
+  (`AppendEncodingMatches`), warnt eine Rückfrage ("Append Anyway"). Ein
+  BOM kommt nur in eine neue bzw. leere Datei.
+- **Gemerkte Wahl nur für die Sitzung** (`MainWindow::filterExportMemory_`,
+  wie `gotoMemory_`): Ordner, Typ, Encoding, Append. Ohne gemerkten Ordner
+  ist der Ordner der überwachten Datei die Vorgabe (`SetDefaultFolder` –
+  Windows' eigener zuletzt benutzter Ordner hat Vorrang). Dauerhaft merken
+  wäre ein Eingriff in beide Speicher (Registry und State-Datei) – in
+  `docs/ToDo.md` vorgemerkt.
+
+### Export: Inhalt und Ablauf
+
+- **Momentaufnahme der ganzen Liste**, nicht nur des geladenen Fensters:
+  `ExportFilterResults()` (`src/Common/FilterExport.cpp`) hält beim Start
+  den letzten Eintrag fest; was danach eintrifft, gehört nicht dazu.
+- **Iteration nach Datei-Offset, nicht nach Index:** Positionen
+  verschieben sich bei Verdrängung am Anfang und wenn CF-Treffer vor
+  T-Treffern einsortiert werden. Weiter geht es jeweils mit
+  `LowerBound(letzter Offset)`; Einträge mit genau diesem Offset (ein
+  Marker kann ihn mit einem Treffer teilen) werden gezählt und
+  übersprungen.
+- **Andere Liste = Abbruch:** `HitWindow` trägt jetzt `generation`,
+  `clearCount` und `evictedHitCount` der Engine (aus demselben Lock). Ändert
+  sich Generation oder Clear-Zähler (Rollover, Neustart, Clear), bricht der
+  Export mit Hinweis ab; das Geschriebene bleibt. Hat die Verdrängung den
+  Export überholt, schreibt JSON Lines eine Lückenmarke.
+- **Alle Spalten des Laufs**, unabhängig von der Sichtbarkeit: Zeile, Zeit
+  (immer mit Datum; mit Zehnteln beim Zählschritt 100 ms), Gruppenspalten,
+  Text. Die Zelltexte kommen aus `FilterCellFormat` (aus
+  `FilterResultColumns.cpp` herausgelöst, Anzeige und Export teilen sie).
+  JSON: `line` als Zahl (`lineRelative`/`lineOverflow` als eigene Felder),
+  `time` ISO 8601 in Ortszeit mit Abstand zu UTC, `filter` 1-basiert wie im
+  Gutter, `groups` nur mit Werten. Marker nur in JSON Lines
+  (`evicted`/`missing`/`stopped`/`gap`).
+- **Eigener Thread mit Fortschritt:** Der Export liest mit eigenem
+  `FilterLineReader` und eigenem `FilterGroupExtractor` (beide nicht
+  thread-sicher) und einer Kopie der `DecoderConfig`; die Engine ist
+  thread-sicher. `RunWithProgress()` (aus `RunSearchWithProgress()`
+  verallgemeinert) zeigt nach einer Sekunde den Dialog mit Abbrechen und
+  sperrt das Hauptfenster – der Tab kann währenddessen nicht geschlossen
+  werden, Tail und Filter laufen weiter.
+- **Schreiben:** `FilterExportWriter` puffert bis 1 MiB, öffnet mit
+  `FILE_SHARE_READ` (die Datei bleibt lesbar, auch für AVTail selbst),
+  CRLF je Zeile.
+
+**Getestet:** Smoke-Tests (`RunFilterExportSmokeTest`): JSON-Escaping,
+Zeilen aller drei Formate, ISO-Zeit gegen die Anzeige, Kodierungen und
+BOM, Prüfung beim Anhängen, Writer (neu, anhängen mit nur einer
+Kopfzeile, überschreiben), Export einer CF-Liste mit Gruppenspalte als
+JSON Lines, Abbrechen. In der GUI (x64, PostMessage und Fenstermeldungen
+an den Dialog): Select All + Copy in der Trefferansicht (1000 Treffer),
+Export als Text, Anhängen, Überschreiben mit Rückfrage. Den Wechsel von
+Dateityp bzw. Encoding im Dialog übernimmt der Dialog nur bei echter
+Bedienung – das bleibt für die Prüfung von Hand (`docs/ToDo.md`).
+
+### Spool ([18] Phase 2)
+
+- **Treffer direkt von der Engine, mit Text:** `FilterHitSink`
+  (`LineFilterEngine::SetHitSink()`) bekommt neue T-Einträge samt
+  dekodiertem Text, dazu Start und Rollover – unter dem Lock der Engine, in
+  der Reihenfolge, in der sie in die Liste kommen. Die erste Idee (wie der
+  Export aus der Liste nachlesen) scheiterte am Rollover: die Offsets
+  zeigen dann auf eine andere Datei, und noch nicht geschriebene Treffer
+  wären verloren. So spielen auch die Grenze der Ergebnisliste und die
+  Verdrängung keine Rolle.
+- **Eigener Thread, kurze Sink-Aufrufe:** `FilterSpool`
+  (`src/Common/FilterSpool.*`) puffert im Sink nur in eine Warteschlange;
+  ein Thread schreibt mit dem `FilterExportWriter` aus Phase 1 und
+  leert den Puffer nach jedem Block (die Datei ist mitlesbar). Kommt er
+  nicht mit (mehr als `kMaxQueuedEntries` wartend), werden Treffer
+  verworfen und als Lücke vermerkt.
+- **Nur Treffer, die neu eintreffen (T):** nach dem Start, nach einem
+  Kriterienwechsel und nach einem Rollover. Ein Kriterienwechsel sucht die
+  vorhandene Datei für den Spool nicht noch einmal ab (sonst stünde sie
+  bei jedem Wechsel erneut darin); was CF dabei findet, steht nur in der
+  Ergebnisliste. "Write current results first" schreibt beim Start einmal
+  die Liste wie der Export; Treffer, die schon darin standen, werden
+  danach übersprungen (Offset ≤ letzter Eintrag der Momentaufnahme).
+- **Abschnittsmarken statt Neustart** (mit dem Projektverantwortlichen so
+  entschieden): Start (Datei, Ausdrücke), Kriterienwechsel, Rollover bzw.
+  Kürzen, Encoding-Wechsel (nach dem Neudekodieren, mit der tatsächlich
+  erkannten Kodierung), verlorene Treffer, Ende mit Grund. Text/Spalten:
+  `--- AVTail <ISO-Zeit>: <Ereignis> ---` (englisch, wie die Oberfläche);
+  JSON Lines: `{"type":"section","event":...}`, verlorene Treffer als
+  `{"type":"marker","kind":"gap","lost":N}`. Spalten schreiben nach einem
+  Kriterienwechsel eine neue Kopfzeile – die Gruppenspalten können sich
+  ändern.
+- **Sicherungen:** Größe nach jedem Schreiben, Dauer jede Sekunde, freier
+  Platz alle fünf Sekunden und vor dem Start (zu wenig: kein Start). Ein
+  Schreibfehler beendet ohne Abschlussmarke. Abgelehnt werden ein Spool in
+  die eigene Datei des Tabs und zwei Spools in dieselbe Datei (Vergleich
+  der vollen Pfade ohne Groß-/Kleinschreibung).
+- **Sichtbarkeit:** roter Punkt mit "Spool: Name (Größe)" rechts im Kopf der
+  Filteransicht, roter Punkt rechts am Reiter, vertikal mittig neben der
+  Aktivitätsanzeige – der Reiter wird dafür breiter, solange der Spool
+  läuft (zuerst über der Ecke ohne eigenen Platz: dort verdeckte ihn die
+  Akzentleiste des aktiven Reiters), Menütext "Stop Spooling (Name)", Hinweis beim
+  selbständigen Stopp; "Spool stopped: Grund" bleibt im Kopf, bis ein Klick
+  quittiert. Stoppt der Benutzer, bleibt nichts zu quittieren.
+- **Lebensdauer:** Der Spool gehört dem Tab; `FileTab::Close()` beendet ihn
+  vor der Engine (Abschlussmarke "tab closed"). Clear der Ergebnisliste
+  wirkt nicht auf ihn.
+
+**Getestet:** Smoke-Tests (`RunFilterSpoolSmokeTest`): Marken in allen
+Formaten, Ablauf ohne Engine (Treffer, Rollover, Kriterienwechsel,
+Encoding, Stopp, danach Verworfenes), Kopfzeilen der Spalten,
+Größengrenze, kein Start bei zu wenig Platz, und mit echter Engine:
+Momentaufnahme, neue T-Treffer genau einmal, Kürzen der Datei. In der GUI
+(x64, PostMessage/Fenstermeldungen): Start über den Dialog mit "Write
+current results first", Menütext, neue Treffer, Kürzen, Kriterienwechsel,
+Stopp, keine doppelten Treffer, Ablehnung der eigenen Datei. Release-Build
+mit der Spuren-Prüfung sauber.

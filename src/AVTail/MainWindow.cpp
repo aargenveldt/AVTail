@@ -26,6 +26,7 @@
 #include "OptionsDialog.h"
 #include "FastOpenDialog.h"
 #include "FavoriteList.h"
+#include "FilterExportDialog.h"
 #include "FilterLibraryRegistry.h"
 #include "HighlightRulesDialog.h"
 #include "SearchProgress.h"
@@ -514,6 +515,8 @@ FileTab* MainWindow::CreateTab(const std::wstring& path, bool followTail, int ta
     });
     tab->SetFilterResources(uiFont_, filterInputFont_, &filterLibrary_);
     tab->SetFavoritesDialogCallback([this]() { ShowFavoritesDialog(); });
+    tab->SetSpoolStoppedCallback(
+        [this](FileTab& stopped, const FilterSpoolStatus& status) { OnSpoolStopped(stopped, status); });
     FileTab* const owner = tab.get();
     tab->SetFavoriteAddedCallback([this, owner](const FilterGroup& group) {
         // Strg+D hat in den Satz des Tabs gespeichert (filterLibrary_ haelt
@@ -712,9 +715,11 @@ bool MainWindow::PreTranslateMessage(MSG& msg) {
         (msg.hwnd == favoritesDialog_.Handle() || IsChild(favoritesDialog_.Handle(), msg.hwnd))) {
         return favoritesDialog_.PreTranslateMessage(msg);
     }
-    // Strg+C/Strg+Einfg in einem Eingabefeld (Comboboxen und Pfadfeld der
-    // Symbolleiste) kopieren dessen Text - nicht die markierten Zeilen.
-    if (msg.message == WM_KEYDOWN && (msg.wParam == 'C' || msg.wParam == VK_INSERT) &&
+    // Strg+C/Strg+Einfg in einem Eingabefeld (Comboboxen, Pfadfeld der
+    // Symbolleiste, Suchfeld der Filteransicht) kopieren dessen Text - nicht
+    // die markierten Zeilen. Ebenso markiert Strg+A ([18] "Select All") dort
+    // den Text des Felds.
+    if (msg.message == WM_KEYDOWN && (msg.wParam == 'C' || msg.wParam == VK_INSERT || msg.wParam == 'A') &&
         (GetKeyState(VK_CONTROL) & 0x8000) != 0) {
         wchar_t className[16] = {};
         GetClassNameW(GetFocus(), className, static_cast<int>(std::size(className)));
@@ -1562,9 +1567,20 @@ void MainWindow::OnCommand(int id) {
         case ID_EDIT_COPY:
         case ID_EDIT_COPY_HIGHLIGHTING:
         case ID_EDIT_COPY_TEXT_ONLY:
+        case ID_EDIT_SELECT_ALL:
         case ID_EDIT_GOTO_LINE:
             if (FileTab* tab = ActiveTab()) {
                 ExecuteEditCommand(id, *tab, tab->TargetView());
+            }
+            break;
+        case ID_FILE_SAVE_FILTER_RESULTS:
+            if (FileTab* tab = ActiveTab(); tab && tab->HasFilterRun()) {
+                SaveFilterResults(*tab);
+            }
+            break;
+        case ID_FILE_SPOOL:
+            if (FileTab* tab = ActiveTab()) {
+                ToggleSpool(*tab);
             }
             break;
         case ID_HELP_ABOUT:
@@ -1789,6 +1805,14 @@ void MainWindow::ShowViewContextMenu(FileTab& tab, FileTab::View view, POINT scr
         InsertMenuW(menu, 2, MF_BYPOSITION | MF_STRING | (tab.HasSelection(view) ? MF_ENABLED : MF_GRAYED),
                     ID_EDIT_COPY_TEXT_ONLY, LoadStr(IDS_FC_COPY_TEXT_ONLY).c_str());
     }
+    // [18]: in der Trefferansicht zusaetzlich "Save Filter Results...".
+    if (view == FileTab::View::Filter) {
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING | (tab.HasFilterRun() ? MF_ENABLED : MF_GRAYED), ID_FILE_SAVE_FILTER_RESULTS,
+                    LoadStr(IDS_FX_MENU_SAVE).c_str());
+        AppendMenuW(menu, MF_STRING | (tab.HasFilterRun() || tab.IsSpooling() ? MF_ENABLED : MF_GRAYED), ID_FILE_SPOOL,
+                    SpoolMenuText(&tab).c_str());
+    }
     const int command = static_cast<int>(
         TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, hwnd_, nullptr));
     DestroyMenu(menuBar);
@@ -1810,6 +1834,15 @@ void MainWindow::ExecuteEditCommand(int id, FileTab& tab, FileTab::View view) {
             break;
         case ID_EDIT_COPY_TEXT_ONLY:
             tab.CopySelection(view, /*withHighlighting=*/false, hwnd_, /*textOnly=*/true);
+            break;
+        case ID_EDIT_SELECT_ALL:
+            tab.SelectAll(view);
+            break;
+        case ID_FILE_SAVE_FILTER_RESULTS:
+            SaveFilterResults(tab);
+            break;
+        case ID_FILE_SPOOL:
+            ToggleSpool(tab);
             break;
         case ID_EDIT_GOTO_LINE: {
             // Zentriert ueber der Ansicht, auf die sich der Sprung bezieht.
@@ -1941,6 +1974,7 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
         const bool hasSelection = tab && tab->HasSelection(tab->TargetView());
         EnableMenuItem(menu, ID_EDIT_COPY, MF_BYCOMMAND | (hasSelection ? MF_ENABLED : MF_GRAYED));
         EnableMenuItem(menu, ID_EDIT_COPY_HIGHLIGHTING, MF_BYCOMMAND | (hasSelection ? MF_ENABLED : MF_GRAYED));
+        EnableMenuItem(menu, ID_EDIT_SELECT_ALL, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
         EnableMenuItem(menu, ID_EDIT_GOTO_LINE, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
         EnableMenuItem(menu, ID_EDIT_COPY_PATH, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
         return;
@@ -2022,6 +2056,12 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
     enable(ID_FILE_CLOSE_RIGHT, activeIndex >= 0 && activeIndex < count - 1);
     enable(ID_FILE_CLOSE_LEFT, activeIndex > 0);
     enable(ID_FILE_CLOSE_ALL, count > 0);
+    const FileTab* tab = ActiveTab();
+    enable(ID_FILE_SAVE_FILTER_RESULTS, tab && tab->HasFilterRun());
+    // [18] "Stop Spooling (name)" waehrend eines Spools.
+    ModifyMenuW(menu, ID_FILE_SPOOL,
+                MF_BYCOMMAND | MF_STRING | (tab && (tab->HasFilterRun() || tab->IsSpooling()) ? MF_ENABLED : MF_GRAYED),
+                ID_FILE_SPOOL, SpoolMenuText(tab).c_str());
 }
 
 // View -> Encoding: die Eintraege der Kodierungsauswahl der Symbolleiste,
@@ -3179,6 +3219,272 @@ void MainWindow::ExportConfiguration() {
         }
     }
     ShowToast(LoadStr(IDS_CX_EXPORTED), {*path});
+}
+
+namespace {
+
+// Erste Bytes und Groesse einer bestehenden Datei - fuer die Pruefung des
+// Encodings beim Anhaengen ([18]). nullopt: gibt es (noch) nicht.
+struct ExistingFile {
+    std::string firstBytes;
+    std::uint64_t size = 0;
+};
+std::optional<ExistingFile> ReadExistingFile(const std::wstring& path) {
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        return std::nullopt;
+    }
+    ExistingFile existing;
+    LARGE_INTEGER size{};
+    if (GetFileSizeEx(file, &size)) {
+        existing.size = static_cast<std::uint64_t>(size.QuadPart);
+    }
+    char buffer[4] = {};
+    DWORD read = 0;
+    if (ReadFile(file, buffer, sizeof(buffer), &read, nullptr)) {
+        existing.firstBytes.assign(buffer, read);
+    }
+    CloseHandle(file);
+    return existing;
+}
+
+}  // namespace
+
+void MainWindow::SaveFilterResults(FileTab& tab) {
+    // Vorschlag: Name der Datei ohne Endung plus "_filter" - die Endung
+    // folgt dem Dateityp.
+    std::wstring baseName = tab.Path();
+    std::wstring folder;
+    const std::size_t slash = baseName.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) {
+        folder = baseName.substr(0, slash);
+        baseName.erase(0, slash + 1);
+    }
+    const std::size_t dot = baseName.find_last_of(L'.');
+    if (dot != std::wstring::npos && dot > 0) {
+        baseName.erase(dot);
+    }
+    baseName += L"_filter";
+    const std::optional<FilterExportChoice> choice = ShowFilterExportDialog(hwnd_, baseName, folder, filterExportMemory_);
+    if (!choice) {
+        return;
+    }
+    const std::vector<FileTab*> tabs = AllTabs();
+    if (std::find(tabs.begin(), tabs.end(), &tab) == tabs.end() || !tab.HasFilterRun()) {
+        return;  // waehrend des Dialogs geschlossen.
+    }
+    const std::wstring title = LoadStr(IDS_FX_DIALOG_TITLE);
+    const FilterExportOptions& options = choice->options;
+    if (options.append) {
+        const std::optional<ExistingFile> existing = ReadExistingFile(choice->path);
+        if (existing && !AppendEncodingMatches(DetectBom(existing->firstBytes), existing->size == 0, options.encoding)) {
+            const int answer = ShowChoiceDialog(
+                hwnd_, title, LoadStr(IDS_FX_ENCODING_MISMATCH),
+                FormatStr(IDS_FX_ENCODING_DETAIL, ExportEncodingName(options.encoding)),
+                {{IDOK, LoadStr(IDS_FX_APPEND_ANYWAY)}, {IDCANCEL, LoadStr(IDS_HL_CANCEL)}}, IDCANCEL, IDCANCEL, true);
+            if (answer != IDOK) {
+                return;
+            }
+        }
+    }
+    const wchar_t* formatName = options.format == FilterExportFormat::JsonLines ? L"JSON Lines"
+                                : options.format == FilterExportFormat::Columns ? L"columns"
+                                                                                 : L"text";
+    FilterExportWriter writer;
+    if (!writer.Open(choice->path, options, tab.ExportColumns())) {
+        AVTAIL_LOG_ERR(tab.LogTag() + L"Saving filter results to " + log::Quote(choice->path) + L" failed: " +
+                       writer.Error());
+        ShowChoiceDialog(hwnd_, title, FormatStr(IDS_FX_WRITE_FAILED, choice->path), writer.Error(),
+                         {{IDOK, LoadStr(IDS_HL_OK)}}, IDOK, IDOK, true);
+        return;
+    }
+    const FilterExportSource source = tab.ExportSource();
+    const LineFilterEngine& engine = tab.FilterEngine();
+    FilterExportProgress progress;
+    FilterExportOutcome outcome = FilterExportOutcome::Done;
+    RunWithProgress(
+        hwnd_, instance_, progress.cancel,
+        [&]() { outcome = ExportFilterResults(engine, source, writer, progress); },
+        [&]() {
+            wchar_t text[256];
+            swprintf_s(text, LoadStr(IDS_FX_PROGRESS).c_str(), std::to_wstring(progress.done.load()).c_str(),
+                       std::to_wstring(progress.total.load()).c_str());
+            return std::wstring(text);
+        });
+    if (!writer.Close() && outcome == FilterExportOutcome::Done) {
+        outcome = FilterExportOutcome::WriteFailed;
+    }
+    const std::wstring summary = std::to_wstring(writer.HitCount()) + L" hits, " + formatName + L", " +
+                                 (options.append && !writer.WasEmpty() ? L"appended" : L"new file") + L", file " +
+                                 log::Bytes(writer.FileSize());
+    wchar_t detail[512];
+    swprintf_s(detail, LoadStr(IDS_FX_SAVED_DETAIL).c_str(), std::to_wstring(writer.HitCount()).c_str(),
+               FormatFileSize(static_cast<std::int64_t>(writer.FileSize())).c_str());
+    switch (outcome) {
+        case FilterExportOutcome::Done:
+            AVTAIL_LOG_INF(tab.LogTag() + L"Filter results saved to " + log::Quote(choice->path) + L": " + summary);
+            ShowToast(LoadStr(IDS_FX_SAVED), {detail, choice->path});
+            break;
+        case FilterExportOutcome::Cancelled:
+            AVTAIL_LOG_INF(tab.LogTag() + L"Saving filter results to " + log::Quote(choice->path) +
+                           L" cancelled: " + summary);
+            ShowToast(LoadStr(IDS_FX_CANCELLED), {LoadStr(IDS_FX_PARTIAL), detail, choice->path});
+            break;
+        case FilterExportOutcome::ListChanged:
+            AVTAIL_LOG_WRN(tab.LogTag() + L"Saving filter results to " + log::Quote(choice->path) +
+                           L" aborted, the result list was discarded: " + summary);
+            ShowChoiceDialog(hwnd_, title, LoadStr(IDS_FX_LIST_CHANGED),
+                             LoadStr(IDS_FX_PARTIAL) + L"\n" + detail + L"\n" + choice->path,
+                             {{IDOK, LoadStr(IDS_HL_OK)}}, IDOK, IDOK, true);
+            break;
+        case FilterExportOutcome::WriteFailed:
+            AVTAIL_LOG_ERR(tab.LogTag() + L"Saving filter results to " + log::Quote(choice->path) + L" failed: " +
+                           writer.Error() + L" (" + summary + L")");
+            ShowChoiceDialog(hwnd_, title, FormatStr(IDS_FX_WRITE_FAILED, choice->path), writer.Error(),
+                             {{IDOK, LoadStr(IDS_HL_OK)}}, IDOK, IDOK, true);
+            break;
+    }
+}
+
+// --- [18] Phase 2: Spool ---
+
+namespace {
+
+std::wstring FullPathOf(const std::wstring& path) {
+    wchar_t buffer[32768];
+    const DWORD length = GetFullPathNameW(path.c_str(), static_cast<DWORD>(std::size(buffer)), buffer, nullptr);
+    return length > 0 && length < std::size(buffer) ? std::wstring(buffer, length) : path;
+}
+
+bool SameFullPath(const std::wstring& a, const std::wstring& b) {
+    return CompareStringOrdinal(FullPathOf(a).c_str(), -1, FullPathOf(b).c_str(), -1, TRUE) == CSTR_EQUAL;
+}
+
+}  // namespace
+
+std::wstring MainWindow::SpoolMenuText(const FileTab* tab) const {
+    if (tab && tab->IsSpooling()) {
+        std::wstring name = tab->Spool()->Path();
+        const std::size_t slash = name.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) {
+            name.erase(0, slash + 1);
+        }
+        std::wstring escaped;  // "&" im Dateinamen ist kein Kuerzel.
+        for (wchar_t c : name) {
+            escaped += c == L'&' ? L"&&" : std::wstring(1, c);
+        }
+        return FormatStr(IDS_SP_MENU_STOP, escaped);
+    }
+    return LoadStr(IDS_SP_MENU_START);
+}
+
+void MainWindow::ToggleSpool(FileTab& tab) {
+    if (tab.IsSpooling()) {
+        tab.StopSpool(FilterSpoolStop::User);
+        ShowToast(FormatStr(IDS_SP_STOPPED, LoadStr(IDS_SP_REASON_USER)), {});
+        return;
+    }
+    if (tab.HasFilterRun()) {
+        StartSpool(tab);
+    }
+}
+
+void MainWindow::StartSpool(FileTab& tab) {
+    std::wstring baseName = tab.Path();
+    std::wstring folder;
+    const std::size_t slash = baseName.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) {
+        folder = baseName.substr(0, slash);
+        baseName.erase(0, slash + 1);
+    }
+    const std::size_t dot = baseName.find_last_of(L'.');
+    if (dot != std::wstring::npos && dot > 0) {
+        baseName.erase(dot);
+    }
+    baseName += L"_spool";
+    const std::optional<FilterExportChoice> choice =
+        ShowFilterExportDialog(hwnd_, baseName, folder, spoolMemory_, /*spool=*/true);
+    if (!choice) {
+        return;
+    }
+    const std::vector<FileTab*> tabs = AllTabs();
+    if (std::find(tabs.begin(), tabs.end(), &tab) == tabs.end() || !tab.HasFilterRun()) {
+        return;  // waehrend des Dialogs geschlossen.
+    }
+    const std::wstring title = LoadStr(IDS_SP_DIALOG_TITLE);
+    auto refuse = [&](UINT message) {
+        AVTAIL_LOG_WRN(tab.LogTag() + L"Spooling to " + log::Quote(choice->path) + L" refused: " + LoadStr(message));
+        ShowChoiceDialog(hwnd_, title, FormatStr(IDS_SP_START_FAILED, choice->path), LoadStr(message),
+                         {{IDOK, LoadStr(IDS_HL_OK)}}, IDOK, IDOK, true);
+    };
+    // Nicht in die eigene Datei und nicht zwei Spools in dieselbe ([18]).
+    if (SameFullPath(choice->path, tab.Path())) {
+        refuse(IDS_SP_OWN_FILE);
+        return;
+    }
+    for (const FileTab* other : tabs) {
+        if (other != &tab && other->IsSpooling() && SameFullPath(other->Spool()->Path(), choice->path)) {
+            refuse(IDS_SP_IN_USE);
+            return;
+        }
+    }
+    const FilterExportOptions& options = choice->options;
+    if (options.append) {
+        const std::optional<ExistingFile> existing = ReadExistingFile(choice->path);
+        if (existing && !AppendEncodingMatches(DetectBom(existing->firstBytes), existing->size == 0, options.encoding)) {
+            const int answer = ShowChoiceDialog(
+                hwnd_, title, LoadStr(IDS_FX_ENCODING_MISMATCH),
+                FormatStr(IDS_FX_ENCODING_DETAIL, ExportEncodingName(options.encoding)),
+                {{IDOK, LoadStr(IDS_FX_APPEND_ANYWAY)}, {IDCANCEL, LoadStr(IDS_HL_CANCEL)}}, IDCANCEL, IDCANCEL, true);
+            if (answer != IDOK) {
+                return;
+            }
+        }
+    }
+    FilterSpoolConfig config;
+    config.path = choice->path;
+    config.options = options;
+    config.writeCurrentFirst = choice->writeCurrentFirst;
+    const AppSettings& settings = CurrentSettings();
+    config.limits.maxFileBytes = static_cast<std::uint64_t>(std::max(1, settings.spoolMaxFileMiB)) << 20;
+    config.limits.maxDurationMs = static_cast<std::uint64_t>(std::max(0, settings.spoolMaxHours)) * 3600 * 1000;
+    config.limits.minFreeBytes = static_cast<std::uint64_t>(std::max(0, settings.spoolMinFreeDiskMiB)) << 20;
+    const std::shared_ptr<FilterSpool> spool = tab.StartSpool(std::move(config));
+    const FilterSpoolStatus status = spool->Status();
+    if (!status.running) {
+        std::wstring detail = status.error;
+        if (status.stop == FilterSpoolStop::LowDisk) {
+            detail = FormatStr(IDS_SP_LOW_DISK_DETAIL,
+                               FormatFileSize(static_cast<std::int64_t>(spool->Config().limits.minFreeBytes)));
+        }
+        AVTAIL_LOG_ERR(tab.LogTag() + L"Spooling to " + log::Quote(choice->path) + L" could not be started (" +
+                       FilterSpoolStopKey(status.stop) + L"): " + status.error);
+        ShowChoiceDialog(hwnd_, title, FormatStr(IDS_SP_START_FAILED, choice->path), detail,
+                         {{IDOK, LoadStr(IDS_HL_OK)}}, IDOK, IDOK, true);
+        return;
+    }
+    ShowToast(LoadStr(IDS_SP_STARTED), {choice->path});
+}
+
+void MainWindow::OnSpoolStopped(FileTab& tab, const FilterSpoolStatus& status) {
+    (void)tab;
+    std::wstring reason;
+    switch (status.stop) {
+        case FilterSpoolStop::MaxSize: reason = LoadStr(IDS_SP_REASON_MAX_SIZE); break;
+        case FilterSpoolStop::MaxDuration: reason = LoadStr(IDS_SP_REASON_MAX_DURATION); break;
+        case FilterSpoolStop::LowDisk: reason = LoadStr(IDS_SP_REASON_LOW_DISK); break;
+        case FilterSpoolStop::WriteError: reason = LoadStr(IDS_SP_REASON_WRITE_ERROR); break;
+        default: reason = LoadStr(IDS_SP_REASON_USER); break;
+    }
+    std::vector<std::wstring> lines;
+    if (tab.Spool()) {
+        lines.push_back(tab.Spool()->Path());
+    }
+    if (!status.error.empty()) {
+        lines.push_back(status.error);
+    }
+    ShowToast(FormatStr(IDS_SP_STOPPED, reason), lines);
 }
 
 void MainWindow::ImportConfiguration(std::wstring path) {

@@ -51,6 +51,7 @@ public:
         EditGroup,
         DropDown,
         InputChanged,    // Text oder Option geaendert.
+        SpoolClicked,    // [18] Klick auf die Spool-Anzeige (quittiert "gestoppt").
     };
     using CommandCallback = std::function<void(Command command)>;
 
@@ -68,6 +69,10 @@ public:
         bool statusError = false;      // rote Fehleranzeige.
         bool expanded = false;
         bool addEnabled = false;
+        // [18] Spool-Anzeige rechts in der Kopfzeile - leer: kein Spool.
+        std::wstring spoolText;
+        std::wstring spoolTip;
+        bool spoolStopped = false;  // von selbst gestoppt, noch nicht quittiert.
     };
 
     // "Follow Filter Tail" (Button mit drei Zustaenden): Auto = Symbol mit
@@ -182,6 +187,7 @@ private:
     RECT symbolRect_{};
     RECT meterRect_{};
     RECT statusRect_{};
+    RECT spoolRect_{};  // [18] Spool-Anzeige; leer ohne Spool.
 
     HeaderState state_;
     bool initialized_ = false;

@@ -86,6 +86,9 @@ constexpr COLORREF kErrorColor = RGB(200, 0, 0);
 constexpr UINT_PTR kToolSymbol = 1;
 constexpr UINT_PTR kToolMeter = 2;
 constexpr UINT_PTR kToolStatus = 3;
+constexpr UINT_PTR kToolSpool = 4;  // [18].
+constexpr COLORREF kSpoolColor = RGB(200, 0, 0);           // laufender Spool: rot.
+constexpr COLORREF kSpoolStoppedColor = RGB(128, 64, 64);  // von selbst gestoppt.
 
 // Kleines "A" (Automatik) unten rechts.
 void DrawGlyphAutoMark(HDC dc, int size) {
@@ -198,7 +201,7 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
                                CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, hwnd_, nullptr, instance_,
                                nullptr);
     SendMessageW(tooltip_, TTM_SETMAXTIPWIDTH, 0, GetSystemMetrics(SM_CXSCREEN) / 2);
-    for (UINT_PTR id : {kToolSymbol, kToolMeter, kToolStatus}) {
+    for (UINT_PTR id : {kToolSymbol, kToolMeter, kToolStatus, kToolSpool}) {
         TOOLINFOW tool{};
         tool.cbSize = sizeof(tool);
         tool.uFlags = TTF_SUBCLASS;
@@ -397,8 +400,19 @@ void FilterPanel::Layout() {
     const int collapseX = std::max(x, width - collapseSize.cx - 4);
     SetWindowPos(collapseBar_, nullptr, collapseX, (headerHeight_ - collapseSize.cy) / 2, collapseSize.cx,
                  collapseSize.cy, SWP_NOZORDER | SWP_NOACTIVATE);
+    // [18] Spool-Anzeige rechts vor dem Ein-/Ausklappen: Punkt und Text, so
+    // breit wie noetig (hoechstens die Haelfte des Platzes).
+    int statusRight = std::max(x, collapseX - 8);
+    spoolRect_ = RECT{};
+    if (!state_.spoolText.empty()) {
+        const int dot = std::max(6, fontHeight / 2);
+        const int wanted = dot + 6 + TextWidth(hwnd_, uiFont_, state_.spoolText) + 8;
+        const int width = std::min(wanted, std::max(0, (statusRight - x) / 2));
+        spoolRect_ = RECT{statusRight - width, 0, statusRight, headerHeight_};
+        statusRight = std::max(x, static_cast<int>(spoolRect_.left) - 8);
+    }
     // Das Statuslabel fuellt den Rest ("Spring").
-    statusRect_ = RECT{x, 0, std::max(x, collapseX - 8), headerHeight_};
+    statusRect_ = RECT{x, 0, statusRight, headerHeight_};
 
     // --- Eingabezeile: Favorites/Add, Eingabezeile (fuellt den Rest) mit
     // Stift und Liste, rechts die Optionen.
@@ -417,7 +431,7 @@ void FilterPanel::Layout() {
     tool.cbSize = sizeof(tool);
     tool.hwnd = hwnd_;
     for (const auto& [id, rect] : {std::pair<UINT_PTR, RECT>{kToolSymbol, symbolRect_}, {kToolMeter, meterRect_},
-                                    {kToolStatus, statusRect_}}) {
+                                    {kToolStatus, statusRect_}, {kToolSpool, spoolRect_}}) {
         tool.uId = id;
         tool.rect = rect;
         SendMessageW(tooltip_, TTM_NEWTOOLRECTW, 0, reinterpret_cast<LPARAM>(&tool));
@@ -520,6 +534,9 @@ void FilterPanel::Update(const HeaderState& state) {
     }
     if (first || previous.status != state.status || previous.statusError != state.statusError) {
         InvalidateRect(hwnd_, &statusRect_, FALSE);
+    }
+    if (previous.spoolText != state.spoolText || previous.spoolStopped != state.spoolStopped) {
+        Layout();  // die Breite folgt dem Text; zeichnet alles neu.
     }
 }
 
@@ -684,6 +701,30 @@ void FilterPanel::Paint(HDC dc) {
                   DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         SelectObject(dc, old);
     }
+    // [18] Spool: roter Punkt und Text; von selbst gestoppt gedaempft, mit
+    // hohlem Punkt (Klick quittiert).
+    if (!state_.spoolText.empty() && spoolRect_.right > spoolRect_.left) {
+        const COLORREF color = state_.spoolStopped ? kSpoolStoppedColor : kSpoolColor;
+        const int dot = std::max(6, static_cast<int>(spoolRect_.bottom - spoolRect_.top) / 3);
+        const int top = (spoolRect_.top + spoolRect_.bottom - dot) / 2;
+        HPEN pen = CreatePen(PS_SOLID, 1, color);
+        HBRUSH brush = CreateSolidBrush(state_.spoolStopped ? GetSysColor(COLOR_BTNFACE) : color);
+        HGDIOBJ oldPen = SelectObject(dc, pen);
+        HGDIOBJ oldBrush = SelectObject(dc, brush);
+        Ellipse(dc, spoolRect_.left, top, spoolRect_.left + dot, top + dot);
+        SelectObject(dc, oldBrush);
+        SelectObject(dc, oldPen);
+        DeleteObject(brush);
+        DeleteObject(pen);
+        HGDIOBJ old = SelectObject(dc, uiFont_);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, color);
+        RECT text = spoolRect_;
+        text.left += dot + 6;
+        DrawTextW(dc, state_.spoolText.c_str(), static_cast<int>(state_.spoolText.size()), &text,
+                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        SelectObject(dc, old);
+    }
 }
 
 LRESULT CALLBACK FilterPanel::StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -746,6 +787,8 @@ LRESULT FilterPanel::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                     text = LoadStr(IDS_FP_STATE_TIP);
                 } else if (id == kToolMeter) {
                     text = LoadStr(IDS_FP_ACTIVITY_TIP);
+                } else if (id == kToolSpool) {
+                    text = state_.spoolTip;
                 } else if (id == kToolStatus) {
                     // [12]: Tooltip mit dem aktuellen Text.
                     text = state_.status.empty() ? LoadStr(IDS_FP_STATUS_TIP_EMPTY) : state_.status;
@@ -754,6 +797,15 @@ LRESULT FilterPanel::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                 return 0;
             }
             return 0;
+        }
+        case WM_LBUTTONUP: {
+            // [18]: Klick auf die Spool-Anzeige.
+            const POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+            if (!state_.spoolText.empty() && PtInRect(&spoolRect_, point)) {
+                Fire(Command::SpoolClicked);
+                return 0;
+            }
+            return DefWindowProcW(hwnd_, msg, wParam, lParam);
         }
         case WM_CONTEXTMENU: {
             // [12]: Kontextmenue des Statusfelds - Inhalt in die Zwischenablage.

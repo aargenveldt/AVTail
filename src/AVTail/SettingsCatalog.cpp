@@ -117,6 +117,13 @@ const std::vector<OptionDef> kCatalog = {
      L"optimal", 0, 0, 0, {{L"minimal", IDS_OPT_FILTER_COLUMN_WIDTH_C0}, {L"optimal", IDS_OPT_FILTER_COLUMN_WIDTH_C1}, {L"pixels", IDS_OPT_FILTER_COLUMN_WIDTH_C2}}},
     {L"FilterColumnWidthPx", nullptr, OptionKind::Int, {SettingsGroup::Filter}, IDS_OPT_FILTER_COLUMN_WIDTH_PX_TITLE, IDS_OPT_FILTER_COLUMN_WIDTH_PX_HELP,
      L"80", 8, 2000, IDS_SETUNIT_PX, {}},
+    // [18] Sicherungen des Spools.
+    {L"SpoolMaxFileMiB", nullptr, OptionKind::Int, {SettingsGroup::Filter}, IDS_OPT_SPOOL_MAX_FILE_MIB_TITLE, IDS_OPT_SPOOL_MAX_FILE_MIB_HELP,
+     L"100", 1, 4096, IDS_SETUNIT_MIB, {}},
+    {L"SpoolMaxHours", nullptr, OptionKind::Int, {SettingsGroup::Filter}, IDS_OPT_SPOOL_MAX_HOURS_TITLE, IDS_OPT_SPOOL_MAX_HOURS_HELP,
+     L"24", 0, 720, IDS_SETUNIT_HOURS, {}},
+    {L"SpoolMinFreeDiskMiB", nullptr, OptionKind::Int, {SettingsGroup::Filter}, IDS_OPT_SPOOL_MIN_FREE_DISK_MIB_TITLE, IDS_OPT_SPOOL_MIN_FREE_DISK_MIB_HELP,
+     L"10240", 0, 1000000, IDS_SETUNIT_MIB, {}},
     {L"HighlightHistorySize", nullptr, OptionKind::Int, {SettingsGroup::Highlighting}, IDS_OPT_HIGHLIGHT_HISTORY_SIZE_TITLE, IDS_OPT_HIGHLIGHT_HISTORY_SIZE_HELP,
      L"50", 0, 500, IDS_SETUNIT_ENTRIES, {}},
     {L"WordSeparators", nullptr, OptionKind::Text, {SettingsGroup::Highlighting, SettingsGroup::Filter}, IDS_OPT_WORD_SEPARATORS_TITLE, IDS_OPT_WORD_SEPARATORS_HELP,

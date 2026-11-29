@@ -117,6 +117,7 @@ private:
         std::wstring tooltip;
         TabIndicators drawn;
         int naturalWidth = 0;  // waagerecht benoetigte Breite.
+        bool spoolSpace = false;  // [18] Platz fuer den Spool-Punkt eingerechnet.
     };
     enum Button { kButtonBack = 0, kButtonCenter = 1, kButtonForward = 2, kButtonNone = -1 };
 
@@ -126,7 +127,10 @@ private:
     void ComputeMetrics();
     // Breite der Pause-Markierung ([14]).
     int PauseMarkerWidth() const { return std::max(5, rowHeight_ * 2 / 5); }
-    int MeasureNaturalWidth(const std::wstring& label) const;
+    // `spool`: zusaetzlich Platz fuer den Spool-Punkt rechts ([18]).
+    int MeasureNaturalWidth(const std::wstring& label, bool spool = false) const;
+    // [18] Durchmesser des Spool-Punkts (ungerade: symmetrisch).
+    int SpoolDotSize() const { return std::max(5, rowHeight_ / 4) | 1; }
     std::vector<int> Extents() const;
     int AxisLength() const;      // Laenge der Leiste entlang der Hauptachse.
     int AvailableLength() const; // davon fuer Reiter (ohne Buttons).

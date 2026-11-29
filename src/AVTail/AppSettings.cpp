@@ -125,6 +125,9 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.filterTimeStepMs = ChoiceIndex(values, L"FilterTimeStep") == 1 ? 100 : 1000;
     s.filterColumnWidthMode = ChoiceIndex(values, L"FilterColumnWidth");
     s.filterColumnWidthPx = static_cast<int>(Number(values, L"FilterColumnWidthPx"));
+    s.spoolMaxFileMiB = static_cast<int>(Number(values, L"SpoolMaxFileMiB"));
+    s.spoolMaxHours = static_cast<int>(Number(values, L"SpoolMaxHours"));
+    s.spoolMinFreeDiskMiB = static_cast<int>(Number(values, L"SpoolMinFreeDiskMiB"));
 
     s.highlightHistorySize = static_cast<int>(Number(values, L"HighlightHistorySize"));
     // Tabulator und Zeilenwechsel trennen immer (sie lassen sich in der

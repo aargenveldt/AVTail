@@ -85,6 +85,10 @@ struct AppSettings {
     int filterTimeStepMs = 1000;    // 1000 oder 100.
     int filterColumnWidthMode = 1;  // 0 = minimal, 1 = optimal, 2 = Startwert in Pixel.
     int filterColumnWidthPx = 80;
+    // [18] Sicherungen des Spools.
+    int spoolMaxFileMiB = 100;
+    int spoolMaxHours = 24;           // 0 = ohne Grenze.
+    int spoolMinFreeDiskMiB = 10240;  // 0 = keine Pruefung.
 
     // Highlighting & Search.
     int highlightHistorySize = 50;
