@@ -5,6 +5,7 @@
 #define PCRE2_CODE_UNIT_WIDTH 16
 #include <pcre2.h>
 
+#include <algorithm>
 #include <cstdint>
 
 #include "Logging.h"
@@ -162,6 +163,32 @@ CompiledMatcher::CompiledMatcher(SearchPattern pattern, const wchar_t* logContex
     if (pattern_.mode == SearchMode::Regex) {
         code_ = CompilePattern(pattern_.pattern, pattern_.caseInsensitive, logContext);
         matchData_ = CreateMatchData(code_);
+        if (code_) {
+            auto* code = static_cast<pcre2_code*>(code_.get());
+            std::uint32_t captureCount = 0;
+            pcre2_pattern_info(code, PCRE2_INFO_CAPTURECOUNT, &captureCount);
+            captureGroups_.resize(captureCount);
+            for (std::uint32_t i = 0; i < captureCount; ++i) {
+                captureGroups_[i].number = static_cast<int>(i + 1);
+            }
+            // Namenstabelle (16 Bit): je Eintrag eine Codeunit Gruppennummer,
+            // dann der nullterminierte Name; nach Namen sortiert. Bei (?J)
+            // kann ein Name mehrere Nummern haben - jede Nummer hat aber
+            // hoechstens einen Namen.
+            std::uint32_t nameCount = 0;
+            std::uint32_t entrySize = 0;
+            PCRE2_SPTR table = nullptr;
+            pcre2_pattern_info(code, PCRE2_INFO_NAMECOUNT, &nameCount);
+            pcre2_pattern_info(code, PCRE2_INFO_NAMEENTRYSIZE, &entrySize);
+            pcre2_pattern_info(code, PCRE2_INFO_NAMETABLE, &table);
+            for (std::uint32_t i = 0; table && i < nameCount; ++i) {
+                PCRE2_SPTR entry = table + static_cast<std::size_t>(i) * entrySize;
+                const std::uint32_t number = entry[0];
+                if (number >= 1 && number <= captureCount) {
+                    captureGroups_[number - 1].name = reinterpret_cast<const wchar_t*>(entry + 1);
+                }
+            }
+        }
     } else {
         foldedNeedle_ = pattern_.caseInsensitive ? FoldUpper(pattern_.pattern) : pattern_.pattern;
     }
@@ -194,6 +221,32 @@ std::optional<std::wstring> ValidateRegex(const std::wstring& pattern, bool case
 
 bool CompiledMatcher::IsValid() const {
     return pattern_.mode == SearchMode::Regex ? code_ != nullptr : !pattern_.pattern.empty();
+}
+
+std::vector<std::optional<MatchSpan>> CompiledMatcher::FirstMatchGroups(const std::wstring& line) const {
+    std::vector<std::optional<MatchSpan>> groups;
+    if (pattern_.mode != SearchMode::Regex || !code_) {
+        return groups;
+    }
+    auto* matchData = static_cast<pcre2_match_data*>(matchData_.get());
+    const int rc = pcre2_match(static_cast<pcre2_code*>(code_.get()), reinterpret_cast<PCRE2_SPTR>(line.data()),
+                               static_cast<PCRE2_SIZE>(line.size()), 0, 0, matchData, nullptr);
+    if (rc < 0) {
+        return groups;
+    }
+    // rc == 0 hiesse: ovector zu klein - kann mit match_data_create_from_
+    // pattern nicht vorkommen. Gruppen oberhalb von rc-1 waren nicht beteiligt.
+    const PCRE2_SIZE* ov = pcre2_get_ovector_pointer(matchData);
+    const std::size_t pairs = captureGroups_.size() + 1;
+    const std::size_t valid = rc > 0 ? std::min<std::size_t>(static_cast<std::size_t>(rc), pairs) : 1;
+    groups.resize(pairs);
+    for (std::size_t i = 0; i < valid; ++i) {
+        if (ov[2 * i] != PCRE2_UNSET && ov[2 * i + 1] >= ov[2 * i]) {
+            groups[i] = MatchSpan{static_cast<std::size_t>(ov[2 * i]),
+                                  static_cast<std::size_t>(ov[2 * i + 1] - ov[2 * i])};
+        }
+    }
+    return groups;
 }
 
 std::vector<MatchSpan> CompiledMatcher::FindMatches(const std::wstring& line, bool stopAtFirst,

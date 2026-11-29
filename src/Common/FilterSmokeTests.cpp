@@ -20,6 +20,7 @@
 
 #include "FileLineScanner.h"
 #include "FileViewManager.h"
+#include "FilterGroupColumns.h"
 #include "FilterLineReader.h"
 #include "FilterResultStore.h"
 #include "LineFilterEngine.h"
@@ -1089,6 +1090,100 @@ bool RunFilterLineNumberSmokeTest(std::vector<std::wstring>& log) {
     }
 
     DeleteFileW(path.c_str());
+    return allPassed;
+}
+
+
+bool RunFilterGroupColumnsSmokeTest(std::vector<std::wstring>& log) {
+    bool allPassed = true;
+    auto check = [&](bool ok, const std::wstring& what) {
+        Report(log, ok, L"FilterGroupColumns: " + what);
+        allPassed = allPassed && ok;
+    };
+    auto regex = [](const wchar_t* pattern, bool invert = false) {
+        return FilterExpression(SearchPattern{SearchMode::Regex, pattern, false, false}, invert);
+    };
+    auto keys = [](const FilterGroupExtractor& x) {
+        std::wstring joined;
+        for (const auto& column : x.Layout().columns) {
+            joined += (joined.empty() ? L"" : L"|") + column.key;
+        }
+        return joined;
+    };
+    auto cells = [](const std::vector<std::wstring>& values) {
+        std::wstring joined;
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            joined += (i ? L"|" : L"") + values[i];
+        }
+        return joined;
+    };
+
+    // CompiledMatcher: Nummern, Namen, nicht erfassende Konstrukte.
+    {
+        CompiledMatcher m(SearchPattern{SearchMode::Regex, L"(?:x)(a)(?<lvl>b)(?=c)(?>d)?(?i:e)?(f)?", false, false},
+                          L"test");
+        const auto& groups = m.CaptureGroups();
+        check(groups.size() == 3 && groups[0].number == 1 && groups[0].name.empty() && groups[1].name == L"lvl" &&
+                  groups[2].number == 3,
+              L"only capturing groups are numbered, names from the name table");
+        const auto spans = m.FirstMatchGroups(L"zzxabc");
+        check(spans.size() == 4 && spans[0] && spans[0]->start == 2 && spans[1] && spans[1]->start == 3 &&
+                  spans[2] && spans[2]->length == 1 && !spans[3],
+              L"first match groups, unset group is empty");
+        check(m.FirstMatchGroups(L"nothing").empty(), L"no match gives no groups");
+        CompiledMatcher text(SearchPattern{SearchMode::PlainText, L"(a)", false, false}, L"test");
+        check(text.CaptureGroups().empty() && text.FirstMatchGroups(L"(a)").empty(), L"plain text has no groups");
+        CompiledMatcher bad(SearchPattern{SearchMode::Regex, L"(a", false, false}, L"test");
+        check(bad.CaptureGroups().empty() && bad.FirstMatchGroups(L"a").empty(), L"invalid regex has no groups");
+        CompiledMatcher reset(SearchPattern{SearchMode::Regex, L"(?|(a)|(b))(c)", false, false}, L"test");
+        check(reset.CaptureGroups().size() == 2, L"branch reset shares a number");
+        const auto second = reset.FirstMatchGroups(L"bc");
+        check(second.size() == 3 && second[1] && second[1]->start == 0 && second[2] && second[2]->start == 1,
+              L"branch reset alternative fills the shared group");
+    }
+
+    // Layout: Reihenfolge, gemeinsame Namen, "Nr.Gruppe", Invert/Suchtext.
+    {
+        const std::vector<FilterExpression> filters = {
+            regex(L"(?<level>[A-Z]+) (\\d+)"),
+            FilterExpression(SearchPattern{SearchMode::PlainText, L"plain", false, false}),
+            regex(L"(x)(?<level>\\w+)", /*invert=*/true),
+            regex(L"(?<id>#\\d+) (?<level>[a-z]+) (y)?"),
+        };
+        FilterGroupExtractor x(filters, FilterGroupScope::AllExpressions, kDefaultMaxFilterGroupColumns);
+        check(keys(x) == L"level|1.2|id|4.3", L"layout order and shared names: " + keys(x));
+        check(x.Layout().omittedColumns == 0, L"nothing omitted");
+        const auto& level = x.Layout().columns[0];
+        check(level.named && level.sources.size() == 2 && level.sources[1].expression == 3 &&
+                  level.sources[1].group == 2,
+              L"shared column has a source per expression");
+        check(cells(x.Extract(0, L"at ERROR 42 now")) == L"ERROR|42||", L"expression 1 cells");
+        check(cells(x.Extract(3, L"#7 warn z")) == L"warn||#7|", L"expression 4 cells, unset group empty");
+        check(cells(x.Extract(1, L"plain")) == L"|||", L"plain text expression gives empty cells");
+        check(cells(x.Extract(2, L"x")) == L"|||", L"inverted expression gives empty cells");
+        check(cells(x.Extract(-1, L"")) == L"|||" && x.Extract(99, L"").size() == 4, L"marker / bad index");
+        check(x.ExpressionPattern(3) == filters[3].pattern.pattern && x.ExpressionPattern(9).empty(),
+              L"expression pattern for tooltips");
+
+        FilterGroupExtractor main(filters, FilterGroupScope::MainExpression, kDefaultMaxFilterGroupColumns);
+        check(keys(main) == L"level|1.2", L"scope main expression only");
+        check(cells(main.Extract(3, L"#7 warn z")) == L"|", L"other expression gives nothing in main scope");
+
+        FilterGroupExtractor limited(filters, FilterGroupScope::AllExpressions, 3);
+        check(keys(limited) == L"level|1.2|id" && limited.Layout().omittedColumns == 1, L"maximum column count");
+        check(cells(limited.Extract(3, L"#7 warn y")) == L"warn||#7", L"limited extraction");
+        FilterGroupExtractor none(filters, FilterGroupScope::AllExpressions, 0);
+        check(none.ColumnCount() == 0 && none.Layout().omittedColumns == 4, L"zero columns");
+    }
+
+    // (?J): doppelte Namen in einem Ausdruck - eine Spalte, erste beteiligte Gruppe.
+    {
+        const std::vector<FilterExpression> filters = {regex(L"(?J)(?<v>a)(b)|(?<v>c)")};
+        FilterGroupExtractor x(filters, FilterGroupScope::AllExpressions, kDefaultMaxFilterGroupColumns);
+        check(keys(x) == L"v|1.2", L"(?J) duplicate name is one column: " + keys(x));
+        check(cells(x.Extract(0, L"ab")) == L"a|b", L"(?J) first alternative");
+        check(cells(x.Extract(0, L"c")) == L"c|", L"(?J) second alternative fills the shared column");
+    }
     return allPassed;
 }
 
