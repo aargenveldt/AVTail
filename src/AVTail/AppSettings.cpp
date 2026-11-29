@@ -111,6 +111,18 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.collapsedKeepsHeader = Flag(values, L"CollapsedKeepsHeader");
     s.pausedChangeHighlightsRestart = Flag(values, L"PausedChangeHighlightsRestart");
     s.filterMaxResultsMiB = static_cast<int>(Number(values, L"FilterMaxResultsMiB"));
+    s.filterColumnLine = Flag(values, L"FilterColumnLine");
+    s.filterColumnTime = Flag(values, L"FilterColumnTime");
+    s.filterColumnGroups = Flag(values, L"FilterColumnGroups");
+    s.filterTextOnly = Flag(values, L"FilterTextOnly");
+    s.filterCopyLineTextOnly = Flag(values, L"FilterCopyLineTextOnly");
+    s.filterLineCountPass = Flag(values, L"FilterLineCountPass");
+    s.filterGroupScope = ChoiceIndex(values, L"FilterGroupScope");
+    s.filterMaxGroupColumns = static_cast<int>(Number(values, L"FilterMaxGroupColumns"));
+    s.filterTimeFormat = ChoiceIndex(values, L"FilterTimeFormat");
+    s.filterTimeStepMs = ChoiceIndex(values, L"FilterTimeStep") == 1 ? 100 : 1000;
+    s.filterColumnWidthMode = ChoiceIndex(values, L"FilterColumnWidth");
+    s.filterColumnWidthPx = static_cast<int>(Number(values, L"FilterColumnWidthPx"));
 
     s.highlightHistorySize = static_cast<int>(Number(values, L"HighlightHistorySize"));
     // Tabulator und Zeilenwechsel trennen immer (sie lassen sich in der
