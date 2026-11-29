@@ -112,7 +112,7 @@ void FilterResultView::SetUiFont(HFONT uiFont) {
 }
 
 void FilterResultView::SetColumnOptions(const ColumnOptions& options) {
-    if (options == columnOptions_) {
+    if (options == columnOptions_ && !columns_.empty()) {
         return;
     }
     const bool formatChanged =

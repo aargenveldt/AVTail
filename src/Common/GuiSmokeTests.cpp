@@ -396,6 +396,22 @@ bool RunClipboardHtmlSmokeTest(std::vector<std::wstring>& log) {
     ok &= Expect(log, L"no background repeated on spans",
                  html.find("<span style=\"background-color") == std::string::npos ? L"none" : L"found", L"none");
 
+    // [16]: Tabelle mit Spalten - leere Zellen bleiben, Hintergrund der
+    // ganzen Zeile an ihrer Zelle.
+    std::vector<HtmlTableRow> rows = {{{L"12", L"", L"ERR<1>"}, lines[0]}, {{L"+3", L"x", L""}, lines[2]}};
+    const std::string table = BuildClipboardHtmlTable(rows, L"Consolas", 9);
+    ok &= Expect(log, L"table EndHTML is the end", std::to_wstring(table.find("EndHTML:") != std::string::npos),
+                 L"1");
+    contains(L"table base font", table, "<table style=\"border-collapse:collapse;font-family:'Consolas',monospace;");
+    contains(L"table cells", table,
+             "<tr><td style=\"padding:0 8pt 0 0;vertical-align:top;white-space:pre;\">12</td>"
+             "<td style=\"padding:0 8pt 0 0;vertical-align:top;white-space:pre;\"></td>"
+             "<td style=\"padding:0 8pt 0 0;vertical-align:top;white-space:pre;\">ERR&lt;1&gt;</td>");
+    contains(L"table line with highlighting", table, "&nbsp;&nbsp;a&lt;<span style=\"color:#ff0000;");
+    contains(L"table whole-line background on the cell", table,
+             "<td style=\"vertical-align:top;white-space:pre;background-color:#ffff00;\">WARN ");
+    contains(L"table ends", table, "</td></tr>\r\n</table>");
+
     log.push_back(ok ? L"  ClipboardHtml OK" : L"  ClipboardHtml FAILED");
     return ok;
 }
