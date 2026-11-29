@@ -67,6 +67,20 @@ struct AppSettings {
     bool collapsedKeepsHeader = true;
     bool pausedChangeHighlightsRestart = false;
     int filterMaxResultsMiB = 8;
+    // [16] Spalten der Filteransicht (Startwerte je Tab; Spaltenkopf-Menue
+    // und Ctrl+L aendern sie nur fuer den Tab).
+    bool filterColumnLine = true;
+    bool filterColumnTime = true;
+    bool filterColumnGroups = true;
+    bool filterTextOnly = false;
+    bool filterCopyLineTextOnly = false;
+    bool filterLineCountPass = true;
+    int filterGroupScope = 0;  // FilterGroupScope: AllExpressions, MainExpression.
+    int filterMaxGroupColumns = 6;
+    int filterTimeFormat = 0;       // 0 = Datum und Uhrzeit, 1 = nur Uhrzeit.
+    int filterTimeStepMs = 1000;    // 1000 oder 100.
+    int filterColumnWidthMode = 1;  // 0 = minimal, 1 = optimal, 2 = Startwert in Pixel.
+    int filterColumnWidthPx = 80;
 
     // Highlighting & Search.
     int highlightHistorySize = 50;

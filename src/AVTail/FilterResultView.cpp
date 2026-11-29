@@ -1,6 +1,7 @@
 #include "FilterResultView.h"
 
 #include <algorithm>
+#include <iterator>
 #include <limits>
 #include <utility>
 
@@ -26,7 +27,11 @@ constexpr std::int64_t kBottomMarkerOffset = std::numeric_limits<std::int64_t>::
 
 FilterResultView::FilterResultView() = default;
 
-FilterResultView::~FilterResultView() = default;
+FilterResultView::~FilterResultView() {
+    if (gutterFont_) {
+        DeleteObject(gutterFont_);
+    }
+}
 
 void FilterResultView::SetSource(Source* source) {
     source_ = source;
@@ -193,8 +198,19 @@ void FilterResultView::LoadHits(std::size_t hitFirst, std::size_t count, std::si
     hasTopMarker_ = topMarker;
     hasBottomMarker_ = bottomMarker;
 
+    // Zellen nur fuer das geladene Fenster behalten ([16]: Gruppen werden
+    // nicht gespeichert, nur fuer die angezeigten Zeilen ermittelt).
+    for (auto it = cellCache_.begin(); it != cellCache_.end();) {
+        const auto found = std::lower_bound(
+            windowHits_.begin(), windowHits_.end(), it->first,
+            [](const FilterResultEntry& entry, std::int64_t offset) { return entry.fileOffset < offset; });
+        const bool loaded = found != windowHits_.end() && found->fileOffset == it->first;
+        it = loaded ? std::next(it) : cellCache_.erase(it);
+    }
+
     RecomputeMaxLineWidth();
     UpdateHorizontalScrollBar();
+    GrowAutoWidths(/*relayout=*/false);
 }
 
 void FilterResultView::LoadAroundRow(std::size_t row) {
@@ -250,6 +266,7 @@ void FilterResultView::OnResultsChanged(bool listReset) {
         following_ = true;  // neue Treffer holen die Ansicht ans Ende.
     }
     if (listReset) {
+        ResetCellCache();
         following_ = followPolicy_ != FollowPolicy::Never;
         // Neue Liste - die markierten Treffer gehoeren zur alten ([12]
         // Phase 7, Rueckfrage 11).
@@ -292,6 +309,23 @@ void FilterResultView::OnResultsChanged(bool listReset) {
     const bool topMarker = newFirst == 0 && window.evictedAtStart;
     const bool bottomMarker = newFirst + windowHits_.size() == window.totalCount && window.missingAtEnd;
     if (unchanged && topMarker == hasTopMarker_ && bottomMarker == hasBottomMarker_) {
+        // Die Eintraege selbst koennen sich geaendert haben: wird die Basis
+        // der T-Zeilennummern bekannt, liefert die Liste sie jetzt absolut
+        // ([16] "Zeilennummer").
+        bool numbersChanged = false;
+        for (std::size_t i = 0; i < window.hits.size(); ++i) {
+            if (window.hits[i].lineNumber != windowHits_[i].lineNumber ||
+                window.hits[i].lineRelative != windowHits_[i].lineRelative) {
+                numbersChanged = true;
+                break;
+            }
+        }
+        if (numbersChanged) {
+            windowHits_ = window.hits;
+            ResetCellCache();
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            GrowAutoWidths(/*relayout=*/true);
+        }
         windowHitFirst_ = newFirst;
         totalCount_ = window.totalCount;
         evictedAtStart_ = window.evictedAtStart;

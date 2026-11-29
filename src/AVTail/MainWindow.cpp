@@ -1084,6 +1084,13 @@ void MainWindow::OnCommand(int id) {
                 tab->SetWordWrap(!tab->IsWordWrap());
             }
             break;
+        case ID_VIEW_FILTER_TEXT_ONLY:
+            // [16] "Nur Fundtext": nur bei Fokus in der Trefferansicht bzw.
+            // im Kopf-/Eingabebereich.
+            if (FileTab* tab = ActiveTab(); tab && tab->FilterAreaHasFocus()) {
+                tab->ToggleFilterTextOnly();
+            }
+            break;
         case ID_VIEW_FILTER_WORD_WRAP:
             if (FileTab* tab = ActiveTab()) {
                 tab->SetFilterViewWordWrap(!tab->IsFilterViewWordWrap());

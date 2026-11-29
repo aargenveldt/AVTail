@@ -1159,6 +1159,23 @@ BEGIN
     IDS_CF_READ_ONLY_NOTE "Read-only: changes apply to this session only."
     IDS_ABOUT_CONFIG "Configuration: %ls"
     IDS_ABOUT_READ_ONLY "%ls (read-only)"
+    IDS_FC_LINE "Line"
+    IDS_FC_TIME "Time"
+    IDS_FC_GROUPS "Groups"
+    IDS_FC_TEXT "Text"
+    IDS_FC_TEXT_ONLY "Text &Only\tCtrl+L"
+    IDS_FC_OPTIMAL "O&ptimal Column Width"
+    IDS_FC_MINIMIZE "&Minimize Column"
+    IDS_FC_ALL_OPTIMAL "&All Columns Optimal"
+    IDS_FC_ALL_MINIMAL "All Columns Minimi&zed"
+    IDS_FC_TIP_LINE "Line number of the hit in the file.\n""+n"": n lines after the start of Filter Tail, as long as the line number there is not known."
+    IDS_FC_TIP_TIME "Time at which Filter Tail found the hit (local time).\nEmpty for hits from filtering the current file."
+    IDS_FC_TIP_GROUP "Regex group %ls"
+    IDS_FC_TIP_GROUP_SOURCE "Expression %d, group %d: %ls"
+    IDS_FC_TIP_OMITTED "%d more group column(s) not shown: the maximum number of group columns is reached."
+    IDS_FC_TIP_TEXT "The text of the hit line."
+    IDS_FC_TIP_EXPRESSION "Expression %d: %ls"
+    IDS_FC_COPY_TEXT_ONLY "Copy &Text Only"
 END
 
 // [15]: what to export/import - tree with checkboxes (ConfigExchangeDialog.cpp).
@@ -1203,4 +1220,5 @@ BEGIN
     VK_ADD, ID_VIEW_FONT_BIGGER, VIRTKEY, CONTROL
     VK_OEM_MINUS, ID_VIEW_FONT_SMALLER, VIRTKEY, CONTROL
     VK_SUBTRACT, ID_VIEW_FONT_SMALLER, VIRTKEY, CONTROL
+    "L", ID_VIEW_FILTER_TEXT_ONLY, VIRTKEY, CONTROL
 END

@@ -25,6 +25,7 @@
 
 namespace avtail {
 
+class FilterColumnHeader;
 class FilterViewSource;
 class FilterPanel;
 struct FilterLibrary;
@@ -220,6 +221,11 @@ public:
 
     // Zeilenumbruch ([12] GUI, Phase 6), fuer Haupt- und Trefferansicht
     // getrennt (Rueckfrage 3). Ein neuer Tab startet ohne Umbruch.
+    // [16] "Nur Fundtext" (Ctrl+L): wirksam bei Fokus in der Trefferansicht
+    // bzw. im Kopf-/Eingabebereich.
+    bool FilterAreaHasFocus() const;
+    void ToggleFilterTextOnly();
+    bool IsFilterTextOnly() const;
     bool IsWordWrap() const;
     void SetWordWrap(bool enabled);
     bool IsFilterViewWordWrap() const;
@@ -323,6 +329,8 @@ private:
     HWND container_ = nullptr;
     std::unique_ptr<TextViewControl> textView_;
     std::unique_ptr<FilterResultView> filterView_;
+    std::unique_ptr<FilterColumnHeader> filterHeader_;
+    std::optional<FilterResultView::ColumnOptions> columnDefaultsApplied_;
     std::unique_ptr<FileViewManager> fileViewManager_;
     std::unique_ptr<LineFilterEngine> lineFilter_;
     std::unique_ptr<FilterViewSource> filterSource_;
