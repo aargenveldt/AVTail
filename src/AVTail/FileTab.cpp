@@ -1083,7 +1083,7 @@ std::vector<std::wstring> FileTab::CollectEditSelection(View view, std::wstring&
         // Aus der Datei: ohne das "..." der noch nicht abgeschlossenen
         // letzten Zeile, in der aktuellen Kodierung (wie Phase 7).
         const DecoderConfig config = fileViewManager_->CurrentDecoderConfig();
-        FileLineScanner scanner(path_, config);
+        FileLineScanner scanner(path_, config, FileLineScanner::kBlockBytes, fileViewManager_->MaxLineBytes());
         scanner.ForEachLine(*key, [&](TextLine& line) {
             line.isLeftover = false;
             lineText = DecodeLineText(line, config);
@@ -1130,7 +1130,7 @@ std::optional<std::vector<std::wstring>> FileTab::CollectSelectedLines(View view
     if (view == View::Main) {
         // Direkt aus der Datei - die Markierung kann weit ueber den
         // geladenen Anzeigepuffer hinausreichen ([12] Rueckfrage 10).
-        FileLineScanner scanner(path_, config);
+        FileLineScanner scanner(path_, config, FileLineScanner::kBlockBytes, fileViewManager_->MaxLineBytes());
         for (const LineSelection::Range& range : ranges) {
             scanner.ForEachLine(range.start, [&](TextLine& line) {
                 if (line.fileOffset >= range.end || !withinLimit(line.bytes.size())) {
@@ -1289,11 +1289,12 @@ void FileTab::GotoLine(View view, const GotoLineRequest& request) {
     // unveraendert.
     const std::wstring path = path_;
     const DecoderConfig config = fileViewManager_->CurrentDecoderConfig();
+    const std::size_t maxLineBytes = fileViewManager_->MaxLineBytes();
     const HWND container = container_;
     const std::int64_t start = *from;
     const std::int64_t delta = request.delta;
-    gotoThread_ = std::thread([this, path, config, container, start, delta]() {
-        FileLineScanner scanner(path, config);
+    gotoThread_ = std::thread([this, path, config, maxLineBytes, container, start, delta]() {
+        FileLineScanner scanner(path, config, FileLineScanner::kBlockBytes, maxLineBytes);
         std::int64_t result = start;
         const FileLineScanner::Status status = scanner.SeekLines(start, delta, result, &gotoCancel_);
         gotoResult_ = result;

@@ -13,8 +13,12 @@ bool IsCancelled(const std::atomic<bool>* cancel) {
 
 }  // namespace
 
-FileLineScanner::FileLineScanner(std::wstring path, DecoderConfig config, std::size_t blockBytes)
-    : path_(std::move(path)), config_(config), blockBytes_(std::max<std::size_t>(blockBytes, 4)) {}
+FileLineScanner::FileLineScanner(std::wstring path, DecoderConfig config, std::size_t blockBytes,
+                                 std::size_t maxLineBytes)
+    : path_(std::move(path)),
+      config_(config),
+      blockBytes_(std::max<std::size_t>(blockBytes, 4)),
+      maxLineBytes_(std::max<std::size_t>(maxLineBytes, 1)) {}
 
 bool FileLineScanner::EnsureOpen() {
     if (!window_.IsOpen()) {
@@ -41,7 +45,7 @@ FileLineScanner::Status FileLineScanner::ForEachLine(std::int64_t lineStart,
     const std::int64_t unit = static_cast<std::int64_t>(CodeUnitSize(config_.encoding));
     const std::int64_t start = lineStart > contentStart ? lineStart - unit : contentStart;
 
-    StreamingTextDecoder decoder(config_);
+    StreamingTextDecoder decoder(config_, maxLineBytes_);
     decoder.Reset(start, config_);
     std::int64_t position = start;
     while (true) {

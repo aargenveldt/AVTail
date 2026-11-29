@@ -1,5 +1,6 @@
 #include "FileViewManager.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "LogText.h"
@@ -37,6 +38,7 @@ FileViewManager::FileViewManager(std::wstring path, EncodingConfig encodingConfi
                                   LineEndingMode lineEndingMode, std::chrono::milliseconds pollInterval,
                                   std::size_t followWindowSize, std::size_t maxLineBytes)
     : path_(std::move(path)),
+      maxLineBytes_(std::max<std::size_t>(maxLineBytes, 1)),
       logTag_(path_ + L": "),
       lineEndingMode_(lineEndingMode),
       handler_(path_, pollInterval, followWindowSize),
