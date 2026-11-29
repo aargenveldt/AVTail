@@ -784,6 +784,55 @@ gebaut mit denselben Presets, MSVC 14.52:
 - ~~**Verweise zwischen Konfigurationssätzen** (Phase 13)~~ – umgesetzt
   als Referenzen in GUI-Phase 14 (Abschnitt 43).
 
+- **Offizielle Code-Signatur** (Stand 2026-11-29, recherchiert – nichts
+  beantragt). Bis dahin signiert `tools/Sign-Release.ps1` selbst (SSH-signierte
+  Prüfsummen, optional selbst ausgestelltes Authenticode-Zertifikat, siehe
+  README "Release signieren"). Ergebnis der Recherche:
+  - **Rahmen:** Seit 2023 liegt der private Schlüssel eines öffentlichen
+    Code-Signing-Zertifikats nur noch auf Hardware-Token/HSM bzw. in der
+    Cloud der CA (keine `.pfx` mehr). Seit 2026-03-01 höchstens 460 Tage
+    gültig. EV bringt keinen SmartScreen-Vorsprung mehr – das Vertrauen
+    wächst so oder so über Downloads; OV genügt.
+  - **Pseudonym:** Jedes von einer CA ausgestellte Zertifikat (OV, auch
+    Certum Open Source) und Azure Artifact Signing nennen den geprüften
+    echten Namen als Herausgeber – damit ausgeschlossen.
+  - **Gewählter Weg: SignPath Foundation** (kostenlos für Open Source).
+    Herausgeber im Zertifikat ist "SignPath Foundation", nicht der
+    Projektverantwortliche. Voraussetzungen:
+    - OSI-Lizenz für alle Bestandteile, keine proprietären Teile, keine
+      kommerzielle Doppellizenz. Lizenzen der vcpkg-Abhängigkeiten (PCRE2:
+      BSD) und von `third_party/` prüfen. **Offener Punkt:** Die
+      Fugue-Icons (`third_party/fugue-icons`) stehen unter CC BY 3.0 – keine
+      OSI-Lizenz, und der Autor bietet daneben eine Kauflizenz an (wirkt wie
+      eine Doppellizenz). Bei SignPath nachfragen, ob CC-BY-Grafiken
+      zulässig sind; sonst die Icons gegen solche mit freier Lizenz tauschen
+      (z.B. CC0 oder MIT).
+    - Öffentliches Repository; Build in einer CI (GitHub Actions,
+      Windows-Runner, Presets `release`/`x86-win7-release`, vcpkg-Binärcache).
+      Signiert wird nur, was die CI gebaut hat.
+    - MFA für GitHub und SignPath.
+    - Code-Signing-Richtlinie auf der Projektseite mit dem Pflichtsatz
+      "Free code signing provided by SignPath.io, certificate by SignPath
+      Foundation" und den Rollen (Freigabe je Release von Hand).
+    - Das Projekt sollte schon veröffentlicht und gepflegt wirken (Releases,
+      README, Doku) – erst unsignierte bzw. selbst signierte Releases, dann
+      Antrag. Kein Anspruch, die Foundation entscheidet.
+    - **Vorher bei SignPath klären:** ob intern ein Identitätsnachweis
+      verlangt wird und wie mit einem Pseudonym umgegangen wird.
+  - **Mit dem CI-Build zusätzlich möglich:** GitHub Artifact Attestations
+    (`gh attestation verify`, Herkunft aus Commit und Workflow, ohne eigenen
+    Schlüssel).
+  - **Verworfen bzw. später:** Certum Open Source (ca. 49–69 €/Jahr, echter
+    Name im Zertifikat); reguläres OV-Zertifikat (ca. 200–500 €/Jahr, echter
+    Name); Azure Artifact Signing (ca. 10 $/Monat, Einzelpersonen nur USA/
+    Kanada; Öffnung für die EU angekündigt, ohne Termin – echter Name
+    bliebe ohnehin).
+  - **Windows 7:** SHA-256-Authenticode braucht dort KB4474419 und
+    KB4490628; ohne sie gilt die Signatur als ungültig – in der
+    Release-Beschreibung für x86 erwähnen.
+  - **Beim Umstieg:** `Sign-Release.ps1` um den SignPath-Weg ergänzen bzw.
+    durch die CI ersetzen; die SSH-signierten Prüfsummen können bleiben.
+
 ## Offene Prüfungen
 
 - ~~**[13] von Hand** (Abschnitte 10, 44): Fast-Open-Dialog mit echter Maus

@@ -16,7 +16,8 @@ Technische Eckdaten: C++20 mit rohem Win32-API (kein GUI-Framework), PCRE2 (16 B
 6. [Build in Visual Studio](#build-in-visual-studio)
 7. [Tests](#tests)
 8. [Anwendung starten](#anwendung-starten)
-9. [Fehlerbehebung](#fehlerbehebung)
+9. [Release signieren](#release-signieren)
+10. [Fehlerbehebung](#fehlerbehebung)
 
 ---
 
@@ -61,6 +62,8 @@ AVTail/
 ├─ vcpkg.json              Abhängigkeiten (pcre2) im vcpkg-Manifest-Modus, inkl. builtin-baseline
 ├─ docs/                   Decisions.md, ToDo.md
 ├─ requirements/           Anforderungsdokumente, _summaries/ (Sitzungsprotokolle)
+├─ cmake/                  CMake-Skripte (Prüfung der Release-EXE auf lokale Spuren)
+├─ tools/                  Sign-Release.ps1, Verify-Release.ps1, release-signing/ (öffentliche Schlüssel)
 └─ src/
    ├─ Common/              Gemeinsame, HWND-unabhängige Logik: Dateifenster, Dateiüberwachung,
    │                       Dekodierung, Management-Ebene, Highlighting, Filter-Engine, Smoke-Tests
@@ -70,7 +73,7 @@ AVTail/
    └─ TestDataGenerator/   Eigenständiges Werkzeug zum Erzeugen von Testdateien
 ```
 
-Nicht versioniert (siehe `.gitignore`): `build/`, `out/`, `.vs/`, `vcpkg_installed/`, `CMakeUserPresets.json`.
+Nicht versioniert (siehe `.gitignore`): `build/`, `out/`, `.vs/`, `vcpkg_installed/`, `dist/`, `CMakeUserPresets.json`.
 
 ---
 
@@ -336,6 +339,145 @@ Favoriten werden im Dialog **Filter Favorites** verwaltet (Button "Favorites..."
 Das Anwendungs-Icon wird von `tools/make_icon.py` erzeugt (reines Python ohne Zusatzpakete): `python tools/make_icon.py` schreibt `src/AVTail/resources/AVTail.ico` neu. Die Symbole der Symbolleiste stammen aus den [Fugue Icons](https://p.yusukekamiyamane.com/) von Yusuke Kamiyamane (CC BY 3.0, Quellen und Lizenz in `third_party/fugue-icons/`); `python tools/make_toolbar_icons.py` erzeugt daraus `src/AVTail/resources/toolbar/*.ico`.
 
 Testdateien lassen sich mit `TestDataGenerator.exe` erzeugen (Bedienung siehe `requirements/[09] Testdatengenerator.md` bzw. `TestDataGenerator.exe --help`).
+
+---
+
+## Release signieren
+
+Veröffentlichte Builds werden signiert, damit sich jederzeit nachprüfen lässt, ob eine EXE seit der Veröffentlichung verändert wurde. Das ist **keine** offizielle Signatur einer Zertifizierungsstelle – Windows/SmartScreen zeigt weiterhin "Unbekannter Herausgeber". Die spätere offizielle Signatur (SignPath Foundation) ist in `docs/ToDo.md` unter "Offizielle Code-Signatur" vorgemerkt.
+
+Zwei Ebenen:
+
+| Ebene | Was | Pflicht |
+|---|---|---|
+| **Signierte Prüfsummen** | `SHA256SUMS.txt` (SHA-256 aller Dateien des Releases) plus `SHA256SUMS.txt.sig`, signiert mit einem SSH-Schlüssel (`ssh-keygen -Y sign`, Namensraum `avtail-release`) | ja |
+| **Authenticode** | Signatur direkt in der EXE mit einem selbst ausgestellten Zertifikat; `Get-AuthenticodeSignature` meldet `HashMismatch`, sobald die EXE verändert wurde | optional |
+
+Die **privaten** Schlüssel kommen nie ins Repo; ins Repo gehören nur die öffentlichen Teile unter `tools/release-signing/`. Alle Namen und Kommentare verwenden das Pseudonym – keine Benutzer- oder Rechnernamen (siehe [Lokale Spuren](#lokale-spuren-im-build)).
+
+### Einmalige Vorbereitung: SSH-Signaturschlüssel
+
+Voraussetzung: Windows-Feature "OpenSSH-Client" (ab Windows 10 vorinstalliert; prüfen mit `ssh -V`, nötig ist OpenSSH 8.1 oder neuer).
+
+1. **Schlüssel erzeugen** (PowerShell). Der Kommentar `-C` ist Pflicht – ohne ihn schreibt `ssh-keygen` `Benutzer@Rechner` in den öffentlichen Schlüssel:
+
+   ```powershell
+   ssh-keygen -t ed25519 -C "aargenveldt AVTail release" -f "$env:USERPROFILE\.ssh\avtail_release_ed25519"
+   ```
+
+   Nach einer **Passphrase** wird gefragt – unbedingt eine setzen. Es entstehen `avtail_release_ed25519` (privat) und `avtail_release_ed25519.pub` (öffentlich).
+
+2. **Privaten Schlüssel sichern:** die Datei `avtail_release_ed25519` plus Passphrase offline aufbewahren (z.B. verschlüsselter USB-Stick und Passwortmanager). Geht sie verloren, kann kein Release mehr mit demselben Schlüssel signiert werden; wird sie kopiert, kann jemand anderes Releases fälschen.
+
+3. **Öffentlichen Schlüssel ins Repo legen** – als `allowed_signers`-Datei, gegen die `Verify-Release.ps1` prüft:
+
+   ```powershell
+   New-Item -ItemType Directory -Force tools\release-signing
+   $pub = (Get-Content "$env:USERPROFILE\.ssh\avtail_release_ed25519.pub").Trim()
+   [IO.File]::WriteAllText("$PWD\tools\release-signing\allowed_signers", "aargenveldt namespaces=`"avtail-release`" $pub`n")
+   ```
+
+4. **Fingerabdruck notieren und veröffentlichen** (README der Release-Seite, Release-Notes) – so fällt auf, wenn jemand den öffentlichen Schlüssel austauscht:
+
+   ```powershell
+   ssh-keygen -l -f "$env:USERPROFILE\.ssh\avtail_release_ed25519.pub"
+   ```
+
+5. **Pfad hinterlegen** (dauerhaft für den Benutzer, damit `-KeyFile` entfallen kann):
+
+   ```powershell
+   [Environment]::SetEnvironmentVariable('AVTAIL_SIGNING_KEY', "$env:USERPROFILE\.ssh\avtail_release_ed25519", 'User')
+   ```
+
+   Danach eine neue Konsole öffnen.
+
+6. `tools/release-signing/allowed_signers` committen.
+
+### Optionale Vorbereitung: Authenticode-Zertifikat (selbst ausgestellt)
+
+1. **Zertifikat erzeugen** – im Zertifikatspeicher des Benutzers (`Cert:\CurrentUser\My`), 5 Jahre gültig:
+
+   ```powershell
+   $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Aargenveldt (AVTail, self-signed)' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(5)
+   ```
+
+2. **Öffentlichen Teil ins Repo legen** – `Verify-Release.ps1` prüft damit, dass die EXE mit genau diesem Zertifikat signiert wurde:
+
+   ```powershell
+   Export-Certificate -Cert $cert -FilePath tools\release-signing\AVTail-codesign.cer
+   ```
+
+3. **Sicherung mit privatem Schlüssel** (PFX, passwortgeschützt) – nur auf ein Offline-Medium, nie ins Repo. Das Laufwerk `E:` steht hier für den Sicherungsdatenträger:
+
+   ```powershell
+   Export-PfxCertificate -Cert $cert -FilePath E:\AVTail-codesign.pfx -Password (Read-Host -AsSecureString 'PFX-Passwort')
+   ```
+
+4. **Fingerabdruck hinterlegen:**
+
+   ```powershell
+   [Environment]::SetEnvironmentVariable('AVTAIL_CODESIGN_THUMBPRINT', $cert.Thumbprint, 'User')
+   ```
+
+5. `tools/release-signing/AVTail-codesign.cer` committen.
+
+Das Zertifikat **nicht** unter "Vertrauenswürdige Stammzertifizierungsstellen" eintragen – das bringt für die Prüfung nichts und würde dem Rechner erlauben, allem zu vertrauen, was mit diesem Schlüssel signiert ist. Auf einem neuen Rechner wird es aus der PFX-Sicherung importiert (`Import-PfxCertificate -CertStoreLocation Cert:\CurrentUser\My`). Benötigt wird außerdem `signtool.exe` aus dem Windows SDK (wird mit den Visual-Studio-C++-Komponenten installiert; das Skript sucht es selbst).
+
+### Release erstellen
+
+1. Alles committen – das Skript lehnt Builds aus einem Arbeitsstand mit offenen Änderungen ab (Version endet auf `+`).
+2. Beide Release-Builds bauen (siehe [Build auf der Konsole](#build-auf-der-konsole)), je in der passenden Konsole:
+
+   ```bat
+   cmake --build --preset release
+   cmake --build --preset x86-win7-release
+   ```
+
+   Beide Builds prüfen die EXE dabei auf lokale Spuren und brechen sonst ab.
+3. Im Repo-Verzeichnis signieren:
+
+   ```powershell
+   .\tools\Sign-Release.ps1
+   ```
+
+   bzw. mit Authenticode:
+
+   ```powershell
+   .\tools\Sign-Release.ps1 -Authenticode
+   ```
+
+   `ssh-keygen` fragt nach der Passphrase. Das Skript kopiert die EXEs als `AVTail-x64.exe` und `AVTail-x86.exe` nach `dist\AVTail-<Version>\`, signiert sie optional per Authenticode, schreibt und signiert `SHA256SUMS.txt` und prüft das Ergebnis am Schluss selbst mit `Verify-Release.ps1`.
+4. Den **ganzen Ordner** veröffentlichen (EXEs, `SHA256SUMS.txt`, `SHA256SUMS.txt.sig`).
+
+Parameter von `Sign-Release.ps1`:
+
+| Parameter | Bedeutung | Vorgabe |
+|---|---|---|
+| `-KeyFile <Pfad>` | privater SSH-Schlüssel | `AVTAIL_SIGNING_KEY` |
+| `-Authenticode` | EXEs zusätzlich per Authenticode signieren | aus |
+| `-CertThumbprint <Hex>` | Zertifikat in `Cert:\CurrentUser\My` | `AVTAIL_CODESIGN_THUMBPRINT` |
+| `-TimestampUrl <URL>` | RFC-3161-Zeitstempeldienst für Authenticode, z.B. `http://timestamp.digicert.com` – übertragen wird nur der Hash. Bei einem selbst ausgestellten Zertifikat ohne praktischen Nutzen | kein Zeitstempel |
+| `-OutputRoot <Pfad>` | übergeordneter Ordner des Release-Ordners | `dist\` im Repo |
+| `-AllowDirty` | auch Builds mit offenen Änderungen annehmen (nur zum Ausprobieren) | aus |
+| `-Force` | vorhandenen Release-Ordner ersetzen | aus |
+
+### Release prüfen
+
+```powershell
+.\tools\Verify-Release.ps1 -Path .\dist\AVTail-<Version>
+```
+
+Geprüft werden die Signatur von `SHA256SUMS.txt` gegen `tools/release-signing/allowed_signers`, die Prüfsumme jeder aufgeführten Datei und – wo vorhanden – die Authenticode-Signatur der EXEs gegen `AVTail-codesign.cer`. Jede Zeile meldet `OK`/`FAIL`, am Ende steht `RESULT: OK` bzw. `RESULT: FAILED` (Exit-Code 1). Eine heruntergeladene einzelne EXE lässt sich auch ohne Skript prüfen: `Get-FileHash -Algorithm SHA256 AVTail-x64.exe` mit der Zeile in der (signaturgeprüften) `SHA256SUMS.txt` vergleichen. Auf Linux/macOS: `ssh-keygen -Y verify -f allowed_signers -I aargenveldt -n avtail-release -s SHA256SUMS.txt.sig < SHA256SUMS.txt` und `sha256sum -c SHA256SUMS.txt`.
+
+### Lokale Spuren im Build
+
+Release-Builds (`release`, `x86-win7-release`) prüfen `AVTail.exe` nach dem Linken (`cmake/CheckNoLocalTraces.cmake`) und schlagen fehl, wenn die EXE das Quell- oder Build-Verzeichnis, das Benutzerprofil oder `\Users\<Benutzername>\` enthält. Zusätzliche private Begriffe (z.B. Namen) stehen nur auf dem Build-Rechner in der Umgebungsvariablen `AVTAIL_PRIVATE_TRACES` (durch `;` getrennt, Groß-/Kleinschreibung egal), nie im Repo:
+
+```powershell
+[Environment]::SetEnvironmentVariable('AVTAIL_PRIVATE_TRACES', 'begriff1;begriff2', 'User')
+```
+
+Außerdem enthält die EXE nur den Dateinamen der PDB statt des vollen Pfads (`/PDBALTPATH:%_PDB%`), und Release-Builds verzichten auf Zeitstempel (`/Brepro`).
 
 ---
 
