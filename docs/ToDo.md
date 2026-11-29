@@ -801,12 +801,19 @@ gebaut mit denselben Presets, MSVC 14.52:
     Projektverantwortliche. Voraussetzungen:
     - OSI-Lizenz für alle Bestandteile, keine proprietären Teile, keine
       kommerzielle Doppellizenz. Lizenzen der vcpkg-Abhängigkeiten (PCRE2:
-      BSD) und von `third_party/` prüfen. **Offener Punkt:** Die
-      Fugue-Icons (`third_party/fugue-icons`) stehen unter CC BY 3.0 – keine
-      OSI-Lizenz, und der Autor bietet daneben eine Kauflizenz an (wirkt wie
-      eine Doppellizenz). Bei SignPath nachfragen, ob CC-BY-Grafiken
-      zulässig sind; sonst die Icons gegen solche mit freier Lizenz tauschen
-      (z.B. CC0 oder MIT).
+      BSD, toml++: MIT) und von `third_party/` prüfen. Fugue-Icons
+      (`third_party/fugue-icons`): CC BY 3.0 – eine freie Lizenz (erlaubt
+      Weitergabe und Bearbeitung, auch kommerziell; nur Namensnennung,
+      Lizenzhinweis, Kennzeichnung der Bearbeitung). Die Kauflizenz des
+      Autors ist nur eine Alternative für den Verzicht auf Namensnennung,
+      keine Doppellizenz von AVTail. Formal keine OSI-Lizenz (die gilt für
+      Code) – im Antrag kurz bei SignPath bestätigen lassen, dass
+      CC-BY-Grafiken zulässig sind. Die Pflichten sind erfüllt: About-Dialog,
+      README, eingebettete und mitgelieferte `THIRD-PARTY-NOTICES.txt`
+      (Help → Third-Party Licenses).
+    - **AVTail selbst hat noch keine Lizenz** (keine `LICENSE` im Repo) –
+      vor der Veröffentlichung eine OSI-Lizenz wählen (z.B. MIT oder
+      Apache-2.0) und in `THIRD-PARTY-NOTICES.txt`/About aufnehmen.
     - Öffentliches Repository; Build in einer CI (GitHub Actions,
       Windows-Runner, Presets `release`/`x86-win7-release`, vcpkg-Binärcache).
       Signiert wird nur, was die CI gebaut hat.

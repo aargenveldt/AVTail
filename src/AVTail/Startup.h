@@ -54,6 +54,11 @@ bool WriteCommandLineHelp();
 // danach nicht.
 void ShowCommandLineHelpPanel();
 
+// Ein langer Text in demselben Fenster (Festbreitenschrift, markier- und
+// kopierbar, Groesse passend zum Text) - modal zu owner (nullptr: ohne
+// Besitzer). title leer: Titel der Vorlage. Text mit CRLF.
+void ShowTextPanel(HWND owner, const std::wstring& title, const std::wstring& text);
+
 // Nicht-modaler Hinweis im Vordergrund, dass das Logging nicht laeuft -
 // hoechstens einmal je Programmlauf.
 void ShowLogOpenFailureDialog(const LoggingStart::OpenFailure& failure);

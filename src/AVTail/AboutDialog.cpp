@@ -11,6 +11,7 @@
 
 #include "AVTailVersion.h"
 #include "ConfigStore.h"
+#include "Startup.h"
 #include "TomlFormat.h"
 #include "Strings.h"
 #include "resource.h"
@@ -198,6 +199,11 @@ INT_PTR CALLBACK AboutDialogProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM lP
             InitDialog(dialog, *reinterpret_cast<AboutState*>(lParam));
             return TRUE;
         case WM_COMMAND:
+            if (LOWORD(wParam) == IDC_ABOUT_LICENSES) {
+                ShowThirdPartyNotices(reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(dialog, GWLP_HINSTANCE)),
+                                      dialog);
+                return TRUE;
+            }
             if (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL) {
                 EndDialog(dialog, LOWORD(wParam));
                 return TRUE;
@@ -233,6 +239,36 @@ INT_PTR CALLBACK AboutDialogProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM lP
 }
 
 }  // namespace
+
+void ShowThirdPartyNotices(HINSTANCE instance, HWND owner) {
+    // RCDATA, UTF-8 mit LF (Erzeugung beim Build).
+    std::wstring text;
+    if (HRSRC resource = FindResourceW(instance, MAKEINTRESOURCEW(IDR_THIRD_PARTY_NOTICES), RT_RCDATA)) {
+        const DWORD size = SizeofResource(instance, resource);
+        HGLOBAL loaded = LoadResource(instance, resource);
+        const char* data = loaded ? static_cast<const char*>(LockResource(loaded)) : nullptr;
+        if (data && size > 0) {
+            const int length = MultiByteToWideChar(CP_UTF8, 0, data, static_cast<int>(size), nullptr, 0);
+            std::wstring wide(static_cast<std::size_t>(length > 0 ? length : 0), L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, data, static_cast<int>(size), wide.data(), length);
+            text.reserve(wide.size() + wide.size() / 32);
+            for (wchar_t c : wide) {
+                if (c == L'\r') {
+                    continue;
+                }
+                if (c == L'\n') {
+                    text += L"\r\n";
+                } else {
+                    text += c;
+                }
+            }
+        }
+    }
+    if (text.empty()) {
+        text = LoadStr(IDS_LICENSES_MISSING);
+    }
+    ShowTextPanel(owner, LoadStr(IDS_LICENSES_TITLE), text);
+}
 
 void ShowAboutDialog(HINSTANCE instance, HWND owner) {
     AboutState state;
