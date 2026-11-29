@@ -515,6 +515,8 @@ FileTab* MainWindow::CreateTab(const std::wstring& path, bool followTail, int ta
     });
     tab->SetFilterResources(uiFont_, filterInputFont_, &filterLibrary_);
     tab->SetFavoritesDialogCallback([this]() { ShowFavoritesDialog(); });
+    tab->SetSpoolStoppedCallback(
+        [this](FileTab& stopped, const FilterSpoolStatus& status) { OnSpoolStopped(stopped, status); });
     FileTab* const owner = tab.get();
     tab->SetFavoriteAddedCallback([this, owner](const FilterGroup& group) {
         // Strg+D hat in den Satz des Tabs gespeichert (filterLibrary_ haelt
@@ -1576,6 +1578,11 @@ void MainWindow::OnCommand(int id) {
                 SaveFilterResults(*tab);
             }
             break;
+        case ID_FILE_SPOOL:
+            if (FileTab* tab = ActiveTab()) {
+                ToggleSpool(*tab);
+            }
+            break;
         case ID_HELP_ABOUT:
             ShowAboutDialog(instance_, hwnd_);
             break;
@@ -1803,6 +1810,8 @@ void MainWindow::ShowViewContextMenu(FileTab& tab, FileTab::View view, POINT scr
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING | (tab.HasFilterRun() ? MF_ENABLED : MF_GRAYED), ID_FILE_SAVE_FILTER_RESULTS,
                     LoadStr(IDS_FX_MENU_SAVE).c_str());
+        AppendMenuW(menu, MF_STRING | (tab.HasFilterRun() || tab.IsSpooling() ? MF_ENABLED : MF_GRAYED), ID_FILE_SPOOL,
+                    SpoolMenuText(&tab).c_str());
     }
     const int command = static_cast<int>(
         TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, hwnd_, nullptr));
@@ -1831,6 +1840,9 @@ void MainWindow::ExecuteEditCommand(int id, FileTab& tab, FileTab::View view) {
             break;
         case ID_FILE_SAVE_FILTER_RESULTS:
             SaveFilterResults(tab);
+            break;
+        case ID_FILE_SPOOL:
+            ToggleSpool(tab);
             break;
         case ID_EDIT_GOTO_LINE: {
             // Zentriert ueber der Ansicht, auf die sich der Sprung bezieht.
@@ -2046,6 +2058,10 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
     enable(ID_FILE_CLOSE_ALL, count > 0);
     const FileTab* tab = ActiveTab();
     enable(ID_FILE_SAVE_FILTER_RESULTS, tab && tab->HasFilterRun());
+    // [18] "Stop Spooling (name)" waehrend eines Spools.
+    ModifyMenuW(menu, ID_FILE_SPOOL,
+                MF_BYCOMMAND | MF_STRING | (tab && (tab->HasFilterRun() || tab->IsSpooling()) ? MF_ENABLED : MF_GRAYED),
+                ID_FILE_SPOOL, SpoolMenuText(tab).c_str());
 }
 
 // View -> Encoding: die Eintraege der Kodierungsauswahl der Symbolleiste,
@@ -3329,6 +3345,146 @@ void MainWindow::SaveFilterResults(FileTab& tab) {
                              {{IDOK, LoadStr(IDS_HL_OK)}}, IDOK, IDOK, true);
             break;
     }
+}
+
+// --- [18] Phase 2: Spool ---
+
+namespace {
+
+std::wstring FullPathOf(const std::wstring& path) {
+    wchar_t buffer[32768];
+    const DWORD length = GetFullPathNameW(path.c_str(), static_cast<DWORD>(std::size(buffer)), buffer, nullptr);
+    return length > 0 && length < std::size(buffer) ? std::wstring(buffer, length) : path;
+}
+
+bool SameFullPath(const std::wstring& a, const std::wstring& b) {
+    return CompareStringOrdinal(FullPathOf(a).c_str(), -1, FullPathOf(b).c_str(), -1, TRUE) == CSTR_EQUAL;
+}
+
+}  // namespace
+
+std::wstring MainWindow::SpoolMenuText(const FileTab* tab) const {
+    if (tab && tab->IsSpooling()) {
+        std::wstring name = tab->Spool()->Path();
+        const std::size_t slash = name.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) {
+            name.erase(0, slash + 1);
+        }
+        std::wstring escaped;  // "&" im Dateinamen ist kein Kuerzel.
+        for (wchar_t c : name) {
+            escaped += c == L'&' ? L"&&" : std::wstring(1, c);
+        }
+        return FormatStr(IDS_SP_MENU_STOP, escaped);
+    }
+    return LoadStr(IDS_SP_MENU_START);
+}
+
+void MainWindow::ToggleSpool(FileTab& tab) {
+    if (tab.IsSpooling()) {
+        tab.StopSpool(FilterSpoolStop::User);
+        ShowToast(FormatStr(IDS_SP_STOPPED, LoadStr(IDS_SP_REASON_USER)), {});
+        return;
+    }
+    if (tab.HasFilterRun()) {
+        StartSpool(tab);
+    }
+}
+
+void MainWindow::StartSpool(FileTab& tab) {
+    std::wstring baseName = tab.Path();
+    std::wstring folder;
+    const std::size_t slash = baseName.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) {
+        folder = baseName.substr(0, slash);
+        baseName.erase(0, slash + 1);
+    }
+    const std::size_t dot = baseName.find_last_of(L'.');
+    if (dot != std::wstring::npos && dot > 0) {
+        baseName.erase(dot);
+    }
+    baseName += L"_spool";
+    const std::optional<FilterExportChoice> choice =
+        ShowFilterExportDialog(hwnd_, baseName, folder, spoolMemory_, /*spool=*/true);
+    if (!choice) {
+        return;
+    }
+    const std::vector<FileTab*> tabs = AllTabs();
+    if (std::find(tabs.begin(), tabs.end(), &tab) == tabs.end() || !tab.HasFilterRun()) {
+        return;  // waehrend des Dialogs geschlossen.
+    }
+    const std::wstring title = LoadStr(IDS_SP_DIALOG_TITLE);
+    auto refuse = [&](UINT message) {
+        AVTAIL_LOG_WRN(tab.LogTag() + L"Spooling to " + log::Quote(choice->path) + L" refused: " + LoadStr(message));
+        ShowChoiceDialog(hwnd_, title, FormatStr(IDS_SP_START_FAILED, choice->path), LoadStr(message),
+                         {{IDOK, LoadStr(IDS_HL_OK)}}, IDOK, IDOK, true);
+    };
+    // Nicht in die eigene Datei und nicht zwei Spools in dieselbe ([18]).
+    if (SameFullPath(choice->path, tab.Path())) {
+        refuse(IDS_SP_OWN_FILE);
+        return;
+    }
+    for (const FileTab* other : tabs) {
+        if (other != &tab && other->IsSpooling() && SameFullPath(other->Spool()->Path(), choice->path)) {
+            refuse(IDS_SP_IN_USE);
+            return;
+        }
+    }
+    const FilterExportOptions& options = choice->options;
+    if (options.append) {
+        const std::optional<ExistingFile> existing = ReadExistingFile(choice->path);
+        if (existing && !AppendEncodingMatches(DetectBom(existing->firstBytes), existing->size == 0, options.encoding)) {
+            const int answer = ShowChoiceDialog(
+                hwnd_, title, LoadStr(IDS_FX_ENCODING_MISMATCH),
+                FormatStr(IDS_FX_ENCODING_DETAIL, ExportEncodingName(options.encoding)),
+                {{IDOK, LoadStr(IDS_FX_APPEND_ANYWAY)}, {IDCANCEL, LoadStr(IDS_HL_CANCEL)}}, IDCANCEL, IDCANCEL, true);
+            if (answer != IDOK) {
+                return;
+            }
+        }
+    }
+    FilterSpoolConfig config;
+    config.path = choice->path;
+    config.options = options;
+    config.writeCurrentFirst = choice->writeCurrentFirst;
+    const AppSettings& settings = CurrentSettings();
+    config.limits.maxFileBytes = static_cast<std::uint64_t>(std::max(1, settings.spoolMaxFileMiB)) << 20;
+    config.limits.maxDurationMs = static_cast<std::uint64_t>(std::max(0, settings.spoolMaxHours)) * 3600 * 1000;
+    config.limits.minFreeBytes = static_cast<std::uint64_t>(std::max(0, settings.spoolMinFreeDiskMiB)) << 20;
+    const std::shared_ptr<FilterSpool> spool = tab.StartSpool(std::move(config));
+    const FilterSpoolStatus status = spool->Status();
+    if (!status.running) {
+        std::wstring detail = status.error;
+        if (status.stop == FilterSpoolStop::LowDisk) {
+            detail = FormatStr(IDS_SP_LOW_DISK_DETAIL,
+                               FormatFileSize(static_cast<std::int64_t>(spool->Config().limits.minFreeBytes)));
+        }
+        AVTAIL_LOG_ERR(tab.LogTag() + L"Spooling to " + log::Quote(choice->path) + L" could not be started (" +
+                       FilterSpoolStopKey(status.stop) + L"): " + status.error);
+        ShowChoiceDialog(hwnd_, title, FormatStr(IDS_SP_START_FAILED, choice->path), detail,
+                         {{IDOK, LoadStr(IDS_HL_OK)}}, IDOK, IDOK, true);
+        return;
+    }
+    ShowToast(LoadStr(IDS_SP_STARTED), {choice->path});
+}
+
+void MainWindow::OnSpoolStopped(FileTab& tab, const FilterSpoolStatus& status) {
+    (void)tab;
+    std::wstring reason;
+    switch (status.stop) {
+        case FilterSpoolStop::MaxSize: reason = LoadStr(IDS_SP_REASON_MAX_SIZE); break;
+        case FilterSpoolStop::MaxDuration: reason = LoadStr(IDS_SP_REASON_MAX_DURATION); break;
+        case FilterSpoolStop::LowDisk: reason = LoadStr(IDS_SP_REASON_LOW_DISK); break;
+        case FilterSpoolStop::WriteError: reason = LoadStr(IDS_SP_REASON_WRITE_ERROR); break;
+        default: reason = LoadStr(IDS_SP_REASON_USER); break;
+    }
+    std::vector<std::wstring> lines;
+    if (tab.Spool()) {
+        lines.push_back(tab.Spool()->Path());
+    }
+    if (!status.error.empty()) {
+        lines.push_back(status.error);
+    }
+    ShowToast(FormatStr(IDS_SP_STOPPED, reason), lines);
 }
 
 void MainWindow::ImportConfiguration(std::wstring path) {

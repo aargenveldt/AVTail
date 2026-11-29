@@ -5475,3 +5475,61 @@ an den Dialog): Select All + Copy in der Trefferansicht (1000 Treffer),
 Export als Text, Anhängen, Überschreiben mit Rückfrage. Den Wechsel von
 Dateityp bzw. Encoding im Dialog übernimmt der Dialog nur bei echter
 Bedienung – das bleibt für die Prüfung von Hand (`docs/ToDo.md`).
+
+### Spool ([18] Phase 2)
+
+- **Treffer direkt von der Engine, mit Text:** `FilterHitSink`
+  (`LineFilterEngine::SetHitSink()`) bekommt neue T-Einträge samt
+  dekodiertem Text, dazu Start und Rollover – unter dem Lock der Engine, in
+  der Reihenfolge, in der sie in die Liste kommen. Die erste Idee (wie der
+  Export aus der Liste nachlesen) scheiterte am Rollover: die Offsets
+  zeigen dann auf eine andere Datei, und noch nicht geschriebene Treffer
+  wären verloren. So spielen auch die Grenze der Ergebnisliste und die
+  Verdrängung keine Rolle.
+- **Eigener Thread, kurze Sink-Aufrufe:** `FilterSpool`
+  (`src/Common/FilterSpool.*`) puffert im Sink nur in eine Warteschlange;
+  ein Thread schreibt mit dem `FilterExportWriter` aus Phase 1 und
+  leert den Puffer nach jedem Block (die Datei ist mitlesbar). Kommt er
+  nicht mit (mehr als `kMaxQueuedEntries` wartend), werden Treffer
+  verworfen und als Lücke vermerkt.
+- **Nur Treffer, die neu eintreffen (T):** nach dem Start, nach einem
+  Kriterienwechsel und nach einem Rollover. Ein Kriterienwechsel sucht die
+  vorhandene Datei für den Spool nicht noch einmal ab (sonst stünde sie
+  bei jedem Wechsel erneut darin); was CF dabei findet, steht nur in der
+  Ergebnisliste. "Write current results first" schreibt beim Start einmal
+  die Liste wie der Export; Treffer, die schon darin standen, werden
+  danach übersprungen (Offset ≤ letzter Eintrag der Momentaufnahme).
+- **Abschnittsmarken statt Neustart** (mit dem Projektverantwortlichen so
+  entschieden): Start (Datei, Ausdrücke), Kriterienwechsel, Rollover bzw.
+  Kürzen, Encoding-Wechsel (nach dem Neudekodieren, mit der tatsächlich
+  erkannten Kodierung), verlorene Treffer, Ende mit Grund. Text/Spalten:
+  `--- AVTail <ISO-Zeit>: <Ereignis> ---` (englisch, wie die Oberfläche);
+  JSON Lines: `{"type":"section","event":...}`, verlorene Treffer als
+  `{"type":"marker","kind":"gap","lost":N}`. Spalten schreiben nach einem
+  Kriterienwechsel eine neue Kopfzeile – die Gruppenspalten können sich
+  ändern.
+- **Sicherungen:** Größe nach jedem Schreiben, Dauer jede Sekunde, freier
+  Platz alle fünf Sekunden und vor dem Start (zu wenig: kein Start). Ein
+  Schreibfehler beendet ohne Abschlussmarke. Abgelehnt werden ein Spool in
+  die eigene Datei des Tabs und zwei Spools in dieselbe Datei (Vergleich
+  der vollen Pfade ohne Groß-/Kleinschreibung).
+- **Sichtbarkeit:** roter Punkt mit "Spool: Name (Größe)" rechts im Kopf der
+  Filteransicht, roter Punkt rechts am Reiter, vertikal mittig neben der
+  Aktivitätsanzeige – der Reiter wird dafür breiter, solange der Spool
+  läuft (zuerst über der Ecke ohne eigenen Platz: dort verdeckte ihn die
+  Akzentleiste des aktiven Reiters), Menütext "Stop Spooling (Name)", Hinweis beim
+  selbständigen Stopp; "Spool stopped: Grund" bleibt im Kopf, bis ein Klick
+  quittiert. Stoppt der Benutzer, bleibt nichts zu quittieren.
+- **Lebensdauer:** Der Spool gehört dem Tab; `FileTab::Close()` beendet ihn
+  vor der Engine (Abschlussmarke "tab closed"). Clear der Ergebnisliste
+  wirkt nicht auf ihn.
+
+**Getestet:** Smoke-Tests (`RunFilterSpoolSmokeTest`): Marken in allen
+Formaten, Ablauf ohne Engine (Treffer, Rollover, Kriterienwechsel,
+Encoding, Stopp, danach Verworfenes), Kopfzeilen der Spalten,
+Größengrenze, kein Start bei zu wenig Platz, und mit echter Engine:
+Momentaufnahme, neue T-Treffer genau einmal, Kürzen der Datei. In der GUI
+(x64, PostMessage/Fenstermeldungen): Start über den Dialog mit "Write
+current results first", Menütext, neue Treffer, Kürzen, Kriterienwechsel,
+Stopp, keine doppelten Treffer, Ablehnung der eigenen Datei. Release-Build
+mit der Spuren-Prüfung sauber.

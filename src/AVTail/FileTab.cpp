@@ -42,6 +42,10 @@ constexpr UINT kFilterChangeMessage = WM_APP + 2;
 // gefunden (gotoResult_), 0 = abgebrochen/Fehler.
 constexpr UINT kGotoDoneMessage = WM_APP + 3;
 
+// [18] Spool: neuer Stand (geschrieben, gestoppt) - vom Spool-Thread
+// gepostet, siehe spoolMessagePosted_.
+constexpr UINT kSpoolChangeMessage = WM_APP + 4;
+
 constexpr int kSplitterPx = 6;
 constexpr int kMinPanePx = 60;
 
@@ -127,6 +131,80 @@ const wchar_t* FilterPhaseName(FilterPhaseState state) {
 // Quelldatei (FilterLineReader - eigenes Handle, gebuendelte Lesezugriffe),
 // dekodiert mit der aktuellen Kodierung des FileViewManager. Laeuft
 // vollstaendig auf dem UI-Thread.
+namespace {
+
+// [18] Grund eines Spool-Endes fuer die Anzeige.
+std::wstring SpoolReasonText(FilterSpoolStop reason) {
+    switch (reason) {
+        case FilterSpoolStop::User: return LoadStr(IDS_SP_REASON_USER);
+        case FilterSpoolStop::TabClosed: return LoadStr(IDS_SP_REASON_TAB_CLOSED);
+        case FilterSpoolStop::MaxSize: return LoadStr(IDS_SP_REASON_MAX_SIZE);
+        case FilterSpoolStop::MaxDuration: return LoadStr(IDS_SP_REASON_MAX_DURATION);
+        case FilterSpoolStop::LowDisk: return LoadStr(IDS_SP_REASON_LOW_DISK);
+        case FilterSpoolStop::WriteError: return LoadStr(IDS_SP_REASON_WRITE_ERROR);
+        case FilterSpoolStop::None: break;
+    }
+    return std::wstring();
+}
+
+// "2 h 05 min" bzw. "4 min" bzw. "12 s".
+std::wstring FormatSpoolDuration(std::uint64_t ms) {
+    const std::uint64_t seconds = ms / 1000;
+    wchar_t text[64];
+    if (seconds >= 3600) {
+        swprintf_s(text, L"%llu h %02llu min", seconds / 3600, (seconds / 60) % 60);
+    } else if (seconds >= 60) {
+        swprintf_s(text, L"%llu min", seconds / 60);
+    } else {
+        swprintf_s(text, L"%llu s", seconds);
+    }
+    return text;
+}
+
+std::wstring FileNameOf(const std::wstring& path) {
+    const std::size_t slash = path.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? path : path.substr(slash + 1);
+}
+
+// Kopfzeile der Filteransicht: laufender bzw. von selbst gestoppter Spool.
+void FillSpoolHeader(const FilterSpool* spool, FilterPanel::HeaderState& state) {
+    if (!spool) {
+        return;
+    }
+    const FilterSpoolStatus status = spool->Status();
+    const std::wstring name = FileNameOf(spool->Path());
+    const std::wstring size = FormatFileSize(static_cast<std::int64_t>(status.fileSize));
+    const std::wstring hits = std::to_wstring(status.hits);
+    wchar_t text[1024];
+    if (status.running) {
+        swprintf_s(text, LoadStr(IDS_SP_HEADER_RUNNING).c_str(), name.c_str(), size.c_str());
+        state.spoolText = text;
+        const FilterSpoolLimits& limits = spool->Config().limits;
+        const std::wstring noLimit = LoadStr(IDS_SP_NO_LIMIT);
+        const std::wstring maxSize = FormatFileSize(static_cast<std::int64_t>(limits.maxFileBytes));
+        const std::wstring maxDuration = limits.maxDurationMs > 0 ? FormatSpoolDuration(limits.maxDurationMs) : noLimit;
+        const std::wstring minFree =
+            limits.minFreeBytes > 0 ? FormatFileSize(static_cast<std::int64_t>(limits.minFreeBytes)) : noLimit;
+        const std::wstring running = FormatSpoolDuration(GetTickCount64() - status.startedTick);
+        swprintf_s(text, LoadStr(IDS_SP_TIP_RUNNING).c_str(), spool->Path().c_str(), running.c_str(), hits.c_str(),
+                   size.c_str(), maxSize.c_str(), maxDuration.c_str(), minFree.c_str());
+        state.spoolTip = text;
+    } else {
+        const std::wstring reason = SpoolReasonText(status.stop);
+        swprintf_s(text, LoadStr(IDS_SP_HEADER_STOPPED).c_str(), reason.c_str());
+        state.spoolText = text;
+        state.spoolStopped = true;
+        swprintf_s(text, LoadStr(IDS_SP_TIP_STOPPED).c_str(), spool->Path().c_str(), reason.c_str(), hits.c_str(),
+                   size.c_str());
+        state.spoolTip = text;
+        if (!status.error.empty()) {
+            state.spoolTip += L"\n" + status.error;
+        }
+    }
+}
+
+}  // namespace
+
 class FilterViewSource : public FilterResultView::Source {
 public:
     FilterViewSource(LineFilterEngine& engine, FileViewManager& fileViewManager)
@@ -422,6 +500,11 @@ void FileTab::Close() {
         AVTAIL_LOG_DBG(logTag_ + L"View closed");
     }
     StopGotoThread();
+    // [18] Spool vor der Engine beenden - er ist bei ihr als Sink angemeldet.
+    if (spool_) {
+        spool_->Stop(FilterSpoolStop::TabClosed);
+        spool_.reset();
+    }
     if (panel_) {
         // Fenster vor dem Objekt abbauen - es verweist auf das Objekt.
         if (panel_->Handle()) {
@@ -545,6 +628,7 @@ TabIndicators FileTab::Indicators(std::int64_t nowMs) {
         indicators.filter = TabIndicators::Filter::Tail;
     }
     indicators.paused = !IsFollowing() && CurrentSettings().pausedTabMarker;
+    indicators.spool = IsSpooling();
     return indicators;
 }
 
@@ -697,6 +781,9 @@ void FileTab::OnPanelCommand(int command) {
         case FilterPanel::Command::DropDown:
             panel_->ToggleList();
             break;
+        case FilterPanel::Command::SpoolClicked:
+            AcknowledgeSpool();  // [18] nur "gestoppt" - ein laufender Spool bleibt.
+            break;
         case FilterPanel::Command::InputChanged:
             // Eine angezeigte Fehlermeldung folgt der Eingabe, bis der Fehler
             // behoben ist ([12]).
@@ -737,14 +824,21 @@ void FileTab::StartFilter(std::optional<FilterMode> forcedMode) {
     lineFilter_->SetConfig(CurrentSettings().wordBoundaries, storeConfig);
     lineFilter_->SetLineCountPass(CurrentSettings().filterLineCountPass);
     const std::vector<FilterExpression> expressions = group.ToExpressions();
+    // [16]: Gruppenspalten, Ausdrucksnummern und Zeitaufloesung gelten fuer
+    // diesen Lauf - [18] ein laufender Spool uebernimmt sie mit der
+    // Abschnittsmarke, die Start() ausloest.
+    const FilterGroupScope groupScope = CurrentSettings().filterGroupScope == 1 ? FilterGroupScope::MainExpression
+                                                                                : FilterGroupScope::AllExpressions;
+    const std::size_t maxGroupColumns = static_cast<std::size_t>(std::max(0, CurrentSettings().filterMaxGroupColumns));
+    const bool timeTenths = storeConfig.timeStepMs == 100;
+    if (IsSpooling()) {
+        spool_->SetNextRun(groupScope, maxGroupColumns, timeTenths);
+    }
     if (lineFilter_->Start(mode, expressions)) {
-        // [16]: Gruppenspalten, Ausdrucksnummern und Zeitaufloesung gelten
-        // fuer diesen Lauf.
         runExpressions_ = expressions;
-        runGroupScope_ = CurrentSettings().filterGroupScope == 1 ? FilterGroupScope::MainExpression
-                                                                 : FilterGroupScope::AllExpressions;
-        runMaxGroupColumns_ = static_cast<std::size_t>(std::max(0, CurrentSettings().filterMaxGroupColumns));
-        runTimeTenths_ = storeConfig.timeStepMs == 100;
+        runGroupScope_ = groupScope;
+        runMaxGroupColumns_ = maxGroupColumns;
+        runTimeTenths_ = timeTenths;
         filterView_->SetFilterExpressions(expressions, runGroupScope_, runMaxGroupColumns_, runTimeTenths_);
         runGroup_ = group;
         runExists_ = true;
@@ -959,6 +1053,7 @@ void FileTab::UpdateFilterHeader() {
     }
     state.expanded = filterViewVisible_;
     state.addEnabled = !panel_->Entry().text.empty();
+    FillSpoolHeader(spool_.get(), state);
     panel_->Update(state);
 }
 
@@ -1044,6 +1139,9 @@ LRESULT FileTab::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         case kGotoDoneMessage:
             OnGotoDone(wParam != 0);
+            return 0;
+        case kSpoolChangeMessage:
+            OnSpoolChange();
             return 0;
         case WM_TIMER:
             if (wParam == kHeaderTimerId) {
@@ -1332,17 +1430,9 @@ FilterExportSource FileTab::ExportSource() const {
 }
 
 FilterExportColumns FileTab::ExportColumns() const {
-    FilterExportColumns columns;
-    columns.lineTitle = LoadStr(IDS_FC_LINE);
-    columns.timeTitle = LoadStr(IDS_FC_TIME);
-    columns.textTitle = LoadStr(IDS_FC_TEXT);
-    columns.timeTenths = runTimeTenths_;
     // Dieselben Gruppenspalten wie die Anzeige - aus denselben Regeln.
-    const FilterGroupExtractor groups(runExpressions_, runGroupScope_, runMaxGroupColumns_);
-    for (const FilterGroupColumn& column : groups.Layout().columns) {
-        columns.groupTitles.push_back(column.key);
-    }
-    return columns;
+    return MakeExportColumns(LoadStr(IDS_FC_LINE), LoadStr(IDS_FC_TIME), LoadStr(IDS_FC_TEXT), runExpressions_,
+                             runGroupScope_, runMaxGroupColumns_, runTimeTenths_);
 }
 
 void FileTab::CopySelection(View view, bool withHighlighting, HWND owner, bool textOnly) {
@@ -1763,6 +1853,15 @@ std::wstring FileTab::DiagnosticState() const {
                    status.hitCount, rolledOver_ ? L", outdated" : L"");
         text += buffer;
     }
+    if (spool_) {
+        const FilterSpoolStatus spool = spool_->Status();
+        text += L", spool " + log::Quote(spool_->Path()) +
+                (spool.running ? std::wstring(L" running") : L" stopped (" + FilterSpoolStopKey(spool.stop) + L")") +
+                L", " + std::to_wstring(spool.hits) + L" hit(s), " + std::to_wstring(spool.fileSize) + L" bytes";
+        if (spool.lostHits > 0) {
+            text += L", " + std::to_wstring(spool.lostHits) + L" lost";
+        }
+    }
     return text;
 }
 
@@ -1958,6 +2057,9 @@ void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
                 if (filterView_) {
                     filterView_->ReloadTexts();
                 }
+                if (IsSpooling()) {
+                    spool_->OnEncodingChanged(EffectiveEncodingName());  // [18] Abschnittsmarke.
+                }
                 NotifyChanged();  // die erkannte Kodierung kann sich geaendert haben.
             }
             break;
@@ -2100,12 +2202,90 @@ void FileTab::DiscardPendingMessages() {
     }
     while (PeekMessageW(&msg, container_, kGotoDoneMessage, kGotoDoneMessage, PM_REMOVE)) {
     }
+    while (PeekMessageW(&msg, container_, kSpoolChangeMessage, kSpoolChangeMessage, PM_REMOVE)) {
+    }
 }
 
 void FileTab::NotifyChanged() {
     if (changeCallback_) {
         changeCallback_(*this);
     }
+}
+
+
+// --- [18] Phase 2: Spool ---
+
+std::shared_ptr<FilterSpool> FileTab::StartSpool(FilterSpoolConfig config) {
+    if (spool_) {
+        StopSpool(FilterSpoolStop::User);
+        spool_.reset();
+    }
+    config.source = ExportSource();
+    config.timeTenths = runTimeTenths_;
+    config.lineTitle = LoadStr(IDS_FC_LINE);
+    config.timeTitle = LoadStr(IDS_FC_TIME);
+    config.textTitle = LoadStr(IDS_FC_TEXT);
+    HWND target = container_;
+    std::atomic<bool>* posted = &spoolMessagePosted_;
+    auto spool = std::make_shared<FilterSpool>(std::move(config), [target, posted] {
+        if (!posted->exchange(true) && !PostMessageW(target, kSpoolChangeMessage, 0, 0)) {
+            *posted = false;
+        }
+    });
+    if (spool->Start(lineFilter_.get())) {
+        spool_ = spool;
+        spoolStopReported_ = false;
+        AVTAIL_LOG_INF(logTag_ + L"Spooling filter results to " + log::Quote(spool_->Path()) + L" (" +
+                       (spool_->Config().options.append ? L"append" : L"overwrite") +
+                       (spool_->Config().writeCurrentFirst ? L", current results first" : L"") + L")");
+    }
+    UpdateFilterHeader();
+    NotifyChanged();
+    return spool;
+}
+
+void FileTab::StopSpool(FilterSpoolStop reason) {
+    if (!spool_) {
+        return;
+    }
+    spool_->Stop(reason);
+    spoolStopReported_ = true;  // vom Benutzer gestoppt: kein Hinweis.
+    if (reason == FilterSpoolStop::User) {
+        spool_.reset();  // nichts zu quittieren.
+    }
+    UpdateFilterHeader();
+    NotifyChanged();
+}
+
+bool FileTab::IsSpooling() const { return spool_ && spool_->Status().running; }
+
+void FileTab::AcknowledgeSpool() {
+    if (spool_ && !spool_->Status().running) {
+        spool_.reset();
+        UpdateFilterHeader();
+        NotifyChanged();
+    }
+}
+
+void FileTab::OnSpoolChange() {
+    spoolMessagePosted_ = false;
+    if (!spool_) {
+        return;
+    }
+    const FilterSpoolStatus status = spool_->Status();
+    if (!status.running && !spoolStopReported_) {
+        // Von selbst gestoppt: der Thread ist fertig - abmelden und warten
+        // kostet nichts mehr. Die Anzeige bleibt bis zum Quittieren.
+        spool_->Stop(status.stop);
+        spoolStopReported_ = true;
+        AVTAIL_LOG_WRN(logTag_ + L"Spooling to " + log::Quote(spool_->Path()) + L" stopped by itself (" +
+                       FilterSpoolStopKey(status.stop) + L")" + (status.error.empty() ? L"" : L": " + status.error));
+        if (spoolStoppedCallback_) {
+            spoolStoppedCallback_(*this, status);
+        }
+    }
+    UpdateFilterHeader();
+    NotifyChanged();
 }
 
 }  // namespace avtail

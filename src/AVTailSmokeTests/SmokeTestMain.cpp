@@ -62,6 +62,7 @@ int wmain(int argc, wchar_t** argv) {
     const bool configExchangeOk = avtail::RunConfigExchangeSmokeTest(log);
     const bool configMergeOk = avtail::RunConfigMergeSmokeTest(log);
     const bool filterExportOk = avtail::RunFilterExportSmokeTest(log);
+    const bool filterSpoolOk = avtail::RunFilterSpoolSmokeTest(log);
     const bool allPassed = longPathOk && fileWindowOk && fileWindowRefreshOk && fileWatchHandlerOk &&
                             textDecoderOk && fileViewManagerOk && truncateRewriteRaceOk &&
                             manualWindowPlannerOk && highlightingOk && filterResultStoreOk &&
@@ -73,7 +74,7 @@ int wmain(int argc, wchar_t** argv) {
                             configSetOk && configSetReferenceOk && commandLineOk && logConfigOk &&
                             sharedLogOk && globOk && fileCollectorOk && pathMacrosOk &&
                             fastOpenOk && settingsModelOk && configTreeOk &&
-                            configExchangeOk && configMergeOk && filterExportOk;
+                            configExchangeOk && configMergeOk && filterExportOk && filterSpoolOk;
 
     for (const std::wstring& line : log) {
         std::fwprintf(stdout, L"%ls\n", line.c_str());

@@ -852,6 +852,39 @@ BEGIN
     IDS_FX_APPEND_ANYWAY "&Append Anyway"
 END
 
+// [18] Phase 2: Spool der Filteransicht.
+STRINGTABLE
+BEGIN
+    IDS_OPT_SPOOL_MAX_FILE_MIB_TITLE "Spool: maximum file size"
+    IDS_OPT_SPOOL_MAX_FILE_MIB_HELP "A spool of the filter results stops by itself when its file reaches this size. Applies to spools started afterwards."
+    IDS_OPT_SPOOL_MAX_HOURS_TITLE "Spool: maximum duration"
+    IDS_OPT_SPOOL_MAX_HOURS_HELP "A spool stops by itself after this time; 0 = no limit. Applies to spools started afterwards."
+    IDS_OPT_SPOOL_MIN_FREE_DISK_MIB_TITLE "Spool: minimum free disk space"
+    IDS_OPT_SPOOL_MIN_FREE_DISK_MIB_HELP "A spool does not start, or stops by itself, when the target drive has less free space; 0 = no check."
+    IDS_SETUNIT_HOURS "hours"
+    IDS_SP_MENU_START "Start S&pooling...\tCtrl+Shift+S"
+    IDS_SP_MENU_STOP "Stop S&pooling (%ls)\tCtrl+Shift+S"
+    IDS_SP_DIALOG_TITLE "Start Spooling Filter Results"
+    IDS_SP_WRITE_CURRENT "&Write current results first"
+    IDS_SP_STARTED "Spooling filter results"
+    IDS_SP_STOPPED "Spooling stopped: %ls"
+    IDS_SP_START_FAILED "Could not start spooling to %ls"
+    IDS_SP_REASON_USER "stopped by the user"
+    IDS_SP_REASON_MAX_SIZE "maximum file size reached"
+    IDS_SP_REASON_MAX_DURATION "maximum duration reached"
+    IDS_SP_REASON_LOW_DISK "not enough free disk space"
+    IDS_SP_REASON_WRITE_ERROR "write error"
+    IDS_SP_REASON_TAB_CLOSED "tab closed"
+    IDS_SP_HEADER_RUNNING "Spool: %ls (%ls)"
+    IDS_SP_HEADER_STOPPED "Spool stopped: %ls"
+    IDS_SP_TIP_RUNNING "Spooling to %ls\nRunning for %ls, %ls hits written, file now %ls\nLimits: file size %ls, duration %ls, free disk space %ls\nCtrl+Shift+S stops spooling."
+    IDS_SP_TIP_STOPPED "Spooling to %ls stopped: %ls\n%ls hits written, file %ls\nClick to dismiss."
+    IDS_SP_OWN_FILE "The spool cannot write into the file this tab monitors."
+    IDS_SP_IN_USE "Another tab is already spooling into this file."
+    IDS_SP_LOW_DISK_DETAIL "Less than %ls free on the target drive (option ""Spool: minimum free disk space"")."
+    IDS_SP_NO_LIMIT "no limit"
+END
+
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled
 // at runtime (WM_INITMENUPOPUP) - the placeholder only exists because a
 // popup must not be empty.
@@ -870,6 +903,8 @@ BEGIN
         MENUITEM SEPARATOR
         // [18]: the content of the active tab's filter results view.
         MENUITEM "&Save Filter Results...\tCtrl+S", ID_FILE_SAVE_FILTER_RESULTS
+        // Text set at runtime: "Stop Spooling (name)" while a spool runs.
+        MENUITEM "Start S&pooling...\tCtrl+Shift+S", ID_FILE_SPOOL
         MENUITEM SEPARATOR
         MENUITEM "&Close\tCtrl+W", ID_FILE_CLOSE
         MENUITEM "Close &other", ID_FILE_CLOSE_OTHERS
@@ -1324,6 +1359,7 @@ BEGIN
     VK_INSERT, ID_EDIT_COPY, VIRTKEY, CONTROL
     "A", ID_EDIT_SELECT_ALL, VIRTKEY, CONTROL
     "S", ID_FILE_SAVE_FILTER_RESULTS, VIRTKEY, CONTROL
+    "S", ID_FILE_SPOOL, VIRTKEY, CONTROL, SHIFT
     "G", ID_EDIT_GOTO_LINE, VIRTKEY, CONTROL
     "H", ID_VIEW_HIGHLIGHTING, VIRTKEY, CONTROL
     "D", ID_VIEW_FILTER_FAVORITES, VIRTKEY, CONTROL, SHIFT
