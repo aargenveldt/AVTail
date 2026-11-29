@@ -318,7 +318,9 @@ bool OptionsDialog::Create() {
     SendMessageW(empty_, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), FALSE);
     resetPage_ = control(WC_BUTTONW, LoadStr(IDS_OPTDLG_RESET_PAGE), WS_TABSTOP | BS_PUSHBUTTON, kIdResetPage);
     undoPage_ = control(WC_BUTTONW, LoadStr(IDS_OPTDLG_UNDO_PAGE), WS_TABSTOP | BS_PUSHBUTTON, kIdUndoPage);
-    ok_ = control(WC_BUTTONW, LoadStr(IDS_HL_OK), WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK);
+    // [19]: kein Standardbutton - Enter schliesst den Dialog nie; OK per
+    // Alt+O (bzw. Klick, Leertaste).
+    ok_ = control(WC_BUTTONW, LoadStr(IDS_OPTDLG_OK), WS_TABSTOP | BS_PUSHBUTTON, IDOK);
     apply_ = control(WC_BUTTONW, LoadStr(IDS_HL_DIALOG_APPLY), WS_TABSTOP | BS_PUSHBUTTON, kIdApply);
     cancel_ = control(WC_BUTTONW, LoadStr(IDS_HL_CANCEL), WS_TABSTOP | BS_PUSHBUTTON, IDCANCEL);
 
@@ -1354,6 +1356,29 @@ bool OptionsDialog::PreTranslateMessage(MSG& msg) {
         if (control && (msg.wParam == 'F' || msg.wParam == 'E')) {
             SetFocus(search_);
             SendMessageW(search_, EM_SETSEL, 0, -1);
+            return true;
+        }
+        // [19] Enter schliesst den Dialog nie (IsDialogMessage machte daraus
+        // IDOK). Auf einem Button loest Enter ihn aus, in einer aufgeklappten
+        // Combobox uebernimmt es die Auswahl; sonst (Suche: filtert ohnehin
+        // laufend, Eingabefelder, Listen) wird es verschluckt.
+        if (msg.wParam == VK_RETURN) {
+            HWND focus = GetFocus();
+            HWND combo = focus;
+            for (HWND parent = GetParent(focus); parent && parent != hwnd_; parent = GetParent(parent)) {
+                if (SendMessageW(parent, CB_GETDROPPEDSTATE, 0, 0) != 0) {
+                    combo = parent;  // Eingabefeld einer Combobox.
+                }
+            }
+            if (focus && SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0) != 0) {
+                return false;  // an die Combobox.
+            }
+            // Nur Pushbuttons: bei allem anderen (auch Checkboxen) machte
+            // IsDialogMessage aus Enter wieder IDOK.
+            if (focus &&
+                (SendMessageW(focus, WM_GETDLGCODE, 0, 0) & (DLGC_DEFPUSHBUTTON | DLGC_UNDEFPUSHBUTTON)) != 0) {
+                return IsDialogMessageW(hwnd_, &msg) != FALSE;
+            }
             return true;
         }
         // Esc in der Suche mit Text: erst die Suche leeren.

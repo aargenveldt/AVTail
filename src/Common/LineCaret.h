@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace avtail {
@@ -25,6 +26,13 @@ std::size_t PrevChar(const std::wstring& text, std::size_t pos);
 using SeparatorTest = std::function<bool(wchar_t)>;
 std::size_t NextWordStart(const std::wstring& text, std::size_t pos, const SeparatorTest& isSeparator);
 std::size_t PrevWordStart(const std::wstring& text, std::size_t pos, const SeparatorTest& isSeparator);
+
+// [19] Doppel-/Dreifachklick: das Wort an `pos` (Caret-Position zwischen
+// den Zeichen) als [first, second). Bevorzugt ein Wortzeichen - erst das
+// Zeichen rechts von `pos`, dann das links; sind beide Trennzeichen, die
+// zusammenhaengende Folge von Trennzeichen. Leerer Text: {0, 0}.
+std::pair<std::size_t, std::size_t> WordRangeAt(const std::wstring& text, std::size_t pos,
+                                                const SeparatorTest& isSeparator);
 
 // Dargestellte Zeilen bei Umbruch: `breaks` wie textwrap::ComputeBreaks()
 // (erstes Zeichen jeder Folgezeile). Eine Position genau an einer

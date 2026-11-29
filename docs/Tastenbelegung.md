@@ -151,6 +151,9 @@ Eine Zeile wird nicht verändert, nur mit einem Caret durchsucht/markiert.
 | Maus | Funktion |
 |---|---|
 | Klick | Caret setzen, Markierung verwerfen |
+| Doppelklick ([19]) | Wort an der Klickstelle markieren - bis zu den Worttrennzeichen (alle aus [10], wie Ctrl+Cursor); auf Trennzeichen: deren zusammenhängende Folge. Caret ans Wortende |
+| Dreifachklick ([19]) | wie Doppelklick, aber nur Whitespace trennt (z.B. ganzer Pfad, URL) |
+| Ctrl+Doppel-/Dreifachklick | das Wort als weiteren Bereich hinzufügen |
 | Shift+Klick | vom Anker bis hierher markieren |
 | Ziehen | Bereich markieren |
 | Ctrl+Ziehen | weiteren unabhängigen Bereich hinzufügen |
@@ -358,7 +361,8 @@ seine Tastatur selbst.
 | Alt+P / Alt+U | Reset Page / Undo Page (Reset mit Rückfrage) |
 | Alt+L / Alt+H | Reset All / Undo All Changes (mit Rückfrage) |
 | TAB / Shift+TAB | durch die Optionen der Seite; der Bereich rollt mit |
-| ENTER / ESC | OK / Cancel (bei nicht übernommenen Änderungen Rückfrage "Discard Changes" / "Back to the Dialog", Alt+D / Alt+B) |
+| Alt+O / ESC | OK / Cancel (bei nicht übernommenen Änderungen Rückfrage "Discard Changes" / "Back to the Dialog", Alt+D / Alt+B) |
+| ENTER | schließt den Dialog nie ([19]): löst nur einen Button mit Fokus aus bzw. übernimmt die Auswahl einer aufgeklappten Klappliste; sonst (Suchfeld, Eingabefelder, Listen) ohne Wirkung |
 | ESC im Info-Fenster | Info-Fenster schließen (nicht modal) |
 
 Symbolleiste (Seite Toolbar):

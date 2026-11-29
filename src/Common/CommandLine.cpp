@@ -128,6 +128,9 @@ CommandLineOptions ParseCommandLine(const std::vector<std::wstring>& args) {
         if (name == L"help" || name == L"?") {
             flag();
             options.help = true;
+        } else if (name == L"help-panel") {
+            flag();
+            options.helpPanel = true;
         } else if (name == L"no-glob") {
             flag();
             options.noGlob = true;

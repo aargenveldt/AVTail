@@ -546,7 +546,11 @@ private:
     void OnMouseDown(int x, int y, WPARAM keys, bool rightButton);
     void OnMouseMove(int x, int y);
     void OnMouseUp();
-    void OnDoubleClick(int x, int y);
+    void OnDoubleClick(int x, int y, WPARAM keys);
+    // [19] Doppel-/Dreifachklick im Edit-Modus: das Wort an der Klickstelle
+    // markieren (`whitespaceOnly`: nur Whitespace trennt).
+    void SelectEditWord(int index, int x, int y, bool whitespaceOnly, bool additional);
+    bool IsTripleClick(int x, int y) const;
     void EndDrag();
     void OnDragTimer();
     void ExtendSelectionToIndex(int index, bool keepOthers);
@@ -649,6 +653,11 @@ private:
     bool slowEditPending_ = false;
     int clickX_ = 0;
     int clickY_ = 0;
+    // [19] Dreifachklick: Zeitpunkt/Stelle des letzten Doppelklicks, der im
+    // Edit-Modus ein Wort markiert hat (0 = keiner).
+    ULONGLONG wordClickMs_ = 0;
+    int wordClickX_ = 0;
+    int wordClickY_ = 0;
 
     VerticalAlignment verticalAlignment_ = VerticalAlignment::SharedBaseline;
     SegmentProvider segmentProvider_;

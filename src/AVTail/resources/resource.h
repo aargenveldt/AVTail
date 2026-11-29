@@ -838,6 +838,8 @@
 #define IDS_OPTDLG_SAVE_FAILED 1893
 #define IDS_OPTDLG_LOG_FILTER 1894
 #define IDS_OPTDLG_COLOR_TIP 1895
+// [19] Konfigurationsdialog: OK mit Mnemonic (Enter schliesst nicht).
+#define IDS_OPTDLG_OK 2690
 #define IDS_TLE_AVAILABLE 1896
 #define IDS_TLE_TOOLBAR 1897
 #define IDS_TLE_ADD 1898
@@ -1010,6 +1012,10 @@
 #define ID_VIEW_FONT_SIZE_FIRST 41320
 #define ID_VIEW_FONT_SIZE_LAST 41359
 #define IDD_CODE_PAGE 360
+// [19] --help-panel.
+#define IDD_CMD_HELP 370
+#define IDC_CMD_HELP_TEXT 371
+#define IDC_CMD_HELP_COPY 372
 #define IDC_CP_LABEL 361
 #define IDC_CP_VALUE 362
 #define IDS_TB_TIP_OPEN 2514

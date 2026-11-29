@@ -2,6 +2,8 @@
 
 #include <shellapi.h>
 
+#include <algorithm>
+#include <string>
 #include <thread>
 
 #include "AVTailVersion.h"
@@ -10,6 +12,7 @@
 #include "ConfigStore.h"
 #include "Logging.h"
 #include "RegistryValues.h"
+#include "ShellActions.h"
 #include "Strings.h"
 #include "resource.h"
 
@@ -277,8 +280,211 @@ std::wstring CommandLineMessage(const CommandLineOptions& commandLine) {
     return text;
 }
 
-void ShowCommandLineHelp() {
-    MessageBoxW(nullptr, LoadStr(IDS_CMD_HELP).c_str(), LoadStr(IDS_APP_NAME).c_str(), MB_OK | MB_ICONINFORMATION);
+namespace {
+
+// Hilfetext mit CRLF - fuer Datei, Pipe, Konsole und das Eingabefeld.
+std::wstring CommandLineHelpText() {
+    const std::wstring raw = LoadStr(IDS_CMD_HELP);
+    std::wstring text;
+    text.reserve(raw.size() + raw.size() / 20);
+    for (const wchar_t c : raw) {
+        if (c == L'\n') {
+            text += L"\r\n";
+        } else {
+            text += c;
+        }
+    }
+    return text + L"\r\n";
+}
+
+bool WriteAll(HANDLE handle, const void* data, DWORD bytes) {
+    const auto* cursor = static_cast<const char*>(data);
+    while (bytes > 0) {
+        DWORD written = 0;
+        if (!WriteFile(handle, cursor, bytes, &written, nullptr) || written == 0) {
+            return false;
+        }
+        cursor += written;
+        bytes -= written;
+    }
+    return true;
+}
+
+struct HelpPanelState {
+    std::wstring text;
+    HFONT font = nullptr;
+    SIZE minimum{};  // kleinste Fenstergroesse (die der Vorlage).
+};
+
+// Feld fuellt das Fenster, die Buttons unten rechts.
+void LayoutHelpPanel(HWND dialog) {
+    RECT client{};
+    GetClientRect(dialog, &client);
+    RECT unit{0, 0, 7, 14};  // Rand 7 DLU, Buttonhoehe 14 DLU.
+    MapDialogRect(dialog, &unit);
+    const int margin = unit.right;
+    const int buttonHeight = unit.bottom;
+    RECT buttonRect{0, 0, 50, 4};  // Buttonbreite 50, Abstand 4 DLU.
+    MapDialogRect(dialog, &buttonRect);
+    const int buttonWidth = buttonRect.right;
+    const int gap = buttonRect.bottom;
+    const int buttonTop = client.bottom - margin - buttonHeight;
+    HDWP defer = BeginDeferWindowPos(3);
+    defer = DeferWindowPos(defer, GetDlgItem(dialog, IDC_CMD_HELP_TEXT), nullptr, margin, margin,
+                           std::max(0, static_cast<int>(client.right - 2 * margin)),
+                           std::max(0, buttonTop - gap - margin), SWP_NOZORDER | SWP_NOACTIVATE);
+    defer = DeferWindowPos(defer, GetDlgItem(dialog, IDCANCEL), nullptr, client.right - margin - buttonWidth,
+                           buttonTop, buttonWidth, buttonHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+    defer = DeferWindowPos(defer, GetDlgItem(dialog, IDC_CMD_HELP_COPY), nullptr,
+                           client.right - margin - 2 * buttonWidth - gap, buttonTop, buttonWidth, buttonHeight,
+                           SWP_NOZORDER | SWP_NOACTIVATE);
+    EndDeferWindowPos(defer);
+}
+
+void InitHelpPanel(HWND dialog, HelpPanelState& state) {
+    HINSTANCE instance = GetModuleHandleW(nullptr);
+    SendMessageW(dialog, WM_SETICON, ICON_BIG,
+                 reinterpret_cast<LPARAM>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
+                                                     GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0)));
+    SendMessageW(dialog, WM_SETICON, ICON_SMALL,
+                 reinterpret_cast<LPARAM>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
+                                                     GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
+                                                     0)));
+    RECT window{};
+    GetWindowRect(dialog, &window);
+    state.minimum = SIZE{window.right - window.left, window.bottom - window.top};
+
+    // Festbreitenschrift in der Groesse der Dialogschrift.
+    LOGFONTW logFont{};
+    GetObjectW(reinterpret_cast<HFONT>(SendMessageW(dialog, WM_GETFONT, 0, 0)), sizeof(logFont), &logFont);
+    wcscpy_s(logFont.lfFaceName, L"Consolas");
+    logFont.lfPitchAndFamily = FIXED_PITCH | FF_MODERN;
+    logFont.lfCharSet = DEFAULT_CHARSET;
+    state.font = CreateFontIndirectW(&logFont);
+    HWND edit = GetDlgItem(dialog, IDC_CMD_HELP_TEXT);
+    SendMessageW(edit, WM_SETFONT, reinterpret_cast<WPARAM>(state.font), FALSE);
+    SetWindowTextW(edit, state.text.c_str());
+
+    // So gross, dass der Text ohne Rollen passt - hoechstens der
+    // Arbeitsbereich des Monitors.
+    HDC dc = GetDC(edit);
+    HGDIOBJ old = SelectObject(dc, state.font);
+    TEXTMETRICW metrics{};
+    GetTextMetricsW(dc, &metrics);
+    int widest = 0;
+    int lines = 0;
+    std::size_t start = 0;
+    while (start < state.text.size()) {
+        std::size_t end = state.text.find(L"\r\n", start);
+        if (end == std::wstring::npos) {
+            end = state.text.size();
+        }
+        SIZE extent{};
+        GetTextExtentPoint32W(dc, state.text.c_str() + start, static_cast<int>(end - start), &extent);
+        widest = std::max(widest, static_cast<int>(extent.cx));
+        ++lines;
+        start = end + 2;
+    }
+    SelectObject(dc, old);
+    ReleaseDC(edit, dc);
+    RECT editRect{};
+    GetWindowRect(edit, &editRect);
+    RECT client{};
+    GetClientRect(edit, &client);
+    const int extraX = (window.right - window.left) - client.right + 2 * metrics.tmAveCharWidth;
+    const int extraY = (window.bottom - window.top) - client.bottom + metrics.tmHeight;
+    MONITORINFO monitor{sizeof(monitor)};
+    GetMonitorInfoW(MonitorFromWindow(dialog, MONITOR_DEFAULTTONEAREST), &monitor);
+    const RECT& work = monitor.rcWork;
+    const int width = std::clamp(static_cast<int>(widest + extraX), static_cast<int>(state.minimum.cx),
+                                 static_cast<int>(work.right - work.left));
+    const int height = std::clamp(static_cast<int>(lines * metrics.tmHeight + extraY),
+                                  static_cast<int>(state.minimum.cy), static_cast<int>(work.bottom - work.top));
+    SetWindowPos(dialog, nullptr, work.left + (work.right - work.left - width) / 2,
+                 work.top + (work.bottom - work.top - height) / 2, width, height, SWP_NOZORDER);
+    LayoutHelpPanel(dialog);
+    // Kein vorausgewaehlter Text im Feld; der Fokus auf "Close".
+    SetFocus(GetDlgItem(dialog, IDCANCEL));
+}
+
+INT_PTR CALLBACK HelpPanelProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM lParam) {
+    auto* state = reinterpret_cast<HelpPanelState*>(GetWindowLongPtrW(dialog, DWLP_USER));
+    switch (msg) {
+        case WM_INITDIALOG:
+            SetWindowLongPtrW(dialog, DWLP_USER, lParam);
+            InitHelpPanel(dialog, *reinterpret_cast<HelpPanelState*>(lParam));
+            return FALSE;  // Fokus selbst gesetzt.
+        case WM_SIZE:
+            LayoutHelpPanel(dialog);
+            return TRUE;
+        case WM_GETMINMAXINFO:
+            if (state && state->minimum.cx > 0) {
+                auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
+                info->ptMinTrackSize.x = state->minimum.cx / 2;
+                info->ptMinTrackSize.y = state->minimum.cy / 2;
+            }
+            return TRUE;
+        case WM_COMMAND:
+            if (LOWORD(wParam) == IDC_CMD_HELP_COPY && state) {
+                CopyTextToClipboard(dialog, state->text);
+                return TRUE;
+            }
+            if (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL) {
+                EndDialog(dialog, IDCANCEL);
+                return TRUE;
+            }
+            return FALSE;
+        case WM_CLOSE:
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+        default:
+            return FALSE;
+    }
+}
+
+}  // namespace
+
+void ShowCommandLineHelpPanel() {
+    HelpPanelState state;
+    state.text = CommandLineHelpText();
+    DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_CMD_HELP), nullptr, &HelpPanelProc,
+                    reinterpret_cast<LPARAM>(&state));
+    if (state.font) {
+        DeleteObject(state.font);
+    }
+}
+
+bool WriteCommandLineHelp() {
+    const std::wstring text = CommandLineHelpText();
+    // Umgeleitet (Datei, Pipe): UTF-8 dorthin.
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (out && out != INVALID_HANDLE_VALUE) {
+        const DWORD type = GetFileType(out);
+        if (type == FILE_TYPE_DISK || type == FILE_TYPE_PIPE) {
+            const int bytes = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr,
+                                                  0, nullptr, nullptr);
+            std::string utf8(static_cast<std::size_t>(std::max(0, bytes)), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), utf8.data(), bytes,
+                                nullptr, nullptr);
+            return WriteAll(out, utf8.data(), static_cast<DWORD>(utf8.size()));
+        }
+    }
+    // Sonst die Konsole des Aufrufers. Sie wartet nicht auf ein GUI-Programm,
+    // ihr Prompt steht schon da - daher die Leerzeile davor.
+    if (!AttachConsole(ATTACH_PARENT_PROCESS)) {
+        return false;
+    }
+    HANDLE console = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                 nullptr, OPEN_EXISTING, 0, nullptr);
+    bool ok = false;
+    if (console != INVALID_HANDLE_VALUE) {
+        const std::wstring shown = L"\r\n" + text;
+        DWORD written = 0;
+        ok = WriteConsoleW(console, shown.c_str(), static_cast<DWORD>(shown.size()), &written, nullptr) != FALSE;
+        CloseHandle(console);
+    }
+    FreeConsole();
+    return ok;
 }
 
 void ShowLogOpenFailureDialog(const LoggingStart::OpenFailure& failure) {

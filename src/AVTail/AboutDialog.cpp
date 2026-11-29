@@ -116,7 +116,11 @@ void InitDialog(HWND dialog, AboutState& state) {
     link.lfUnderline = TRUE;
     state.linkFont = CreateFontIndirectW(&link);
 
-    SetDlgItemTextW(dialog, IDC_ABOUT_VERSION, FormatStr(IDS_ABOUT_VERSION, AVTAIL_VERSION_WSTRING).c_str());
+    // [19]: Produktversion (Hash) und in Klammern die Dateiversion
+    // (Commit-Nummer), z.B. "1.0.0.abcdef+ (1.0.0.220)".
+    const std::wstring version =
+        std::wstring(AVTAIL_VERSION_WSTRING) + L" (" + AVTAIL_FILE_VERSION_WSTRING + L")";
+    SetDlgItemTextW(dialog, IDC_ABOUT_VERSION, FormatStr(IDS_ABOUT_VERSION, version).c_str());
     // [15] Phase 2: woher die Konfiguration stammt.
     const ConfigStoreInfo config = ActiveConfigStore().Info();
     std::wstring where = config.file ? config.configPath : LoadStr(IDS_CF_REGISTRY);

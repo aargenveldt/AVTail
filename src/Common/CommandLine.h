@@ -42,7 +42,8 @@ struct CommandLineProblem {
 };
 
 struct CommandLineOptions {
-    bool help = false;
+    bool help = false;       // --help, /?: Hilfe nach StdOut ([19]).
+    bool helpPanel = false;  // --help-panel: Hilfe im Fenster ([19]).
     bool noGlob = false;
 
     // Logging: jede Angabe ausser --no-log schaltet es ein.

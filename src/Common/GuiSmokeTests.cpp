@@ -440,6 +440,25 @@ bool RunLineCaretSmokeTest(std::vector<std::wstring>& log) {
     check(L"ctrl+left at a word start", PrevWordStart(words, 10, separator), 4);
     check(L"ctrl+left at the start", PrevWordStart(words, 2, separator), 0);
 
+    // [19] Doppel-/Dreifachklick: Wort an der Klickstelle ("foo bar,  baz").
+    auto word = [&](const wchar_t* what, const std::wstring& text, std::size_t pos, const SeparatorTest& test,
+                    const wchar_t* expected) {
+        const auto range = WordRangeAt(text, pos, test);
+        ok &= Expect(log, what, L"[" + std::to_wstring(range.first) + L"," + std::to_wstring(range.second) + L")",
+                     expected);
+    };
+    word(L"word inside", words, 5, separator, L"[4,7)");
+    word(L"word at its start", words, 4, separator, L"[4,7)");
+    word(L"word at its end prefers the word", words, 7, separator, L"[4,7)");
+    word(L"word at the text start", words, 0, separator, L"[0,3)");
+    word(L"word at the text end", words, 13, separator, L"[10,13)");
+    word(L"separator run", words, 8, separator, L"[7,10)");
+    const SeparatorTest whitespace = [](wchar_t c) { return c == L' ' || c == L'\t'; };
+    word(L"whitespace word", words, 2, whitespace, L"[0,3)");
+    word(L"whitespace word over punctuation", words, 5, whitespace, L"[4,8)");
+    word(L"word with a surrogate pair", pair, 1, separator, L"[0,4)");
+    word(L"empty text", L"", 0, separator, L"[0,0)");
+
     // Umbruch: dargestellte Zeilen ab 0, 5, 8 (Text mit 11 Zeichen).
     const std::vector<std::size_t> breaks = {5, 8};
     check(L"row of a position inside row 0", RowOf(breaks, 4), 0);

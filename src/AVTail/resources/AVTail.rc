@@ -61,7 +61,7 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Aargenveldt"
             VALUE "FileDescription", "AVTail - log file viewer"
-            VALUE "FileVersion", AVTAIL_VERSION_STRING
+            VALUE "FileVersion", AVTAIL_FILE_VERSION_STRING
             VALUE "InternalName", "AVTail"
             VALUE "OriginalFilename", "AVTail.exe"
             VALUE "ProductName", "AVTail"
@@ -352,9 +352,9 @@ BEGIN
     IDS_CS_REFERENCED_RESET_INSTR "Reset [default] and break %d reference(s) to its entries?"
     IDS_CS_REFERENCED_CONTENT "These configuration sets reference its highlighting rules or search favorites; they get local copies without any relation to it:
 %ls"
-    IDS_CMD_HELP "Usage: AVTail [options] [files or patterns ...]\n\nFiles and patterns\n  file ...\n      Opens each file in its own tab. Wildcards (* ? [ ] **) are expanded.\n  --no-glob\n      Opens the arguments as they are, without expanding wildcards.\n  --fast-open=<group>\n      Opens the files of a Fast Open group (may be repeated).\n  1:file, 2:file\n      Opens the file (or all matches of a pattern) in the first or the\n      second view, e.g. 2:C:\\logs\\*.log. Without a prefix: first view.\n  --\n      Every argument after it is a file name.\n\nConfiguration\n  --export-config=<file>\n      Exports the complete configuration (with explanations) and exits.\n  --import-config=<file>\n      Opens the import dialog for this file after the start.\n  --config-file=<file>\n      Uses this configuration file instead of the registry (created if missing).\n  --clear-configuration-from-registry\n      Deletes all AVTail registry entries (after a confirmation) and exits.\n\nDiagnostic logging\n  --log\n      Turns logging on (level Inf, default file).\n  --log-level=<level>\n      Err, Wrn, Inf, Dbg, Trc or Vbs (or Error ... Verbose).\n  --log-file=<path>\n      Default: %LOCALAPPDATA%\\Aargenveldt\\AVTail\\AVTail.log\n  --log-maxsize=<size>\n      Maximum file size, e.g. 10MB, 1.5MB, 500KB. Default: 10MB\n  --log-generations=<n>\n      Rotated files to keep, 0..100 (0 = start the file anew). Default: 3\n  --log-overwrite\n      Starts with an empty log file.\n  --no-log\n      No logging for this run, even if it is switched on in the configuration.\n\n  --help, /?\n      Shows this overview.\n\nParameters may also start with /, values may then follow a colon\n(/log-level:Dbg)."
+    IDS_CMD_HELP "Usage: AVTail [options] [files or patterns ...]\n\nFiles and patterns\n  file ...\n      Opens each file in its own tab. Wildcards (* ? [ ] **) are expanded.\n  --no-glob\n      Opens the arguments as they are, without expanding wildcards.\n  --fast-open=<group>\n      Opens the files of a Fast Open group (may be repeated).\n  1:file, 2:file\n      Opens the file (or all matches of a pattern) in the first or the\n      second view, e.g. 2:C:\\logs\\*.log. Without a prefix: first view.\n  --\n      Every argument after it is a file name.\n\nConfiguration\n  --export-config=<file>\n      Exports the complete configuration (with explanations) and exits.\n  --import-config=<file>\n      Opens the import dialog for this file after the start.\n  --config-file=<file>\n      Uses this configuration file instead of the registry (created if missing).\n  --clear-configuration-from-registry\n      Deletes all AVTail registry entries (after a confirmation) and exits.\n\nDiagnostic logging\n  --log\n      Turns logging on (level Inf, default file).\n  --log-level=<level>\n      Err, Wrn, Inf, Dbg, Trc or Vbs (or Error ... Verbose).\n  --log-file=<path>\n      Default: %LOCALAPPDATA%\\Aargenveldt\\AVTail\\AVTail.log\n  --log-maxsize=<size>\n      Maximum file size, e.g. 10MB, 1.5MB, 500KB. Default: 10MB\n  --log-generations=<n>\n      Rotated files to keep, 0..100 (0 = start the file anew). Default: 3\n  --log-overwrite\n      Starts with an empty log file.\n  --no-log\n      No logging for this run, even if it is switched on in the configuration.\n\n  --help, /?\n      Writes this overview to the console (standard output).\n  --help-panel\n      Shows this overview in a window (the text can be copied).\n\nParameters may also start with /, values may then follow a colon\n(/log-level:Dbg)."
     IDS_CMD_UNKNOWN "Unknown command-line parameters:"
-    IDS_CMD_VALID_PARAMETERS "Valid parameters:\n    --log, --log-level=<level>, --log-file=<path>,\n    --log-maxsize=<size>, --log-generations=<n>, --log-overwrite,\n    --no-log, --fast-open=<group>, --no-glob,\n    --export-config=<file>, --import-config=<file>, --config-file=<file>,\n    --clear-configuration-from-registry, --help (/?), --\n\nThe other arguments are processed anyway."
+    IDS_CMD_VALID_PARAMETERS "Valid parameters:\n    --log, --log-level=<level>, --log-file=<path>,\n    --log-maxsize=<size>, --log-generations=<n>, --log-overwrite,\n    --no-log, --fast-open=<group>, --no-glob,\n    --export-config=<file>, --import-config=<file>, --config-file=<file>,\n    --clear-configuration-from-registry, --help (/?),\n    --help-panel, --\n\nThe other arguments are processed anyway."
     IDS_CMD_MISSING_VALUE "%ls: the value is missing."
     IDS_CMD_UNEXPECTED_VALUE "%ls: this parameter takes no value."
     IDS_CMD_INVALID_LEVEL "%ls: unknown log level - the default level is used."
@@ -541,6 +541,7 @@ BEGIN
     IDS_OPTDLG_SAVE_FAILED "Not all settings could be saved to the registry. See the log for details."
     IDS_OPTDLG_LOG_FILTER "Log files (*.log)|*.log|All files (*.*)|*.*"
     IDS_OPTDLG_COLOR_TIP "Current color: %ls"
+    IDS_OPTDLG_OK "&OK"
     IDS_TLE_AVAILABLE "Available:"
     IDS_TLE_TOOLBAR "On the toolbar:"
     IDS_TLE_ADD "Add >"
@@ -1081,6 +1082,19 @@ BEGIN
     LTEXT "", IDC_ABOUT_CONFIG, 10, 183, 420, 10, SS_PATHELLIPSIS | SS_NOPREFIX
     LTEXT "", IDC_ABOUT_STATE, 10, 194, 420, 10, SS_PATHELLIPSIS | SS_NOPREFIX
     DEFPUSHBUTTON "OK", IDOK, 195, 209, 50, 14
+END
+
+// [19] --help-panel: the command-line overview, resizable, copyable.
+// Laid out at runtime (ShowCommandLineHelpPanel(), Startup.cpp).
+IDD_CMD_HELP DIALOGEX 0, 0, 400, 300
+STYLE DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "AVTail - Command line"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    EDITTEXT IDC_CMD_HELP_TEXT, 7, 7, 386, 265, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ES_AUTOHSCROLL | WS_VSCROLL | WS_HSCROLL | WS_TABSTOP
+    PUSHBUTTON "&Copy", IDC_CMD_HELP_COPY, 289, 279, 50, 14
+    DEFPUSHBUTTON "Close", IDCANCEL, 343, 279, 50, 14
 END
 
 // [12] GUI, Phase 7: Edit -> Goto Line. Positioned over the view it refers

@@ -50,6 +50,30 @@ std::size_t NextWordStart(const std::wstring& text, std::size_t pos, const Separ
     return pos;
 }
 
+std::pair<std::size_t, std::size_t> WordRangeAt(const std::wstring& text, std::size_t pos,
+                                                const SeparatorTest& isSeparator) {
+    pos = std::min(pos, text.size());
+    if (text.empty()) {
+        return {0, 0};
+    }
+    // Das Zeichen, zu dem der Klick gehoert: rechts, wenn es ein Wortzeichen
+    // ist, sonst links, wenn das eines ist, sonst wieder rechts.
+    std::size_t at = pos < text.size() ? pos : PrevChar(text, pos);
+    if (pos < text.size() && isSeparator(text[pos]) && pos > 0 && !isSeparator(text[PrevChar(text, pos)])) {
+        at = PrevChar(text, pos);
+    }
+    const bool separator = isSeparator(text[at]);
+    std::size_t start = at;
+    while (start > 0 && isSeparator(text[PrevChar(text, start)]) == separator) {
+        start = PrevChar(text, start);
+    }
+    std::size_t end = NextChar(text, at);
+    while (end < text.size() && isSeparator(text[end]) == separator) {
+        end = NextChar(text, end);
+    }
+    return {start, end};
+}
+
 std::size_t PrevWordStart(const std::wstring& text, std::size_t pos, const SeparatorTest& isSeparator) {
     pos = std::min(pos, text.size());
     while (pos > 0 && isSeparator(text[PrevChar(text, pos)])) {

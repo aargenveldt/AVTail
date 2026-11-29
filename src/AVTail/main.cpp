@@ -56,8 +56,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     // [13]: Parameter beginnen mit "--" oder "/", alles andere wird
     // geoeffnet ([12] Phase 1 - Rueckfrage 6: ein Tab je Datei).
     const avtail::CommandLineOptions commandLine = avtail::ParseCommandLine(avtail::GetCommandLineArguments());
+    // [19]: --help nach StdOut, --help-panel (oder ohne Konsole) im Fenster.
+    if (commandLine.helpPanel || (commandLine.help && !avtail::WriteCommandLineHelp())) {
+        avtail::ShowCommandLineHelpPanel();
+        return 0;
+    }
     if (commandLine.help) {
-        avtail::ShowCommandLineHelp();
         return 0;
     }
     // Bevor ein Dialog es aendern kann.

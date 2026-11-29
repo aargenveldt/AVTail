@@ -205,7 +205,7 @@ build\default\bin\AVTail.exe [Optionen] [Dateien oder Muster ...]
 
 ### Kommandozeile
 
-Parameter beginnen mit `--` oder `/` (Wert dann mit `=` bzw. `:`, z.B. `--log-level=Dbg` oder `/log-level:Dbg`); alles andere wird geöffnet. `AVTail --help` (oder `/?`) zeigt die Übersicht.
+Parameter beginnen mit `--` oder `/` (Wert dann mit `=` bzw. `:`, z.B. `--log-level=Dbg` oder `/log-level:Dbg`); alles andere wird geöffnet. `AVTail --help` (oder `/?`) schreibt die Übersicht nach StdOut (umgeleitet als UTF-8; ohne Konsole, z.B. aus dem Explorer, erscheint das Fenster), `AVTail --help-panel` zeigt sie in einem Fenster zum Markieren und Kopieren. Da AVTail ein GUI-Programm ist, wartet die Konsole nicht: Die Hilfe erscheint hinter dem Prompt (danach Enter); mit `AVTail --help | more` wartet sie.
 
 | Parameter | Wirkung |
 |---|---|

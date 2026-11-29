@@ -12,6 +12,7 @@
 #                           VERSIONINFO, 16 bit, clamped to 65535), 0 without git
 #   AVTAIL_VERSION_STRING - "1.0.0.a1b2c3", plus "+" when tracked files have
 #                           uncommitted changes; "1.0.0.unknown" without git
+#   AVTAIL_FILE_VERSION   - "1.0.0.220" (commit count as 4th field, [19])
 
 set(GIT_HASH "unknown")
 set(GIT_COUNT 0)
@@ -49,4 +50,5 @@ set(PROJECT_VERSION_MINOR "${VERSION_MINOR}")
 set(PROJECT_VERSION_PATCH "${VERSION_PATCH}")
 set(AVTAIL_VERSION_BUILD "${GIT_COUNT}")
 set(AVTAIL_VERSION_FULL "${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH}.${GIT_HASH}${GIT_DIRTY}")
+set(AVTAIL_FILE_VERSION "${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH}.${GIT_COUNT}")
 configure_file("${TEMPLATE}" "${OUTPUT}" @ONLY)
