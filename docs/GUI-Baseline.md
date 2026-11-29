@@ -12,7 +12,10 @@ als `#NN`). Quellen: `src/AVTail/main.cpp`, `TextViewBase.*`,
 > About-Dialog), steht in `docs/Decisions.md` #24. Das Filter-Provisorium
 > aus Abschnitt 6 (F5–F9, feste Beispiel-Filterliste) ist mit Phase 9
 > entfallen (#33). Die feste Beispiel-Regelliste des Highlightings ist mit
-> Phase 10 entfallen - die Regeln kommen aus der Registry (#34).
+> Phase 10 entfallen - die Regeln kommen aus der Registry (#34). Die
+> Trefferansicht (Abschnitt 5) hat seit [16] einen Spaltenkopf mit den
+> Spalten Zeile, Zeit und Regex-Gruppen vor dem Fundtext, und die Randspalte
+> zeigt bei mehreren Ausdrücken die Nummer des Ausdrucks (#47).
 
 ## 1. Start
 

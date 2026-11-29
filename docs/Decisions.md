@@ -5080,3 +5080,133 @@ fremde Option in der Datei – beide bleiben); Reload Configuration von Hand
 bei ausgeschaltetem AutoReload. Zwei echte Instanzen im Wechsel sowie die
 Seiten des Konfigurationsdialogs mit den neuen Optionen nicht automatisch
 geprüft.
+
+## 47. Filteransicht: Spalten, Zeilennummer, Zeitstempel und Regex-Gruppen ([16])
+
+**Umfang (2026-11-29, Branch `feature/16-filter-columns`, eine Stufe je
+Commit):** Spaltenkopf und Spalten Zeile, Zeit, Gruppen vor dem Fundtext,
+Zeilennummern samt Zählpass, Zeitstempel, gepackter Trefferdatensatz,
+Regex-Gruppen, Ausdrucksnummer im Gutter, Kopieren mit Spalten, Optionen.
+Tasten und Maus: `docs/Tastenbelegung.md` §4; Kandidaten und offene
+Prüfungen: `docs/ToDo.md`, „Spalten der Filteransicht“.
+
+| Stufe | Commit | Inhalt |
+|---|---|---|
+| S1 | `554d453` | gepackter `FilterHit` (16 Byte), Zeitanker im Tail |
+| S2 | `67be796` | Zeilennummern, Zählpass, gleiche Zeilenteilung überall, CR-Fix |
+| S3 | `659aa82` | Gruppen des ersten Treffers, Spaltenlayout `FilterGroupExtractor` |
+| S4 | `045a4aa` | Spaltenkopf, Spalten, Breiten, Kopfmenü, Ctrl+L, Gutter |
+| S5 | `745816a` | Kopieren als TSV und HTML-Tabelle, „Copy Text Only“ |
+| S6 | `fa2b927` | Optionen auf der Seite Filter (und Export/Import) |
+| S7 | (dieser) | Messung des Zählpasses, Doku, Benchmark-Schalter |
+
+### Trefferdatensatz
+
+**Entscheidung:** `FilterHit` ist ein gepackter 16-Byte-Datensatz – Offset
+48 Bit, Länge 24 Bit, Ausdrucksindex 8 Bit mit Vorzeichen (negative Werte
+sind Marker, darunter der Zeitanker), Zeilennummer 32 Bit (gesättigt, Anzeige
+„>4G“), Zeitdelta 16 Bit. Leser bekommen den entpackten
+`FilterResultEntry` mit aufgelöster Zeit und Zeilennummer.
+
+- **Zeit:** Tail-Treffer speichern den Erkennungszeitpunkt als Delta zu
+  einem unsichtbaren Anker-Eintrag je Seite (Auflösung `FilterTimeStep`,
+  1 s oder 100 ms). Passt das Delta nicht mehr in 16 Bit (oder hat die
+  Seite noch keinen Anker), wird ein neuer Anker gesetzt.
+  CF-Treffer haben keine Zeit (die Zelle bleibt leer).
+- **Grenzen aus der Packung:** höchstens 127 Ausdrücke je Filter (der
+  Import kürzt mit Warnung), `MaxLineMiB` höchstens 16.
+
+### Zeilennummern und Zählpass
+
+- **CF:** absolute Zeilennummer, ab 1.
+- **Tail:** zunächst relativ zum Tail-Start S gezählt; das Zählen läuft
+  auch weiter, wenn der Tail-Filter pausiert oder gestoppt ist. Die Basis
+  bei S wird bekannt, sobald CF bei S ankommt, sofort, wenn vor S nichts
+  liegt (neue Datei nach einem Rollover), oder durch den Zählpass: ein
+  Hintergrundlauf, der bis S nur Zeilenenden zählt. Bis dahin zeigt die
+  Spalte die relative Nummer mit Vorzeichen `+`.
+- **Gleiche Zeilenteilung:** CF, Zählpass und `FileLineScanner` (Goto
+  Line, Copy) teilen überlange Zeilen an derselben konfigurierten Grenze,
+  damit die Nummern übereinstimmen.
+- **CR-Fix:** CF wertete im CR/LF-Modus die letzte Zeile vor S nie aus,
+  wenn sie mit einem einzelnen CR endete; CF liest jetzt eine Code-Einheit
+  über S hinaus.
+
+**Messung** (2026-11-29, `AVTailSmokeTests --bench-line-count`, Datei
+1 GiB, 12,62 Mio. Zeilen, CRLF, liegt im Dateicache; je drei Läufe, der
+erste ist der kalte):
+
+| Build | Zählpass | CF-Filter (ein Ausdruck) |
+|---|---|---|
+| Release x64 | 4,3 s (238 MiB/s), erster Lauf 4,7 s | 12,0 s (85 MiB/s) |
+| Release x86 (Win7) | 5,4 s (189 MiB/s), erster Lauf 5,8 s | 15,0 s (68 MiB/s) |
+
+**Entscheidung:** Der Zählpass ist standardmäßig an (`FilterLineCountPass`
+= 1). Er ist etwa 2,8-mal so schnell wie ein CF-Lauf über dieselbe Strecke
+und läuft nur, solange die Basis noch unbekannt ist; wer ihn nicht will,
+schaltet ihn ab und bekommt die Basis dann mit CF.
+
+**Programmgröße** (Release, `AVTail.exe`, gegen `efbcf2f`, den Stand nach
+[15]; der Fix `faab29e` dazwischen ist vernachlässigbar): x64 2.873.856 →
+2.967.040 B (+3,2 %), x86 2.606.080 → 2.685.952 B (+3,1 %).
+
+### Regex-Gruppen
+
+- `CompiledMatcher` liefert seine Gruppen (Nummer, Name aus der
+  Namenstabelle) und die Gruppen des **ersten** Treffers einer Zeile.
+- **Layout** (`FilterGroupExtractor`): Spalten in Ausdrucksreihenfolge;
+  benannte Gruppen gleichen Namens teilen sich eine Spalte, unbenannte
+  heißen `Nr.Gruppe` (z. B. `1.2`). `FilterGroupScope` = alle Ausdrücke
+  oder nur der Hauptausdruck; `FilterMaxGroupColumns` (Standard 6, 0–50)
+  begrenzt die Zahl; die Zahl weggelassener Spalten steht im Tooltip des
+  Spaltenkopfs.
+- Die Zellen werden beim Zeichnen für die sichtbaren Zeilen bestimmt und
+  zwischengespeichert, nicht beim Filtern (kein Speicher je Treffer).
+
+### Oberfläche
+
+- **TextViewBase-Hooks:** Präfix je Zeile (`LinePrefixPx`,
+  `PaintLinePrefix`), virtuelle Gutterbreite, Gutter-Marker,
+  `PreviewMessage`, `OnHorizontalScrolled`. Caret, Auswahl, Edit-Overlay,
+  Umbruch und Breitenberechnung rechnen das Präfix ein; die Spalten
+  scrollen horizontal mit dem Text.
+- **Kopf:** eigene Fensterklasse `AVTailFilterColumnHeader` über der
+  Ansicht (Koordinaten über `MapWindowPoints`, wegen `WS_EX_CLIENTEDGE`).
+  Ziehen am Trenner, Doppelklick schaltet optimal/minimal, Kontextmenü
+  blendet Spalten ein/aus und schaltet „Nur Fundtext“ (auch Ctrl+L, wenn
+  der Filterbereich den Fokus hat). Gekürzte Zellen enden mit „…“ (die
+  Zeitspalte ist rechtsbündig und kürzt vorne), Tooltip zeigt den
+  vollen Inhalt.
+- **Breiten:** Startbreite nach `FilterColumnWidth` (minimal, optimal oder
+  feste Pixel). Spalten im Zustand „optimal“ wachsen mit neuen Treffern
+  mit; eine von Hand gezogene Spalte bleibt fest.
+- **Je Tab:** Spaltenauswahl und Breiten gehören zum Tab; die Optionen
+  werden nur bei einer Änderung der Konfiguration neu angewendet, nicht
+  bei jedem Neustart des Filters.
+- **Gutter:** bei mehreren Ausdrücken die Ausdrucksnummer des Treffers in
+  einem kleinen Kasten.
+
+### Kopieren
+
+- Copy schreibt die sichtbaren Spalten TAB-getrennt vor den Zeilentext
+  (leere Zellen behalten ihre TABs); Copy with Highlighting schreibt eine
+  HTML-Tabelle (`BuildClipboardHtmlTable`) mit hervorgehobenem Zeilentext.
+- Nur Text: „Nur Fundtext“, der Kontextmenüpunkt „Copy Text Only“ (nur
+  wenn Spalten sichtbar sind) und die Option `FilterCopyLineTextOnly`.
+
+### Bekannte Randfälle
+
+- Ein zweites `EnableTail` auf demselben Tab kann Treffer doppelt
+  liefern (vorher schon so, nicht Teil von [16]).
+- Die Teilung überlanger Zeilen kann vom Chunk-Raster abhängen, wenn eine
+  überlange Zeile über eine Chunk-Grenze reicht; die Nummern dahinter
+  können dann zwischen den Zählern abweichen.
+
+**Getestet:** Smoke-Tests für Packung, Anker, Zeilennummern (CF, Tail,
+Zählpass, Übereinstimmung mit `FileLineScanner`), Gruppenlayout und -extraktion, HTML-Tabelle; alle auf
+x64 und x86. In der GUI (x64, per PostMessage): Spalten mit
+Gruppenspalten `level` und `1.2`, mitwachsende Zeitspalte, absolute
+Tail-Nummern in CF+T, Kopieren als TSV, Copy Text Only, Ctrl+L als
+Befehl, Optionsseite, Export aller Schlüssel. Nicht geprüft (siehe
+`docs/ToDo.md`): Gutter-Nummern mit mehreren Ausdrücken, physisches
+Ctrl+L, Ziehen der Trenner und Tooltips.

@@ -512,6 +512,44 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 - **Sicherung auch der State-Datei:** derzeit keine `.bak` (ändert sich bei
   jeder Eingabe) – nur bei Bedarf.
 
+### Spalten der Filteransicht ([16], Decisions §47)
+
+Umgesetzt als Optionen der Seite "Filter" (Konfigurationsdialog, Export/Import):
+
+- *Umgesetzt:* `FilterColumnLine`, `FilterColumnTime`, `FilterColumnGroups`
+  (Spalten ein/aus, Standard an), `FilterTextOnly` ("Nur Fundtext", Standard
+  aus) – Startwerte je Tab; Spaltenkopf-Menü und Ctrl+L ändern sie nur für
+  den Tab.
+- *Umgesetzt:* `FilterCopyLineTextOnly` – kopiert wird nur der Zeilentext
+  (Standard aus).
+- *Umgesetzt:* `FilterLineCountPass` – Zähldurchlauf ein/aus (Standard an,
+  nach der Messung in §47).
+- *Umgesetzt:* `FilterGroupScope` (alle Ausdrücke / nur Hauptausdruck) und
+  `FilterMaxGroupColumns` (Standard 6, 0–50).
+- *Umgesetzt:* `FilterTimeFormat` (Datum und Uhrzeit / nur Uhrzeit) und
+  `FilterTimeStep` (1 s / 100 ms; 100 ms zeigt Zehntelsekunden).
+- *Umgesetzt:* `FilterColumnWidth` (minimal / optimal / Startwert) und
+  `FilterColumnWidthPx` (Standard 80 px).
+
+Weitere Kandidaten (fest im Code):
+
+- **Innenabstand einer Zelle:** `kCellPadPx` (4 px links und rechts,
+  `FilterResultColumns.cpp`) – niedrige Priorität; bei hoher DPI prüfen.
+- **Toleranz "optimal" beim Doppelklick:** `kOptimalTolerancePx` (3 px, aus
+  [16]) – niedrige Priorität.
+- **Kleinste Spaltenbreite beim Ziehen:** `kMinColumnPx` (8 px) – niedrige
+  Priorität.
+- **Schrift der Ausdrucksnummer im Gutter:** vier Fünftel der UI-Schrift
+  (`FilterResultView::SetUiFont()`) – niedrige Priorität.
+- **Spaltenbreiten merken:** Breiten gelten je Tab über Filterläufe hinweg
+  (Schlüssel Spaltenname bzw. "Nr.Gruppe"), werden aber nicht gespeichert –
+  Kandidat: im Konfigurationssatz oder in der State-Datei ablegen.
+- **Kopfzeile beim Kopieren:** Text und HTML-Tabelle haben keine Zeile mit
+  den Spaltenüberschriften ([16]-Beispiel ohne) – Kandidat als Option.
+- **Optimale Breite über alle Treffer:** "optimal" misst nur die geladenen
+  Zeilen (Fenster um die Anzeige, Standard 600 Treffer) – bei Bedarf über
+  alle Treffer (teuer: Matching je Zeile).
+
 ### Leistung
 
 - **Highlighting sehr langer Zeilen – umgesetzt, siehe Abschnitt 30:** zwei
@@ -705,6 +743,13 @@ gebaut mit denselben Presets, MSVC 14.52:
   (Shell-Dialog, nicht automatisch getestet), Menü-Tooltips, Toast;
   Logging mit mehreren gleichzeitig laufenden Instanzen im Alltag.~~ –
   vom Projektverantwortlichen geprüft und in Ordnung (2026-11-28).
+
+- **Spalten der Filteransicht von Hand** ([16], §47): Ctrl+L mit echter
+  Tastatur (getestet nur über den Menübefehl per `WM_COMMAND`), Ziehen und
+  Doppelklick der Spaltentrenner, Kontextmenü des Spaltenkopfs, Tooltips
+  (Spaltenkopf, abgeschnittene Zelle, Ausdrucksnummer), die Nummer im Gutter
+  bei einer Filtergruppe mit mehreren Ausdrücken, Ctrl+Shift+C (HTML-Tabelle)
+  in Word/Excel einfügen.
 
 - **Referenzen von Hand** (GUI-Phase 14, Abschnitt 43): bis auf die
   Darstellung der Glyphen bei hoher DPI geprüft und in Ordnung (siehe

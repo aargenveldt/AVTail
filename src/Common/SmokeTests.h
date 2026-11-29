@@ -25,6 +25,8 @@ bool RunFilterLineReaderSmokeTest(std::vector<std::wstring>& log);
 bool RunFilterLineNumberSmokeTest(std::vector<std::wstring>& log);
 // [16]: Regex-Gruppenspalten.
 bool RunFilterGroupColumnsSmokeTest(std::vector<std::wstring>& log);
+// [16]: Messung des Zaehldurchlaufs (--bench-line-count <Datei>), kein Test.
+int RunLineCountBenchmark(const std::wstring& path);
 // GUI helpers (GuiSmokeTests.cpp).
 bool RunDisplayTextSmokeTest(std::vector<std::wstring>& log);
 bool RunRecentFileListSmokeTest(std::vector<std::wstring>& log);

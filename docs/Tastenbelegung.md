@@ -182,6 +182,18 @@ Diese Hotkeys gelten im aktiven Tab, egal welches Kind-Fenster den Fokus hat.
 | ESC | gewählte Mehrfach-Gruppe verlassen (Schreibschutz aufheben) |
 | 3x ESC (innerhalb 1,5 s) | Eingabe auf den Stand zu Beginn der Editiersitzung zurücksetzen |
 
+**Trefferansicht mit Spalten ([16], #47):**
+
+| Taste / Maus | Funktion |
+|---|---|
+| Ctrl+L | "Nur Fundtext" umschalten: alle Spalten vor dem Fundtext aus-/einblenden, die Spaltenauswahl bleibt (bei Fokus in der Trefferansicht oder im Kopf-/Eingabebereich; sonst ohne Wirkung) |
+| Trenner im Spaltenkopf ziehen | Breite der Spalte links davon ändern |
+| Doppelklick auf einen Trenner | Spalte auf optimale Breite (kleiner als optimal oder breiter als optimal + 3 px) bzw. minimieren (sonst) |
+| Rechtsklick auf den Spaltenkopf | Kontextmenü: Spalten Line/Time/Groups ein/aus, Text Only (Ctrl+L), optimale Breite bzw. minimieren (Spalte unter der Maus), alle Spalten optimal, alle minimiert |
+| Maus auf dem Spaltenkopf / einer abgeschnittenen Zelle / der Nummer im Gutter | Tooltip: Erläuterung bzw. Ausdruck und Gruppe; voller Zellinhalt; der vollständige Ausdruck |
+| Kontextmenü der Trefferansicht → Copy Text Only | nur den Zeilentext kopieren (erscheint, wenn Spalten angezeigt werden) |
+| Ctrl+C / Ctrl+Shift+C in der Trefferansicht | mit Spalten: sichtbare Spalten TAB-getrennt vor dem Zeilentext; mit Highlighting zusätzlich als HTML-Tabelle |
+
 | Maus | Funktion |
 |---|---|
 | Trenner zwischen den Ansichten ziehen | Höhenverteilung ändern |
