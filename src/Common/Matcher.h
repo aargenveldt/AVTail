@@ -140,6 +140,21 @@ public:
         return !FindMatches(line, /*stopAtFirst=*/true, boundaries).empty();
     }
 
+    // Die erfassenden Gruppen eines gueltigen Regex ([16] "Regex-Gruppen"),
+    // aufsteigend nach Nummer, je Nummer ein Eintrag (Branch-Reset-Gruppen
+    // teilen sich eine Nummer). `name` ist leer fuer unbenannte Gruppen.
+    // Suchtext-Muster und ungueltige Regex: keine Gruppen.
+    struct CaptureGroup {
+        int number = 0;  // 1-basiert.
+        std::wstring name;
+    };
+    const std::vector<CaptureGroup>& CaptureGroups() const { return captureGroups_; }
+
+    // Die Gruppen des ersten Treffers (derselbe, der fuer HasMatch zaehlt):
+    // Index = Gruppennummer, [0] = der Treffer selbst; nicht beteiligte
+    // Gruppen sind nullopt. Leer, wenn kein Treffer oder kein Regex.
+    std::vector<std::optional<MatchSpan>> FirstMatchGroups(const std::wstring& line) const;
+
 private:
     SearchPattern pattern_;
     std::unique_ptr<void, detail::Pcre2Code16Deleter> code_;
@@ -147,6 +162,7 @@ private:
     // Fuer PlainText + caseInsensitive einmalig vorab gefaltet, statt bei
     // jeder Zeile erneut.
     std::wstring foldedNeedle_;
+    std::vector<CaptureGroup> captureGroups_;
 };
 
 }  // namespace avtail

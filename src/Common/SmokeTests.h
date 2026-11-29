@@ -23,6 +23,8 @@ bool RunLineFilterEngineSmokeTest(std::vector<std::wstring>& log);
 bool RunFilterLineReaderSmokeTest(std::vector<std::wstring>& log);
 // [16]: Zeilennummern der Treffer und Zaehldurchlauf.
 bool RunFilterLineNumberSmokeTest(std::vector<std::wstring>& log);
+// [16]: Regex-Gruppenspalten.
+bool RunFilterGroupColumnsSmokeTest(std::vector<std::wstring>& log);
 // GUI helpers (GuiSmokeTests.cpp).
 bool RunDisplayTextSmokeTest(std::vector<std::wstring>& log);
 bool RunRecentFileListSmokeTest(std::vector<std::wstring>& log);
