@@ -127,7 +127,7 @@ public:
 
     std::size_t LowerBound(std::int64_t fileOffset) override { return engine_.LowerBound(fileOffset); }
 
-    std::vector<std::wstring> LoadTexts(const std::vector<FilterHit>& hits) override {
+    std::vector<std::wstring> LoadTexts(const std::vector<FilterResultEntry>& hits) override {
         FilterLineReader::Result raw = reader_.Read(hits);
         const DecoderConfig config = fileViewManager_.CurrentDecoderConfig();
         std::vector<std::wstring> texts;
@@ -1159,8 +1159,8 @@ std::optional<std::vector<std::wstring>> FileTab::CollectSelectedLines(View view
             if (window.hits.empty()) {
                 break;
             }
-            std::vector<FilterHit> hits;
-            for (const FilterHit& hit : window.hits) {
+            std::vector<FilterResultEntry> hits;
+            for (const FilterResultEntry& hit : window.hits) {
                 if (hit.fileOffset >= range.end) {
                     done = true;
                     break;
@@ -1360,7 +1360,7 @@ void FileTab::GotoLineInFilterView(const GotoLineRequest& request) {
     if (total == 0) {
         return;
     }
-    auto hitAt = [this](std::size_t index) -> std::optional<FilterHit> {
+    auto hitAt = [this](std::size_t index) -> std::optional<FilterResultEntry> {
         const FilterResultView::Source::Window window = filterSource_->CopyWindow(index, 1);
         if (window.hits.empty()) {
             return std::nullopt;
@@ -1373,7 +1373,7 @@ void FileTab::GotoLineInFilterView(const GotoLineRequest& request) {
     std::size_t target = static_cast<std::size_t>(std::clamp<std::int64_t>(wanted, 0, static_cast<std::int64_t>(total) - 1));
     // Auf einem Marker gelandet: zum naechsten echten Treffer, zuerst in
     // Sprungrichtung zurueck (Richtung Ausgangszeile).
-    std::optional<FilterHit> targetHit = hitAt(target);
+    std::optional<FilterResultEntry> targetHit = hitAt(target);
     for (std::size_t step = 1; targetHit && targetHit->IsMarker() && step < total; ++step) {
         const std::int64_t back = static_cast<std::int64_t>(target) + (request.delta > 0 ? -1 : 1);
         if (back < 0 || back >= static_cast<std::int64_t>(total)) {
@@ -1382,7 +1382,7 @@ void FileTab::GotoLineInFilterView(const GotoLineRequest& request) {
         target = static_cast<std::size_t>(back);
         targetHit = hitAt(target);
     }
-    std::optional<FilterHit> fromHit = hitAt(from);
+    std::optional<FilterResultEntry> fromHit = hitAt(from);
     if (!targetHit || targetHit->IsMarker() || !fromHit) {
         return;
     }

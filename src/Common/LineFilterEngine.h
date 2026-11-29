@@ -183,7 +183,7 @@ public:
     void ClearResults();
 
     FilterStatus Status() const;
-    std::vector<FilterHit> CopyHits(std::size_t first, std::size_t count) const;
+    std::vector<FilterResultEntry> CopyHits(std::size_t first, std::size_t count) const;
     std::size_t LowerBound(std::int64_t fileOffset) const;
 
     // Ein Ausschnitt der Ergebnisliste plus Gesamtzahl und beide Merker -
@@ -192,7 +192,7 @@ public:
     // aus zwei verschiedenen Listenstaenden zusammensetzt.
     struct HitWindow {
         std::size_t first = 0;  // Position von hits[0] (auf totalCount geklemmt).
-        std::vector<FilterHit> hits;
+        std::vector<FilterResultEntry> hits;
         std::size_t totalCount = 0;
         bool evictedAtStart = false;
         bool missingAtEnd = false;
