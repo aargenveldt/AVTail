@@ -62,6 +62,14 @@ constexpr UINT_PTR kConfigReloadTimerId = 2;
 
 constexpr UINT_PTR kIndicatorTimerId = 1;
 
+// [17] Trenner zwischen den Ansichten, Mindestbreite je Ansicht, Rahmen der
+// fokussierten Ansicht und Abstand der Haelften einer senkrechten Leiste.
+constexpr int kViewSplitterPx = 6;
+constexpr int kMinViewPx = 150;
+constexpr int kViewFramePx = 2;
+constexpr int kSharedStripGapPx = 12;  // mit sichtbarem Trenner in der Mitte.
+constexpr int kSharedStripBarPx = 4;
+
 // Die Schrift, die Windows selbst fuer Dialoge/Meldungen verwendet
 // (Segoe UI unter Windows 7+) - DEFAULT_GUI_FONT waere das veraltete MS
 // Shell Dlg. Muss vom Aufrufer per DeleteObject() freigegeben werden.
@@ -228,7 +236,7 @@ void MainWindow::ApplyHighlightRules(const std::wstring& setId, const std::vecto
     auto compiled = std::make_shared<CompiledHighlightRules>(rules, CurrentSettings().wordBoundaries);
     compiledRules_[id] = compiled;
     compiledSource_[id] = rules;
-    for (const std::unique_ptr<FileTab>& tab : tabs_) {
+    for (FileTab* tab : AllTabs()) {
         if (tab->ConfigSetId() == id) {
             tab->SetHighlightRules(compiled);
         }
@@ -380,7 +388,11 @@ void MainWindow::ShowFavoritesDialog() {
 
 MainWindow::~MainWindow() {
     // Normalfall: alles schon in WM_DESTROY abgebaut.
-    tabs_.clear();
+    for (const std::unique_ptr<TabView>& view : views_) {
+        if (view) {
+            view->DestroyTabs();
+        }
+    }
     if (filterInputFont_) {
         DeleteObject(filterInputFont_);
     }
@@ -450,6 +462,7 @@ bool MainWindow::Create(HINSTANCE instance, int showCommand) {
     wc.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
                                                GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+    wc.style = CS_DBLCLKS;  // [17] Doppelklick auf den Trenner der Ansichten.
     wc.lpszMenuName = MAKEINTRESOURCEW(IDR_MAINMENU);
     RegisterClassExW(&wc);
 
@@ -466,19 +479,26 @@ bool MainWindow::Create(HINSTANCE instance, int showCommand) {
     return true;
 }
 
-bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail, bool askIfOpen) {
+bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail, bool askIfOpen, int view) {
     const std::wstring path = FullPath(requestedPath);
+    const int target = ResolveTargetView(view);
 
-    const int existing = FindTab(path);
+    // [17] Ein Tab derselben Datei in der anderen Ansicht ist gewollt - nur
+    // die Zielansicht zaehlt.
+    const int existing = View(target).FindTab(path);
     if (existing >= 0 && askIfOpen) {
         const int answer = MessageBoxW(hwnd_, FormatStr(IDS_ALREADY_OPEN, FileNameOf(path)).c_str(),
                                        LoadStr(IDS_APP_NAME).c_str(), MB_YESNO | MB_ICONQUESTION);
         if (answer != IDYES) {
-            ActivateTab(existing);
+            SetFocusedView(target, false);
+            ActivateTab(target, existing);
             return true;
         }
     }
+    return CreateTab(path, followTail, target, -1, existing >= 0 ? L" (additional view)" : L"") != nullptr;
+}
 
+FileTab* MainWindow::CreateTab(const std::wstring& path, bool followTail, int target, int slot, const wchar_t* note) {
     // [12] Phase 13: der erste Satz mit passendem Namensmuster, sonst
     // [default].
     const ConfigSet& chosenSet = configSets_[static_cast<std::size_t>(ChooseConfigSet(configSets_, path))];
@@ -508,24 +528,22 @@ bool MainWindow::OpenFile(const std::wstring& requestedPath, bool followTail, bo
         AVTAIL_LOG_WRN(tab->LogTag() + L"Cannot open " + path + L": " + log::LastErrorText());
         MessageBoxW(hwnd_, FormatStr(IDS_ERROR_OPEN_FILE, path).c_str(), LoadStr(IDS_APP_NAME).c_str(),
                     MB_OK | MB_ICONERROR);
-        return false;
+        return nullptr;
     }
-    tab->SetBounds(TabContentRect());
-    AVTAIL_LOG_INF(tab->LogTag() + L"Opened " + path + (existing >= 0 ? L" (additional view)" : L"") +
+    AVTAIL_LOG_INF(tab->LogTag() + L"Opened " + path + note + L" in view " + std::to_wstring(target + 1) +
                    L", follow tail " + log::OnOff(followTail) + L", config set " + log::Quote(setName) + L" (" +
                    setReason + L")");
     ApplyDisplayDefaults(*tab, CurrentSettings().lineSpacingPx);  // Standards des Satzes (Phase 13).
 
-    const int index = static_cast<int>(tabs_.size());
-    const std::wstring tooltip = tab->Path();
-    tabs_.push_back(std::move(tab));
-    tabStrip_.InsertItem(index, std::wstring(), tooltip);  // Beschriftung setzt RenumberViews().
+    TabView& view = View(target);
+    const int index = view.InsertTab(slot < 0 ? view.Count() : slot, std::move(tab));
     RenumberViews();
     // Der erste Reiter blendet die Leiste ein.
     LayoutChildren();
-    ActivateTab(index);
+    SetFocusedView(target, false);
+    ActivateTab(target, index);
     AddToRecentFiles(path);
-    return true;
+    return owner;
 }
 
 void MainWindow::OpenFiles(const std::vector<OpenSpec>& specs, bool followTail) {
@@ -587,7 +605,9 @@ void MainWindow::OpenFiles(const std::vector<OpenSpec>& specs, bool followTail) 
     // Mustern ohne Treffer statt in je eine Fehlermeldung ([13]).
     std::vector<std::wstring> missing;
     for (const CollectedFile& file : result.files) {
-        const bool alreadyOpen = (file.fromPattern || file.neverReopen) && FindTab(file.path) >= 0;
+        // [17] Nur die Zielansicht zaehlt.
+        const int target = file.view == 0 ? focused_ : std::clamp(file.view - 1, 0, 1);
+        const bool alreadyOpen = (file.fromPattern || file.neverReopen) && View(target).FindTab(file.path) >= 0;
         if (alreadyOpen && (file.neverReopen || !settings.askForDuplicates)) {
             AVTAIL_LOG_DBG(L"Already open, skipped: " + file.path);
             continue;
@@ -651,7 +671,7 @@ void MainWindow::OpenFiles(const std::vector<OpenSpec>& specs, bool followTail) 
 
     for (const Planned& entry : planned) {
         const CollectedFile& file = *entry.file;
-        OpenFile(file.path, followTail, /*askIfOpen=*/!file.fromPattern && !file.neverReopen);
+        OpenFile(file.path, followTail, /*askIfOpen=*/!file.fromPattern && !file.neverReopen, file.view);
     }
 }
 
@@ -660,10 +680,28 @@ void MainWindow::ShowToast(const std::wstring& title, const std::vector<std::wst
 }
 
 FileTab* MainWindow::ActiveTab() const {
-    return activeIndex_ >= 0 ? tabs_[activeIndex_].get() : nullptr;
+    return views_[static_cast<std::size_t>(focused_)] ? FocusedView().ActiveTab() : nullptr;
 }
 
 bool MainWindow::PreTranslateMessage(MSG& msg) {
+    // [17] Fokuswechsel: ein Klick in eine Ansicht (Reiter, Haupt- und
+    // Filteransicht, Kopf-/Eingabebereich, Platzhalter) fokussiert sie -
+    // bevor die Ansicht den Klick verarbeitet. Tastatur: die Ansicht mit dem
+    // Tastaturfokus (z.B. nach Tab oder einem Dialog).
+    if (secondVisible_) {
+        if (msg.message == WM_LBUTTONDOWN || msg.message == WM_RBUTTONDOWN || msg.message == WM_MBUTTONDOWN ||
+            msg.message == WM_LBUTTONDBLCLK) {
+            const int view = ViewOwning(msg.hwnd);
+            if (view >= 0) {
+                SetFocusedView(view, false);
+            }
+        } else if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) {
+            const int view = ViewOwning(GetFocus());
+            if (view >= 0 && view != focused_) {
+                SetFocusedView(view, false);
+            }
+        }
+    }
     // Der Highlighting-Dialog (Phase 10) bekommt seine Tastatur selbst -
     // weder Beschleuniger noch Hotkeys des Hauptfensters.
     if (highlightDialog_.IsOpen() &&
@@ -755,7 +793,7 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             return DefWindowProcW(hwnd_, msg, wParam, lParam);
         case WM_CREATE:
             CreateUiFonts();
-            CreateTabStrip();
+            CreateViews();
             // Symbolleiste (Phase 4).
             if (toolbar_.Create(hwnd_, instance_, uiFont_)) {
                 toolbar_.SetEventCallback([this](const MainToolbar::Event& event) { OnToolbarEvent(event); });
@@ -782,8 +820,83 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             // ShowWindow(), on alt-tab back into the app or a click on its
             // title bar) and silently swallows every keystroke. Hand it on
             // to the active tab's main view.
-            if (FileTab* tab = ActiveTab()) {
-                tab->Focus();
+            FocusViewContent(focused_);
+            return 0;
+        case WM_ERASEBKGND:
+            // [17] WM_PAINT fuellt den Hintergrund selbst (doppelt gepuffert):
+            // kein Flackern von Rahmen und Trenner beim Ziehen.
+            return 1;
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};
+            HDC dc = BeginPaint(hwnd_, &ps);
+            RECT client{};
+            GetClientRect(hwnd_, &client);
+            if (client.right > 0 && client.bottom > 0) {
+                HDC buffer = CreateCompatibleDC(dc);
+                HBITMAP bitmap = CreateCompatibleBitmap(dc, client.right, client.bottom);
+                HGDIOBJ old = SelectObject(buffer, bitmap);
+                FillRect(buffer, &ps.rcPaint, GetSysColorBrush(COLOR_BTNFACE));
+                PaintViewFrames(buffer);  // [17]
+                BitBlt(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right - ps.rcPaint.left,
+                       ps.rcPaint.bottom - ps.rcPaint.top, buffer, ps.rcPaint.left, ps.rcPaint.top, SRCCOPY);
+                SelectObject(buffer, old);
+                DeleteObject(bitmap);
+                DeleteDC(buffer);
+            }
+            EndPaint(hwnd_, &ps);
+            return 0;
+        }
+        case WM_SETCURSOR:
+            if (reinterpret_cast<HWND>(wParam) == hwnd_ && LOWORD(lParam) == HTCLIENT) {
+                POINT point{};
+                GetCursorPos(&point);
+                ScreenToClient(hwnd_, &point);
+                if (IsOverViewSplitter(point)) {
+                    SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+                    return TRUE;
+                }
+            }
+            return DefWindowProcW(hwnd_, msg, wParam, lParam);
+        case WM_LBUTTONDOWN:
+            if (IsOverViewSplitter(POINT{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))})) {
+                viewSplitDragging_ = true;
+                SetCapture(hwnd_);
+            }
+            return 0;
+        case WM_LBUTTONDBLCLK:
+            // [17] Doppelklick setzt den Trenner auf die Mitte zurueck.
+            if (IsOverViewSplitter(POINT{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))})) {
+                viewSplitRatio_ = 0.5;
+                LayoutChildren();
+                RedrawWindow(hwnd_, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
+            }
+            return 0;
+        case WM_MOUSEMOVE:
+            if (viewSplitDragging_ && viewSplitArea_ > 0) {
+                const int x = static_cast<short>(LOWORD(lParam)) - kViewSplitterPx / 2 - viewSplitLeft_;
+                const double ratio = std::clamp(static_cast<double>(x) / viewSplitArea_, 0.0, 1.0);
+                if (ratio != viewSplitRatio_) {
+                    viewSplitRatio_ = ratio;
+                    LayoutChildren();
+                    // Sofort zeichnen - wie der Trenner der Filteransicht (#37).
+                    // Nur, was das Verschieben ungueltig gemacht hat: alles neu
+                    // zu zeichnen (mit Loeschen) liess die Anzeige flackern.
+                    RedrawWindow(hwnd_, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
+                }
+            }
+            return 0;
+        case WM_LBUTTONUP:
+        case WM_CAPTURECHANGED:
+            if (viewSplitDragging_) {
+                viewSplitDragging_ = false;
+                // Die Mindestbreiten begrenzen: der Anteil folgt der Anzeige.
+                const int left = viewRects_[0].right - viewSplitLeft_;
+                if (viewSplitArea_ > 0) {
+                    viewSplitRatio_ = static_cast<double>(left) / viewSplitArea_;
+                }
+                if (msg == WM_LBUTTONUP) {
+                    ReleaseCapture();
+                }
             }
             return 0;
         case WM_COMMAND:
@@ -815,7 +928,9 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                 // Reiter-Anzeigen (Aktivitaet, Filtersymbol) - z.B. das
                 // Grauwerden nach 10 s ohne Aenderung, das ohne eigenes
                 // Ereignis eintritt.
-                tabStrip_.RefreshIndicators();
+                for (const std::unique_ptr<TabView>& view : views_) {
+                    view->Strip().RefreshIndicators();
+                }
             } else if (wParam == kConfigReloadTimerId) {
                 KillTimer(hwnd_, kConfigReloadTimerId);
                 configReloadTimerArmed_ = false;
@@ -827,9 +942,12 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             KillTimer(hwnd_, kConfigReloadTimerId);
             configWatcher_.Stop();
             toast_.Close();
-            // Joins every tab's background threads (FileTab::Close()).
-            tabs_.clear();
-            activeIndex_ = -1;
+            // Joins every tab's background threads (FileTab::Close()). Die
+            // Ansichten selbst bleiben bis zum Destruktor (ihre Fenster
+            // bekommen noch WM_DESTROY).
+            for (const std::unique_ptr<TabView>& view : views_) {
+                view->DestroyTabs();
+            }
             PostQuitMessage(0);
             return 0;
         case WM_DPICHANGED: {
@@ -873,21 +991,36 @@ void MainWindow::CreateUiFonts() {
 
 // Die Reiterleiste (Phase 5, docs/Decisions.md #28) - Bedienungen kommen als
 // Callbacks; die Lage stammt aus den gespeicherten Einstellungen.
-void MainWindow::CreateTabStrip() {
-    tabStrip_.Create(hwnd_, instance_, uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT)),
-                     uiBoldFont_);
-    TabStrip::Callbacks callbacks;
-    callbacks.select = [this](int index) { ActivateTab(index); };
-    callbacks.close = [this](int index) { CloseTab(index); };
-    callbacks.contextMenu = [this](int index, POINT screen) { ShowTabContextMenu(index, screen); };
-    callbacks.moved = [this](int from, int to) { MoveTab(from, to); };
-    callbacks.layoutChanged = [this]() { LayoutChildren(); };
-    callbacks.indicators = [this](int index, std::int64_t now) {
-        return index >= 0 && index < static_cast<int>(tabs_.size()) ? tabs_[index]->Indicators(now)
-                                                                      : TabIndicators{};
-    };
-    tabStrip_.SetCallbacks(std::move(callbacks));
-    tabStrip_.SetPosition(static_cast<TabStrip::Position>(std::clamp(CurrentSettings().tabPosition, 0, 3)));
+void MainWindow::CreateViews() {
+    const HFONT font = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    const auto position = static_cast<TabStrip::Position>(std::clamp(CurrentSettings().tabPosition, 0, 3));
+    for (std::unique_ptr<TabView>& slot : views_) {
+        slot = std::make_unique<TabView>();
+        TabView* view = slot.get();
+        view->Create(hwnd_, instance_, font, uiBoldFont_);
+        // Der Index einer Ansicht kann wechseln (Ausblenden der ersten) - die
+        // Callbacks fragen ihn jedes Mal neu.
+        TabStrip::Callbacks callbacks;
+        callbacks.select = [this, view](int index) { ActivateTab(ViewIndex(*view), index); };
+        callbacks.close = [this, view](int index) { CloseTab(ViewIndex(*view), index); };
+        callbacks.contextMenu = [this, view](int index, POINT screen) {
+            ShowTabContextMenu(ViewIndex(*view), index, screen);
+        };
+        callbacks.emptyContextMenu = [this, view](POINT screen) { ShowViewAreaMenu(ViewIndex(*view), screen); };
+        callbacks.moved = [view](int from, int to) { view->MoveTab(from, to); };
+        callbacks.layoutChanged = [this]() { LayoutChildren(); };
+        callbacks.indicators = [view](int index, std::int64_t now) {
+            FileTab* tab = view->Tab(index);
+            return tab ? tab->Indicators(now) : TabIndicators{};
+        };
+        callbacks.dragOutside = [this, view](int index, POINT screen, bool copy, bool drop) {
+            return OnTabDragOutside(ViewIndex(*view), index, screen, copy, drop);
+        };
+        callbacks.dragCancelled = [this]() { ClearDropMarks(); };
+        view->Strip().SetCallbacks(std::move(callbacks));
+        view->Strip().SetPosition(position);
+        view->SetPlaceholderMenuCallback([this, view](POINT screen) { ShowViewAreaMenu(ViewIndex(*view), screen); });
+    }
     SetTimer(hwnd_, kIndicatorTimerId, static_cast<UINT>(CurrentSettings().indicatorRefreshMs), nullptr);
     SyncConfigGeneration();
     UpdateConfigWatcher();
@@ -899,7 +1032,7 @@ void MainWindow::CreateTabStrip() {
 // TabStrip::PreferredThickness()); die Inhalte der Tabs fuellen den Rest.
 // Ohne Tabs ist die Leiste ausgeblendet.
 void MainWindow::LayoutChildren() {
-    if (!tabStrip_.Handle()) {
+    if (!views_[0] || !views_[1]) {
         return;
     }
     RECT client{};
@@ -911,50 +1044,453 @@ void MainWindow::LayoutChildren() {
     RECT area = client;
     area.top = std::min(client.bottom, static_cast<LONG>(toolbarHeight));
 
-    if (tabs_.empty()) {
-        ShowWindow(tabStrip_.Handle(), SW_HIDE);
+    TabStrip& first = View(0).Strip();
+    const TabStrip::Position position = first.GetPosition();
+    const bool horizontal = first.IsHorizontal();
+    auto stripOf = [&](RECT outer, int thickness, RECT& content) {
+        thickness = std::min(thickness, static_cast<int>(horizontal ? outer.bottom - outer.top : outer.right - outer.left));
+        RECT strip = outer;
+        content = outer;
+        switch (position) {
+            case TabStrip::Position::Top: strip.bottom = strip.top + thickness; content.top = strip.bottom; break;
+            case TabStrip::Position::Bottom: strip.top = strip.bottom - thickness; content.bottom = strip.top; break;
+            case TabStrip::Position::Left: strip.right = strip.left + thickness; content.left = strip.right; break;
+            case TabStrip::Position::Right: strip.left = strip.right - thickness; content.right = strip.left; break;
+        }
+        return strip;
+    };
+
+    if (!secondVisible_) {
+        // Eine Ansicht: wie bisher - ohne Tabs ist die Leiste ausgeblendet.
+        View(1).Hide();
+        viewSplitter_ = RECT{};
+        sharedStripGap_ = RECT{};
+        viewRects_[0] = area;
+        viewRects_[1] = RECT{};
+        TabView& view = View(0);
+        if (view.Empty()) {
+            view.Layout(nullptr, area, /*placeholder=*/false);
+            return;
+        }
+        RECT content{};
+        const RECT strip = stripOf(area, view.Strip().PreferredThickness(), content);
+        view.Layout(&strip, content, false);
         return;
     }
-    const int thickness = std::min(tabStrip_.PreferredThickness(),
-                                   static_cast<int>(tabStrip_.IsHorizontal() ? area.bottom - area.top
-                                                                            : area.right - area.left));
-    RECT strip = area;
-    switch (tabStrip_.GetPosition()) {
-        case TabStrip::Position::Top: strip.bottom = strip.top + thickness; break;
-        case TabStrip::Position::Bottom: strip.top = strip.bottom - thickness; break;
-        case TabStrip::Position::Left: strip.right = strip.left + thickness; break;
-        case TabStrip::Position::Right: strip.left = strip.right - thickness; break;
-    }
-    tabStrip_.SetBounds(strip);
-    ShowWindow(tabStrip_.Handle(), SW_SHOWNA);
 
-    const RECT content = TabContentRect();
-    for (const auto& tab : tabs_) {
-        tab->SetBounds(content);
+    // [17] Zwei Ansichten nebeneinander. Links/rechts: eine gemeinsame
+    // senkrechte Leiste, oben die Reiter der ersten, unten die der zweiten.
+    RECT rest = area;
+    RECT shared{};
+    sharedStripGap_ = RECT{};
+    if (!horizontal) {
+        const int thickness = std::max(View(0).Strip().PreferredThickness(), View(1).Strip().PreferredThickness());
+        shared = stripOf(area, thickness, rest);
+    }
+    const int width = std::max(0, static_cast<int>(rest.right - rest.left) - kViewSplitterPx);
+    int left = static_cast<int>(std::lround(viewSplitRatio_ * width));
+    if (width >= 2 * kMinViewPx) {
+        left = std::clamp(left, kMinViewPx, width - kMinViewPx);
+    } else {
+        left = width / 2;
+    }
+    viewSplitArea_ = width;
+    viewSplitLeft_ = rest.left;
+    viewRects_[0] = RECT{rest.left, rest.top, rest.left + left, rest.bottom};
+    viewSplitter_ = RECT{viewRects_[0].right, rest.top, viewRects_[0].right + kViewSplitterPx, rest.bottom};
+    viewRects_[1] = RECT{viewSplitter_.right, rest.top, rest.right, rest.bottom};
+    for (int i = 0; i < 2; ++i) {
+        RECT inner = viewRects_[static_cast<std::size_t>(i)];
+        InflateRect(&inner, -kViewFramePx, -kViewFramePx);
+        inner.right = std::max(inner.left, inner.right);
+        inner.bottom = std::max(inner.top, inner.bottom);
+        RECT content{};
+        RECT strip{};
+        if (horizontal) {
+            strip = stripOf(inner, View(i).Strip().PreferredThickness(), content);
+        } else {
+            const int height = shared.bottom - shared.top;
+            strip = shared;
+            if (i == 0) {
+                strip.bottom = shared.top + std::max(0, (height - kSharedStripGapPx) / 2);
+                sharedStripGap_ = RECT{shared.left, strip.bottom, shared.right, strip.bottom};
+            } else {
+                strip.top = shared.top + std::min(height, (height + kSharedStripGapPx) / 2);
+                sharedStripGap_.bottom = strip.top;
+            }
+            content = inner;
+        }
+        View(i).Layout(&strip, content, /*placeholder=*/true);
+    }
+    InvalidateRect(hwnd_, nullptr, FALSE);  // Rahmen und Trenner (WM_PAINT fuellt selbst).
+}
+
+int MainWindow::ViewIndex(const TabView& view) const {
+    return views_[1].get() == &view ? 1 : 0;
+}
+
+std::vector<FileTab*> MainWindow::AllTabs() const {
+    std::vector<FileTab*> tabs;
+    for (const std::unique_ptr<TabView>& view : views_) {
+        if (!view) {
+            continue;
+        }
+        for (const std::unique_ptr<FileTab>& tab : view->Tabs()) {
+            tabs.push_back(tab.get());
+        }
+    }
+    return tabs;
+}
+
+bool MainWindow::LocateTab(const FileTab* tab, int& view, int& index) const {
+    for (int i = 0; i < 2; ++i) {
+        const int found = views_[static_cast<std::size_t>(i)] ? View(i).IndexOf(tab) : -1;
+        if (found >= 0) {
+            view = i;
+            index = found;
+            return true;
+        }
+    }
+    return false;
+}
+
+int MainWindow::ViewOwning(HWND window) const {
+    for (int i = 0; i < 2; ++i) {
+        if (views_[static_cast<std::size_t>(i)] && View(i).Owns(window)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int MainWindow::ViewAt(POINT client) const {
+    if (!secondVisible_) {
+        return 0;
+    }
+    for (int i = 0; i < 2; ++i) {
+        if (PtInRect(&viewRects_[static_cast<std::size_t>(i)], client)) {
+            return i;
+        }
+        POINT screen = client;
+        ClientToScreen(hwnd_, &screen);
+        if (View(i).Strip().ContainsScreenPoint(screen)) {
+            return i;
+        }
+    }
+    return focused_;
+}
+
+int MainWindow::ResolveTargetView(int view) {
+    if (view == 2) {
+        ShowSecondView();
+        return 1;
+    }
+    if (view == 1) {
+        return 0;
+    }
+    return focused_;
+}
+
+void MainWindow::SetFocusedView(int index, bool moveKeyboardFocus) {
+    if (index < 0 || index > 1 || (index == 1 && !secondVisible_)) {
+        return;
+    }
+    if (index != focused_) {
+        AVTAIL_LOG_DBG(L"View " + std::to_wstring(index + 1) + L" focused");
+        focused_ = index;
+        UpdateViewDecorations();
+        // Wie ein Tabwechsel: Dialoge und Favoriten folgen dem aktiven Tab.
+        SyncActiveConfigSet();
+        UpdateWindowTitle();
+        UpdateToolbar();
+    }
+    if (moveKeyboardFocus) {
+        FocusViewContent(index);
     }
 }
 
-// Die Flaeche fuer die Inhalte der Tabs in Client-Koordinaten des
-// Hauptfensters: unter der Symbolleiste, ohne die Tab-Leiste.
-RECT MainWindow::TabContentRect() const {
-    RECT client{};
-    GetClientRect(hwnd_, &client);
-    RECT area = client;
-    area.top = std::min(client.bottom, static_cast<LONG>(toolbar_.Handle() ? toolbar_.Height() : 0));
-    if (tabs_.empty() || !tabStrip_.Handle()) {
-        return area;
+void MainWindow::FocusViewContent(int index) {
+    if (!views_[static_cast<std::size_t>(index)]) {
+        return;
     }
-    RECT strip{};
-    GetWindowRect(tabStrip_.Handle(), &strip);
-    MapWindowPoints(nullptr, hwnd_, reinterpret_cast<POINT*>(&strip), 2);
-    switch (tabStrip_.GetPosition()) {
-        case TabStrip::Position::Top: area.top = std::min(area.bottom, strip.bottom); break;
-        case TabStrip::Position::Bottom: area.bottom = std::max(area.top, strip.top); break;
-        case TabStrip::Position::Left: area.left = std::min(area.right, strip.right); break;
-        case TabStrip::Position::Right: area.right = std::max(area.left, strip.left); break;
+    TabView& view = View(index);
+    if (FileTab* tab = view.ActiveTab()) {
+        tab->Focus();
+    } else if (view.Placeholder() && IsWindowVisible(view.Placeholder())) {
+        SetFocus(view.Placeholder());
     }
-    return area;
 }
+
+void MainWindow::UpdateViewDecorations() {
+    for (int i = 0; i < 2; ++i) {
+        View(i).Strip().SetDimmed(secondVisible_ && i != focused_);
+    }
+    InvalidateRect(hwnd_, nullptr, TRUE);
+}
+
+// [17] Rahmen der fokussierten Ansicht - nur mit zwei Ansichten.
+void MainWindow::PaintViewFrames(HDC dc) {
+    if (!secondVisible_) {
+        return;
+    }
+    COLORREF color = CurrentSettings().focusFrameColor;
+    HIGHCONTRASTW contrast{};
+    contrast.cbSize = sizeof(contrast);
+    if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+        (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0) {
+        color = GetSysColor(COLOR_HIGHLIGHT);
+    }
+    auto frame = [&](int view, COLORREF frameColor) {
+        HBRUSH brush = CreateSolidBrush(frameColor);
+        RECT rect = viewRects_[static_cast<std::size_t>(view)];
+        for (int i = 0; i < kViewFramePx; ++i) {
+            FrameRect(dc, &rect, brush);
+            InflateRect(&rect, -1, -1);
+        }
+        DeleteObject(brush);
+    };
+    frame(focused_, color);
+    if (dropTargetView_ >= 0 && dropTargetView_ != focused_) {
+        // Ziel eines gezogenen Reiters: Rahmen in halber Staerke der Farbe.
+        const COLORREF face = GetSysColor(COLOR_BTNFACE);
+        frame(dropTargetView_, RGB((GetRValue(color) + GetRValue(face)) / 2, (GetGValue(color) + GetGValue(face)) / 2,
+                                   (GetBValue(color) + GetBValue(face)) / 2));
+    }
+    // Trenner zwischen den Haelften der gemeinsamen senkrechten Leiste.
+    if (sharedStripGap_.bottom > sharedStripGap_.top && sharedStripGap_.right > sharedStripGap_.left) {
+        const int middle = (sharedStripGap_.top + sharedStripGap_.bottom) / 2;
+        const int bar = std::min<int>(kSharedStripBarPx, sharedStripGap_.bottom - sharedStripGap_.top);
+        RECT line{sharedStripGap_.left, middle - bar / 2, sharedStripGap_.right, middle - bar / 2 + bar};
+        FillRect(dc, &line, GetSysColorBrush(COLOR_3DSHADOW));
+    }
+}
+
+bool MainWindow::IsOverViewSplitter(POINT client) const {
+    return secondVisible_ && PtInRect(&viewSplitter_, client) != FALSE;
+}
+
+void MainWindow::ShowSecondView() {
+    if (secondVisible_) {
+        return;
+    }
+    AVTAIL_LOG_INF(L"Second view shown");
+    secondVisible_ = true;
+    viewSplitRatio_ = 0.5;  // Beim Einblenden steht der Trenner in der Mitte.
+    LayoutChildren();
+    UpdateViewDecorations();
+    RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+}
+
+bool MainWindow::HideView(int index) {
+    if (!secondVisible_ || index < 0 || index > 1 || !View(index).Empty()) {
+        return false;
+    }
+    AVTAIL_LOG_INF(L"View " + std::to_wstring(index + 1) + L" hidden");
+    if (index == 0) {
+        // Die verbleibende Ansicht ist danach die erste.
+        std::swap(views_[0], views_[1]);
+    }
+    secondVisible_ = false;
+    View(1).Hide();
+    focused_ = 0;
+    View(0).Activate(View(0).ActiveIndex());
+    LayoutChildren();
+    UpdateViewDecorations();
+    SyncActiveConfigSet();
+    UpdateWindowTitle();
+    UpdateToolbar();
+    if (GetForegroundWindow() == hwnd_) {
+        FocusViewContent(0);
+    }
+    RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    return true;
+}
+
+void MainWindow::MaybeAutoHideView(int index) {
+    if (secondVisible_ && View(index).Empty() && CurrentSettings().autoHideEmptyView) {
+        HideView(index);
+    }
+}
+
+void MainWindow::CloseAllAndHideView(int index) {
+    if (!secondVisible_) {
+        return;
+    }
+    CloseTabs(index, 0, View(index).Count(), -1, /*autoHide=*/false);
+    HideView(index);
+}
+
+void MainWindow::MoveAllAndHideView(int index) {
+    if (!secondVisible_) {
+        return;
+    }
+    const int other = 1 - index;
+    TabView& source = View(index);
+    FileTab* const active = source.ActiveTab();
+    AVTAIL_LOG_INF(L"All " + std::to_wstring(source.Count()) + L" tab(s) of view " + std::to_wstring(index + 1) +
+                   L" moved to view " + std::to_wstring(other + 1));
+    // In ihrer Reihenfolge hinter die Tabs der anderen Ansicht.
+    while (!source.Empty()) {
+        MoveTabToView(index, 0, other, -1, /*autoHide=*/false);
+    }
+    int view = 0;
+    int at = -1;
+    if (active && LocateTab(active, view, at)) {
+        ActivateTab(view, at);
+    }
+    HideView(index);
+}
+
+void MainWindow::MoveTabToView(int from, int index, int to, int slot, bool autoHide) {
+    if (from == to || index < 0 || index >= View(from).Count()) {
+        return;
+    }
+    if (to == 1) {
+        ShowSecondView();
+    }
+    TabView& source = View(from);
+    const bool wasActive = source.ActiveIndex() == index;
+    std::unique_ptr<FileTab> tab = source.RemoveTab(index);
+    AVTAIL_LOG_INF(tab->LogTag() + L"Moved from view " + std::to_wstring(from + 1) + L" to view " +
+                   std::to_wstring(to + 1));
+    TabView& target = View(to);
+    const int at = target.InsertTab(slot < 0 ? target.Count() : slot, std::move(tab));
+    // In der Quelle wie beim Schliessen: der rechte Nachbar, sonst der linke.
+    if (!source.Empty()) {
+        source.Activate(wasActive ? std::min(index, source.Count() - 1) : source.ActiveIndex());
+    } else {
+        source.Activate(-1);
+    }
+    RenumberViews();
+    LayoutChildren();
+    // In der Zielansicht wird er der aktive Tab, die Zielansicht fokussiert.
+    SetFocusedView(to, false);
+    ActivateTab(to, at);
+    if (autoHide) {
+        MaybeAutoHideView(from);
+    }
+}
+
+void MainWindow::DuplicateTabToView(int from, int index, int to, int slot) {
+    FileTab* source = View(from).Tab(index);
+    if (!source || from == to) {
+        return;
+    }
+    // Kopien vorab: das Oeffnen kann Meldungen zeigen.
+    const std::wstring path = source->Path();
+    const std::wstring setId = source->ConfigSetId();
+    const bool following = source->IsFollowing();
+    const std::optional<std::int64_t> position = source->ScrollPosition();
+    const FilterGroup input = source->FilterInput();
+    const bool tail = source->FilterTailChecked();
+    const bool filterVisible = source->IsFilterViewVisible();
+    const double filterSplit = source->FilterSplitRatio();
+    const std::wstring sourceTag = source->LogTag();
+    if (to == 1) {
+        ShowSecondView();
+    }
+    FileTab* duplicate = CreateTab(path, following, to, slot, L" (duplicate)");
+    if (!duplicate) {
+        return;
+    }
+    AVTAIL_LOG_INF(duplicate->LogTag() + L"Duplicate of " + sourceTag.substr(0, sourceTag.size() - 1) +
+                   (position ? L", position " + std::to_wstring(*position) : std::wstring(L", at the end")));
+    // Uebernommen: Konfigurationssatz, Follow Tail, Scroll-Position und die
+    // Filtereingabe - eine laufende Filterung wird nicht gestartet.
+    if (duplicate->ConfigSetId() != setId) {
+        SetTabConfigSet(*duplicate, setId);
+    }
+    if (position) {
+        duplicate->SetStartPosition(*position);
+    }
+    duplicate->PresetFilterInput(input, tail);
+    // Filteransicht wie in der Quelle aus-/eingeklappt, Trenner am selben Anteil.
+    duplicate->PresetFilterLayout(filterVisible, filterSplit);
+    UpdateToolbar();
+}
+
+bool MainWindow::OnTabDragOutside(int from, int index, POINT screen, bool copy, bool drop) {
+    if (!secondVisible_) {
+        return false;
+    }
+    const int to = 1 - from;
+    TabView& target = View(to);
+    int slot = target.Strip().ShowExternalDropMark(screen);
+    if (slot < 0) {
+        // Auf die Flaeche der Ansicht (Inhalt, Rahmen, leere Ansicht): der
+        // Reiter kommt ans Ende.
+        POINT client = screen;
+        ScreenToClient(hwnd_, &client);
+        if (PtInRect(&viewRects_[static_cast<std::size_t>(to)], client)) {
+            slot = target.Count();
+            target.Strip().ShowExternalDropSlot(slot);
+        }
+    }
+    if (slot < 0) {
+        ClearDropMarks();
+        return false;
+    }
+    if (dropTargetView_ != to) {
+        dropTargetView_ = to;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+    if (!drop) {
+        return true;
+    }
+    ClearDropMarks();
+    AVTAIL_LOG_DBG(std::wstring(L"Tab dropped on view ") + std::to_wstring(to + 1) + (copy ? L" with Ctrl" : L""));
+    if (copy) {
+        DuplicateTabToView(from, index, to, slot);
+    } else {
+        MoveTabToView(from, index, to, slot);
+    }
+    return true;
+}
+
+void MainWindow::ClearDropMarks() {
+    for (const std::unique_ptr<TabView>& view : views_) {
+        view->Strip().HideExternalDropMark();
+    }
+    if (dropTargetView_ >= 0) {
+        dropTargetView_ = -1;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+void MainWindow::ShowViewAreaMenu(int view, POINT screen) {
+    if (!secondVisible_) {
+        return;
+    }
+    HMENU menuBar = LoadMenuW(instance_, MAKEINTRESOURCEW(IDR_VIEW_AREA_MENU));
+    HMENU menu = GetSubMenu(menuBar, 0);
+    const bool empty = View(view).Empty();
+    EnableMenuItem(menu, ID_VIEW_HIDE_VIEW, MF_BYCOMMAND | (empty ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(menu, ID_VIEW_MOVE_ALL_HIDE, MF_BYCOMMAND | (empty ? MF_GRAYED : MF_ENABLED));
+    const int command = static_cast<int>(
+        TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, hwnd_, nullptr));
+    DestroyMenu(menuBar);
+    if (command != 0) {
+        ExecuteViewCommand(command, view);
+    }
+}
+
+void MainWindow::ExecuteViewCommand(int id, int view) {
+    switch (id) {
+        case ID_VIEW_HIDE_VIEW:
+            HideView(view);
+            break;
+        case ID_VIEW_CLOSE_ALL_HIDE:
+            CloseAllAndHideView(view);
+            break;
+        case ID_VIEW_MOVE_ALL_HIDE:
+            MoveAllAndHideView(view);
+            break;
+        default:
+            break;
+    }
+}
+
+
 
 // View -> Tab Position (Phase 5): wirkt sofort und wird gespeichert - als
 // Einstellung TabPosition des Konfigurationsdialogs ([14]).
@@ -970,41 +1506,28 @@ void MainWindow::SetTabPosition(TabStrip::Position position) {
 }
 
 void MainWindow::ApplyTabPosition(TabStrip::Position position) {
-    if (position == tabStrip_.GetPosition()) {
+    if (position == View(0).Strip().GetPosition()) {
         return;
     }
-    tabStrip_.SetPosition(position);
+    for (const std::unique_ptr<TabView>& view : views_) {
+        view->Strip().SetPosition(position);
+    }
     LayoutChildren();
     // Nach dem Lagewechsel steht die Leiste wieder am Anfang - den aktiven
     // Reiter (mit der neuen Laenge der Leiste) wieder in Sicht rollen.
-    tabStrip_.SetActive(activeIndex_);
+    for (const std::unique_ptr<TabView>& view : views_) {
+        view->Strip().SetActive(view->ActiveIndex());
+    }
     // Leiste und Inhalte haben ihre Plaetze getauscht: alles neu zeichnen,
     // sonst blieben an frei gewordenen Stellen Bildreste der alten Lage stehen.
     RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
-// Drag & Drop (Phase 5): die Leiste hat ihre Reiter schon umgeordnet - hier
-// die Tabs in dieselbe Reihenfolge bringen und den aktiven Index nachfuehren.
-void MainWindow::MoveTab(int from, int to) {
-    const int count = static_cast<int>(tabs_.size());
-    if (from < 0 || from >= count || to < 0 || to >= count || from == to) {
-        return;
-    }
-    std::unique_ptr<FileTab> moved = std::move(tabs_[from]);
-    tabs_.erase(tabs_.begin() + from);
-    tabs_.insert(tabs_.begin() + to, std::move(moved));
-    if (activeIndex_ == from) {
-        activeIndex_ = to;
-    } else if (from < activeIndex_ && to >= activeIndex_) {
-        --activeIndex_;
-    } else if (from > activeIndex_ && to <= activeIndex_) {
-        ++activeIndex_;
-    }
-    tabStrip_.SetActive(activeIndex_);
-}
+
 
 void MainWindow::OnCommand(int id) {
-    const int count = static_cast<int>(tabs_.size());
+    const int count = FocusedView().Count();
+    const int activeIndex = FocusedView().ActiveIndex();
     switch (id) {
         case ID_FILE_OPEN:
             ShowOpenDialog();
@@ -1013,10 +1536,25 @@ void MainWindow::OnCommand(int id) {
         case ID_FILE_CLOSE_OTHERS:
         case ID_FILE_CLOSE_RIGHT:
         case ID_FILE_CLOSE_LEFT:
-            ExecuteCloseCommand(id, activeIndex_);
+            ExecuteCloseCommand(focused_, id, activeIndex);
             break;
         case ID_FILE_CLOSE_ALL:
-            CloseTabs(0, count, -1);
+            CloseTabs(focused_, 0, count, -1);
+            break;
+        // [17] Zweite Ansicht.
+        case ID_VIEW_SHOW_SECOND:
+            ShowSecondView();
+            SetFocusedView(1, true);
+            break;
+        case ID_VIEW_SWITCH_VIEW:
+            if (secondVisible_) {
+                SetFocusedView(1 - focused_, true);
+            }
+            break;
+        case ID_VIEW_HIDE_VIEW:
+        case ID_VIEW_CLOSE_ALL_HIDE:
+        case ID_VIEW_MOVE_ALL_HIDE:
+            ExecuteViewCommand(id, focused_);
             break;
         case ID_FILE_EXIT:
             SendMessageW(hwnd_, WM_CLOSE, 0, 0);
@@ -1156,7 +1694,7 @@ void MainWindow::OnCommand(int id) {
         case ID_TAB_PREVIOUS:
             if (count > 1) {
                 const int step = id == ID_TAB_NEXT ? 1 : count - 1;
-                ActivateTab((activeIndex_ + step) % count);
+                ActivateTab(focused_, (activeIndex + step) % count);
             }
             break;
         default:
@@ -1215,23 +1753,23 @@ void MainWindow::OnCommand(int id) {
 // Hauptmenue der aktive Tab, aus dem Kontextmenue der angeklickte
 // ([12] Phase 2: "Die Close Funktionen entsprechen ihren Pendants aus dem
 // Hauptmenue").
-void MainWindow::ExecuteCloseCommand(int id, int index) {
-    const int count = static_cast<int>(tabs_.size());
+void MainWindow::ExecuteCloseCommand(int view, int id, int index) {
+    const int count = View(view).Count();
     if (index < 0 || index >= count) {
         return;
     }
     switch (id) {
         case ID_FILE_CLOSE:
-            CloseTab(index);
+            CloseTab(view, index);
             break;
         case ID_FILE_CLOSE_OTHERS:
-            CloseTabs(0, count, index);
+            CloseTabs(view, 0, count, index);
             break;
         case ID_FILE_CLOSE_RIGHT:
-            CloseTabs(index + 1, count, -1);
+            CloseTabs(view, index + 1, count, -1);
             break;
         case ID_FILE_CLOSE_LEFT:
-            CloseTabs(0, index, -1);
+            CloseTabs(view, 0, index, -1);
             break;
         default:
             break;
@@ -1256,8 +1794,8 @@ void MainWindow::ShowViewContextMenu(FileTab& tab, FileTab::View view, POINT scr
     DestroyMenu(menuBar);
     // Der Tab kann waehrend des Menues geschlossen worden sein (z.B. per
     // Tastenkuerzel) - nur ausfuehren, wenn er noch existiert.
-    for (const std::unique_ptr<FileTab>& existing : tabs_) {
-        if (existing.get() == &tab && command != 0) {
+    for (FileTab* existing : AllTabs()) {
+        if (existing == &tab && command != 0) {
             ExecuteEditCommand(command, tab, view);
             break;
         }
@@ -1294,20 +1832,34 @@ void MainWindow::ExecuteEditCommand(int id, FileTab& tab, FileTab::View view) {
     }
 }
 
-void MainWindow::ShowTabContextMenu(int index, POINT screen) {
-    if (index < 0 || index >= static_cast<int>(tabs_.size())) {
+void MainWindow::ShowTabContextMenu(int view, int index, POINT screen) {
+    if (index < 0 || index >= View(view).Count()) {
         return;
     }
 
     HMENU menuBar = LoadMenuW(instance_, MAKEINTRESOURCEW(IDR_TAB_CONTEXT_MENU));
     HMENU menu = GetSubMenu(menuBar, 0);
-    const int count = static_cast<int>(tabs_.size());
+    const int count = View(view).Count();
     auto enable = [menu](UINT id, bool enabled) {
         EnableMenuItem(menu, id, MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
     };
     enable(ID_FILE_CLOSE_OTHERS, count > 1);
     enable(ID_FILE_CLOSE_RIGHT, index < count - 1);
     enable(ID_FILE_CLOSE_LEFT, index > 0);
+    // [17] Mit sichtbarer zweiter Ansicht "... in andere Ansicht" und die
+    // beiden Ausblende-Operationen; sonst "... in zweite Ansicht".
+    ModifyMenuW(menu, ID_TAB_MOVE_OTHER, MF_BYCOMMAND | MF_STRING, ID_TAB_MOVE_OTHER,
+                LoadStr(secondVisible_ ? IDS_TAB_MOVE_OTHER : IDS_TAB_MOVE_SECOND).c_str());
+    ModifyMenuW(menu, ID_TAB_DUPLICATE_OTHER, MF_BYCOMMAND | MF_STRING, ID_TAB_DUPLICATE_OTHER,
+                LoadStr(secondVisible_ ? IDS_TAB_DUPLICATE_OTHER : IDS_TAB_DUPLICATE_SECOND).c_str());
+    if (!secondVisible_) {
+        DeleteMenu(menu, ID_VIEW_CLOSE_ALL_HIDE, MF_BYCOMMAND);
+        DeleteMenu(menu, ID_VIEW_MOVE_ALL_HIDE, MF_BYCOMMAND);
+        const int last = GetMenuItemCount(menu) - 1;
+        if (last >= 0 && (GetMenuState(menu, static_cast<UINT>(last), MF_BYPOSITION) & MF_SEPARATOR) != 0) {
+            DeleteMenu(menu, static_cast<UINT>(last), MF_BYPOSITION);
+        }
+    }
     // [12]: "ist Windows Terminal nicht verfuegbar, dann erscheint der
     // Menuepunkt nicht" - bei jedem Oeffnen neu geprueft (billig), so wirkt
     // eine Installation waehrend der Laufzeit sofort.
@@ -1316,22 +1868,35 @@ void MainWindow::ShowTabContextMenu(int index, POINT screen) {
         DeleteMenu(menu, ID_TAB_OPEN_TERMINAL, MF_BYCOMMAND);
     }
 
+    // Der Tab, nicht sein Index: waehrend des Menues kann sich die Leiste
+    // aendern (Tastenkuerzel, Ausblenden der ersten Ansicht).
+    FileTab* const clicked = View(view).Tab(index);
     const int command = static_cast<int>(
         TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, hwnd_, nullptr));
     DestroyMenu(menuBar);
-    if (command == 0 || index >= static_cast<int>(tabs_.size())) {
+    if (command == 0 || !LocateTab(clicked, view, index)) {
         return;
     }
 
     // Kopie: die Close-Befehle zerstoeren den Tab.
-    const std::wstring path = tabs_[index]->Path();
+    const std::wstring path = clicked->Path();
     bool ok = true;
     switch (command) {
         case ID_FILE_CLOSE:
         case ID_FILE_CLOSE_OTHERS:
         case ID_FILE_CLOSE_RIGHT:
         case ID_FILE_CLOSE_LEFT:
-            ExecuteCloseCommand(command, index);
+            ExecuteCloseCommand(view, command, index);
+            break;
+        case ID_TAB_MOVE_OTHER:
+            MoveTabToView(view, index, secondVisible_ ? 1 - view : 1, -1);
+            break;
+        case ID_TAB_DUPLICATE_OTHER:
+            DuplicateTabToView(view, index, secondVisible_ ? 1 - view : 1, -1);
+            break;
+        case ID_VIEW_CLOSE_ALL_HIDE:
+        case ID_VIEW_MOVE_ALL_HIDE:
+            ExecuteViewCommand(command, view);
             break;
         case ID_TAB_COPY_NAME:
             ok = CopyTextToClipboard(hwnd_, FileNameOf(path));
@@ -1413,7 +1978,7 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
     const HMENU tabPositionMenu = GetSubMenu(viewMenu, 0);
     if (menu == tabPositionMenu) {
         CheckMenuRadioItem(menu, ID_VIEW_TABS_TOP, ID_VIEW_TABS_RIGHT,
-                           ID_VIEW_TABS_TOP + static_cast<UINT>(tabStrip_.GetPosition()), MF_BYCOMMAND);
+                           ID_VIEW_TABS_TOP + static_cast<UINT>(View(0).Strip().GetPosition()), MF_BYCOMMAND);
         return;
     }
     if (menu == viewMenu) {
@@ -1428,6 +1993,15 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
         setItem(ID_VIEW_FILTER_WORD_WRAP, tab && tab->IsFilterViewWordWrap());
         setItem(ID_VIEW_FILTER_VIEW, tab && tab->IsFilterViewVisible());
         setItem(ID_VIEW_RESET_DISPLAY, false);
+        // [17] Ansichten.
+        auto enableItem = [menu](UINT id, bool enabled) {
+            EnableMenuItem(menu, id, MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
+        };
+        enableItem(ID_VIEW_SHOW_SECOND, !secondVisible_);
+        enableItem(ID_VIEW_SWITCH_VIEW, secondVisible_);
+        enableItem(ID_VIEW_HIDE_VIEW, secondVisible_ && FocusedView().Empty());
+        enableItem(ID_VIEW_CLOSE_ALL_HIDE, secondVisible_);
+        enableItem(ID_VIEW_MOVE_ALL_HIDE, secondVisible_ && !FocusedView().Empty());
         RebuildConfigSetMenu(menu);
         return;
     }
@@ -1437,14 +2011,16 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
     }
     RebuildRecentFilesMenu(fileMenu);
     RebuildFastOpenMenu(fileMenu);
-    const int count = static_cast<int>(tabs_.size());
+    // Bezogen auf die fokussierte Ansicht ([17]).
+    const int count = FocusedView().Count();
+    const int activeIndex = FocusedView().ActiveIndex();
     auto enable = [menu](UINT id, bool enabled) {
         EnableMenuItem(menu, id, MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
     };
-    enable(ID_FILE_CLOSE, activeIndex_ >= 0);
+    enable(ID_FILE_CLOSE, activeIndex >= 0);
     enable(ID_FILE_CLOSE_OTHERS, count > 1);
-    enable(ID_FILE_CLOSE_RIGHT, activeIndex_ >= 0 && activeIndex_ < count - 1);
-    enable(ID_FILE_CLOSE_LEFT, activeIndex_ > 0);
+    enable(ID_FILE_CLOSE_RIGHT, activeIndex >= 0 && activeIndex < count - 1);
+    enable(ID_FILE_CLOSE_LEFT, activeIndex > 0);
     enable(ID_FILE_CLOSE_ALL, count > 0);
 }
 
@@ -1581,7 +2157,7 @@ void MainWindow::CommitConfigSets(const std::vector<ConfigSet>& sets, bool save)
     }
     compiledRules_.clear();
     compiledSource_.clear();
-    for (const std::unique_ptr<FileTab>& tab : tabs_) {
+    for (FileTab* tab : AllTabs()) {
         // Tabs geloeschter Saetze wechseln zu [default].
         const int before = FindConfigSet(previous, tab->ConfigSetId());
         if (FindConfigSet(configSets_, tab->ConfigSetId()) < 0) {
@@ -1621,7 +2197,7 @@ void MainWindow::ShowConfigSetsDialog() {
     ConfigSetsDialog::Callbacks callbacks;
     callbacks.previewRules = [this](const std::vector<ConfigSet>& sets) { ApplyRulesOf(sets); };
     callbacks.previewDisplay = [this](const std::wstring& id, const DisplayDefaults& display) {
-        for (const std::unique_ptr<FileTab>& tab : tabs_) {
+        for (FileTab* tab : AllTabs()) {
             if (tab->ConfigSetId() == id) {
                 ApplyDisplayDefaults(*tab, tab->ExtraLineSpacingPx(), display);
             }
@@ -1634,7 +2210,7 @@ void MainWindow::ShowConfigSetsDialog() {
             if (FindConfigSet(configSets_, id) < 0) {
                 continue;
             }
-            for (const std::unique_ptr<FileTab>& tab : tabs_) {
+            for (FileTab* tab : AllTabs()) {
                 if (tab->ConfigSetId() == id) {
                     ApplyDisplayDefaults(*tab, tab->ExtraLineSpacingPx());
                 }
@@ -1685,8 +2261,10 @@ void MainWindow::OnSettingsApplied(const SettingsValues& before, const SettingsV
         UpdateConfigWatcher();
     }
     ApplyTabPosition(static_cast<TabStrip::Position>(std::clamp(settings.tabPosition, 0, 3)));
-    for (std::size_t i = 0; i < tabs_.size(); ++i) {
-        UpdateTabLabel(static_cast<int>(i));
+    for (int view = 0; view < 2; ++view) {
+        for (int i = 0; i < View(view).Count(); ++i) {
+            UpdateTabLabel(view, i);
+        }
     }
     // Wortgrenzen: die Highlighting-Regeln neu uebersetzen (Filter: ab dem
     // naechsten geoeffneten Tab).
@@ -1728,10 +2306,12 @@ void MainWindow::RestartLogging() {
 // Wechsel des Hochkontrastmodus (WM_SETTINGCHANGE, WM_SYSCOLORCHANGE).
 void MainWindow::RefreshAppearance() {
     toolbar_.Refresh();
-    for (auto& tab : tabs_) {
+    for (FileTab* tab : AllTabs()) {
         tab->RefreshSettings();
     }
-    tabStrip_.Remeasure();
+    for (const std::unique_ptr<TabView>& view : views_) {
+        view->Strip().Remeasure();
+    }
     LayoutChildren();
     UpdateToolbar();
     RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
@@ -1803,7 +2383,7 @@ void MainWindow::RebuildRecentFilesMenu(HMENU fileMenu) {
         // Eintrag ohne Nummer, aber buendig eingerueckt.
         std::wstring text = i < kRecentNumberedEntries ? L"&" + std::to_wstring(i) + L"  " : L"     ";
         text += EscapeMenuText(AbbreviatePath(recentShown_[i], CurrentSettings().recentPathMaxChars));
-        const UINT flags = MF_STRING | (FindTab(recentShown_[i]) >= 0 ? MF_CHECKED : MF_UNCHECKED);
+        const UINT flags = MF_STRING | ((View(0).FindTab(recentShown_[i]) >= 0 || View(1).FindTab(recentShown_[i]) >= 0) ? MF_CHECKED : MF_UNCHECKED);
         AppendMenuW(recentMenu, flags, ID_FILE_RECENT_FIRST + i, text.c_str());
     }
     if (recentShown_.empty()) {
@@ -1970,11 +2550,16 @@ void MainWindow::WriteDiagnosticState() {
                                        std::to_wstring(window.bottom - window.top) + L" at " +
                                        std::to_wstring(window.left) + L"," + std::to_wstring(window.top) + L", DPI " +
                                        std::to_wstring(dpi) + L", tab position " +
-                                       std::to_wstring(static_cast<int>(tabStrip_.GetPosition())) + L", " +
-                                       std::to_wstring(tabs_.size()) + L" tab(s), active index " +
-                                       std::to_wstring(activeIndex_));
-    for (const std::unique_ptr<FileTab>& tab : tabs_) {
-        log::WriteAlways(__FUNCTION__, tab->DiagnosticState());
+                                       std::to_wstring(static_cast<int>(View(0).Strip().GetPosition())) +
+                                       L", second view " + log::OnOff(secondVisible_) + L", focused view " +
+                                       std::to_wstring(focused_ + 1));
+    for (int view = 0; view < (secondVisible_ ? 2 : 1); ++view) {
+        log::WriteAlways(__FUNCTION__, L"View " + std::to_wstring(view + 1) + L": " +
+                                           std::to_wstring(View(view).Count()) + L" tab(s), active index " +
+                                           std::to_wstring(View(view).ActiveIndex()));
+        for (const std::unique_ptr<FileTab>& tab : View(view).Tabs()) {
+            log::WriteAlways(__FUNCTION__, tab->DiagnosticState());
+        }
     }
     for (const ConfigSet& set : configSets_) {
         log::WriteAlways(__FUNCTION__, L"Config set " + DescribeConfigSet(set));
@@ -2103,6 +2688,10 @@ void MainWindow::OnDropFiles(HDROP drop) {
     // Erst alle Pfade einsammeln und die Ablage freigeben - OpenFile() kann
     // eine Rueckfrage zeigen ("bereits geoeffnet").
     std::vector<std::wstring> paths;
+    // [17] In die Ansicht, ueber der losgelassen wird.
+    POINT point{};
+    DragQueryPoint(drop, &point);
+    const int view = ViewAt(point);
     const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
     for (UINT i = 0; i < count; ++i) {
         const UINT length = DragQueryFileW(drop, i, nullptr, 0);
@@ -2127,41 +2716,36 @@ void MainWindow::OnDropFiles(HDROP drop) {
     std::vector<OpenSpec> specs;
     for (const std::wstring& path : paths) {
         specs.push_back(ClassifyArgument(path, /*noGlob=*/false, std::wstring()));
+        specs.back().view = view + 1;
     }
     OpenFiles(specs, DefaultFollowTail());
 }
 
-void MainWindow::ActivateTab(int index) {
-    if (index < 0 || index >= static_cast<int>(tabs_.size())) {
-        index = -1;
+void MainWindow::ActivateTab(int viewIndex, int index) {
+    TabView& view = View(viewIndex);
+    view.Activate(index);
+    if (viewIndex != focused_) {
+        return;
     }
-    if (activeIndex_ >= 0 && activeIndex_ != index && activeIndex_ < static_cast<int>(tabs_.size())) {
-        tabs_[activeIndex_]->Show(false);
+    if (FileTab* tab = view.ActiveTab(); tab && GetForegroundWindow() == hwnd_) {
+        tab->Focus();
     }
-    activeIndex_ = index;
-    if (index >= 0) {
-        tabs_[index]->Show(true);
-        if (GetForegroundWindow() == hwnd_) {
-            tabs_[index]->Focus();
-        }
-    }
-    // Rollt einen nicht sichtbaren Reiter in die Leiste.
-    tabStrip_.SetActive(activeIndex_);
     SyncActiveConfigSet();
     UpdateWindowTitle();
     UpdateToolbar();
 }
 
-void MainWindow::CloseTab(int index) {
-    if (index < 0 || index >= static_cast<int>(tabs_.size())) {
+void MainWindow::CloseTab(int view, int index) {
+    if (index < 0 || index >= View(view).Count()) {
         return;
     }
-    CloseTabs(index, index + 1, -1);
+    CloseTabs(view, index, index + 1, -1);
 }
 
-void MainWindow::CloseTabs(int first, int last, int keep) {
+void MainWindow::CloseTabs(int viewIndex, int first, int last, int keep, bool autoHide) {
+    TabView& view = View(viewIndex);
     first = std::max(first, 0);
-    last = std::min(last, static_cast<int>(tabs_.size()));
+    last = std::min(last, view.Count());
     if (first >= last) {
         return;
     }
@@ -2170,77 +2754,102 @@ void MainWindow::CloseTabs(int first, int last, int keep) {
     // geschlossen wird - sein rechter Nachbar landet ([12]: "Der Tab rechts
     // davon wird zum aktuellen Tab. Ist kein rechter Tab vorhanden, dann der
     // Tab links.").
-    int next = activeIndex_;
+    int next = view.ActiveIndex();
     for (int i = last - 1; i >= first; --i) {
         if (i == keep) {
             continue;
         }
-        AVTAIL_LOG_INF(tabs_[static_cast<std::size_t>(i)]->LogTag() + L"Closed " +
-                       tabs_[static_cast<std::size_t>(i)]->Path());
-        tabs_.erase(tabs_.begin() + i);  // FileTab's destructor stops and destroys everything.
-        tabStrip_.RemoveItem(i);
+        std::unique_ptr<FileTab> closed = view.RemoveTab(i);
+        AVTAIL_LOG_INF(closed->LogTag() + L"Closed " + closed->Path());
+        closed.reset();  // FileTab's destructor stops and destroys everything.
         if (i < next) {
             --next;
         }
     }
-    activeIndex_ = -1;
     RenumberViews();
     // Die Reiterzeile verschwindet ggf. ganz, oder alle Reiter passen wieder
     // hinein (dann keine Roll-Buttons mehr).
     LayoutChildren();
-    if (tabs_.empty()) {
-        UpdateWindowTitle();
-        UpdateToolbar();
+    if (view.Empty()) {
+        view.Activate(-1);
+        if (viewIndex == focused_) {
+            UpdateWindowTitle();
+            UpdateToolbar();
+            if (GetForegroundWindow() == hwnd_) {
+                FocusViewContent(viewIndex);
+            }
+        }
+        // [17] Die leere Ansicht bleibt stehen - ausser mit der Option.
+        if (autoHide) {
+            MaybeAutoHideView(viewIndex);
+        }
         return;
     }
     // Wurde der aktive Tab geschlossen, steht `next` jetzt auf seinem
     // rechten Nachbarn (bzw. hinter dem Ende, wenn es keinen gab).
-    ActivateTab(std::min(next, static_cast<int>(tabs_.size()) - 1));
+    ActivateTab(viewIndex, std::min(next, view.Count() - 1));
 }
 
-int MainWindow::FindTab(const std::wstring& path) const {
-    for (std::size_t i = 0; i < tabs_.size(); ++i) {
-        if (SamePath(tabs_[i]->Path(), path)) {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
-}
+
 
 // Mehrere Ansichten derselben Datei werden auf dem Reiter durchnummeriert
 // ("MyFile.txt (1)", "MyFile.txt (2)"). Vergebene Nummern bleiben stabil;
 // neue Ansichten bekommen die naechste freie Nummer hinter der hoechsten.
 // Bleibt nur eine Ansicht uebrig, verliert sie ihre Nummer wieder.
 void MainWindow::RenumberViews() {
-    for (std::size_t i = 0; i < tabs_.size(); ++i) {
-        std::vector<FileTab*> group;
-        for (std::size_t j = 0; j < tabs_.size(); ++j) {
-            if (SamePath(tabs_[i]->Path(), tabs_[j]->Path())) {
-                group.push_back(tabs_[j].get());
+    // [17] Je Ansicht: ein Tab derselben Datei in der anderen Ansicht braucht
+    // keine Nummer. Vergebene Nummern bleiben stabil (auch ein umgehaengter
+    // Tab behaelt seine, wenn sie in der Zielansicht frei ist); neue Tabs
+    // bekommen die naechste freie Nummer hinter der hoechsten.
+    for (int viewIndex = 0; viewIndex < 2; ++viewIndex) {
+        const std::vector<std::unique_ptr<FileTab>>& tabs = View(viewIndex).Tabs();
+        std::vector<bool> done(tabs.size(), false);
+        for (std::size_t i = 0; i < tabs.size(); ++i) {
+            if (done[i]) {
+                continue;
+            }
+            std::vector<FileTab*> group;
+            for (std::size_t j = i; j < tabs.size(); ++j) {
+                if (!done[j] && SamePath(tabs[i]->Path(), tabs[j]->Path())) {
+                    group.push_back(tabs[j].get());
+                    done[j] = true;
+                }
+            }
+            if (group.size() == 1) {
+                group.front()->SetViewNumber(0);
+                continue;
+            }
+            std::vector<int> used;
+            std::vector<FileTab*> needsNumber;
+            for (FileTab* tab : group) {
+                const int number = tab->ViewNumber();
+                if (number > 0 && std::find(used.begin(), used.end(), number) == used.end()) {
+                    used.push_back(number);
+                } else {
+                    needsNumber.push_back(tab);
+                }
+            }
+            int highest = used.empty() ? 0 : *std::max_element(used.begin(), used.end());
+            for (FileTab* tab : needsNumber) {
+                tab->SetViewNumber(++highest);
             }
         }
-        if (group.size() == 1) {
-            tabs_[i]->SetViewNumber(0);
-        } else if (tabs_[i]->ViewNumber() == 0) {
-            int highest = 0;
-            for (const FileTab* tab : group) {
-                highest = std::max(highest, tab->ViewNumber());
-            }
-            tabs_[i]->SetViewNumber(highest + 1);
+        for (int i = 0; i < View(viewIndex).Count(); ++i) {
+            UpdateTabLabel(viewIndex, i);
         }
-    }
-    for (std::size_t i = 0; i < tabs_.size(); ++i) {
-        UpdateTabLabel(static_cast<int>(i));
     }
 }
 
-void MainWindow::UpdateTabLabel(int index) {
-    const FileTab& tab = *tabs_[index];
-    std::wstring label = AbbreviateFileName(FileNameOf(tab.Path()), CurrentSettings().tabNameMaxChars);
-    if (tab.ViewNumber() > 0) {
-        label += L" (" + std::to_wstring(tab.ViewNumber()) + L")";
+void MainWindow::UpdateTabLabel(int view, int index) {
+    const FileTab* tab = View(view).Tab(index);
+    if (!tab) {
+        return;
     }
-    tabStrip_.SetItemText(index, label, TabTooltip(tab));
+    std::wstring label = AbbreviateFileName(FileNameOf(tab->Path()), CurrentSettings().tabNameMaxChars);
+    if (tab->ViewNumber() > 0) {
+        label += L" (" + std::to_wstring(tab->ViewNumber()) + L")";
+    }
+    View(view).Strip().SetItemText(index, label, TabTooltip(*tab));
 }
 
 std::wstring MainWindow::TabTooltip(const FileTab& tab) const {
@@ -2259,11 +2868,10 @@ void MainWindow::UpdateWindowTitle() {
 
 void MainWindow::OnTabChanged(FileTab& tab) {
     // [14]: der Tooltip des Reiters nennt den Folge-Zustand.
-    for (std::size_t i = 0; i < tabs_.size(); ++i) {
-        if (tabs_[i].get() == &tab) {
-            tabStrip_.SetItemTooltip(static_cast<int>(i), TabTooltip(tab));
-            break;
-        }
+    int view = 0;
+    int index = 0;
+    if (LocateTab(&tab, view, index)) {
+        View(view).Strip().SetItemTooltip(index, TabTooltip(tab));
     }
     if (&tab == ActiveTab()) {
         UpdateWindowTitle();
@@ -2448,7 +3056,7 @@ void MainWindow::OnToolbarEvent(const MainToolbar::Event& event, bool fromToolba
     bool refocus = fromToolbar;
     switch (event.kind) {
         case Kind::Close:
-            CloseTab(activeIndex_);
+            CloseTab(focused_, FocusedView().ActiveIndex());
             return;
         case Kind::Follow:
             tab->SetFollowing(event.flag, L"toolbar");

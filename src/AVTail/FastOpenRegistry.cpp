@@ -24,6 +24,7 @@ FastOpenEntry ReadEntry(HKEY key) {
     entry.pattern = ReadString(key, L"Pattern");
     entry.folder = ReadString(key, L"Folder");
     entry.recursive = ReadFlag(key, L"Recursive");
+    entry.view = ReadDword(key, L"View").value_or(1) == 2 ? 2 : 1;  // [17]
     return entry;
 }
 
@@ -104,6 +105,7 @@ void SaveFastOpenGroups(const std::vector<FastOpenGroup>& groups) {
                 WriteString(sub, L"Pattern", entry.pattern);
                 WriteString(sub, L"Folder", entry.folder);
                 WriteFlag(sub, L"Recursive", entry.recursive);
+                WriteDword(sub, L"View", static_cast<DWORD>(entry.view == 2 ? 2 : 1));
                 RegCloseKey(sub);
             }
             RegCloseKey(entries);

@@ -5231,3 +5231,150 @@ Tail-Nummern in CF+T, Kopieren als TSV, Copy Text Only, Ctrl+L als
 Befehl, Optionsseite, Export aller Schlüssel. Nicht geprüft (siehe
 `docs/ToDo.md`): Gutter-Nummern mit mehreren Ausdrücken, physisches
 Ctrl+L, Ziehen der Trenner und Tooltips.
+
+## 48. Zweite Ansicht ([17])
+
+Optional eine zweite Ansicht (Reiterleiste + Inhalt) rechts neben der
+ersten; Anforderung `requirements/[17] Zweite Ansicht.md`.
+
+### Ansichtseinheit `TabView`
+
+- **Eine Ansicht = eine Einheit:** `TabView` besitzt die Reiterleiste
+  (`TabStrip`), die Tabs (`std::unique_ptr<FileTab>`), den aktiven Index
+  und das Platzhalterfenster der leeren Ansicht (Hinweistext, Klick gibt
+  Fokus, Rechtsklick Kontextmenü). `MainWindow` hält zwei davon
+  (`views_`) und die Ansicht mit dem Fokus (`focused_`); alles Übrige
+  (Symbolleiste, Status, Menü, Tastenkürzel, nicht modale Dialoge) richtet
+  sich nach dem aktiven Tab der fokussierten Ansicht.
+- **Warum keine zweite Instanz von `MainWindow`-Teilen:** Symbolleiste,
+  Menü und Dialoge gibt es einmal; nur Reiterleiste und Tabliste sind je
+  Ansicht. Die bisherigen Felder `tabStrip_`, `tabs_`, `activeIndex_`
+  wurden dazu in `TabView` verschoben, die Methoden bekommen den
+  Ansichtsindex als Parameter.
+- **Index statt Zeiger in Callbacks:** Beim Ausblenden der ersten Ansicht
+  rückt die zweite nach vorn (die beiden `unique_ptr` werden getauscht).
+  Die Callbacks der Leiste halten deshalb den `TabView*` und ermitteln den
+  aktuellen Index bei jedem Aufruf (`ViewIndex()`).
+- **Lebensdauer:** In `WM_DESTROY` werden nur die Tabs zerstört
+  (`DestroyTabs()`); die `TabView`-Objekte leben bis zum Destruktor, weil
+  die Fensterprozedur der Leiste bis zuletzt `this` benutzt.
+
+### Verschieben durch Umhängen
+
+- Die Containerfenster der Tabs sind Kinder des Hauptfensters, nicht der
+  Leiste. Verschieben in die andere Ansicht hängt daher nur den
+  `unique_ptr` um und ordnet neu an – kein `SetParent`, kein neues Laden.
+  Der Tab behält seinen vollen Zustand (Folgen, Bildlauf, Markierung,
+  laufender Filter, Spalten); er wird im Ziel aktiv, das Ziel bekommt den
+  Fokus.
+
+### Duplikat als unabhängiger Tab
+
+- Duplizieren öffnet die Datei in einem neuen, unabhängigen Tab (eigener
+  Watcher, eigener Filter). Übernommen werden Konfigurationssatz, Follow
+  Tail, Bildlaufposition (`ScrollPosition()`/`SetStartPosition()`, beim
+  ersten Laden angewendet) und die Filtereingabe samt Tail-Haken
+  (`PresetFilterInput()`); der Filter wird **nicht** gestartet.
+- **Warum nicht geteilter Zustand:** Ein Tab, der zwei Fenster bedient,
+  hätte Folgen, Bildlauf und Filter gekoppelt – gerade das will man beim
+  Nebeneinander-Vergleichen nicht.
+
+### Fokus, Darstellung, Trenner
+
+- Fokuswechsel per Klick (`PreTranslateMessage`: Maus über das Fenster
+  unter dem Klick, Tastatur über `GetFocus()`) und Ctrl+Shift+F6. Ctrl+Tab
+  bleibt in der Ansicht.
+- Rahmen (`FocusFrameColor`, bei hohem Kontrast `COLOR_HIGHLIGHT`) nur bei
+  zwei Ansichten; der aktive Tab der inaktiven Ansicht ist gedimmt
+  (`TabStrip::SetDimmed`).
+- Senkrechter Trenner: Verhältnis bleibt beim Vergrößern, Mindestbreite je
+  Ansicht, Doppelklick = Mitte.
+- Reiterleiste links/rechts: eine gemeinsame senkrechte Leiste, geteilt in
+  zwei Hälften mit Lücke – zwei schmale senkrechte Leisten nebeneinander
+  würden zu viel Breite kosten.
+
+### Ein- und Ausblenden
+
+- Einblenden über das Tab-Kontextmenü (Move/Duplicate to Second View),
+  View → Show Second View (leer) oder Öffnen mit Zielansicht 2.
+- Ausblenden nur einer leeren Ansicht (oder über "Close All and Hide View"
+  bzw. "Move All to Other View and Hide" – die Tabs kommen hinter die
+  vorhandenen); die verbleibende wird die erste. `AutoHideEmptyView`
+  (Standard aus) blendet eine leer gewordene Ansicht selbst aus.
+
+### Öffnen mit Zielansicht
+
+- `OpenSpec::view`/`CollectedFile::view`: 0 = Ansicht mit dem Fokus,
+  1 = erste, 2 = zweite. Die Dublettenerkennung von `CollectFiles` und
+  `AskForDuplicates` gelten je Ansicht – dieselbe Datei darf in beiden
+  stehen.
+- Ctrl+O und Recent: fokussierte Ansicht; Explorer-Drop: Ansicht unter der
+  Maus (`DragQueryPoint`).
+- Kommandozeile: Präfix `1:`/`2:` vor Datei oder Muster; Ziffern vor dem
+  ersten `:` sind ein Präfix (ein Laufwerksbuchstabe nicht), andere Ziffern
+  sind ein Argumentfehler (`InvalidView`), das Argument entfällt. Der
+  Präfix gilt auch nach `--`.
+- Fast Open: Zielansicht je Eintrag (`FastOpenEntry::view`, Registry-Wert
+  `View`, Export `view = 2` nur für die zweite; Import: andere Werte als 1/2
+  ergeben eine Warnung und die erste Ansicht).
+
+### Drag & Drop zwischen den Ansichten
+
+- Die Leiste meldet ein Ziehen außerhalb ihrer selbst an `MainWindow`
+  (`dragOutside`); dort entscheidet sich das Ziel (Leiste der anderen
+  Ansicht mit Einfügemarke, `ShowExternalDropMark`, oder deren Fläche bei
+  leerer Ansicht). Ohne Ziel bleibt es beim bisherigen Umsortieren.
+- Ctrl dupliziert (Cursor Pfeil mit "+", selbst gebaut per
+  `CreateIconIndirect`), ESC bricht ab.
+- **Ablage auf die ganze Ansicht** (Nachbesserung nach der Prüfung von
+  Hand): außer auf der Reiterleiste (Einfügemarke) auch irgendwo auf der
+  Fläche der anderen Ansicht; der Reiter kommt dann ans Ende, die Marke
+  steht am Ende der Leiste, der Rahmen der Zielansicht wird in halber
+  Stärke der Fokusfarbe gezeichnet.
+- **Geisterbild:** ein halb durchsichtiges, klickdurchlässiges Popup
+  (`WS_EX_LAYERED | WS_EX_TRANSPARENT`, auch Windows 7) mit dem Bild des
+  Reiters folgt der Maus am Griffpunkt; beim Duplizieren mit "+". Die
+  Einfügemarke allein war als Rückmeldung zu unauffällig.
+- **Cursor mit "+":** Der erste Versuch (Farb- und Maskenbitmap per
+  `CreateCompatibleBitmap`) zeigte das "+" nicht: `DrawIconEx` schreibt
+  beim Systempfeil Alphawerte ins 32-Bit-Farbbild, Windows behandelt den
+  Zeiger dann als Alpha-Zeiger und das Kästchen (Alpha 0) blieb
+  unsichtbar. Jetzt wird der Pfeil auf Schwarz und auf Weiß gezeichnet und
+  die Deckkraft je Pixel aus dem Unterschied bestimmt; das Kästchen hat
+  Alpha 255.
+- Beim Ablegen gilt die letzte Mausposition des Ziehens (nicht
+  `GetCursorPos`) - so wirkt der Drop auch bei verzögerter Verarbeitung an
+  der richtigen Stelle.
+
+### Nachbesserungen nach der Prüfung von Hand
+
+- **Trenner ohne Flackern:** Beim Ziehen wird nur neu gezeichnet, was das
+  Verschieben ungültig gemacht hat (vorher: alles mit Löschen). Das
+  Hauptfenster füllt seinen Hintergrund im doppelt gepufferten `WM_PAINT`
+  (kein `WM_ERASEBKGND`), und eine Ansicht gibt nur dem sichtbaren Tab
+  die neue Größe - die übrigen bekommen sie beim Aktivieren.
+- **Gemeinsame senkrechte Leiste:** ein grauer Balken in der (auf 12 px
+  vergrößerten) Lücke zwischen den beiden Hälften.
+- **Aktiver Reiter deutlicher:** Rand an den Seiten, Akzentleiste
+  eineinhalbfach. Abgeschwächt (Ansicht ohne Fokus): Füllung nur leicht
+  heller als die Leiste, graue Schrift, schmale graue Akzentleiste - vorher
+  glich die Füllung der Hover-Hervorhebung.
+- **Duplikat mit Filteransicht:** übernimmt auch, ob die Filteransicht
+  ausgeklappt ist, und den Anteil ihres Trenners
+  (`FileTab::PresetFilterLayout`).
+
+**Getestet:** Smoke-Tests für die Kommandozeile (Präfixe, ohne Präfix,
+Wildcards mit Präfix, ungültige Präfixe, Laufwerksbuchstabe nach dem
+Präfix, nach `--`), Fast Open (Zielansicht je Eintrag, dieselbe Datei in
+beiden Ansichten keine Dublette) und Export/Import der Option. In der GUI
+(x64, per PostMessage): Start mit `2:datei`, Fokuswechsel, Duplizieren
+(Filter nicht gestartet), Verschieben, Ausblenden der leeren Ansicht,
+"Close All and Hide View", "Move All to Other View and Hide". Nicht
+geprüft (siehe `docs/ToDo.md`): Trenner, Drag & Drop, Darstellung der
+Leisten-Anordnungen, Duplikat mit pausiertem Folgen und Filtereingabe -
+danach von Hand geprüft (2026-11-29), die Rückmeldungen sind oben unter
+"Nachbesserungen" umgesetzt. Per PostMessage nachgeprüft: Duplikat mit
+ausgeklappter Filteransicht und gleichem Trenner, Ablage auf die
+Inhaltsfläche (Ende der Leiste, Zielrahmen), Geisterbild während des
+Ziehens, Trenner der gemeinsamen Leiste. Offen von Hand: Cursor mit "+",
+Flackern des Trenners, Aussehen der Reiter.

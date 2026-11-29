@@ -75,6 +75,8 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.tabPosition = ChoiceIndex(values, L"TabPosition");
     s.tabNameMaxChars = static_cast<int>(Number(values, L"TabNameMaxChars"));
     s.middleClickClosesTab = Flag(values, L"MiddleClickClosesTab");
+    s.autoHideEmptyView = Flag(values, L"AutoHideEmptyView");
+    s.focusFrameColor = Color(values, L"FocusFrameColor").value_or(s.focusFrameColor);
     s.recentFilesCount = static_cast<int>(Number(values, L"RecentFilesCount"));
     s.recentPathMaxChars = static_cast<int>(Number(values, L"RecentPathMaxChars"));
     s.dialogsOptimizedSize = ChoiceIndex(values, L"DialogInitialSize") == 1;
