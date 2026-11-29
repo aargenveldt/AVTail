@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -51,11 +52,36 @@ struct ConfigStoreInfo {
     bool readOnly = false;
 };
 
+// Alles fuer einen Export - ohne die Basis des Zusammenfuehrens zu aendern.
+struct ConfigSnapshot {
+    SettingsValues options;
+    std::vector<ConfigSet> configSets;
+    std::vector<FastOpenGroup> fastOpen;
+};
+
+// [15] Phase 3: Stand der Datei gegenueber dem, was diese Instanz kennt.
+// `generation` waechst, sobald ein von aussen geaenderter Stand gelesen
+// wurde (auch beim Speichern mit Zusammenfuehren); `errorGeneration`, wenn
+// eine geaenderte Datei nicht lesbar war (`error`).
+struct ExternalChange {
+    std::uint64_t generation = 0;
+    std::uint64_t errorGeneration = 0;
+    std::wstring error;
+};
+
 class ConfigStore {
 public:
     virtual ~ConfigStore() = default;
 
     virtual ConfigStoreInfo Info() const = 0;
+
+    // Das Datei-Backend merkt sich je Bereich den zuletzt geladenen bzw.
+    // gespeicherten Stand (Basis) und fuehrt beim Speichern je Wert zusammen
+    // (src/Common/ConfigMerge.h). Load*() setzt die Basis - nur fuer Staende,
+    // die das Programm danach auch verwendet; fuer einen Export ReadSnapshot().
+    virtual ConfigSnapshot ReadSnapshot() { return {LoadOptions(), LoadConfigSets(), LoadFastOpenGroups()}; }
+    // Liest eine von aussen geaenderte Datei neu. Registry: nie eine Aenderung.
+    virtual ExternalChange CheckExternalChange() { return {}; }
 
     // Konfigurationsoptionen ([14]) inkl. Logging. Fehlende und ungueltige
     // Werte ergeben den Standard.

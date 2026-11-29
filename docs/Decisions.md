@@ -4797,7 +4797,8 @@ Liste der Stufe C; `docs/ToDo.md`).
 **Umfang (2026-11-28, Commits `35a7250` … `02cafb2`, eine Stufe je
 Commit):** Phase 1 (Export und Import als TOML-Datei, Menü und
 Kommandozeile) in S1–S3, Phase 2 (Konfiguration in einer Datei statt in der
-Registry) in S4–S6. Tasten: `docs/Tastenbelegung.md`; Kandidaten und
+Registry) in S4–S6, Phase 3 (Zusammenführen je Wert, Neuladen) am
+2026-11-29. Tasten: `docs/Tastenbelegung.md`; Kandidaten und
 Programmgröße: `docs/ToDo.md`.
 
 | Stufe | Commit | Inhalt |
@@ -4973,3 +4974,68 @@ verwenden und beim Umschalten entfernen, neue Datei aus dem aktuellen Stand,
 Beenden weg). Ein erster Fehler beim Löschen (zusätzliches `RegDeleteKeyW`
 nach `RegDeleteTreeW`, das den Schlüssel schon selbst entfernt: Fehler 2)
 ist behoben.
+
+### Phase 3: Zusammenführen je Wert und Neuladen (2026-11-29)
+
+Anlass: Im Test des Projektverantwortlichen blieben Änderungen zweier
+Instanzen in *verschiedenen* Bereichen erhalten, wurden aber in der jeweils
+anderen Instanz erst nach einem Neustart wirksam. Bei Änderungen im
+*selben* Bereich (z.B. zwei verschiedene Optionen) überschrieb der zuletzt
+Speichernde den ganzen Bereich.
+
+- **Zusammenführen (`src/Common/ConfigMerge.*`, Smoke-Tests):**
+  Dreiwege-Abgleich aus Basis, eigenem Stand und Stand der Datei. Optionen
+  je Schlüssel, Konfigurationssätze und Fast-Open-Gruppen je Id
+  (`SameContent()`); Reihenfolge die eigene, nur dort hinzugefügte Einträge
+  hinter ihrem Vorgänger. Beide Seiten geändert: der eigene Stand gewinnt,
+  WRN im Log. Hier gelöscht: bleibt gelöscht.
+- **Basis:** `FileConfigStore` merkt sich je Bereich, was das Programm
+  zuletzt geladen (`Load*()`) bzw. gespeichert hat; Regeln und Favoriten
+  eines Satzes (`SaveConfigSetRules/Favorites`) aktualisieren Basis und
+  Datei. Ein Export liest über `ReadSnapshot()`, damit die Basis bleibt.
+  Registry-Modus: unverändert (keine Sperre über Instanzen hinweg).
+- **Erkennen:** `CheckExternalChange()` liest eine geänderte Datei unter
+  dem Mutex neu; ein Zähler (`generation`) wächst mit jedem von außen
+  gelesenen Stand – auch wenn das beim Laden eines anderen Bereichs oder
+  beim Speichern geschah –, ein zweiter mit jeder nicht lesbaren Fassung.
+  Das Hauptfenster vergleicht mit dem zuletzt angewendeten Zähler.
+- **Überwachung (`ConfigFileWatcher.*`):** `FindFirstChangeNotificationW`
+  auf das Verzeichnis (Dateinamen, Schreibzeit, Größe) in einem eigenen
+  Thread; höchstens eine Nachricht bis zur Quittung. Das Hauptfenster
+  wartet `ConfigReloadDelayMs` und prüft dann; weitere Meldungen
+  verlängern die Wartezeit **nicht** – im selben Verzeichnis kann laufend
+  eine Logdatei wachsen, die Prüfung käme sonst nie. Zusätzlich beim
+  Aktivieren der Anwendung (`WM_ACTIVATEAPP`). Eigene Schreibvorgänge
+  ändern den Zähler nicht.
+- **Anwenden:** `ReloadConfigAreas()` – Optionen wie „Apply“,
+  Konfigurationssätze nur bei geändertem Inhalt (`CommitConfigSets(…,
+  false)`), Fast-Open-Gruppen. Offene Dialoge sperren ihre Bereiche
+  (`ConfigBusy` um Options-, Konfigurationssatz- und Fast-Open-Dialog;
+  Import, Umschalten und Registry löschen sperren alles; der nicht modale
+  Highlighting- bzw. Favoriten-Dialog sperrt die Sätze). Gesperrte Bereiche
+  folgen beim Ende des Dialogs bzw. beim nächsten `WM_ACTIVATE`; bei OK
+  greift das Zusammenführen. Hinweis per Toast (Option
+  `ConfigReloadNotice`), Log immer.
+- **Kaputte Datei:** einmal je Fassung ein Toast mit Fehler, der bisherige
+  Stand bleibt; nach der Korrektur wird übernommen.
+- **Tools → Reload Configuration (Alt+O, D):** schließt offene
+  Highlighting-/Favoriten-Dialoge (Rückfrage), lädt alles neu wie beim
+  Umschalten (`ReloadConfiguration()`), Toast. Im Datei-Modus bei nicht
+  lesbarer Datei: Meldung, keine Änderung. Auch im Registry-Modus.
+- **Optionen:** `ConfigAutoReload` (General, an), `ConfigReloadNotice`
+  (General, `Toast`/`Log`), `ConfigReloadDelayMs` (Advanced: Timing &
+  Activity, 300 ms, 50–5000).
+- **Importdialog:** Zeitstempel des Exports in lokaler Zeit, die Änderung
+  im Dateisystem zusätzlich bei mehr als 2 s Abweichung
+  (`exchange::ParseTimestamp()`); „Choose what to import“ in eigener Zeile
+  (das Pfadfeld mit `SS_PATHELLIPSIS` ist einzeilig und verschluckte den
+  Zeilenumbruch).
+
+**Getestet** (x64, Testdatei per `--config-file`, Änderungen von außen
+simuliert): automatisches Übernehmen samt Toast; Aufschub bei offenem
+Konfigurationsdialog und Übernahme nach Cancel; kaputte Datei mit Toast,
+Übernahme nach der Reparatur; Zusammenführen (eigene Option per Import,
+fremde Option in der Datei – beide bleiben); Reload Configuration von Hand
+bei ausgeschaltetem AutoReload. Zwei echte Instanzen im Wechsel sowie die
+Seiten des Konfigurationsdialogs mit den neuen Optionen nicht automatisch
+geprüft.

@@ -420,11 +420,13 @@ std::optional<std::wstring> ShowConfigOpenDialog(HWND owner, UINT titleId) {
 }
 
 bool ExportCompleteConfiguration(ConfigStore& store, const std::wstring& path, std::wstring& error) {
-    const SettingsValues options = store.LoadOptions();
-    std::vector<ConfigSet> sets = store.LoadConfigSets();
+    // ReadSnapshot(): die Basis des Zusammenfuehrens bleibt ([15] Phase 3).
+    ConfigSnapshot snapshot = store.ReadSnapshot();
+    const SettingsValues& options = snapshot.options;
+    std::vector<ConfigSet>& sets = snapshot.configSets;
     DeduplicateEntryIds(sets, NewFilterGroupId);
     RefreshReferences(sets);
-    const std::vector<FastOpenGroup> groups = store.LoadFastOpenGroups();
+    const std::vector<FastOpenGroup>& groups = snapshot.fastOpen;
     ExchangeSelection selection;
     selection.options = true;
     selection.configSets = true;

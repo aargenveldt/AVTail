@@ -54,6 +54,10 @@ constexpr std::size_t kRecentNumberedEntries = 10;
 // werden. Neu gezeichnet werden nur Reiter, deren Anzeige sich geaendert hat.
 // [15] --import-config: der Import-Dialog nach dem Start.
 constexpr UINT kImportConfigMessage = WM_APP + 40;
+// [15] Phase 3: Aenderung im Verzeichnis der Konfigurationsdatei
+// (ConfigFileWatcher), danach entprellt ueber kConfigReloadTimerId.
+constexpr UINT kConfigFolderChangedMessage = WM_APP + 41;
+constexpr UINT_PTR kConfigReloadTimerId = 2;
 
 constexpr UINT_PTR kIndicatorTimerId = 1;
 
@@ -726,6 +730,28 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             ImportConfiguration(std::move(pendingImport_));
             pendingImport_.clear();
             return 0;
+        case kConfigFolderChangedMessage:
+            // Nicht verlaengern: im selben Verzeichnis kann laufend eine
+            // Logdatei wachsen - die Pruefung kaeme sonst nie.
+            configWatcher_.Acknowledge();
+            if (!configReloadTimerArmed_) {
+                configReloadTimerArmed_ = true;
+                SetTimer(hwnd_, kConfigReloadTimerId,
+                         static_cast<UINT>(std::max(CurrentSettings().configReloadDelayMs, 10)), nullptr);
+            }
+            return 0;
+        case WM_ACTIVATEAPP:
+            // Auch fuer Laufwerke ohne verlaessliche Benachrichtigung.
+            if (wParam) {
+                CheckConfigReload();
+            }
+            return DefWindowProcW(hwnd_, msg, wParam, lParam);
+        case WM_ACTIVATE:
+            // Z.B. nach dem Schliessen des Highlighting-Dialogs.
+            if (LOWORD(wParam) != WA_INACTIVE) {
+                ApplyPendingConfigReload();
+            }
+            return DefWindowProcW(hwnd_, msg, wParam, lParam);
         case WM_CREATE:
             CreateUiFonts();
             CreateTabStrip();
@@ -789,10 +815,16 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                 // Grauwerden nach 10 s ohne Aenderung, das ohne eigenes
                 // Ereignis eintritt.
                 tabStrip_.RefreshIndicators();
+            } else if (wParam == kConfigReloadTimerId) {
+                KillTimer(hwnd_, kConfigReloadTimerId);
+                configReloadTimerArmed_ = false;
+                CheckConfigReload();
             }
             return 0;
         case WM_DESTROY:
             KillTimer(hwnd_, kIndicatorTimerId);
+            KillTimer(hwnd_, kConfigReloadTimerId);
+            configWatcher_.Stop();
             toast_.Close();
             // Joins every tab's background threads (FileTab::Close()).
             tabs_.clear();
@@ -856,6 +888,8 @@ void MainWindow::CreateTabStrip() {
     tabStrip_.SetCallbacks(std::move(callbacks));
     tabStrip_.SetPosition(static_cast<TabStrip::Position>(std::clamp(CurrentSettings().tabPosition, 0, 3)));
     SetTimer(hwnd_, kIndicatorTimerId, static_cast<UINT>(CurrentSettings().indicatorRefreshMs), nullptr);
+    SyncConfigGeneration();
+    UpdateConfigWatcher();
 }
 
 // Layout (Phasen 4/5): ganz oben die Symbolleiste in voller Breite, darunter
@@ -1005,18 +1039,27 @@ void MainWindow::OnCommand(int id) {
         case ID_TOOLS_IMPORT_CONFIG:
             ImportConfiguration(std::wstring());
             break;
-        case ID_TOOLS_CONFIG_FROM_FILE:
+        case ID_TOOLS_RELOAD_CONFIG:
+            ReloadConfigurationByHand();
+            break;
+        case ID_TOOLS_CONFIG_FROM_FILE: {
+            ConfigBusy busy(*this, kConfigAll);
             ConfigurationFromFile();
             break;
-        case ID_TOOLS_CONFIG_FROM_REGISTRY:
+        }
+        case ID_TOOLS_CONFIG_FROM_REGISTRY: {
+            ConfigBusy busy(*this, kConfigAll);
             ConfigurationFromRegistry();
             break;
-        case ID_TOOLS_CLEAR_REGISTRY:
+        }
+        case ID_TOOLS_CLEAR_REGISTRY: {
+            ConfigBusy busy(*this, kConfigAll);
             if (ClearConfigurationFromRegistry(hwnd_) == ClearResult::Deleted && !ActiveConfigStore().Info().file) {
                 // Auf der Registry: zurueck auf die Standardwerte.
                 ReloadConfiguration();
             }
             break;
+        }
         case ID_HELP_DIAGNOSTIC_STATE:
             WriteDiagnosticState();
             break;
@@ -1437,6 +1480,7 @@ void MainWindow::ShowConfigSetsDialog() {
     };
     callbacks.commit = [this](const std::vector<ConfigSet>& sets) { CommitConfigSets(sets); };
     HFONT uiFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    ConfigBusy busy(*this, kConfigSets);
     ConfigSetsDialog dialog;
     dialog.Run(instance_, hwnd_, uiFont, filterInputFont_ ? filterInputFont_ : uiFont, &highlightHistory_,
                &favoritesHistory_, configSets_, ActiveConfigSetId(), std::move(callbacks));
@@ -1448,6 +1492,7 @@ void MainWindow::ShowOptionsDialog() {
         OnSettingsApplied(before, after);
     };
     HFONT uiFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    ConfigBusy busy(*this, kConfigOptions);
     OptionsDialog dialog;
     dialog.Run(instance_, hwnd_, uiFont, CurrentSettingsValues(), std::move(callbacks));
 }
@@ -1472,6 +1517,9 @@ void MainWindow::OnSettingsApplied(const SettingsValues& before, const SettingsV
     SetCrashDumpEnabled(settings.crashDump);
     if (changed(L"IndicatorRefreshMs")) {
         SetTimer(hwnd_, kIndicatorTimerId, static_cast<UINT>(settings.indicatorRefreshMs), nullptr);
+    }
+    if (changed(L"ConfigAutoReload")) {
+        UpdateConfigWatcher();
     }
     ApplyTabPosition(static_cast<TabStrip::Position>(std::clamp(settings.tabPosition, 0, 3)));
     for (std::size_t i = 0; i < tabs_.size(); ++i) {
@@ -1851,6 +1899,7 @@ void MainWindow::OpenFastOpenGroup(const std::wstring& id) {
 }
 
 void MainWindow::ShowFastOpenDialog() {
+    ConfigBusy busy(*this, kConfigFastOpen);
     fastOpenGroups_ = ActiveConfigStore().LoadFastOpenGroups();
     FastOpenDialog::Callbacks callbacks;
     callbacks.commit = [this](const std::vector<FastOpenGroup>& groups) {
@@ -2257,6 +2306,7 @@ void MainWindow::ExportConfiguration() {
 }
 
 void MainWindow::ImportConfiguration(std::wstring path) {
+    ConfigBusy busy(*this, kConfigAll);
     if (path.empty()) {
         const std::optional<std::wstring> chosen = ShowConfigOpenDialog(hwnd_, IDS_CX_IMPORT_TITLE);
         if (!chosen) {
@@ -2453,21 +2503,138 @@ bool MainWindow::CloseConfigSetDialogs() {
 
 void MainWindow::ReloadConfiguration() {
     ConfigStore& store = ActiveConfigStore();
-    const SettingsValues before = CurrentSettingsValues();
-    const SettingsValues values = store.LoadOptions();
-    SetCurrentSettings(values);
-    OnSettingsApplied(before, values);
-    std::vector<ConfigSet> sets = store.LoadConfigSets();
-    DeduplicateEntryIds(sets, NewFilterGroupId);
-    CommitConfigSets(sets, /*save=*/false);
-    fastOpenGroups_ = store.LoadFastOpenGroups();
-    LogFastOpenGroups(L"loaded");
+    SyncConfigGeneration();
+    pendingConfigAreas_ = 0;
+    pendingConfigNotice_ = false;
+    ReloadConfigAreas(kConfigAll);
+    UpdateConfigWatcher();
     filterLibrary_.history.SetCapacity(FilterHistoryCapacity());
     filterLibrary_.history.SetEntries(store.LoadFilterHistory());
     highlightHistory_.history.SetEntries(store.LoadHighlightHistory());
     recentFiles_.Assign(store.LoadRecentFiles());
     if (FileTab* tab = ActiveTab()) {
         tab->RefreshFilterList();
+    }
+}
+
+void MainWindow::ReloadConfigAreas(unsigned areas) {
+    ConfigStore& store = ActiveConfigStore();
+    if (areas & kConfigOptions) {
+        const SettingsValues before = CurrentSettingsValues();
+        const SettingsValues values = store.LoadOptions();
+        SetCurrentSettings(values);
+        OnSettingsApplied(before, values);
+    }
+    if (areas & kConfigSets) {
+        std::vector<ConfigSet> sets = store.LoadConfigSets();
+        DeduplicateEntryIds(sets, NewFilterGroupId);
+        const bool same = sets.size() == configSets_.size() &&
+                          std::equal(sets.begin(), sets.end(), configSets_.begin(),
+                                     [](const ConfigSet& a, const ConfigSet& b) {
+                                         return a.id == b.id && a.SameContent(b);
+                                     });
+        if (!same) {
+            CommitConfigSets(sets, /*save=*/false);
+        }
+    }
+    if (areas & kConfigFastOpen) {
+        fastOpenGroups_ = store.LoadFastOpenGroups();
+        LogFastOpenGroups(L"loaded");
+    }
+}
+
+// [15] Phase 3: Tools > Reload Configuration.
+void MainWindow::ReloadConfigurationByHand() {
+    if (!CloseConfigSetDialogs()) {
+        return;
+    }
+    ConfigStore& store = ActiveConfigStore();
+    const ConfigStoreInfo info = store.Info();
+    const ExternalChange change = store.CheckExternalChange();
+    if (info.file && !change.error.empty()) {
+        // Die Datei ist gerade nicht lesbar - der bisherige Stand bleibt.
+        shownConfigErrorGeneration_ = change.errorGeneration;
+        AVTAIL_LOG_WRN(L"Reload Configuration: file not readable - previous state kept");
+        ShowChoiceDialog(hwnd_, LoadStr(IDS_TOAST_CF_NOT_TAKEN), FormatStr(IDS_CX_READ_FAILED, info.configPath),
+                         change.error + L"\n\n" + LoadStr(IDS_CF_PREVIOUS_KEPT), {{IDOK, LoadStr(IDS_HL_OK)}}, IDOK,
+                         IDOK, /*warning=*/true);
+        return;
+    }
+    AVTAIL_LOG_INF(L"Reload Configuration from " + (info.file ? log::Quote(info.configPath) : std::wstring(L"the registry")));
+    ReloadConfiguration();
+    ShowToast(LoadStr(IDS_TOAST_CF_RELOADED), {info.file ? info.configPath : LoadStr(IDS_CF_TIP_REGISTRY)});
+}
+
+unsigned MainWindow::BlockedConfigAreas() const {
+    unsigned areas = configBusy_;
+    if (highlightDialog_.IsOpen() || favoritesDialog_.IsOpen()) {
+        areas |= kConfigSets;
+    }
+    return areas;
+}
+
+void MainWindow::SyncConfigGeneration() {
+    const ExternalChange change = ActiveConfigStore().CheckExternalChange();
+    appliedConfigGeneration_ = change.generation;
+    shownConfigErrorGeneration_ = change.errorGeneration;
+}
+
+void MainWindow::UpdateConfigWatcher() {
+    const ConfigStoreInfo info = ActiveConfigStore().Info();
+    if (!info.file || !CurrentSettings().configAutoReload || !hwnd_) {
+        KillTimer(hwnd_, kConfigReloadTimerId);
+        configReloadTimerArmed_ = false;
+        configWatcher_.Stop();
+        return;
+    }
+    const std::size_t slash = info.configPath.find_last_of(L"\\/");
+    const std::wstring folder = slash == std::wstring::npos ? std::wstring(L".") : info.configPath.substr(0, slash);
+    configWatcher_.Start(hwnd_, kConfigFolderChangedMessage, folder);
+}
+
+void MainWindow::CheckConfigReload() {
+    ConfigStore& store = ActiveConfigStore();
+    const ConfigStoreInfo info = store.Info();
+    if (!info.file || !CurrentSettings().configAutoReload) {
+        return;
+    }
+    const ExternalChange change = store.CheckExternalChange();
+    if (change.errorGeneration != shownConfigErrorGeneration_) {
+        shownConfigErrorGeneration_ = change.errorGeneration;
+        if (!change.error.empty()) {
+            ShowToast(LoadStr(IDS_TOAST_CF_NOT_TAKEN), {info.configPath, change.error, LoadStr(IDS_CF_PREVIOUS_KEPT)});
+        }
+    }
+    if (change.generation != appliedConfigGeneration_) {
+        appliedConfigGeneration_ = change.generation;
+        pendingConfigAreas_ = kConfigAll;
+        pendingConfigNotice_ = true;
+        AVTAIL_LOG_INF(L"Configuration file changed elsewhere - taking it over");
+    }
+    ApplyPendingConfigReload();
+}
+
+void MainWindow::ApplyPendingConfigReload() {
+    if (pendingConfigAreas_ == 0) {
+        return;
+    }
+    const unsigned now = pendingConfigAreas_ & ~BlockedConfigAreas();
+    if (now != 0) {
+        pendingConfigAreas_ &= ~now;
+        ReloadConfigAreas(now);
+        AVTAIL_LOG_INF(L"Configuration taken over (areas " + std::to_wstring(now) + L")" +
+                       (pendingConfigAreas_ ? L", deferred while a dialog is open: " + std::to_wstring(pendingConfigAreas_)
+                                            : std::wstring()));
+    }
+    if (pendingConfigNotice_) {
+        pendingConfigNotice_ = false;
+        if (CurrentSettings().configReloadToast) {
+            std::vector<std::wstring> lines = {ActiveConfigStore().Info().configPath, LoadStr(IDS_CF_UPDATED_ELSEWHERE)};
+            if (pendingConfigAreas_ != 0) {
+                lines.push_back(LoadStr(IDS_CF_UPDATE_DEFERRED));
+            }
+            ShowToast(LoadStr(IDS_TOAST_CF_UPDATED), lines);
+        }
     }
 }
 

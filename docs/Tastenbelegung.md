@@ -51,6 +51,7 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | Alt+Buchstabe | Menüs per Mnemonic (File, Edit, View, Tools = Alt+O, Help); Alt+T bleibt "Textsearch" der Filteransicht |
 | Tools → Options... (Alt+O, O) | Konfigurationsdialog (modal, [14], #45) |
 | Tools → Export Configuration... (Alt+O, E) / Import Configuration... (Alt+O, I) | Export bzw. Import der Konfiguration als TOML-Datei ([15], #46): Auswahldialog, dann Datei-Dialog bzw. umgekehrt |
+| Tools → Reload Configuration (Alt+O, D) | Konfiguration neu laden und anwenden wie "Apply" ([15] Phase 3, #46) – z.B. nach Änderungen einer anderen Instanz oder von Hand; offene Highlighting-/Favoriten-Dialoge fragen vorher nach |
 | Tools → Configuration from File... (Alt+O, F) | Konfigurationsdatei statt Registry wählen ([15] Phase 2); Checkbox "Remember this file"; Tooltip mit der aktiven Datei, State-Datei und Nur-Lesen-Hinweis; Haken an der aktiven Quelle |
 | Tools → Configuration from Registry (Alt+O, R) | zurück auf die Registry (Export-Angebot vorher) |
 | Tools → Clear Configuration from Registry... (Alt+O, C) | alle Registry-Einträge von AVTail löschen (Sicherheitsabfrage mit Export-Angebot) |
