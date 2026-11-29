@@ -505,6 +505,21 @@ bool RunConfigExchangeSmokeTest(std::vector<std::wstring>& log) {
         ok &= Expect(log, L"state: newer version rejected", rejected);
     }
 
+    // --- Zeitstempel des Dateikopfs (Importdialog, [15] Phase 3) ---
+    {
+        const auto utc = ParseTimestamp(L"2026-11-28T14:03:05Z");
+        ok &= Expect(log, L"timestamp: UTC", utc && utc->year == 2026 && utc->month == 11 && utc->day == 28 &&
+                                                 utc->hour == 14 && utc->minute == 3 && utc->second == 5 &&
+                                                 utc->offsetMinutes == 0);
+        const auto offset = ParseTimestamp(L"2026-11-28 14:03:00.123-01:30");
+        ok &= Expect(log, L"timestamp: offset and fraction", offset && offset->offsetMinutes == -90);
+        const auto local = ParseTimestamp(L"2026-11-28T14:03:00");
+        ok &= Expect(log, L"timestamp: local", local && !local->offsetMinutes);
+        ok &= Expect(log, L"timestamp: date only rejected", !ParseTimestamp(L"2026-11-28"));
+        ok &= Expect(log, L"timestamp: garbage rejected", !ParseTimestamp(L"2026-13-28T14:03:00Z"));
+        ok &= Expect(log, L"timestamp: trailing text rejected", !ParseTimestamp(L"2026-11-28T14:03:00Zx"));
+    }
+
     if (ok) {
         log.push_back(L"  OK");
     }

@@ -2,6 +2,8 @@
 
 #include <commctrl.h>
 
+#include <cstdint>
+
 #include "Strings.h"
 #include "resource.h"
 
@@ -19,6 +21,7 @@ struct Entry {
 struct State {
     bool import = false;
     std::wstring path;
+    std::wstring exported;  // Import: `[file] exported` der Datei.
     bool hasArea[3] = {false, false, false};
     int optionCount = -1;  // Import: Zahl der Optionen in der Datei.
     std::vector<Entry> sets;
@@ -60,6 +63,9 @@ void FillModeCombo(HWND combo) {
     SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(LoadStr(IDS_CX_MODE_REPLACE).c_str()));
     SendMessageW(combo, CB_SETCURSEL, 0, 0);
 }
+
+std::wstring StampLine(const State& state);
+void CompactForExport(HWND dialog);
 
 void Populate(HWND dialog, State& state) {
     HWND tree = state.tree;
@@ -116,13 +122,126 @@ void Populate(HWND dialog, State& state) {
         EnableWindow(GetDlgItem(dialog, IDC_CX_FO_MODE), state.hasArea[kAreaFastOpen]);
         SetWindowTextW(dialog, LoadStr(IDS_CX_IMPORT_TITLE).c_str());
         SetDlgItemTextW(dialog, IDC_CX_INFO, FormatStr(IDS_CX_IMPORT_INFO, state.path).c_str());
+        SetDlgItemTextW(dialog, IDC_CX_STAMP, StampLine(state).c_str());
+        SetDlgItemTextW(dialog, IDC_CX_CHOOSE, LoadStr(IDS_CX_IMPORT_CHOOSE).c_str());
         SetDlgItemTextW(dialog, IDC_CX_NOTE, LoadStr(IDS_CX_IMPORT_NOTE).c_str());
     } else {
         CheckDlgButton(dialog, IDC_CX_COMMENTS, BST_CHECKED);
         SetWindowTextW(dialog, LoadStr(IDS_CX_EXPORT_TITLE).c_str());
-        SetDlgItemTextW(dialog, IDC_CX_INFO, LoadStr(IDS_CX_EXPORT_INFO).c_str());
+        SetDlgItemTextW(dialog, IDC_CX_CHOOSE, LoadStr(IDS_CX_EXPORT_INFO).c_str());
+        CompactForExport(dialog);
         SetDlgItemTextW(dialog, IDC_CX_NOTE, LoadStr(IDS_CX_EXPORT_NOTE).c_str());
     }
+}
+
+// Zeitstempel als FILETIME (UTC); ohne Offset gilt der Text als lokale Zeit.
+std::optional<FILETIME> TimestampToFileTime(const exchange::TimestampParts& parts) {
+    SYSTEMTIME time{};
+    time.wYear = static_cast<WORD>(parts.year);
+    time.wMonth = static_cast<WORD>(parts.month);
+    time.wDay = static_cast<WORD>(parts.day);
+    time.wHour = static_cast<WORD>(parts.hour);
+    time.wMinute = static_cast<WORD>(parts.minute);
+    time.wSecond = static_cast<WORD>(parts.second > 59 ? 59 : parts.second);  // Schaltsekunde.
+    if (!parts.offsetMinutes) {
+        SYSTEMTIME utc{};
+        if (!TzSpecificLocalTimeToSystemTime(nullptr, &time, &utc)) {
+            return std::nullopt;
+        }
+        time = utc;
+    }
+    FILETIME result{};
+    if (!SystemTimeToFileTime(&time, &result)) {
+        return std::nullopt;
+    }
+    if (parts.offsetMinutes) {
+        ULARGE_INTEGER value{};
+        value.LowPart = result.dwLowDateTime;
+        value.HighPart = result.dwHighDateTime;
+        value.QuadPart -= static_cast<std::int64_t>(*parts.offsetMinutes) * 60 * 10000000LL;
+        result.dwLowDateTime = value.LowPart;
+        result.dwHighDateTime = value.HighPart;
+    }
+    return result;
+}
+
+std::int64_t Ticks(const FILETIME& time) {
+    ULARGE_INTEGER value{};
+    value.LowPart = time.dwLowDateTime;
+    value.HighPart = time.dwHighDateTime;
+    return static_cast<std::int64_t>(value.QuadPart);
+}
+
+// Lokale Zeit im Format des Benutzers (kurzes Datum, Uhrzeit mit Sekunden).
+std::wstring LocalTimeText(const FILETIME& utc) {
+    SYSTEMTIME universal{};
+    SYSTEMTIME local{};
+    if (!FileTimeToSystemTime(&utc, &universal) || !SystemTimeToTzSpecificLocalTime(nullptr, &universal, &local)) {
+        return std::wstring();
+    }
+    wchar_t date[64]{};
+    wchar_t clock[64]{};
+    GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, DATE_SHORTDATE, &local, nullptr, date, 64, nullptr);
+    GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &local, nullptr, clock, 64);
+    return std::wstring(date) + L" " + clock;
+}
+
+// Import ([15] Phase 3): Zeitstempel aus der Datei; die letzte Aenderung im
+// Dateisystem zusaetzlich, wenn sie mehr als 2 s davon abweicht (bzw. allein,
+// wenn die Datei keinen lesbaren Zeitstempel hat).
+std::wstring StampLine(const State& state) {
+    std::optional<FILETIME> modified;
+    WIN32_FILE_ATTRIBUTE_DATA attributes{};
+    if (GetFileAttributesExW(state.path.c_str(), GetFileExInfoStandard, &attributes)) {
+        modified = attributes.ftLastWriteTime;
+    }
+    std::optional<FILETIME> exported;
+    if (const std::optional<exchange::TimestampParts> parts = exchange::ParseTimestamp(state.exported)) {
+        exported = TimestampToFileTime(*parts);
+    }
+    std::wstring line;
+    if (exported) {
+        line = FormatStr(IDS_CX_STAMP_EXPORTED, LocalTimeText(*exported));
+    } else if (!state.exported.empty()) {
+        line = FormatStr(IDS_CX_STAMP_EXPORTED, state.exported);  // nicht lesbar: wie in der Datei.
+    }
+    constexpr std::int64_t kTolerance = 2LL * 10000000LL;  // 2 s in 100 ns.
+    const bool differs = !exported || (modified && (Ticks(*modified) - Ticks(*exported) > kTolerance ||
+                                                    Ticks(*exported) - Ticks(*modified) > kTolerance));
+    if (modified && differs) {
+        if (!line.empty()) {
+            line += L"    ";
+        }
+        line += FormatStr(IDS_CX_STAMP_MODIFIED, LocalTimeText(*modified));
+    }
+    return line;
+}
+
+// Export: ohne Datei- und Zeitstempelzeile - alles ab "Choose what..."
+// rueckt an deren Stelle, der Dialog wird entsprechend kleiner.
+void CompactForExport(HWND dialog) {
+    HWND info = GetDlgItem(dialog, IDC_CX_INFO);
+    HWND choose = GetDlgItem(dialog, IDC_CX_CHOOSE);
+    RECT infoRect{};
+    RECT chooseRect{};
+    GetWindowRect(info, &infoRect);
+    GetWindowRect(choose, &chooseRect);
+    const int shift = chooseRect.top - infoRect.top;
+    ShowWindow(info, SW_HIDE);
+    ShowWindow(GetDlgItem(dialog, IDC_CX_STAMP), SW_HIDE);
+    for (HWND child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
+        RECT rect{};
+        GetWindowRect(child, &rect);
+        if (rect.top < chooseRect.top) {
+            continue;
+        }
+        MapWindowPoints(nullptr, dialog, reinterpret_cast<POINT*>(&rect), 2);
+        SetWindowPos(child, nullptr, rect.left, rect.top - shift, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    RECT window{};
+    GetWindowRect(dialog, &window);
+    SetWindowPos(dialog, nullptr, window.left, window.top + shift / 2, window.right - window.left,
+                 window.bottom - window.top - shift, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 // Ein Bereich an/aus: alle Eintraege mit; ein Eintrag: der Bereich ist an,
@@ -253,6 +372,7 @@ std::optional<ExchangeSelection> ShowImportSelection(HINSTANCE instance, HWND ow
     State state;
     state.import = true;
     state.path = path;
+    state.exported = data.exported;
     state.hasArea[kAreaOptions] = data.hasOptions;
     state.optionCount = static_cast<int>(data.options.size());
     state.hasArea[kAreaSets] = data.hasConfigSets;

@@ -1005,7 +1005,10 @@ BEGIN
     IDS_CX_AREA_OPTIONS_N "Configuration options (%d in the file)"
     IDS_CX_AREA_SETS "Configuration sets"
     IDS_CX_AREA_FASTOPEN "Fast Open groups"
-    IDS_CX_IMPORT_INFO "File: %ls\nChoose what to import:"
+    IDS_CX_IMPORT_INFO "File: %ls"
+    IDS_CX_IMPORT_CHOOSE "Choose what to import:"
+    IDS_CX_STAMP_EXPORTED "Exported: %ls"
+    IDS_CX_STAMP_MODIFIED "File last modified: %ls"
     IDS_CX_IMPORT_NOTE "Configuration options are taken over one by one - options missing in the file keep their value."
     IDS_CX_EXPORT_INFO "Choose what to export:"
     IDS_CX_EXPORT_NOTE "Histories, the recent files list and window states are not exported."
@@ -1093,21 +1096,25 @@ BEGIN
 END
 
 // [15]: what to export/import - tree with checkboxes (ConfigExchangeDialog.cpp).
-IDD_CONFIG_EXCHANGE DIALOGEX 0, 0, 290, 238
+// Import: Datei, Zeitstempel, "Choose what..."; Export: nur "Choose what..."
+// - ConfigExchangeDialog.cpp schiebt dann alles ab IDC_CX_CHOOSE nach oben.
+IDD_CONFIG_EXCHANGE DIALOGEX 0, 0, 290, 260
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Export Configuration"
 FONT 9, "Segoe UI", 400, 0, 1
 BEGIN
-    LTEXT "", IDC_CX_INFO, 7, 7, 276, 20, SS_PATHELLIPSIS
-    CONTROL "", IDC_CX_TREE, "SysTreeView32", TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 7, 29, 276, 126
-    LTEXT "Configuration &sets:", IDC_CX_SETS_LABEL, 7, 163, 82, 10
-    COMBOBOX IDC_CX_SETS_MODE, 92, 161, 191, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT "&Fast Open groups:", IDC_CX_FO_LABEL, 7, 181, 82, 10
-    COMBOBOX IDC_CX_FO_MODE, 92, 179, 191, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    AUTOCHECKBOX "Export with &explanations (comments)", IDC_CX_COMMENTS, 7, 163, 276, 10
-    LTEXT "", IDC_CX_NOTE, 7, 198, 276, 18
-    DEFPUSHBUTTON "OK", IDOK, 179, 217, 50, 14
-    PUSHBUTTON "Cancel", IDCANCEL, 233, 217, 50, 14
+    LTEXT "", IDC_CX_INFO, 7, 7, 276, 10, SS_PATHELLIPSIS
+    LTEXT "", IDC_CX_STAMP, 7, 18, 276, 10, SS_ENDELLIPSIS
+    LTEXT "", IDC_CX_CHOOSE, 7, 33, 276, 10
+    CONTROL "", IDC_CX_TREE, "SysTreeView32", TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 7, 45, 276, 132
+    LTEXT "Configuration &sets:", IDC_CX_SETS_LABEL, 7, 185, 82, 10
+    COMBOBOX IDC_CX_SETS_MODE, 92, 183, 191, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "&Fast Open groups:", IDC_CX_FO_LABEL, 7, 203, 82, 10
+    COMBOBOX IDC_CX_FO_MODE, 92, 201, 191, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    AUTOCHECKBOX "Export with &explanations (comments)", IDC_CX_COMMENTS, 7, 185, 276, 10
+    LTEXT "", IDC_CX_NOTE, 7, 220, 276, 18
+    DEFPUSHBUTTON "OK", IDOK, 179, 239, 50, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 233, 239, 50, 14
 END
 
 IDR_ACCELERATORS ACCELERATORS
