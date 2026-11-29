@@ -115,8 +115,7 @@ void FilterResultView::SetColumnOptions(const ColumnOptions& options) {
     if (options == columnOptions_ && !columns_.empty()) {
         return;
     }
-    const bool formatChanged =
-        options.timeOnly != columnOptions_.timeOnly || options.tenths != columnOptions_.tenths;
+    const bool formatChanged = options.timeOnly != columnOptions_.timeOnly;
     columnOptions_ = options;
     if (formatChanged) {
         ResetCellCache();
@@ -127,8 +126,9 @@ void FilterResultView::SetColumnOptions(const ColumnOptions& options) {
 }
 
 void FilterResultView::SetFilterExpressions(const std::vector<FilterExpression>& filters, FilterGroupScope scope,
-                                            std::size_t maxGroupColumns) {
+                                            std::size_t maxGroupColumns, bool timeTenths) {
     groups_ = std::make_unique<FilterGroupExtractor>(filters, scope, maxGroupColumns);
+    timeTenths_ = timeTenths;
     expressionCount_ = static_cast<int>(std::min<std::size_t>(filters.size(), kMaxFilterExpressions));
     ResetCellCache();
     RebuildColumns();
@@ -327,7 +327,7 @@ std::vector<std::wstring> FilterResultView::FormatCells(const FilterResultEntry&
                 cells.push_back(FormatLineNumber(entry));
                 break;
             case ColumnKind::Time:
-                cells.push_back(FormatTime(entry, columnOptions_.timeOnly, columnOptions_.tenths));
+                cells.push_back(FormatTime(entry, columnOptions_.timeOnly, timeTenths_));
                 break;
             case ColumnKind::Group:
                 if (groupCells.empty() && groups_) {
