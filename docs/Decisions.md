@@ -5326,6 +5326,42 @@ ersten; Anforderung `requirements/[17] Zweite Ansicht.md`.
   leerer Ansicht). Ohne Ziel bleibt es beim bisherigen Umsortieren.
 - Ctrl dupliziert (Cursor Pfeil mit "+", selbst gebaut per
   `CreateIconIndirect`), ESC bricht ab.
+- **Ablage auf die ganze Ansicht** (Nachbesserung nach der Prüfung von
+  Hand): außer auf der Reiterleiste (Einfügemarke) auch irgendwo auf der
+  Fläche der anderen Ansicht; der Reiter kommt dann ans Ende, die Marke
+  steht am Ende der Leiste, der Rahmen der Zielansicht wird in halber
+  Stärke der Fokusfarbe gezeichnet.
+- **Geisterbild:** ein halb durchsichtiges, klickdurchlässiges Popup
+  (`WS_EX_LAYERED | WS_EX_TRANSPARENT`, auch Windows 7) mit dem Bild des
+  Reiters folgt der Maus am Griffpunkt; beim Duplizieren mit "+". Die
+  Einfügemarke allein war als Rückmeldung zu unauffällig.
+- **Cursor mit "+":** Der erste Versuch (Farb- und Maskenbitmap per
+  `CreateCompatibleBitmap`) zeigte das "+" nicht: `DrawIconEx` schreibt
+  beim Systempfeil Alphawerte ins 32-Bit-Farbbild, Windows behandelt den
+  Zeiger dann als Alpha-Zeiger und das Kästchen (Alpha 0) blieb
+  unsichtbar. Jetzt wird der Pfeil auf Schwarz und auf Weiß gezeichnet und
+  die Deckkraft je Pixel aus dem Unterschied bestimmt; das Kästchen hat
+  Alpha 255.
+- Beim Ablegen gilt die letzte Mausposition des Ziehens (nicht
+  `GetCursorPos`) - so wirkt der Drop auch bei verzögerter Verarbeitung an
+  der richtigen Stelle.
+
+### Nachbesserungen nach der Prüfung von Hand
+
+- **Trenner ohne Flackern:** Beim Ziehen wird nur neu gezeichnet, was das
+  Verschieben ungültig gemacht hat (vorher: alles mit Löschen). Das
+  Hauptfenster füllt seinen Hintergrund im doppelt gepufferten `WM_PAINT`
+  (kein `WM_ERASEBKGND`), und eine Ansicht gibt nur dem sichtbaren Tab
+  die neue Größe - die übrigen bekommen sie beim Aktivieren.
+- **Gemeinsame senkrechte Leiste:** ein grauer Balken in der (auf 12 px
+  vergrößerten) Lücke zwischen den beiden Hälften.
+- **Aktiver Reiter deutlicher:** Rand an den Seiten, Akzentleiste
+  eineinhalbfach. Abgeschwächt (Ansicht ohne Fokus): Füllung nur leicht
+  heller als die Leiste, graue Schrift, schmale graue Akzentleiste - vorher
+  glich die Füllung der Hover-Hervorhebung.
+- **Duplikat mit Filteransicht:** übernimmt auch, ob die Filteransicht
+  ausgeklappt ist, und den Anteil ihres Trenners
+  (`FileTab::PresetFilterLayout`).
 
 **Getestet:** Smoke-Tests für die Kommandozeile (Präfixe, ohne Präfix,
 Wildcards mit Präfix, ungültige Präfixe, Laufwerksbuchstabe nach dem
@@ -5335,4 +5371,10 @@ beiden Ansichten keine Dublette) und Export/Import der Option. In der GUI
 (Filter nicht gestartet), Verschieben, Ausblenden der leeren Ansicht,
 "Close All and Hide View", "Move All to Other View and Hide". Nicht
 geprüft (siehe `docs/ToDo.md`): Trenner, Drag & Drop, Darstellung der
-Leisten-Anordnungen, Duplikat mit pausiertem Folgen und Filtereingabe.
+Leisten-Anordnungen, Duplikat mit pausiertem Folgen und Filtereingabe -
+danach von Hand geprüft (2026-11-29), die Rückmeldungen sind oben unter
+"Nachbesserungen" umgesetzt. Per PostMessage nachgeprüft: Duplikat mit
+ausgeklappter Filteransicht und gleichem Trenner, Ablage auf die
+Inhaltsfläche (Ende der Leiste, Zielrahmen), Geisterbild während des
+Ziehens, Trenner der gemeinsamen Leiste. Offen von Hand: Cursor mit "+",
+Flackern des Trenners, Aussehen der Reiter.

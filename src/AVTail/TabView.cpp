@@ -126,6 +126,7 @@ void TabView::Activate(int index) {
     }
     active_ = index;
     if (index >= 0 && shown_) {
+        tabs_[static_cast<std::size_t>(index)]->SetBounds(content_);
         tabs_[static_cast<std::size_t>(index)]->Show(true);
     }
     // Rollt einen nicht sichtbaren Reiter in die Leiste.
@@ -141,10 +142,10 @@ void TabView::Layout(const RECT* strip, const RECT& content, bool placeholder) {
     } else {
         ShowWindow(strip_.Handle(), SW_HIDE);
     }
-    for (const std::unique_ptr<FileTab>& tab : tabs_) {
-        tab->SetBounds(content);
-    }
+    // Nur der sichtbare Tab - die anderen bekommen die Groesse beim
+    // Aktivieren (das Ziehen des Ansichtstrenners bleibt so fluessig).
     if (FileTab* active = ActiveTab()) {
+        active->SetBounds(content);
         active->Show(true);
     }
     if (placeholder_) {

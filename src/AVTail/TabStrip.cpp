@@ -4,7 +4,9 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
+#include <vector>
 
 #include "AppSettings.h"
 #include "IndicatorDrawing.h"
@@ -33,6 +35,13 @@ COLORREF Blend(COLORREF a, COLORREF b) {
                (GetBValue(a) + GetBValue(b)) / 2);
 }
 
+// a nach b um den Anteil part/whole verschoben.
+COLORREF Mix(COLORREF a, COLORREF b, int part, int whole) {
+    auto channel = [&](int x, int y) { return x + (y - x) * part / whole; };
+    return RGB(channel(GetRValue(a), GetRValue(b)), channel(GetGValue(a), GetGValue(b)),
+               channel(GetBValue(a), GetBValue(b)));
+}
+
 int TextWidth(HDC dc, HFONT font, const std::wstring& text) {
     HGDIOBJ old = SelectObject(dc, font);
     SIZE size{};
@@ -44,6 +53,7 @@ int TextWidth(HDC dc, HFONT font, const std::wstring& text) {
 }  // namespace
 
 TabStrip::~TabStrip() {
+    DestroyGhost();
     if (tooltip_) {
         DestroyWindow(tooltip_);
     }
@@ -191,19 +201,17 @@ LRESULT TabStrip::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             if (wParam == VK_CONTROL && dragging_) {
                 // [17] Verschieben/Duplizieren wechselt mit Ctrl.
-                POINT cursor{};
-                GetCursorPos(&cursor);
-                ScreenToClient(hwnd_, &cursor);
+                const POINT cursor = lastDragPoint_;
                 UpdateOutsideDrag(cursor, false);
+                MoveGhost(cursor);
                 return 0;
             }
             return DefWindowProcW(hwnd_, msg, wParam, lParam);
         case WM_KEYUP:
             if (wParam == VK_CONTROL && dragging_) {
-                POINT cursor{};
-                GetCursorPos(&cursor);
-                ScreenToClient(hwnd_, &cursor);
+                const POINT cursor = lastDragPoint_;
                 UpdateOutsideDrag(cursor, false);
+                MoveGhost(cursor);
                 return 0;
             }
             return DefWindowProcW(hwnd_, msg, wParam, lParam);
@@ -402,6 +410,14 @@ int TabStrip::ShowExternalDropMark(POINT screen) {
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
     return slot;
+}
+
+void TabStrip::ShowExternalDropSlot(int slot) {
+    slot = std::clamp(slot, 0, Count());
+    if (slot != externalSlot_) {
+        externalSlot_ = slot;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
 }
 
 void TabStrip::HideExternalDropMark() {
@@ -649,10 +665,23 @@ void TabStrip::PaintItem(HDC dc, int index, std::int64_t now) {
     const bool active = index == active_;
     const COLORREF face = GetSysColor(COLOR_BTNFACE);
     const COLORREF window = GetSysColor(COLOR_WINDOW);
-    // [17] Abgeschwaecht (Ansicht nicht fokussiert): halb hell wie unter der
-    // Maus, die Akzentleiste grau.
-    const COLORREF activeFill = dimmed_ ? Blend(face, window) : window;
+    // [17] Abgeschwaecht (Ansicht nicht fokussiert): nur leicht heller als
+    // die Leiste, graue Schrift, schmale graue Akzentleiste - deutlich anders
+    // als der aktive Reiter der fokussierten Ansicht (hell, kraeftige
+    // Akzentleiste) und als die Hover-Hervorhebung.
+    const COLORREF activeFill = dimmed_ ? Mix(face, window, 1, 4) : window;
     FillSolid(dc, rect, active ? activeFill : (index == hot_ ? Blend(face, window) : face));
+    if (active) {
+        // Rahmen an den Seiten (nicht zur Innenkante): hebt den Reiter ab.
+        const COLORREF edge = GetSysColor(COLOR_3DSHADOW);
+        if (IsHorizontal()) {
+            FillSolid(dc, RECT{rect.left, rect.top, rect.left + 1, rect.bottom}, edge);
+            FillSolid(dc, RECT{rect.right - 1, rect.top, rect.right, rect.bottom}, edge);
+        } else {
+            FillSolid(dc, RECT{rect.left, rect.top, rect.right, rect.top + 1}, edge);
+            FillSolid(dc, RECT{rect.left, rect.bottom - 1, rect.right, rect.bottom}, edge);
+        }
+    }
 
     // Trennstrich zum naechsten Reiter.
     const COLORREF shadow = GetSysColor(COLOR_3DSHADOW);
@@ -690,7 +719,7 @@ void TabStrip::PaintItem(HDC dc, int index, std::int64_t now) {
     }
     RECT textRect{textLeft, rect.top, symbol.left - gap_, rect.bottom};
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
+    SetTextColor(dc, GetSysColor(active && dimmed_ ? COLOR_GRAYTEXT : COLOR_BTNTEXT));
     HGDIOBJ oldFont = SelectObject(dc, active ? boldFont_ : font_);
     DrawTextW(dc, item.label.c_str(), -1, &textRect,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
@@ -698,12 +727,14 @@ void TabStrip::PaintItem(HDC dc, int index, std::int64_t now) {
 
     // Akzentleiste des aktiven Reiters an der Aussenkante der Leiste.
     if (active) {
+        // [17] Fokussiert kraeftiger (eineinhalbfach), abgeschwaecht schmal.
+        const int thickness = dimmed_ ? std::max(1, accent_ / 2) : accent_ + accent_ / 2;
         RECT accent = rect;
         switch (position_) {
-            case Position::Top: accent.bottom = accent.top + accent_; break;
-            case Position::Bottom: accent.top = accent.bottom - accent_; break;
-            case Position::Left: accent.right = accent.left + accent_; break;
-            case Position::Right: accent.left = accent.right - accent_; break;
+            case Position::Top: accent.bottom = accent.top + thickness; break;
+            case Position::Bottom: accent.top = accent.bottom - thickness; break;
+            case Position::Left: accent.right = accent.left + thickness; break;
+            case Position::Right: accent.left = accent.right - thickness; break;
         }
         FillSolid(dc, accent, GetSysColor(dimmed_ ? COLOR_3DSHADOW : COLOR_HIGHLIGHT));
     }
@@ -787,13 +818,18 @@ void TabStrip::OnMouseMove(POINT point, bool leftDown) {
             return;
         }
         dragging_ = true;
+        lastDragPoint_ = point;
         // Fuer Escape braucht die Leiste den Tastaturfokus; danach geht er
         // zurueck an die Ansicht.
         focusBeforeDrag_ = GetFocus();
         SetFocus(hwnd_);
         SetTimer(hwnd_, kAutoScrollTimerId, static_cast<UINT>(CurrentSettings().tabDragScrollMs), nullptr);
+        ShowGhost();
     }
-    if (UpdateOutsideDrag(point, false)) {
+    lastDragPoint_ = point;
+    const bool outside = UpdateOutsideDrag(point, false);
+    MoveGhost(point);
+    if (outside) {
         return;
     }
     const int position = std::clamp(AxisPosition(point), 0, std::max(0, AvailableLength() - 1));
@@ -806,71 +842,158 @@ void TabStrip::OnMouseMove(POINT point, bool leftDown) {
 
 namespace {
 
+// 32-Bit-DIB (von oben nach unten) fuer Bilder mit Alphakanal.
+HBITMAP CreateArgbBitmap(int width, int height, std::uint32_t*& bits) {
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* raw = nullptr;
+    HBITMAP bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &raw, nullptr, 0);
+    bits = static_cast<std::uint32_t*>(raw);
+    return bitmap;
+}
+
+// Kaestchen mit "+" (schwarzer Rand, weiss gefuellt, schwarzes Kreuz) in ein
+// ARGB-Bild (nicht vormultipliziert, Alpha 255).
+void DrawPlusBox(std::uint32_t* bits, int stride, int left, int top, int box) {
+    const int mid = box / 2;
+    const int arm = std::max(2, box / 2 - 2);
+    for (int y = 0; y < box; ++y) {
+        for (int x = 0; x < box; ++x) {
+            const bool border = x == 0 || y == 0 || x == box - 1 || y == box - 1;
+            const bool cross = (y == mid && std::abs(x - mid) <= arm) || (x == mid && std::abs(y - mid) <= arm);
+            bits[(top + y) * stride + left + x] = border || cross ? 0xFF000000u : 0xFFFFFFFFu;
+        }
+    }
+}
+
 // [17] Mauszeiger "Pfeil mit +" fuer das Duplizieren per Drag & Drop - aus
-// dem Standardpfeil gezeichnet (Farb- und Maskenbitmap, auch Windows 7).
+// dem Standardpfeil gezeichnet. Der Pfeil wird einmal auf Schwarz und einmal
+// auf Weiss gezeichnet; aus dem Unterschied ergibt sich die Deckkraft je
+// Pixel. So entsteht ein Zeiger mit Alphakanal - gleich, ob der Systempfeil
+// selbst einen hat (ab Windows Vista) oder nur eine Maske (auch Windows 7).
+// Hinweis: Ein Farbbild mit Alphakanal ohne passende Alphawerte ueberall
+// zeigt Windows nur teilweise an (das Kaestchen fehlte dann ganz).
 HCURSOR DragCopyCursor() {
     static HCURSOR cursor = nullptr;
     if (cursor) {
         return cursor;
     }
     HCURSOR arrow = LoadCursorW(nullptr, IDC_ARROW);
-    const int width = GetSystemMetrics(SM_CXCURSOR);
-    const int height = GetSystemMetrics(SM_CYCURSOR);
     ICONINFO arrowInfo{};
     if (!GetIconInfo(arrow, &arrowInfo)) {
         return arrow;
     }
-    HDC screen = GetDC(nullptr);
-    HDC colorDc = CreateCompatibleDC(screen);
-    HDC maskDc = CreateCompatibleDC(screen);
-    HBITMAP color = CreateCompatibleBitmap(screen, width, height);
-    HBITMAP mask = CreateBitmap(width, height, 1, 1, nullptr);
-    HGDIOBJ oldColor = SelectObject(colorDc, color);
-    HGDIOBJ oldMask = SelectObject(maskDc, mask);
-    const RECT all{0, 0, width, height};
-    FillRect(colorDc, &all, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-    FillRect(maskDc, &all, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
-    DrawIconEx(colorDc, 0, 0, arrow, width, height, 0, nullptr, DI_IMAGE);
-    DrawIconEx(maskDc, 0, 0, arrow, width, height, 0, nullptr, DI_MASK);
-    // Kaestchen mit "+" rechts unter der Spitze.
-    const int box = std::max(9, width * 11 / 32) | 1;
-    const int left = std::min(width - box, width / 2);
-    const int top = std::min(height - box, height / 2);
-    const RECT outer{left, top, left + box, top + box};
-    FillRect(colorDc, &outer, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-    FillRect(maskDc, &outer, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-    const RECT inner{left + 1, top + 1, left + box - 1, top + box - 1};
-    FillRect(colorDc, &inner, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
-    const int mid = box / 2;
-    const int arm = std::max(2, box / 2 - 2);
-    const RECT horizontal{left + mid - arm, top + mid, left + mid + arm + 1, top + mid + 1};
-    const RECT vertical{left + mid, top + mid - arm, left + mid + 1, top + mid + arm + 1};
-    FillRect(colorDc, &horizontal, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-    FillRect(colorDc, &vertical, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-    SelectObject(colorDc, oldColor);
-    SelectObject(maskDc, oldMask);
-    DeleteDC(colorDc);
-    DeleteDC(maskDc);
-    ReleaseDC(nullptr, screen);
-    ICONINFO info{};
-    info.fIcon = FALSE;
-    info.xHotspot = arrowInfo.xHotspot;
-    info.yHotspot = arrowInfo.yHotspot;
-    info.hbmMask = mask;
-    info.hbmColor = color;
-    cursor = CreateIconIndirect(&info);
-    DeleteObject(color);
-    DeleteObject(mask);
+    int width = GetSystemMetrics(SM_CXCURSOR);
+    int height = GetSystemMetrics(SM_CYCURSOR);
+    BITMAP shape{};
+    if (arrowInfo.hbmColor && GetObjectW(arrowInfo.hbmColor, sizeof(shape), &shape)) {
+        width = shape.bmWidth;
+        height = shape.bmHeight;
+    } else if (arrowInfo.hbmMask && GetObjectW(arrowInfo.hbmMask, sizeof(shape), &shape)) {
+        width = shape.bmWidth;
+        height = shape.bmHeight / 2;  // Maske: AND- ueber XOR-Bild.
+    }
     if (arrowInfo.hbmColor) {
         DeleteObject(arrowInfo.hbmColor);
     }
     if (arrowInfo.hbmMask) {
         DeleteObject(arrowInfo.hbmMask);
     }
+    std::uint32_t* onBlack = nullptr;
+    std::uint32_t* onWhite = nullptr;
+    std::uint32_t* pixels = nullptr;
+    HBITMAP black = CreateArgbBitmap(width, height, onBlack);
+    HBITMAP white = CreateArgbBitmap(width, height, onWhite);
+    HBITMAP color = CreateArgbBitmap(width, height, pixels);
+    std::vector<WORD> maskBits(static_cast<std::size_t>(((width + 15) / 16) * height), 0);
+    HBITMAP mask = CreateBitmap(width, height, 1, 1, maskBits.data());
+    if (black && white && color && mask) {
+        const std::size_t count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+        HDC dc = CreateCompatibleDC(nullptr);
+        HGDIOBJ old = SelectObject(dc, black);
+        std::fill(onBlack, onBlack + count, 0x00000000u);
+        DrawIconEx(dc, 0, 0, arrow, width, height, 0, nullptr, DI_NORMAL);
+        SelectObject(dc, white);
+        std::fill(onWhite, onWhite + count, 0x00FFFFFFu);
+        DrawIconEx(dc, 0, 0, arrow, width, height, 0, nullptr, DI_NORMAL);
+        SelectObject(dc, old);
+        DeleteDC(dc);
+        GdiFlush();
+        for (std::size_t i = 0; i < count; ++i) {
+            const std::uint32_t b = onBlack[i];
+            const std::uint32_t w = onWhite[i];
+            int coverage = 0;  // groesster Unterschied der Kanaele = Durchsicht.
+            for (int shift = 0; shift <= 16; shift += 8) {
+                const int diff = static_cast<int>((w >> shift) & 0xFF) - static_cast<int>((b >> shift) & 0xFF);
+                coverage = std::max(coverage, diff);
+            }
+            const int alpha = std::clamp(255 - coverage, 0, 255);
+            std::uint32_t value = 0;
+            if (alpha > 0) {
+                // Auf Schwarz gezeichnet = vormultipliziert; zurueckrechnen.
+                for (int shift = 0; shift <= 16; shift += 8) {
+                    const int channel = std::min(255, static_cast<int>((b >> shift) & 0xFF) * 255 / alpha);
+                    value |= static_cast<std::uint32_t>(channel) << shift;
+                }
+                value |= static_cast<std::uint32_t>(alpha) << 24;
+            }
+            pixels[i] = value;
+        }
+        // Kaestchen rechts unter der Spitze.
+        const int box = std::max(9, width * 11 / 32) | 1;
+        DrawPlusBox(pixels, width, std::min(width - box, width / 2), std::min(height - box, height / 2), box);
+        ICONINFO info{};
+        info.fIcon = FALSE;
+        info.xHotspot = arrowInfo.xHotspot;
+        info.yHotspot = arrowInfo.yHotspot;
+        info.hbmMask = mask;
+        info.hbmColor = color;
+        cursor = CreateIconIndirect(&info);
+    }
+    for (HBITMAP bitmap : {black, white, color, mask}) {
+        if (bitmap) {
+            DeleteObject(bitmap);
+        }
+    }
     if (!cursor) {
         cursor = arrow;
     }
     return cursor;
+}
+
+constexpr wchar_t kGhostClassName[] = L"AVTailTabGhost";
+constexpr BYTE kGhostAlpha = 190;
+
+// Das Geisterbild zeichnet nur sein Bitmap (GWLP_USERDATA).
+LRESULT CALLBACK GhostWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+        case WM_NCHITTEST:
+            return HTTRANSPARENT;
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};
+            HDC dc = BeginPaint(hwnd, &ps);
+            if (HBITMAP bitmap = reinterpret_cast<HBITMAP>(GetWindowLongPtrW(hwnd, GWLP_USERDATA))) {
+                HDC source = CreateCompatibleDC(dc);
+                HGDIOBJ old = SelectObject(source, bitmap);
+                RECT client{};
+                GetClientRect(hwnd, &client);
+                BitBlt(dc, 0, 0, client.right, client.bottom, source, 0, 0, SRCCOPY);
+                SelectObject(source, old);
+                DeleteDC(source);
+            }
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        default:
+            return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
 }
 
 bool ControlDown() { return (GetKeyState(VK_CONTROL) & 0x8000) != 0; }
@@ -951,6 +1074,7 @@ void TabStrip::EndDrag(bool commit) {
     outsideTarget_ = false;
     dropSlot_ = -1;
     pressIndex_ = -1;
+    DestroyGhost();
     if (GetCapture() == hwnd_) {
         ReleaseCapture();
     }
@@ -963,8 +1087,10 @@ void TabStrip::EndDrag(bool commit) {
     // [17] Ziel in einer anderen Leiste: dort ausfuehren (bzw. abbrechen).
     if (outside) {
         if (commit && from >= 0 && callbacks_.dragOutside) {
-            POINT cursor{};
-            GetCursorPos(&cursor);
+            // Die letzte Mausposition des Ziehens (nicht GetCursorPos: die
+            // Nachricht kann spaeter verarbeitet werden).
+            POINT cursor = lastDragPoint_;
+            ClientToScreen(hwnd_, &cursor);
             callbacks_.dragOutside(from, cursor, ControlDown(), /*drop=*/true);
         } else if (callbacks_.dragCancelled) {
             callbacks_.dragCancelled();
@@ -1025,6 +1151,119 @@ void TabStrip::AutoScrollWhileDragging() {
         dropSlot_ = tabstrip::InsertionSlot(Extents(), first_, clamped);
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
+}
+
+// --- [17] Geisterbild beim Ziehen ------------------------------------------
+
+void TabStrip::ShowGhost() {
+    DestroyGhost();
+    if (pressIndex_ < 0 || pressIndex_ >= Count()) {
+        return;
+    }
+    static bool registered = false;
+    HINSTANCE instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(hwnd_, GWLP_HINSTANCE));
+    if (!registered) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = GhostWndProc;
+        wc.hInstance = instance;
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.lpszClassName = kGhostClassName;
+        registered = RegisterClassExW(&wc) != 0;
+    }
+    const RECT rect = ItemRect(pressIndex_);
+    ghostSize_ = SIZE{rect.right - rect.left, rect.bottom - rect.top};
+    if (ghostSize_.cx <= 0 || ghostSize_.cy <= 0) {
+        return;
+    }
+    ghostOffset_ = POINT{pressPoint_.x - rect.left, pressPoint_.y - rect.top};
+    ghost_ = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
+                             kGhostClassName, L"", WS_POPUP, 0, 0, ghostSize_.cx, ghostSize_.cy, hwnd_, nullptr,
+                             instance, nullptr);
+    if (!ghost_) {
+        return;
+    }
+    SetLayeredWindowAttributes(ghost_, 0, kGhostAlpha, LWA_ALPHA);
+    UpdateGhostImage(ControlDown() && outsideTarget_);
+    MoveGhost(lastDragPoint_);
+    ShowWindow(ghost_, SW_SHOWNOACTIVATE);
+}
+
+void TabStrip::UpdateGhostImage(bool copy) {
+    if (!ghost_ || pressIndex_ < 0 || pressIndex_ >= Count()) {
+        return;
+    }
+    HDC screen = GetDC(hwnd_);
+    HBITMAP bitmap = CreateCompatibleBitmap(screen, ghostSize_.cx, ghostSize_.cy);
+    HDC dc = CreateCompatibleDC(screen);
+    HGDIOBJ old = SelectObject(dc, bitmap);
+    // Der Reiter wie aktiv und fokussiert gezeichnet, verschoben nach 0,0.
+    const RECT rect = ItemRect(pressIndex_);
+    const int savedActive = active_;
+    const int savedHot = hot_;
+    const bool savedDimmed = dimmed_;
+    active_ = pressIndex_;
+    hot_ = -1;
+    dimmed_ = false;
+    SetViewportOrgEx(dc, -rect.left, -rect.top, nullptr);
+    PaintItem(dc, pressIndex_, static_cast<std::int64_t>(GetTickCount64()));
+    SetViewportOrgEx(dc, 0, 0, nullptr);
+    active_ = savedActive;
+    hot_ = savedHot;
+    dimmed_ = savedDimmed;
+    const RECT all{0, 0, ghostSize_.cx, ghostSize_.cy};
+    FrameRect(dc, &all, GetSysColorBrush(COLOR_3DDKSHADOW));
+    if (copy) {
+        // "+" in der rechten unteren Ecke, wie am Mauszeiger.
+        const int box = std::max(9, static_cast<int>(ghostSize_.cy) / 2) | 1;
+        const int left = std::max(0, static_cast<int>(ghostSize_.cx) - box - 2);
+        const int top = std::max(0, static_cast<int>(ghostSize_.cy) - box - 2);
+        const RECT outer{left, top, left + box, top + box};
+        FillRect(dc, &outer, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        const RECT inner{left + 1, top + 1, left + box - 1, top + box - 1};
+        FillRect(dc, &inner, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+        const int mid = box / 2;
+        const int arm = std::max(2, box / 2 - 2);
+        const RECT across{left + mid - arm, top + mid, left + mid + arm + 1, top + mid + 1};
+        const RECT down{left + mid, top + mid - arm, left + mid + 1, top + mid + arm + 1};
+        FillRect(dc, &across, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        FillRect(dc, &down, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    }
+    SelectObject(dc, old);
+    DeleteDC(dc);
+    ReleaseDC(hwnd_, screen);
+    if (ghostBitmap_) {
+        DeleteObject(ghostBitmap_);
+    }
+    ghostBitmap_ = bitmap;
+    ghostCopy_ = copy;
+    SetWindowLongPtrW(ghost_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(ghostBitmap_));
+    InvalidateRect(ghost_, nullptr, FALSE);
+}
+
+void TabStrip::MoveGhost(POINT client) {
+    if (!ghost_) {
+        return;
+    }
+    POINT screen{client.x - ghostOffset_.x, client.y - ghostOffset_.y};
+    ClientToScreen(hwnd_, &screen);
+    SetWindowPos(ghost_, HWND_TOPMOST, screen.x, screen.y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+    const bool copy = ControlDown() && outsideTarget_;
+    if (copy != ghostCopy_) {
+        UpdateGhostImage(copy);
+    }
+}
+
+void TabStrip::DestroyGhost() {
+    if (ghost_) {
+        DestroyWindow(ghost_);
+        ghost_ = nullptr;
+    }
+    if (ghostBitmap_) {
+        DeleteObject(ghostBitmap_);
+        ghostBitmap_ = nullptr;
+    }
+    ghostCopy_ = false;
 }
 
 }  // namespace avtail

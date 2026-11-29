@@ -251,6 +251,10 @@ public:
     bool FilterTailChecked() const;
     // Belegt die Filtereingabe vor; eine Filterung wird nicht gestartet.
     void PresetFilterInput(const FilterGroup& group, bool tail);
+    // [17] Duplikat: Filteransicht aus-/eingeklappt und Lage des Trenners
+    // (Anteil der Hauptansicht, negativ = noch nicht bestimmt).
+    double FilterSplitRatio() const { return splitterRatio_; }
+    void PresetFilterLayout(bool visible, double ratio);
 
     // Hotkeys der Filteransicht ([12] Phase 9, Rueckfrage 3; docs/
     // Decisions.md #36): F3 (Eingabezeile), F4, F6 (Ansicht wechseln), F9

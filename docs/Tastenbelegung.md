@@ -216,8 +216,8 @@ Diese Hotkeys gelten im aktiven Tab, egal welches Kind-Fenster den Fokus hat.
 | Mittelklick | Tab schließen (abschaltbar: Option "Close tabs with the middle mouse button", [14]) |
 | Rechtsklick | Kontextmenü des Tabs; oben Move to Second View / Duplicate to Second View (bei zwei Ansichten "…Other View"), unten Close All and Hide View, Move All to Other View and Hide (nur bei zwei Ansichten) – [17] |
 | Ziehen | Tab verschieben; ESC bricht das Ziehen ab |
-| Ziehen in die andere Ansicht (auf deren Reiterleiste mit Einfügemarke oder in die leere Ansicht) | Tab dorthin verschieben – voller Zustand, wird dort aktiv, die Ansicht bekommt den Fokus ([17], #48) |
-| Ctrl beim Ziehen in die andere Ansicht | duplizieren statt verschieben (Mauszeiger mit "+"; Ctrl darf während des Ziehens wechseln) |
+| Ziehen in die andere Ansicht | auf deren Reiterleiste: an der Einfügemarke; irgendwo sonst auf die Ansicht (Inhalt, leere Ansicht): ans Ende ihrer Reiter. Tab dorthin verschieben – voller Zustand, wird dort aktiv, die Ansicht bekommt den Fokus. Beim Ziehen folgt ein halb durchsichtiges Bild des Reiters der Maus, die Zielansicht bekommt einen hellen Rahmen ([17], #48) |
+| Ctrl beim Ziehen in die andere Ansicht | duplizieren statt verschieben (Mauszeiger und Bild des Reiters mit "+"; Ctrl darf während des Ziehens wechseln) |
 | Mausrad | Reiter rollen (wenn nicht alle hineinpassen) |
 | Ctrl+Tab / Ctrl+Shift+Tab | nächster / vorheriger Tab |
 
