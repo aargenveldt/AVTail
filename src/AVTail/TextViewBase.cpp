@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cwchar>
+#include <cwctype>
 
 #include "AppSettings.h"
 #include "TextWrap.h"
@@ -208,7 +209,7 @@ LRESULT TextViewBase::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             OnMouseDown(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)), wParam, true);
             return 0;
         case WM_LBUTTONDBLCLK:
-            OnDoubleClick(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)));
+            OnDoubleClick(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)), wParam);
             return 0;
         case WM_MOUSEMOVE:
             if (dragging_ || editDragging_) {
@@ -1588,6 +1589,13 @@ void TextViewBase::OnMouseDown(int x, int y, WPARAM keys, bool rightButton) {
             // [12] Rueckfrage 6: Klick setzt das Caret und verwirft alles,
             // Shift+Klick markiert ab dem Anker, Ctrl beginnt einen weiteren
             // Bereich (erst durch Ziehen nicht leer).
+            if (!shift && IsTripleClick(x, y)) {
+                // [19] Dreifachklick: das Wort bis zum naechsten Whitespace.
+                wordClickMs_ = 0;
+                SelectEditWord(editIndex, x, y, true, ctrl);
+                return;
+            }
+            wordClickMs_ = 0;
             bool atRowEnd = false;
             const std::size_t pos = EditPosAt(editIndex, x, y, &atRowEnd);
             if (shift) {
@@ -1777,17 +1785,49 @@ void TextViewBase::OnMouseUp() {
     }
 }
 
-void TextViewBase::OnDoubleClick(int x, int y) {
+void TextViewBase::OnDoubleClick(int x, int y, WPARAM keys) {
     SetFocus(hwnd_);
     const int index = LineIndexAtY(y);
     if (index < 0 || !IsSelectableLine(ActiveLines()[index]) ||
         y >= LineTopY(index) + LineTotalHeightPx(ActiveLines()[index])) {
         return;
     }
+    if (IsEditing() && index == EditLineIndex()) {
+        // [19] Doppelklick im Edit-Modus: das Wort bis zu den Trennzeichen.
+        SelectEditWord(index, x, y, false, (keys & MK_CONTROL) != 0);
+        wordClickMs_ = GetTickCount64();
+        wordClickX_ = x;
+        wordClickY_ = y;
+        return;
+    }
     // Das Caret direkt an der geklickten Stelle ([12] Phase 8).
     EnterEditMode(index, 0);
     charSelection_.Reset(EditPosAt(index, x, y, &editCaretAtRowEnd_));
     UpdateCaret();
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+bool TextViewBase::IsTripleClick(int x, int y) const {
+    return wordClickMs_ != 0 && GetTickCount64() - wordClickMs_ <= GetDoubleClickTime() &&
+           std::abs(x - wordClickX_) <= GetSystemMetrics(SM_CXDOUBLECLK) / 2 &&
+           std::abs(y - wordClickY_) <= GetSystemMetrics(SM_CYDOUBLECLK) / 2;
+}
+
+void TextViewBase::SelectEditWord(int index, int x, int y, bool whitespaceOnly, bool additional) {
+    const DisplayLine& line = ActiveLines()[index];
+    const std::size_t pos = EditPosAt(index, x, y, nullptr);
+    const linecaret::SeparatorTest separator =
+        whitespaceOnly ? linecaret::SeparatorTest([](wchar_t c) { return iswspace(c) != 0; })
+        : wordSeparator_ ? wordSeparator_
+                         : linecaret::SeparatorTest([](wchar_t c) { return c == L' ' || c == L'\t'; });
+    const auto [start, end] = linecaret::WordRangeAt(line.text, pos, separator);
+    if (additional) {
+        charSelection_.BeginAdditional(start);
+    } else {
+        charSelection_.Reset(start);
+    }
+    // Caret am Wortende - bei Umbruch am Ende der Teilzeile des Worts.
+    MoveEditCaret(end, true, false, true);
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 

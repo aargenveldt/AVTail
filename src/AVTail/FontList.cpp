@@ -130,11 +130,10 @@ void FontComboSupport::Fill(HWND combo, HFONT uiFont, const std::wstring& leadin
         }
         SelectObject(measure, old);
         ReleaseDC(combo, measure);
-        const int current = static_cast<int>(SendMessageW(combo, CB_GETDROPPEDWIDTH, 0, 0));
-        if (width > current) {
-            SendMessageW(combo, CB_SETDROPPEDWIDTH, static_cast<WPARAM>(width), 0);
-        }
+        droppedWidth_ = width;
+        WidenDropDown(width);
     }
+    measured_.clear();
     filled_ = !lazy;
     rows_.clear();
     SendMessageW(combo, CB_RESETCONTENT, 0, 0);
@@ -312,6 +311,7 @@ void FontComboSupport::Apply() {
         }
     }
     rows_ = rows;
+    MeasureNewRows();
 
     const int selected = pinned_ ? IndexOf(*pinned_) : -1;
     SendMessageW(combo_, CB_SETCURSEL, static_cast<WPARAM>(selected), 0);
@@ -328,6 +328,69 @@ void FontComboSupport::Apply() {
     }
     SendMessageW(combo_, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(combo_, nullptr, TRUE);
+}
+
+void FontComboSupport::WidenDropDown(int width) {
+    // [19] Obergrenze: die halbe Breite des Arbeitsbereichs.
+    MONITORINFO monitor{sizeof(monitor)};
+    if (GetMonitorInfoW(MonitorFromWindow(combo_, MONITOR_DEFAULTTONEAREST), &monitor)) {
+        width = std::min(width, static_cast<int>((monitor.rcWork.right - monitor.rcWork.left) / 2));
+    }
+    const int current = static_cast<int>(SendMessageW(combo_, CB_GETDROPPEDWIDTH, 0, 0));
+    if (width > current) {
+        SendMessageW(combo_, CB_SETDROPPEDWIDTH, static_cast<WPARAM>(width), 0);
+    }
+}
+
+void FontComboSupport::MeasureNewRows() {
+    // [19]: Jeder Name einmal, in seiner Vorschauschrift, sobald er in der
+    // Liste steht - die Liste wird so breit, dass er ganz lesbar ist.
+    HDC dc = nullptr;
+    HGDIOBJ old = nullptr;
+    int widest = 0;
+    for (const Row& row : rows_) {
+        if (row.kind != RowKind::Face && row.kind != RowKind::Leading) {
+            continue;
+        }
+        if (!measured_.insert(row.text).second) {
+            continue;
+        }
+        if (!dc) {
+            dc = GetDC(combo_);
+            old = SelectObject(dc, uiFont_);
+        }
+        // Eine noch nicht gezeichnete Schrift nur voruebergehend anlegen -
+        // sonst hielte jede Liste hunderte GDI-Schriften.
+        HFONT temporary = nullptr;
+        HFONT font = uiFont_;
+        if (row.kind == RowKind::Face) {
+            if (auto it = previewFonts_.find(row.text); it != previewFonts_.end()) {
+                font = it->second;
+            } else {
+                temporary = CreatePreviewFont(row.text);
+                font = temporary;
+            }
+        }
+        SelectObject(dc, font);
+        SIZE extent{};
+        GetTextExtentPoint32W(dc, row.text.c_str(), static_cast<int>(row.text.size()), &extent);
+        widest = std::max(widest, static_cast<int>(extent.cx));
+        if (temporary) {
+            SelectObject(dc, uiFont_);
+            DeleteObject(temporary);
+        }
+    }
+    if (!dc) {
+        return;
+    }
+    SelectObject(dc, old);
+    ReleaseDC(combo_, dc);
+    // Rand links (Draw()), rechts etwas Luft, Bildlaufleiste, Rahmen.
+    const int width = widest + 3 + 8 + GetSystemMetrics(SM_CXVSCROLL) + 2 * GetSystemMetrics(SM_CXEDGE);
+    if (width > droppedWidth_) {
+        droppedWidth_ = width;
+        WidenDropDown(width);
+    }
 }
 
 void FontComboSupport::Toggle(int index) {
@@ -386,13 +449,17 @@ HFONT FontComboSupport::PreviewFont(const std::wstring& face) {
     if (auto it = previewFonts_.find(face); it != previewFonts_.end()) {
         return it->second;
     }
+    HFONT font = CreatePreviewFont(face);
+    previewFonts_[face] = font;
+    return font;
+}
+
+HFONT FontComboSupport::CreatePreviewFont(const std::wstring& face) const {
     LOGFONTW logFont{};
     GetObjectW(uiFont_, sizeof(logFont), &logFont);
     wcsncpy_s(logFont.lfFaceName, face.c_str(), LF_FACESIZE - 1);
     logFont.lfCharSet = DEFAULT_CHARSET;
-    HFONT font = CreateFontIndirectW(&logFont);
-    previewFonts_[face] = font;
-    return font;
+    return CreateFontIndirectW(&logFont);
 }
 
 HFONT FontComboSupport::HeaderFont() {

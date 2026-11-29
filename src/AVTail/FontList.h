@@ -4,6 +4,7 @@
 
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -73,12 +74,17 @@ private:
                                      DWORD_PTR data);
 
     HFONT PreviewFont(const std::wstring& face);
+    HFONT CreatePreviewFont(const std::wstring& face) const;
     HFONT HeaderFont();
     std::vector<Row> BuildRows() const;
     // Bringt die Liste auf BuildRows() (nur der geaenderte Teil) und waehlt
     // wieder `pinned_`.
     void Apply();
     void Toggle(int index);
+    // [19] Breite der aufgeklappten Liste: neu hinzugekommene Namen messen
+    // bzw. die Liste (nur breiter, hoechstens halbe Monitorbreite) setzen.
+    void MeasureNewRows();
+    void WidenDropDown(int width);
     int IndexOf(const Row& row) const;
 
     HWND combo_ = nullptr;
@@ -98,6 +104,8 @@ private:
     std::optional<Row> pinned_;         // die gewaehlte Zeile.
     int lastIndex_ = -1;
     std::map<std::wstring, HFONT> previewFonts_;
+    std::set<std::wstring> measured_;  // schon fuer die Listenbreite gemessen.
+    int droppedWidth_ = 0;
 };
 
 // Text eines Listeneintrags einer Combobox.

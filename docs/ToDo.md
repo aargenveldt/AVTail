@@ -875,6 +875,12 @@ gebaut mit denselben Presets, MSVC 14.52:
   (Abschlussmarke "tab closed"), "Write Diagnostic State to Log".~~ –
   vom Projektverantwortlichen geprüft und in Ordnung (2026-11-29).
 
+- ~~**Intermezzo von Hand** ([19]): Breite der aufgeklappten Schriftliste im
+  Configuration-Sets-Dialog (automatisch nur an der ausgeblendeten
+  Schriftauswahl der Symbolleiste gemessen), Button "Copy" im Fenster von
+  `--help-panel` (im Test nicht gedrückt - Zwischenablage).~~ –
+  vom Projektverantwortlichen geprüft und in Ordnung (2026-11-29).
+
 - ~~**Spalten der Filteransicht von Hand** ([16], §47): Ctrl+L mit echter
   Tastatur (getestet nur über den Menübefehl per `WM_COMMAND`), Ziehen und
   Doppelklick der Spaltentrenner, Kontextmenü des Spaltenkopfs, Tooltips

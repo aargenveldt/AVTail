@@ -44,9 +44,15 @@ LoggingStart StartDiagnosticLogging(const CommandLineOptions& commandLine);
 // wenn es nichts zu melden gibt.
 std::wstring CommandLineMessage(const CommandLineOptions& commandLine);
 
-// Die Parameteruebersicht (--help, /?) - modal, das Programm startet danach
-// nicht.
-void ShowCommandLineHelp();
+// [19] Die Parameteruebersicht (--help, /?) nach StdOut: in eine Umleitung
+// (Datei, Pipe) als UTF-8, sonst in die Konsole des Aufrufers. false: weder
+// Umleitung noch Konsole (Start aus dem Explorer) - dann das Fenster.
+bool WriteCommandLineHelp();
+
+// [19] --help-panel: die Parameteruebersicht in einem Fenster (Text
+// markier- und kopierbar, Button "Copy") - modal, das Programm startet
+// danach nicht.
+void ShowCommandLineHelpPanel();
 
 // Nicht-modaler Hinweis im Vordergrund, dass das Logging nicht laeuft -
 // hoechstens einmal je Programmlauf.

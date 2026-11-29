@@ -207,6 +207,11 @@ bool RunCommandLineSmokeTest(std::vector<std::wstring>& log) {
         expect(L"help slash question", Yes(o.help), L"yes");
         const CommandLineOptions o2 = ParseCommandLine({L"--HELP"});
         expect(L"help dashdash", Yes(o2.help), L"yes");
+        expect(L"help is not the panel", Yes(o2.helpPanel), L"no");
+        const CommandLineOptions o3 = ParseCommandLine({L"--help-panel"});
+        expect(L"help panel", Yes(o3.helpPanel), L"yes");
+        expect(L"help panel is not plain help", Yes(o3.help), L"no");
+        expect(L"help panel not unknown", ListText(o3.unknown), L"");
     }
     {
         const CommandLineOptions o = ParseCommandLine({L"--no-glob", L"*.log"});
