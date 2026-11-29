@@ -8,6 +8,10 @@
 
   In einer zweiten Phase soll die Konfiguration statt in der Registry vollständig in einer Konfigurationsdatei gehalten werden.
 
+* Phase 3
+
+  Änderungen anderer Instanzen (oder von Hand) ohne Neustart wirksam werden lassen; gleichzeitige Änderungen desselben Bereichs je Wert zusammenführen.
+
 
 
 ## Phase 1
@@ -400,5 +404,122 @@ Die aktive Option ist markiert.
 * Umschalten Registry ↔ Datei per Menü wirkt sofort, mit und ohne "Remember this file".
 
 * "Clear Configuration from Registry" (Menü und Kommandozeile) löscht den Root-Schlüssel vollständig; Abbruch löscht nichts.
+
+* Funktioniert unter x64 und unter Windows 7 (x86).
+
+
+
+## Phase 3
+
+Beobachtung aus dem Test von Phase 2 (2026-11-29): Zwei Instanzen auf derselben Konfigurationsdatei verlieren keine Änderungen, solange sie verschiedene Bereiche ändern. Die jeweils andere laufende Instanz wendet die Änderungen aber erst nach einem Neustart an. Ändern beide denselben Bereich (z.B. beide Konfigurationsoptionen), überschreibt der zuletzt Speichernde den ganzen Bereich mit seinem Stand - auch die Werte, die er gar nicht geändert hat.
+
+Phase 3 schließt diese Lücke und lässt Änderungen anderer Instanzen (oder einer Bearbeitung von Hand) ohne Neustart wirksam werden.
+
+
+
+### Umfang
+
+1. Zusammenführen je Wert beim Speichern (Dreiwege-Abgleich).
+2. Menüpunkt "Reload Configuration" - von Hand, im Datei- und im Registry-Modus.
+3. Automatisches Neuladen im Datei-Modus.
+4. Konfigurationsoptionen dazu - werden gleich mit umgesetzt (nicht nur vorgemerkt).
+5. Nachträge zum Importdialog (Phase 1).
+
+
+
+### Zusammenführen je Wert beim Speichern
+
+* Jede Instanz merkt sich je Bereich den Stand, den sie zuletzt geladen bzw. geschrieben hat (Basis).
+
+* Beim Speichern wird wie bisher unter dem Mutex neu gelesen. Statt den ganzen Bereich zu ersetzen, werden nur die Unterschiede zwischen Basis und eigenem Stand auf den Stand der Datei angewendet:
+
+  * Konfigurationsoptionen: je Schlüssel. Ein auf den Standard zurückgesetzter Wert entfernt den Schlüssel.
+  * Konfigurationssätze: je Satz (über die Id) - hinzugefügt, entfernt, geändert. Regeln und Favoriten eines Satzes werden schon heute je Satz gespeichert und zählen zum Satz. Reihenfolge: die der eigenen Instanz; von anderen hinzugefügte Sätze bleiben an ihrer Stelle bzw. hinten.
+  * Fast Open Gruppen: je Gruppe (über die Id), wie die Konfigurationssätze.
+  * Recent-Liste und Verläufe: unverändert (werden ohnehin vor jeder Nutzung neu gelesen).
+
+* Haben beide Seiten denselben Schlüssel bzw. denselben Satz geändert, gewinnt der zuletzt Speichernde; das wird im Log vermerkt (WRN).
+
+* Nach dem Speichern ist der geschriebene Stand die neue Basis. Was andere Instanzen in der Zwischenzeit geändert haben, steht damit auch im eigenen Speicher und wird angewendet wie beim Neuladen (siehe unten).
+
+* Registry-Modus: Die Registry kennt keine Sperre über mehrere Instanzen; dort bleibt es bei den heutigen Teilbäumen. (Die Konfigurationsoptionen werden in der Registry ohnehin je Wert geschrieben.)
+
+
+
+### Reload Configuration (von Hand)
+
+* Neuer Menüpunkt "Tools → Reload Configuration", in Datei- und Registry-Modus.
+
+* Lädt alle Bereiche aus dem aktiven Speicher und wendet sie an wie "Apply" im Konfigurationsdialog, ohne zurückzuschreiben (dieselbe Funktion wie beim Umschalten zur Laufzeit in Phase 2).
+
+* Offene Dialoge auf den Konfigurationssätzen werden wie beim Umschalten geschlossen (sie fragen nach ihren Änderungen); bei Abbruch wird nicht neu geladen.
+
+* Nützlich auch nach einer Bearbeitung der Datei von Hand im Editor. Ein Syntaxfehler in der Datei wird gemeldet, der bisherige Stand bleibt aktiv.
+
+
+
+### Automatisches Neuladen (Datei-Modus)
+
+* Erkennen:
+
+  * Überwachung des Verzeichnisses der Konfigurationsdatei (Änderungsbenachrichtigung für Dateinamen und Schreibzeit - das atomare Schreiben ersetzt die Datei per Umbenennen) in einem eigenen Thread, der das Hauptfenster benachrichtigt.
+  * Entprellen (Konfigurationsoption, Standard 300 ms), dann Prüfung über Zeitstempel und Größe, ob sich die Datei wirklich geändert hat.
+  * Eigene Schreibvorgänge lösen kein Neuladen aus.
+  * Zusätzlich beim Aktivieren des Hauptfensters eine Prüfung über Zeitstempel und Größe - das fängt Laufwerke ab, die keine zuverlässigen Benachrichtigungen liefern (z.B. manche Netzlaufwerke).
+
+* Anwenden: wie "Reload Configuration", ohne Rückfrage. Hinweis per Toast oder nur im Log (Konfigurationsoption).
+
+* Offene Dialoge mit eigenem, noch nicht übernommenem Stand (Konfigurationsdialog, Konfigurationssätze, Highlighting, Favoriten, Fast Open) werden nicht von außen geändert:
+
+  * Das Neuladen der betroffenen Bereiche wartet, bis der Dialog geschlossen ist. Der Toast nennt das.
+  * Bei OK bzw. Apply greift das Zusammenführen je Wert; nur die im Dialog geänderten Werte überschreiben die Änderungen von außen.
+
+* Eine Datei mit Syntaxfehler (z.B. während einer Bearbeitung von Hand gespeichert) wird nicht übernommen; der bisherige Stand bleibt, Hinweis per Toast (einmal je Änderung) und Log.
+
+* State-Datei: wird nicht überwacht (Verläufe und Recent-Liste werden ohnehin vor jeder Nutzung neu gelesen).
+
+* Registry-Modus: kein automatisches Neuladen. Die Registry wird in vielen kleinen Schritten und ohne Sperre geschrieben; eine Benachrichtigung käme mitten in einem Schreibvorgang. Dort gibt es "Reload Configuration".
+
+
+
+### Konfigurationsoptionen
+
+Werden mit Phase 3 umgesetzt (Konfigurationsdialog, Hilfetexte, Export):
+
+| Option | Seite | Werte | Standard |
+|---|---|---|---|
+| `AutoReload` - Änderungen anderer Instanzen automatisch übernehmen (nur Datei-Modus) | General | an/aus | an |
+| `ReloadNotice` - Hinweis beim automatischen Neuladen | General | Toast / nur Log | Toast |
+| `ReloadDelay` - Entprellzeit nach einer Änderung der Datei | Advanced: Timing & Activity | 50 - 5000 ms | 300 ms |
+
+Die Optionen wirken sofort (Apply).
+
+
+
+### Importdialog (Nachträge zu Phase 1)
+
+* Der Dialog zeigt den Zeitstempel des Exports aus der Datei (```[file] exported```) in lokaler Zeit an.
+
+* Weicht die letzte Änderung der Datei im Dateisystem um mehr als 2 s davon ab (z.B. nach einer Bearbeitung von Hand), wird sie zusätzlich angezeigt.
+
+* Fehlt der Zeitstempel in der Datei, wird nur die letzte Änderung im Dateisystem angezeigt.
+
+* "Choose what to import" steht in einer eigenen Zeile unter der Quelldatei (bisher ohne Zwischenraum direkt dahinter).
+
+
+
+### Abnahme
+
+* Zwei Instanzen ändern verschiedene Werte desselben Bereichs (z.B. Schriftgröße und Tabulatorbreite); beide Änderungen bleiben erhalten.
+
+* Eine Änderung in Instanz A wird in Instanz B ohne Neustart wirksam (automatisch bzw. per "Reload Configuration"), auch eine Bearbeitung der Datei von Hand.
+
+* Ist in Instanz B ein Dialog offen, wird er nicht verändert; nach dem Schließen sind die Änderungen von A wirksam, die im Dialog geänderten Werte von B bleiben erhalten.
+
+* Eine von Hand kaputt gespeicherte Datei wird nicht übernommen; nach der Korrektur wird sie übernommen.
+
+* Die drei Konfigurationsoptionen wirken; mit `AutoReload` aus wird nur von Hand neu geladen.
+
+* Importdialog: Zeitstempel aus der Datei, ggf. die abweichende Änderungszeit; "Choose what to import" in eigener Zeile.
 
 * Funktioniert unter x64 und unter Windows 7 (x86).
