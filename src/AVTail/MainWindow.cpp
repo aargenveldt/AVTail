@@ -1586,6 +1586,9 @@ void MainWindow::OnCommand(int id) {
         case ID_HELP_ABOUT:
             ShowAboutDialog(instance_, hwnd_);
             break;
+        case ID_HELP_LICENSES:
+            ShowThirdPartyNotices(instance_, hwnd_);
+            break;
         case ID_TOOLS_OPTIONS:
             ShowOptionsDialog();
             break;

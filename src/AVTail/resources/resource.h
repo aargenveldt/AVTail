@@ -1163,3 +1163,11 @@
 #define IDS_SP_LOW_DISK_DETAIL 2668
 #define IDS_SP_NO_LIMIT 2669
 #define IDS_SP_REASON_TAB_CLOSED 2670
+
+// Third-party licences: embedded THIRD-PARTY-NOTICES.txt, Help menu entry,
+// button in the About dialog.
+#define IDR_THIRD_PARTY_NOTICES 211
+#define ID_HELP_LICENSES 40090
+#define IDC_ABOUT_LICENSES 376
+#define IDS_LICENSES_TITLE 2680
+#define IDS_LICENSES_MISSING 2681

@@ -74,6 +74,7 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | View → Close All and Hide View (Alt+V, L) | alle Tabs der Ansicht mit dem Fokus schließen und sie ausblenden |
 | View → Move All to Other View and Hide (Alt+V, M) | alle Tabs der Ansicht mit dem Fokus hinter die der anderen hängen und sie ausblenden |
 | Help → Write Diagnostic State to Log (Alt+H, D) | schreibt den aktuellen Zustand (Fenster, alle Tabs, Konfigurationssätze, Einstellungen, Speicher/Handles) ins Diagnose-Log, unabhängig vom Level; ausgegraut, solange kein Log offen ist ([08]) |
+| Help → Third-Party Licenses... (Alt+H, L) | zeigt die Lizenztexte der enthaltenen Fremdkomponenten (PCRE2, toml++, Fugue Icons) in einem kopierbaren Textfenster; auch über den Button "Licenses..." im About-Dialog (Alt+L dort) |
 
 | Maus | Funktion |
 |---|---|

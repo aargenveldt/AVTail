@@ -311,6 +311,7 @@ bool WriteAll(HANDLE handle, const void* data, DWORD bytes) {
 }
 
 struct HelpPanelState {
+    std::wstring title;  // leer: Titel der Vorlage.
     std::wstring text;
     HFONT font = nullptr;
     SIZE minimum{};  // kleinste Fenstergroesse (die der Vorlage).
@@ -353,6 +354,9 @@ void InitHelpPanel(HWND dialog, HelpPanelState& state) {
     RECT window{};
     GetWindowRect(dialog, &window);
     state.minimum = SIZE{window.right - window.left, window.bottom - window.top};
+    if (!state.title.empty()) {
+        SetWindowTextW(dialog, state.title.c_str());
+    }
 
     // Festbreitenschrift in der Groesse der Dialogschrift.
     LOGFONTW logFont{};
@@ -444,14 +448,19 @@ INT_PTR CALLBACK HelpPanelProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM lPar
 
 }  // namespace
 
-void ShowCommandLineHelpPanel() {
+void ShowTextPanel(HWND owner, const std::wstring& title, const std::wstring& text) {
     HelpPanelState state;
-    state.text = CommandLineHelpText();
-    DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_CMD_HELP), nullptr, &HelpPanelProc,
+    state.title = title;
+    state.text = text;
+    DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_CMD_HELP), owner, &HelpPanelProc,
                     reinterpret_cast<LPARAM>(&state));
     if (state.font) {
         DeleteObject(state.font);
     }
+}
+
+void ShowCommandLineHelpPanel() {
+    ShowTextPanel(nullptr, std::wstring(), CommandLineHelpText());
 }
 
 bool WriteCommandLineHelp() {

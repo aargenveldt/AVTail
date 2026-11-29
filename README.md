@@ -338,6 +338,8 @@ Favoriten werden im Dialog **Filter Favorites** verwaltet (Button "Favorites..."
 
 Das Anwendungs-Icon wird von `tools/make_icon.py` erzeugt (reines Python ohne Zusatzpakete): `python tools/make_icon.py` schreibt `src/AVTail/resources/AVTail.ico` neu. Die Symbole der Symbolleiste stammen aus den [Fugue Icons](https://p.yusukekamiyamane.com/) von Yusuke Kamiyamane (CC BY 3.0, Quellen und Lizenz in `third_party/fugue-icons/`); `python tools/make_toolbar_icons.py` erzeugt daraus `src/AVTail/resources/toolbar/*.ico`.
 
+Die Lizenztexte aller Fremdkomponenten fasst der Build in `THIRD-PARTY-NOTICES.txt` zusammen (`cmake/GenerateThirdPartyNotices.cmake`, Quellen: `third_party/licenses/` und `third_party/fugue-icons/LICENSE-ICONS.md`). Die Datei ist in die EXE eingebettet (Help → Third-Party Licenses, Button "Licenses..." im About-Dialog) und liegt jedem Release bei (`tools/Sign-Release.ps1`). Die Texte in `third_party/licenses/` stammen aus den Quellarchiven der eingesetzten Versionen (PCRE2 10.47, toml++) – bei einem Update der vcpkg-Baseline mit aktualisieren.
+
 Testdateien lassen sich mit `TestDataGenerator.exe` erzeugen (Bedienung siehe `requirements/[09] Testdatengenerator.md` bzw. `TestDataGenerator.exe --help`).
 
 ---
@@ -446,8 +448,8 @@ Das Zertifikat **nicht** unter "Vertrauenswürdige Stammzertifizierungsstellen" 
    .\tools\Sign-Release.ps1 -Authenticode
    ```
 
-   `ssh-keygen` fragt nach der Passphrase. Das Skript kopiert die EXEs als `AVTail-x64.exe` und `AVTail-x86.exe` nach `dist\AVTail-<Version>\`, signiert sie optional per Authenticode, schreibt und signiert `SHA256SUMS.txt` und prüft das Ergebnis am Schluss selbst mit `Verify-Release.ps1`.
-4. Den **ganzen Ordner** veröffentlichen (EXEs, `SHA256SUMS.txt`, `SHA256SUMS.txt.sig`).
+   `ssh-keygen` fragt nach der Passphrase. Das Skript kopiert die EXEs als `AVTail-x64.exe` und `AVTail-x86.exe` sowie `THIRD-PARTY-NOTICES.txt` nach `dist\AVTail-<Version>\`, signiert sie optional per Authenticode, schreibt und signiert `SHA256SUMS.txt` und prüft das Ergebnis am Schluss selbst mit `Verify-Release.ps1`.
+4. Den **ganzen Ordner** veröffentlichen (EXEs, `THIRD-PARTY-NOTICES.txt`, `SHA256SUMS.txt`, `SHA256SUMS.txt.sig`).
 
 Parameter von `Sign-Release.ps1`:
 
