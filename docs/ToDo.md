@@ -792,16 +792,17 @@ gebaut mit denselben Presets, MSVC 14.52:
   Logging mit mehreren gleichzeitig laufenden Instanzen im Alltag.~~ –
   vom Projektverantwortlichen geprüft und in Ordnung (2026-11-28).
 
-- **Zweite Ansicht von Hand** ([17], §48): erste Runde geprüft
+- ~~**Zweite Ansicht von Hand** ([17], §48): erste Runde geprüft
   (2026-11-29), Rückmeldungen nachgebessert. Noch einmal ansehen: Ziehen
   des Ansichtstrenners (Flackern/Ruckeln), Cursor mit "+" beim Ziehen mit
   Ctrl, Geisterbild des Reiters, Ablage auf die Inhaltsfläche der anderen
   Ansicht, Trenner der gemeinsamen Leiste links/rechts, Aussehen des
   aktiven und des abgeschwächten Reiters, Duplikat mit ausgeklappter
   Filteransicht. Noch nicht geprüft: Explorer-Drop auf die Ansicht unter
-  der Maus, nicht modale Dialoge beim Fokuswechsel.
+  der Maus, nicht modale Dialoge beim Fokuswechsel.~~ –
+  vom Projektverantwortlichen geprüft und in Ordnung (2026-11-29).
 
-- **Textexport von Hand** ([18] Phase 1, §49): Ctrl+A und Ctrl+S mit
+- ~~**Textexport von Hand** ([18] Phase 1, §49): Ctrl+A und Ctrl+S mit
   echter Tastatur (getestet nur über die Menübefehle per `WM_COMMAND`),
   Ctrl+A im Suchfeld und im Edit-Modus (markiert weiter dort), im
   Speichern-Dialog den Wechsel des Dateityps (Endung im Namen folgt,
@@ -809,9 +810,10 @@ gebaut mit denselben Presets, MSVC 14.52:
   Wahl), Export als "All columns" mit Gruppenspalten und als JSON Lines
   sowie in UTF-8 mit BOM, UTF-16 LE und ANSI, die Warnung beim Anhängen mit
   anderem Encoding, der Fortschrittsdialog bei einer großen Liste
-  (Abbrechen), Export während Tail läuft, der Toast nach dem Speichern.
+  (Abbrechen), Export während Tail läuft, der Toast nach dem Speichern.~~ –
+  vom Projektverantwortlichen geprüft und in Ordnung (2026-11-29).
 
-- **Spool von Hand** ([18] Phase 2, §49): Ctrl+Shift+S mit echter Tastatur
+- ~~**Spool von Hand** ([18] Phase 2, §49): Ctrl+Shift+S mit echter Tastatur
   (getestet nur über `WM_COMMAND`), die Spool-Anzeige im Kopf der
   Filteransicht (Text, Größe wächst mit, Tooltip, Platz bei schmalem
   Fenster) und der rote Punkt am Reiter (auch vertikale Reiter, hoher
@@ -821,23 +823,27 @@ gebaut mit denselben Presets, MSVC 14.52:
   Dialog, Encoding-Wechsel des Tabs während des Spools (Abschnittsmarke),
   zwei Tabs in dieselbe Datei (abgelehnt), die Spool-Datei in einem zweiten
   Tab mitlesen, Schließen des Tabs bzw. des Programms während des Spools
-  (Abschlussmarke "tab closed"), "Write Diagnostic State to Log".
+  (Abschlussmarke "tab closed"), "Write Diagnostic State to Log".~~ –
+  vom Projektverantwortlichen geprüft und in Ordnung (2026-11-29).
 
-- **Spalten der Filteransicht von Hand** ([16], §47): Ctrl+L mit echter
+- ~~**Spalten der Filteransicht von Hand** ([16], §47): Ctrl+L mit echter
   Tastatur (getestet nur über den Menübefehl per `WM_COMMAND`), Ziehen und
   Doppelklick der Spaltentrenner, Kontextmenü des Spaltenkopfs, Tooltips
   (Spaltenkopf, abgeschnittene Zelle, Ausdrucksnummer), die Nummer im Gutter
   bei einer Filtergruppe mit mehreren Ausdrücken, Ctrl+Shift+C (HTML-Tabelle)
-  in Word/Excel einfügen.
+  in Word/Excel einfügen.~~ –
+  vom Projektverantwortlichen geprüft und in Ordnung (2026-11-29).
 
-- **Referenzen von Hand** (GUI-Phase 14, Abschnitt 43): bis auf die
+- ~~**Referenzen von Hand** (GUI-Phase 14, Abschnitt 43): bis auf die
   Darstellung der Glyphen bei hoher DPI geprüft und in Ordnung (siehe
-  "Darstellung bei hoher DPI").
+  "Darstellung bei hoher DPI").~~ –
+  vom Projektverantwortlichen geprüft und in Ordnung (2026-11-29).
 
-- **Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
+- ~~**Zeilenumbruch im Dauerbetrieb** (GUI-Phase 6, Abschnitt 29): Bedienung
   mit echter Maus/Tastatur über längere Zeit, auch bei laufend wachsender
   Datei mit eingeschaltetem Umbruch (Folgen, Rollen nach Teilzeilen,
-  Trefferansicht). Vom Projektverantwortlichen auf später verschoben.
+  Trefferansicht). Vom Projektverantwortlichen auf später verschoben.~~ –
+  vom Projektverantwortlichen geprüft und in Ordnung (2026-11-29).
 
 - **Darstellung bei hoher DPI** (Skalierung > 100 %, auch Wechsel zwischen
   Monitoren mit unterschiedlicher DPI): Symbolleiste (Icon-Größe 20/24/32 px,
