@@ -14,6 +14,9 @@ int wmain(int argc, wchar_t** argv) {
     if (argc >= 2 && std::wstring(argv[1]) == L"--log-writer") {
         return avtail::RunLogWriterChild(std::vector<std::wstring>(argv + 2, argv + argc));
     }
+    if (argc >= 3 && std::wstring(argv[1]) == L"--bench-line-count") {
+        return avtail::RunLineCountBenchmark(argv[2]);
+    }
 
     std::vector<std::wstring> log;
 

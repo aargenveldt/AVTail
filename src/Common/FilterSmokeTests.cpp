@@ -1187,4 +1187,39 @@ bool RunFilterGroupColumnsSmokeTest(std::vector<std::wstring>& log) {
     return allPassed;
 }
 
+// [16] Messung des Zaehldurchlaufs (docs/Decisions.md #47): nur Tail auf
+// einer grossen Datei - Zeit vom Start bis zur bekannten Basis -, zum
+// Vergleich CF ueber dieselbe Datei. Aufruf: AVTailSmokeTests --bench-line-count <Datei>.
+int RunLineCountBenchmark(const std::wstring& path) {
+    EncodingConfig utf8;
+    utf8.mode = EncodingConfig::Mode::Static;
+    utf8.staticEncoding = Encoding::Utf8;
+    const std::vector<FilterExpression> rare{SearchPattern{SearchMode::PlainText, L"no such text in the file", false, false}};
+    constexpr auto kTimeout = std::chrono::minutes(30);
+    for (int round = 0; round < 3; ++round) {
+        for (const FilterMode mode : {FilterMode::Tail, FilterMode::CurrentFile}) {
+            FileViewManager manager(path, utf8, LineEndingMode::CrAndLf, std::chrono::milliseconds(100), 1 << 20);
+            LineFilterEngine engine(manager);
+            manager.Start();
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            const auto start = std::chrono::steady_clock::now();
+            engine.Start(mode, rare);
+            const bool done = WaitUntil(
+                [&] {
+                    const FilterStatus s = engine.Status();
+                    return mode == FilterMode::Tail ? s.lineBaseKnown : s.currentFile == FilterPhaseState::Finished;
+                },
+                kTimeout);
+            const auto ms =
+                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+            const std::int64_t size = manager.CurrentDisplayWindow().fileSize;
+            std::printf("%s %s: %lld ms, %.1f MiB/s\n", mode == FilterMode::Tail ? "count pass" : "CF filter ",
+                        done ? "done" : "TIMEOUT", static_cast<long long>(ms),
+                        ms > 0 ? (static_cast<double>(size) / (1 << 20)) / (static_cast<double>(ms) / 1000.0) : 0.0);
+            manager.Stop();
+        }
+    }
+    return 0;
+}
+
 }  // namespace avtail
