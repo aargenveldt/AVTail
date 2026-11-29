@@ -135,7 +135,9 @@ bereits eingetragen).
   Breite des Trenners `kViewSplitterPx` (6 px), Mindestbreite je Ansicht
   `kMinViewPx` (150 px), Rahmenbreite `kViewFramePx` (2 px), Lücke zwischen
   den Hälften der gemeinsamen senkrechten Reiterleiste `kSharedStripGapPx`
-  (8 px) – alle in `MainWindow.cpp`, bei 96 dpi; Startverhältnis 50 %.
+  (12 px) mit Balken `kSharedStripBarPx` (4 px) – alle in `MainWindow.cpp`,
+  bei 96 dpi; Startverhältnis 50 %. Deckkraft des Geisterbilds beim Ziehen
+  `kGhostAlpha` (190 von 255, `TabStrip.cpp`).
 - **Sitzung speichern/wiederherstellen** (zurückgestellt): offene Tabs je
   Ansicht, Position des Ansichtstrenners, ggf. Fensterposition.
 
@@ -750,16 +752,14 @@ gebaut mit denselben Presets, MSVC 14.52:
   Logging mit mehreren gleichzeitig laufenden Instanzen im Alltag.~~ –
   vom Projektverantwortlichen geprüft und in Ordnung (2026-11-28).
 
-- **Zweite Ansicht von Hand** ([17], §48): Ziehen und Doppelklick des
-  Ansichtstrenners, Drag & Drop eines Tabs in die andere Ansicht (mit und
-  ohne Ctrl, Cursor mit "+", ESC), Explorer-Drop auf die Ansicht unter der
-  Maus, Darstellung mit der Reiterleiste links/rechts (gemeinsame Leiste in
-  zwei Hälften) und unten, gedimmter aktiver Tab der inaktiven Ansicht,
-  Rahmenfarbe, Ctrl+Shift+F6 mit echter Tastatur, nicht modale Dialoge beim
-  Fokuswechsel, Duplikat mit pausiertem Folgen und Bildlaufposition sowie
-  vorbelegter Filtereingabe. Per PostMessage getestet: Fokuswechsel,
-  Duplizieren, Verschieben, Ausblenden der leeren Ansicht, "Close All and
-  Hide View", "Move All to Other View and Hide", Kommandozeile `2:datei`.
+- **Zweite Ansicht von Hand** ([17], §48): erste Runde geprüft
+  (2026-11-29), Rückmeldungen nachgebessert. Noch einmal ansehen: Ziehen
+  des Ansichtstrenners (Flackern/Ruckeln), Cursor mit "+" beim Ziehen mit
+  Ctrl, Geisterbild des Reiters, Ablage auf die Inhaltsfläche der anderen
+  Ansicht, Trenner der gemeinsamen Leiste links/rechts, Aussehen des
+  aktiven und des abgeschwächten Reiters, Duplikat mit ausgeklappter
+  Filteransicht. Noch nicht geprüft: Explorer-Drop auf die Ansicht unter
+  der Maus, nicht modale Dialoge beim Fokuswechsel.
 
 - **Spalten der Filteransicht von Hand** ([16], §47): Ctrl+L mit echter
   Tastatur (getestet nur über den Menübefehl per `WM_COMMAND`), Ziehen und

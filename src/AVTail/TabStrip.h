@@ -104,6 +104,9 @@ public:
     // gezogen wird: `screen` ueber der Leiste liefert den Einfuegeplatz
     // (0..Count()) und zeigt die Marke; ausserhalb -1 ohne Marke.
     int ShowExternalDropMark(POINT screen);
+    // Marke an einem festen Platz (0..Count(), z.B. am Ende fuer eine
+    // Ablage auf der Flaeche der Ansicht).
+    void ShowExternalDropSlot(int slot);
     void HideExternalDropMark();
     // Liegt `screen` auf der Leiste?
     bool ContainsScreenPoint(POINT screen) const;
@@ -161,6 +164,17 @@ private:
     bool outsideTarget_ = false;
     bool UpdateOutsideDrag(POINT client, bool drop);
     void UpdateDragCursor();
+    // [17] Geisterbild des gezogenen Reiters am Mauszeiger (halb
+    // durchsichtiges Popup, klickdurchlaessig), bei Ctrl mit "+".
+    void ShowGhost();
+    void MoveGhost(POINT client);
+    void UpdateGhostImage(bool copy);
+    void DestroyGhost();
+    HWND ghost_ = nullptr;
+    HBITMAP ghostBitmap_ = nullptr;
+    SIZE ghostSize_{};
+    POINT ghostOffset_{};    // Griffpunkt relativ zur linken oberen Ecke.
+    bool ghostCopy_ = false;  // Bild zeigt das "+".
 
     std::vector<Item> items_;
     int active_ = -1;
@@ -184,6 +198,7 @@ private:
     // Drag & Drop.
     int pressIndex_ = -1;
     POINT pressPoint_{};
+    POINT lastDragPoint_{};  // [17] letzte Mausposition beim Ziehen (Client).
     bool dragging_ = false;
     int dropSlot_ = -1;
     HWND focusBeforeDrag_ = nullptr;

@@ -213,6 +213,12 @@ private:
     RECT viewSplitter_{};
     int viewSplitArea_ = 0;  // Breite ohne Trenner beim letzten Layout.
     int viewSplitLeft_ = 0;  // linke Kante der Flaeche beider Ansichten.
+    // Luecke zwischen den Haelften der gemeinsamen senkrechten Reiterleiste
+    // (Reiter links/rechts) - dort steht ein sichtbarer Trenner.
+    RECT sharedStripGap_{};
+    // Ansicht, auf die ein gezogener Reiter gerade fallen wuerde (-1 = keine):
+    // ihr Rahmen wird hervorgehoben.
+    int dropTargetView_ = -1;
 
     // "Open Recent Files": die gespeicherte Liste und - beim letzten
     // Aufklappen des File-Menues ermittelt - die davon angezeigten (noch

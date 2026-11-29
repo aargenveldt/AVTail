@@ -67,7 +67,8 @@ constexpr UINT_PTR kIndicatorTimerId = 1;
 constexpr int kViewSplitterPx = 6;
 constexpr int kMinViewPx = 150;
 constexpr int kViewFramePx = 2;
-constexpr int kSharedStripGapPx = 8;
+constexpr int kSharedStripGapPx = 12;  // mit sichtbarem Trenner in der Mitte.
+constexpr int kSharedStripBarPx = 4;
 
 // Die Schrift, die Windows selbst fuer Dialoge/Meldungen verwendet
 // (Segoe UI unter Windows 7+) - DEFAULT_GUI_FONT waere das veraltete MS
@@ -821,10 +822,27 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             // to the active tab's main view.
             FocusViewContent(focused_);
             return 0;
+        case WM_ERASEBKGND:
+            // [17] WM_PAINT fuellt den Hintergrund selbst (doppelt gepuffert):
+            // kein Flackern von Rahmen und Trenner beim Ziehen.
+            return 1;
         case WM_PAINT: {
             PAINTSTRUCT ps{};
             HDC dc = BeginPaint(hwnd_, &ps);
-            PaintViewFrames(dc);  // [17]
+            RECT client{};
+            GetClientRect(hwnd_, &client);
+            if (client.right > 0 && client.bottom > 0) {
+                HDC buffer = CreateCompatibleDC(dc);
+                HBITMAP bitmap = CreateCompatibleBitmap(dc, client.right, client.bottom);
+                HGDIOBJ old = SelectObject(buffer, bitmap);
+                FillRect(buffer, &ps.rcPaint, GetSysColorBrush(COLOR_BTNFACE));
+                PaintViewFrames(buffer);  // [17]
+                BitBlt(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right - ps.rcPaint.left,
+                       ps.rcPaint.bottom - ps.rcPaint.top, buffer, ps.rcPaint.left, ps.rcPaint.top, SRCCOPY);
+                SelectObject(buffer, old);
+                DeleteObject(bitmap);
+                DeleteDC(buffer);
+            }
             EndPaint(hwnd_, &ps);
             return 0;
         }
@@ -850,7 +868,7 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             if (IsOverViewSplitter(POINT{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))})) {
                 viewSplitRatio_ = 0.5;
                 LayoutChildren();
-                RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+                RedrawWindow(hwnd_, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
             }
             return 0;
         case WM_MOUSEMOVE:
@@ -861,8 +879,9 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                     viewSplitRatio_ = ratio;
                     LayoutChildren();
                     // Sofort zeichnen - wie der Trenner der Filteransicht (#37).
-                    RedrawWindow(hwnd_, nullptr, nullptr,
-                                 RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW | RDW_ERASENOW | RDW_ALLCHILDREN);
+                    // Nur, was das Verschieben ungueltig gemacht hat: alles neu
+                    // zu zeichnen (mit Loeschen) liess die Anzeige flackern.
+                    RedrawWindow(hwnd_, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
                 }
             }
             return 0;
@@ -1045,6 +1064,7 @@ void MainWindow::LayoutChildren() {
         // Eine Ansicht: wie bisher - ohne Tabs ist die Leiste ausgeblendet.
         View(1).Hide();
         viewSplitter_ = RECT{};
+        sharedStripGap_ = RECT{};
         viewRects_[0] = area;
         viewRects_[1] = RECT{};
         TabView& view = View(0);
@@ -1062,6 +1082,7 @@ void MainWindow::LayoutChildren() {
     // senkrechte Leiste, oben die Reiter der ersten, unten die der zweiten.
     RECT rest = area;
     RECT shared{};
+    sharedStripGap_ = RECT{};
     if (!horizontal) {
         const int thickness = std::max(View(0).Strip().PreferredThickness(), View(1).Strip().PreferredThickness());
         shared = stripOf(area, thickness, rest);
@@ -1092,14 +1113,16 @@ void MainWindow::LayoutChildren() {
             strip = shared;
             if (i == 0) {
                 strip.bottom = shared.top + std::max(0, (height - kSharedStripGapPx) / 2);
+                sharedStripGap_ = RECT{shared.left, strip.bottom, shared.right, strip.bottom};
             } else {
                 strip.top = shared.top + std::min(height, (height + kSharedStripGapPx) / 2);
+                sharedStripGap_.bottom = strip.top;
             }
             content = inner;
         }
         View(i).Layout(&strip, content, /*placeholder=*/true);
     }
-    InvalidateRect(hwnd_, nullptr, TRUE);  // Rahmen und Trenner.
+    InvalidateRect(hwnd_, nullptr, FALSE);  // Rahmen und Trenner (WM_PAINT fuellt selbst).
 }
 
 int MainWindow::ViewIndex(const TabView& view) const {
@@ -1217,13 +1240,29 @@ void MainWindow::PaintViewFrames(HDC dc) {
         (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0) {
         color = GetSysColor(COLOR_HIGHLIGHT);
     }
-    HBRUSH brush = CreateSolidBrush(color);
-    RECT frame = viewRects_[static_cast<std::size_t>(focused_)];
-    for (int i = 0; i < kViewFramePx; ++i) {
-        FrameRect(dc, &frame, brush);
-        InflateRect(&frame, -1, -1);
+    auto frame = [&](int view, COLORREF frameColor) {
+        HBRUSH brush = CreateSolidBrush(frameColor);
+        RECT rect = viewRects_[static_cast<std::size_t>(view)];
+        for (int i = 0; i < kViewFramePx; ++i) {
+            FrameRect(dc, &rect, brush);
+            InflateRect(&rect, -1, -1);
+        }
+        DeleteObject(brush);
+    };
+    frame(focused_, color);
+    if (dropTargetView_ >= 0 && dropTargetView_ != focused_) {
+        // Ziel eines gezogenen Reiters: Rahmen in halber Staerke der Farbe.
+        const COLORREF face = GetSysColor(COLOR_BTNFACE);
+        frame(dropTargetView_, RGB((GetRValue(color) + GetRValue(face)) / 2, (GetGValue(color) + GetGValue(face)) / 2,
+                                   (GetBValue(color) + GetBValue(face)) / 2));
     }
-    DeleteObject(brush);
+    // Trenner zwischen den Haelften der gemeinsamen senkrechten Leiste.
+    if (sharedStripGap_.bottom > sharedStripGap_.top && sharedStripGap_.right > sharedStripGap_.left) {
+        const int middle = (sharedStripGap_.top + sharedStripGap_.bottom) / 2;
+        const int bar = std::min<int>(kSharedStripBarPx, sharedStripGap_.bottom - sharedStripGap_.top);
+        RECT line{sharedStripGap_.left, middle - bar / 2, sharedStripGap_.right, middle - bar / 2 + bar};
+        FillRect(dc, &line, GetSysColorBrush(COLOR_3DSHADOW));
+    }
 }
 
 bool MainWindow::IsOverViewSplitter(POINT client) const {
@@ -1344,6 +1383,8 @@ void MainWindow::DuplicateTabToView(int from, int index, int to, int slot) {
     const std::optional<std::int64_t> position = source->ScrollPosition();
     const FilterGroup input = source->FilterInput();
     const bool tail = source->FilterTailChecked();
+    const bool filterVisible = source->IsFilterViewVisible();
+    const double filterSplit = source->FilterSplitRatio();
     const std::wstring sourceTag = source->LogTag();
     if (to == 1) {
         ShowSecondView();
@@ -1363,6 +1404,8 @@ void MainWindow::DuplicateTabToView(int from, int index, int to, int slot) {
         duplicate->SetStartPosition(*position);
     }
     duplicate->PresetFilterInput(input, tail);
+    // Filteransicht wie in der Quelle aus-/eingeklappt, Trenner am selben Anteil.
+    duplicate->PresetFilterLayout(filterVisible, filterSplit);
     UpdateToolbar();
 }
 
@@ -1373,16 +1416,23 @@ bool MainWindow::OnTabDragOutside(int from, int index, POINT screen, bool copy, 
     const int to = 1 - from;
     TabView& target = View(to);
     int slot = target.Strip().ShowExternalDropMark(screen);
-    if (slot < 0 && target.Empty() && target.Placeholder()) {
-        // Auf die Flaeche einer leeren Ansicht.
-        RECT area{};
-        GetWindowRect(target.Placeholder(), &area);
-        if (IsWindowVisible(target.Placeholder()) && PtInRect(&area, screen)) {
-            slot = 0;
+    if (slot < 0) {
+        // Auf die Flaeche der Ansicht (Inhalt, Rahmen, leere Ansicht): der
+        // Reiter kommt ans Ende.
+        POINT client = screen;
+        ScreenToClient(hwnd_, &client);
+        if (PtInRect(&viewRects_[static_cast<std::size_t>(to)], client)) {
+            slot = target.Count();
+            target.Strip().ShowExternalDropSlot(slot);
         }
     }
     if (slot < 0) {
+        ClearDropMarks();
         return false;
+    }
+    if (dropTargetView_ != to) {
+        dropTargetView_ = to;
+        InvalidateRect(hwnd_, nullptr, FALSE);
     }
     if (!drop) {
         return true;
@@ -1400,6 +1450,10 @@ bool MainWindow::OnTabDragOutside(int from, int index, POINT screen, bool copy, 
 void MainWindow::ClearDropMarks() {
     for (const std::unique_ptr<TabView>& view : views_) {
         view->Strip().HideExternalDropMark();
+    }
+    if (dropTargetView_ >= 0) {
+        dropTargetView_ = -1;
+        InvalidateRect(hwnd_, nullptr, FALSE);
     }
 }
 

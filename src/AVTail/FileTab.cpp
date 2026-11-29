@@ -503,6 +503,23 @@ void FileTab::PresetFilterInput(const FilterGroup& group, bool tail) {
     UpdateFilterHeader();
 }
 
+void FileTab::PresetFilterLayout(bool visible, double ratio) {
+    if (ratio >= 0.0) {
+        // Beim naechsten Layout aus dem Anteil neu berechnen (andere Hoehe
+        // als die Quelle moeglich); splitterY_ > 0 verhindert die 60/40-
+        // Vorgabe beim ersten Ausklappen.
+        splitterRatio_ = ratio;
+        splitterRatioDirty_ = false;
+        splitterLayoutHeight_ = -1;
+        splitterY_ = std::max(splitterY_, 1);
+    }
+    if (visible) {
+        SetFilterViewVisible(true);
+    } else {
+        LayoutChildren();
+    }
+}
+
 void FileTab::Focus() {
     if (textView_ && textView_->Handle()) {
         SetFocus(textView_->Handle());
