@@ -352,7 +352,7 @@ BEGIN
     IDS_CS_REFERENCED_RESET_INSTR "Reset [default] and break %d reference(s) to its entries?"
     IDS_CS_REFERENCED_CONTENT "These configuration sets reference its highlighting rules or search favorites; they get local copies without any relation to it:
 %ls"
-    IDS_CMD_HELP "Usage: AVTail [options] [files or patterns ...]\n\nFiles and patterns\n  file ...\n      Opens each file in its own tab. Wildcards (* ? [ ] **) are expanded.\n  --no-glob\n      Opens the arguments as they are, without expanding wildcards.\n  --fast-open=<group>\n      Opens the files of a Fast Open group (may be repeated).\n  --\n      Every argument after it is a file name.\n\nConfiguration\n  --export-config=<file>\n      Exports the complete configuration (with explanations) and exits.\n  --import-config=<file>\n      Opens the import dialog for this file after the start.\n  --config-file=<file>\n      Uses this configuration file instead of the registry (created if missing).\n  --clear-configuration-from-registry\n      Deletes all AVTail registry entries (after a confirmation) and exits.\n\nDiagnostic logging\n  --log\n      Turns logging on (level Inf, default file).\n  --log-level=<level>\n      Err, Wrn, Inf, Dbg, Trc or Vbs (or Error ... Verbose).\n  --log-file=<path>\n      Default: %LOCALAPPDATA%\\Aargenveldt\\AVTail\\AVTail.log\n  --log-maxsize=<size>\n      Maximum file size, e.g. 10MB, 1.5MB, 500KB. Default: 10MB\n  --log-generations=<n>\n      Rotated files to keep, 0..100 (0 = start the file anew). Default: 3\n  --log-overwrite\n      Starts with an empty log file.\n  --no-log\n      No logging for this run, even if it is switched on in the configuration.\n\n  --help, /?\n      Shows this overview.\n\nParameters may also start with /, values may then follow a colon\n(/log-level:Dbg)."
+    IDS_CMD_HELP "Usage: AVTail [options] [files or patterns ...]\n\nFiles and patterns\n  file ...\n      Opens each file in its own tab. Wildcards (* ? [ ] **) are expanded.\n  --no-glob\n      Opens the arguments as they are, without expanding wildcards.\n  --fast-open=<group>\n      Opens the files of a Fast Open group (may be repeated).\n  1:file, 2:file\n      Opens the file (or all matches of a pattern) in the first or the\n      second view, e.g. 2:C:\\logs\\*.log. Without a prefix: first view.\n  --\n      Every argument after it is a file name.\n\nConfiguration\n  --export-config=<file>\n      Exports the complete configuration (with explanations) and exits.\n  --import-config=<file>\n      Opens the import dialog for this file after the start.\n  --config-file=<file>\n      Uses this configuration file instead of the registry (created if missing).\n  --clear-configuration-from-registry\n      Deletes all AVTail registry entries (after a confirmation) and exits.\n\nDiagnostic logging\n  --log\n      Turns logging on (level Inf, default file).\n  --log-level=<level>\n      Err, Wrn, Inf, Dbg, Trc or Vbs (or Error ... Verbose).\n  --log-file=<path>\n      Default: %LOCALAPPDATA%\\Aargenveldt\\AVTail\\AVTail.log\n  --log-maxsize=<size>\n      Maximum file size, e.g. 10MB, 1.5MB, 500KB. Default: 10MB\n  --log-generations=<n>\n      Rotated files to keep, 0..100 (0 = start the file anew). Default: 3\n  --log-overwrite\n      Starts with an empty log file.\n  --no-log\n      No logging for this run, even if it is switched on in the configuration.\n\n  --help, /?\n      Shows this overview.\n\nParameters may also start with /, values may then follow a colon\n(/log-level:Dbg)."
     IDS_CMD_UNKNOWN "Unknown command-line parameters:"
     IDS_CMD_VALID_PARAMETERS "Valid parameters:\n    --log, --log-level=<level>, --log-file=<path>,\n    --log-maxsize=<size>, --log-generations=<n>, --log-overwrite,\n    --no-log, --fast-open=<group>, --no-glob,\n    --export-config=<file>, --import-config=<file>, --config-file=<file>,\n    --clear-configuration-from-registry, --help (/?), --\n\nThe other arguments are processed anyway."
     IDS_CMD_MISSING_VALUE "%ls: the value is missing."
@@ -360,6 +360,21 @@ BEGIN
     IDS_CMD_INVALID_LEVEL "%ls: unknown log level - the default level is used."
     IDS_CMD_INVALID_GENERATIONS "%ls: invalid number of generations - the default is used."
     IDS_CMD_INVALID_SIZE "%ls: invalid size - the default is used."
+    IDS_CMD_INVALID_VIEW "%ls: invalid view - only the prefixes 1: and 2: are allowed. The argument is ignored."
+    // [17] second view.
+    IDS_VIEW_EMPTY_HINT "Drag a tab here or open a file"
+    IDS_TAB_MOVE_SECOND "&Move to Second View"
+    IDS_TAB_MOVE_OTHER "&Move to Other View"
+    IDS_TAB_DUPLICATE_SECOND "D&uplicate to Second View"
+    IDS_TAB_DUPLICATE_OTHER "D&uplicate to Other View"
+    IDS_OPT_AUTO_HIDE_EMPTY_VIEW_TITLE "Hide an empty view automatically"
+    IDS_OPT_AUTO_HIDE_EMPTY_VIEW_HELP "With two views shown, a view is hidden as soon as its last tab is closed or moved to the other view. Off: the empty view stays and shows a hint."
+    IDS_OPT_FOCUS_FRAME_COLOR_TITLE "Frame of the focused view"
+    IDS_OPT_FOCUS_FRAME_COLOR_HELP "With two views shown, the focused view - the target of the toolbar, the menu and the shortcuts - has a narrow frame in this color."
+    IDS_FO_TARGET_VIEW "&View:"
+    IDS_FO_VIEW_FIRST "First view (left)"
+    IDS_FO_VIEW_SECOND "Second view (right)"
+    IDS_FO_SECOND_VIEW_MARK "%ls  [view 2]"
     IDS_LOG_OPEN_FAILED "Diagnostic logging is off for this run: the log file could not be opened.\n\n%ls"
     IDS_TOAST_MORE "... and %d more"
     IDS_TOAST_NO_MATCH "No file matches this pattern:"
@@ -858,6 +873,13 @@ BEGIN
             MENUITEM "&Right", ID_VIEW_TABS_RIGHT
         END
         MENUITEM SEPARATOR
+        // [17] second view.
+        MENUITEM "Show &Second View", ID_VIEW_SHOW_SECOND
+        MENUITEM "Sw&itch to Other View	Ctrl+Shift+F6", ID_VIEW_SWITCH_VIEW
+        MENUITEM "Hide Empt&y View", ID_VIEW_HIDE_VIEW
+        MENUITEM "C&lose All and Hide View", ID_VIEW_CLOSE_ALL_HIDE
+        MENUITEM "&Move All to Other View and Hide", ID_VIEW_MOVE_ALL_HIDE
+        MENUITEM SEPARATOR
         MENUITEM "&Follow Tail\tCtrl+T", ID_VIEW_FOLLOW_TAIL
         MENUITEM "&Word Wrap\tAlt+Z", ID_VIEW_WORD_WRAP
         MENUITEM "Word Wrap in &Filter Results", ID_VIEW_FILTER_WORD_WRAP
@@ -935,6 +957,10 @@ IDR_TAB_CONTEXT_MENU MENU
 BEGIN
     POPUP "Tab"
     BEGIN
+        // [17] texts "... Second View" / "... Other View" set at runtime.
+        MENUITEM "&Move to Second View", ID_TAB_MOVE_OTHER
+        MENUITEM "D&uplicate to Second View", ID_TAB_DUPLICATE_OTHER
+        MENUITEM SEPARATOR
         MENUITEM "&Close", ID_FILE_CLOSE
         MENUITEM "Close &other", ID_FILE_CLOSE_OTHERS
         MENUITEM "Close &right", ID_FILE_CLOSE_RIGHT
@@ -949,6 +975,23 @@ BEGIN
         MENUITEM "Open Locatio&n", ID_TAB_OPEN_LOCATION
         MENUITEM "Open Con&sole", ID_TAB_OPEN_CONSOLE
         MENUITEM "Open &Terminal", ID_TAB_OPEN_TERMINAL
+        // [17] only while the second view is shown (removed otherwise).
+        MENUITEM SEPARATOR
+        MENUITEM "Close All and H&ide View", ID_VIEW_CLOSE_ALL_HIDE
+        MENUITEM "Mo&ve All to Other View and Hide", ID_VIEW_MOVE_ALL_HIDE
+    END
+END
+
+// [17] context menu of the free area of a tab bar and of an empty view
+// (only while the second view is shown).
+IDR_VIEW_AREA_MENU MENU
+BEGIN
+    POPUP "View"
+    BEGIN
+        MENUITEM "Hide Empt&y View", ID_VIEW_HIDE_VIEW
+        MENUITEM SEPARATOR
+        MENUITEM "C&lose All and Hide View", ID_VIEW_CLOSE_ALL_HIDE
+        MENUITEM "&Move All to Other View and Hide", ID_VIEW_MOVE_ALL_HIDE
     END
 END
 
@@ -1256,4 +1299,5 @@ BEGIN
     VK_OEM_MINUS, ID_VIEW_FONT_SMALLER, VIRTKEY, CONTROL
     VK_SUBTRACT, ID_VIEW_FONT_SMALLER, VIRTKEY, CONTROL
     "L", ID_VIEW_FILTER_TEXT_ONLY, VIRTKEY, CONTROL
+    VK_F6, ID_VIEW_SWITCH_VIEW, VIRTKEY, CONTROL, SHIFT
 END

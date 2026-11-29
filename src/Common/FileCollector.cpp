@@ -131,6 +131,9 @@ std::wstring DescribeOpenSpec(const OpenSpec& spec) {
     if (spec.neverReopen) {
         text += L", never reopen";
     }
+    if (spec.view > 0) {
+        text += L", view " + std::to_wstring(spec.view);
+    }
     return text;
 }
 
@@ -157,11 +160,12 @@ CollectResult CollectFiles(const std::vector<OpenSpec>& specs, const CollectOpti
     std::set<std::wstring, LessIgnoreCase> seen;
 
     auto add = [&](const std::wstring& path, const OpenSpec& spec, bool fromPattern) {
-        if (!seen.insert(path).second) {
+        // [17] Dieselbe Datei in beiden Ansichten ist gewollt.
+        if (!seen.insert(std::to_wstring(spec.view) + L"|" + path).second) {
             result.duplicates.push_back(path);
             return;
         }
-        result.files.push_back({path, fromPattern, spec.neverReopen});
+        result.files.push_back({path, fromPattern, spec.neverReopen, spec.view});
     };
 
     for (const OpenSpec& spec : specs) {

@@ -166,6 +166,7 @@ FastOpenResolution ResolveFastOpenGroup(const FastOpenGroup& group, const std::w
             spec.recursive = entry.recursive;
         }
         spec.neverReopen = true;
+        spec.view = entry.view == 2 ? 2 : 1;  // [17]
         result.specs.push_back(std::move(spec));
     }
     return result;

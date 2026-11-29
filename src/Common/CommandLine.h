@@ -18,8 +18,13 @@ struct OpenItem {
     enum class Kind { File, FastOpen };
     Kind kind = Kind::File;
     std::wstring value;  // Pfad bzw. Muster, oder Name der Fast-Open-Gruppe.
+    // [17] Zielansicht einer Datei aus dem Praefix "1:"/"2:"; ohne Praefix
+    // die erste.
+    int view = 1;
 
-    bool operator==(const OpenItem& other) const { return kind == other.kind && value == other.value; }
+    bool operator==(const OpenItem& other) const {
+        return kind == other.kind && value == other.value && view == other.view;
+    }
 };
 
 // Ungueltige Angabe zu einem bekannten Parameter.
@@ -30,6 +35,7 @@ struct CommandLineProblem {
         InvalidLevel,     // Logging laeuft mit dem Standard-Level.
         InvalidGenerations,
         InvalidSize,
+        InvalidView,  // [17] Praefix ausser "1:"/"2:" - das Argument entfaellt.
     };
     Kind kind = Kind::MissingValue;
     std::wstring argument;  // Das Argument, wie es auf der Kommandozeile stand.
@@ -68,6 +74,10 @@ struct CommandLineOptions {
 // ":"). Ein "/xyz" ist nur dann ein Parameter, wenn der Name aus Buchstaben,
 // Ziffern und "-" besteht (oder "?" ist) - "/pfad/datei.log" bleibt eine
 // Datei. Nach "--" gilt alles als Datei. Leere Argumente werden ignoriert.
+// [17] Einer Datei kann die Zielansicht vorangestellt werden: "1:" bzw.
+// "2:" (auch nach "--"; ein Praefix hat immer Vorrang). Andere Ziffern vor
+// ":" ("0:", "3:", "12:") und ein Praefix ohne Datei sind ein Fehler
+// (InvalidView).
 CommandLineOptions ParseCommandLine(const std::vector<std::wstring>& args);
 
 }  // namespace avtail

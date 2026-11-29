@@ -67,6 +67,7 @@ enum : int {
     kIdMacroInfo,
     kIdMacroInsert,
     kIdFolderBrowse,
+    kIdView,  // [17]
 };
 
 // Rahmen gesperrter Eingabefelder: nach dem normalen Rahmen (Theme) eine
@@ -572,6 +573,12 @@ bool FastOpenDialog::Create() {
     previewButton_ = control(WC_BUTTONW, LoadStr(IDS_FO_PREVIEW), WS_TABSTOP | BS_PUSHBUTTON, kIdPreview);
     glob_ = control(WC_BUTTONW, LoadStr(IDS_FO_GLOB), WS_TABSTOP | WS_GROUP | BS_AUTORADIOBUTTON, kIdGlob);
     regex_ = control(WC_BUTTONW, LoadStr(IDS_FO_REGEX), BS_AUTORADIOBUTTON, kIdRegex);
+    // [17] Zielansicht: erste (Standard) oder zweite.
+    viewLabel_ = control(WC_STATICW, LoadStr(IDS_FO_TARGET_VIEW), SS_RIGHT, -1);
+    viewCombo_ = control(WC_COMBOBOXW, L"", WS_TABSTOP | WS_GROUP | WS_VSCROLL | CBS_DROPDOWNLIST, kIdView);
+    SendMessageW(viewCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(LoadStr(IDS_FO_VIEW_FIRST).c_str()));
+    SendMessageW(viewCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(LoadStr(IDS_FO_VIEW_SECOND).c_str()));
+    SendMessageW(viewCombo_, CB_SETCURSEL, 0, 0);
     folderLabel_ = control(WC_STATICW, LoadStr(IDS_FO_FOLDER_LABEL), SS_LEFT, -1);
     folder_ = control(WC_EDITW, L"", WS_TABSTOP | WS_GROUP | ES_AUTOHSCROLL, kIdFolder, WS_EX_CLIENTEDGE, inputFont_);
     folderBrowse_ = control(WC_BUTTONW, LoadStr(IDS_FO_BROWSE), WS_TABSTOP | BS_PUSHBUTTON, kIdFolderBrowse);
@@ -779,7 +786,8 @@ int FastOpenDialog::Arrange(int width, int height, bool apply) {
     const int listY = y;
     // Unter der Liste: Art, Ordner, Makrohilfe, Muster, Status, Testpfad,
     // Ergebnis.
-    const int below = gap + checkHeight + gap + editHeight_ + gap + editHeight_ + gap + editHeight_ +
+    const int kindRow = std::max(checkHeight, editHeight_);  // [17] mit der Auswahl der Ansicht.
+    const int below = gap + kindRow + gap + editHeight_ + gap + editHeight_ + gap + editHeight_ +
                       Scale(hwnd_, 2) + statusHeight + gap + editHeight_ + Scale(hwnd_, 2) + statusHeight + margin;
     const int columnHeight = 5 * buttonHeight_ + 4 * gap + gap;
     const int minList = std::max(kMinEntryRows * itemHeight_ + 4, columnHeight);
@@ -797,7 +805,16 @@ int FastOpenDialog::Arrange(int width, int height, bool apply) {
     const int regexWidth = TextWidth(hwnd_, uiFont_, LoadStr(IDS_FO_REGEX)) + Scale(hwnd_, 24);
     place(glob_, innerEditX, y, globWidth, checkHeight);
     place(regex_, innerEditX + globWidth + gap, y, regexWidth, checkHeight);
-    y += checkHeight + gap;
+    {
+        const int comboWidth = std::max(TextWidth(hwnd_, uiFont_, LoadStr(IDS_FO_VIEW_FIRST)),
+                                        TextWidth(hwnd_, uiFont_, LoadStr(IDS_FO_VIEW_SECOND))) +
+                               Scale(hwnd_, 32);
+        const int labelWidth = TextWidth(hwnd_, uiFont_, LoadStr(IDS_FO_TARGET_VIEW)) + Scale(hwnd_, 4);
+        const int comboX = innerRight - comboWidth;
+        place(viewCombo_, comboX, y, comboWidth, editHeight_ + 3 * itemHeight_);
+        place(viewLabel_, comboX - gap - labelWidth, y + labelOffset, labelWidth, textHeight_);
+    }
+    y += kindRow + gap;
     const int subWidth = TextWidth(hwnd_, uiFont_, LoadStr(IDS_FO_SUBFOLDERS)) + Scale(hwnd_, 24);
     place(folderLabel_, inner, y + labelOffset, labelWidth_, textHeight_);
     const int folderWidth = innerRight - innerEditX - gap - browseWidth - gap - subWidth;
@@ -1061,6 +1078,7 @@ void FastOpenDialog::LoadEntry() {
                      entry && entry->kind == FastOpenEntry::Kind::Regex ? kIdRegex : kIdGlob);
     SetWindowTextW(folder_, entry ? entry->folder.c_str() : L"");
     CheckDlgButton(hwnd_, kIdSubfolders, entry && entry->recursive ? BST_CHECKED : BST_UNCHECKED);
+    SendMessageW(viewCombo_, CB_SETCURSEL, entry && entry->view == 2 ? 1 : 0, 0);
     SetWindowTextW(pattern_, entry ? entry->pattern.c_str() : L"");
     loading_ = false;
     UpdateStates();
@@ -1084,6 +1102,7 @@ void FastOpenDialog::StoreCurrent() {
         entry.pattern = Text(pattern_);
         entry.folder = Text(folder_);
         entry.recursive = IsDlgButtonChecked(hwnd_, kIdSubfolders) == BST_CHECKED;
+        entry.view = SendMessageW(viewCombo_, CB_GETCURSEL, 0, 0) == 1 ? 2 : 1;
     }
     list_.Apply(std::move(group));
 }
@@ -1239,11 +1258,15 @@ void FastOpenDialog::RefreshGroupList() {
 }
 
 std::wstring FastOpenDialog::EntryText(const FastOpenEntry& entry) const {
-    if (entry.kind == FastOpenEntry::Kind::Glob) {
-        return entry.pattern;
+    std::wstring text = entry.pattern;
+    if (entry.kind == FastOpenEntry::Kind::Regex) {
+        text = entry.folder.empty() ? entry.pattern : entry.folder + L"  \x203A  " + entry.pattern;
+        if (entry.recursive) {
+            text = FormatStr(IDS_FO_SUBFOLDERS_MARK, text);
+        }
     }
-    std::wstring text = entry.folder.empty() ? entry.pattern : entry.folder + L"  \x203A  " + entry.pattern;
-    return entry.recursive ? FormatStr(IDS_FO_SUBFOLDERS_MARK, text) : text;
+    // [17] Zielansicht 2 in der Liste kenntlich.
+    return entry.view == 2 ? FormatStr(IDS_FO_SECOND_VIEW_MARK, text) : text;
 }
 
 void FastOpenDialog::RefreshEntryList() {
@@ -1369,7 +1392,7 @@ void FastOpenDialog::UpdateStates() {
     EnableWindow(removeButton_, hasEntry);
     EnableWindow(upButton_, hasEntry && entry_ > 0);
     EnableWindow(downButton_, hasEntry && entry_ + 1 < count);
-    for (HWND control : {glob_, regex_, patternLabel_, pattern_, testLabel_, test_}) {
+    for (HWND control : {glob_, regex_, viewLabel_, viewCombo_, patternLabel_, pattern_, testLabel_, test_}) {
         EnableWindow(control, hasEntry);
     }
     for (HWND control : {folderLabel_, folder_, folderBrowse_, subfolders_}) {
@@ -2007,6 +2030,11 @@ LRESULT FastOpenDialog::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                 case kIdRegex:
                 case kIdSubfolders:
                     if (code == BN_CLICKED) {
+                        OnFieldChanged(true);
+                    }
+                    return 0;
+                case kIdView:
+                    if (code == CBN_SELCHANGE) {
                         OnFieldChanged(true);
                     }
                     return 0;

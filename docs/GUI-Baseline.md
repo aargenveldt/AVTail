@@ -16,6 +16,17 @@ als `#NN`). Quellen: `src/AVTail/main.cpp`, `TextViewBase.*`,
 > Trefferansicht (Abschnitt 5) hat seit [16] einen Spaltenkopf mit den
 > Spalten Zeile, Zeit und Regex-Gruppen vor dem Fundtext, und die Randspalte
 > zeigt bei mehreren Ausdrücken die Nummer des Ausdrucks (#47).
+>
+> Seit [17] kann das Hauptfenster **zwei Ansichten** nebeneinander zeigen
+> (#48): je Ansicht eine Reiterleiste und der Inhalt ihres aktiven Tabs,
+> getrennt durch einen senkrechten, ziehbaren Trenner. Bei Reiterleiste
+> oben/unten hat jede Ansicht ihre eigene Leiste über bzw. unter ihrem
+> Inhalt; bei links/rechts gibt es eine gemeinsame senkrechte Leiste am
+> Fensterrand, geteilt in zwei Hälften (oben die erste, unten die zweite
+> Ansicht, dazwischen eine Lücke). Die Ansicht mit dem Fokus trägt einen
+> farbigen Rahmen, der aktive Tab der anderen ist gedimmt; eine leere
+> Ansicht zeigt einen Hinweistext. Mit nur einer Ansicht bleibt der Aufbau
+> wie zuvor.
 
 ## 1. Start
 

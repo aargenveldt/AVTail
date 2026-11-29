@@ -483,6 +483,43 @@ void FileTab::SwitchViewFocus() {
     }
 }
 
+std::optional<std::int64_t> FileTab::ScrollPosition() const {
+    if (!textView_ || textView_->IsAutoScroll()) {
+        return std::nullopt;
+    }
+    return textView_->TopFileOffset();
+}
+
+bool FileTab::FilterTailChecked() const { return panel_ && panel_->IsTailChecked(); }
+
+void FileTab::PresetFilterInput(const FilterGroup& group, bool tail) {
+    if (!panel_) {
+        return;
+    }
+    if (!group.entries.empty()) {
+        panel_->LoadGroup(group);
+    }
+    panel_->SetTailChecked(tail);
+    UpdateFilterHeader();
+}
+
+void FileTab::PresetFilterLayout(bool visible, double ratio) {
+    if (ratio >= 0.0) {
+        // Beim naechsten Layout aus dem Anteil neu berechnen (andere Hoehe
+        // als die Quelle moeglich); splitterY_ > 0 verhindert die 60/40-
+        // Vorgabe beim ersten Ausklappen.
+        splitterRatio_ = ratio;
+        splitterRatioDirty_ = false;
+        splitterLayoutHeight_ = -1;
+        splitterY_ = std::max(splitterY_, 1);
+    }
+    if (visible) {
+        SetFilterViewVisible(true);
+    } else {
+        LayoutChildren();
+    }
+}
+
 void FileTab::Focus() {
     if (textView_ && textView_->Handle()) {
         SetFocus(textView_->Handle());
@@ -1818,7 +1855,11 @@ void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
             // neue Datei, der wie gewohnt gefolgt wird.
             if (event->kind == FileChangeKind::Loaded && !firstLoadSeen_) {
                 firstLoadSeen_ = true;
-                if (!followTail_) {
+                if (startOffset_) {
+                    // [17] Duplikat: die Position des Originals.
+                    textView_->ShowFileOffset(*startOffset_);
+                    startOffset_.reset();
+                } else if (!followTail_) {
                     textView_->ShowFileStart();
                 }
             } else if (event->kind == FileChangeKind::Loaded && encodingChangePending_) {

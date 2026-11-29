@@ -184,6 +184,8 @@ private:
     HWND folder_ = nullptr;
     HWND folderBrowse_ = nullptr;
     HWND subfolders_ = nullptr;
+    HWND viewLabel_ = nullptr;  // [17] Zielansicht des Eintrags.
+    HWND viewCombo_ = nullptr;
     HWND patternLabel_ = nullptr;
     HWND pattern_ = nullptr;
     HWND status_ = nullptr;

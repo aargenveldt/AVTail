@@ -189,6 +189,32 @@ bool RunFastOpenSmokeTest(std::vector<std::wstring>& log) {
             allNeverReopen &= spec.neverReopen;
         }
         check(allNeverReopen, L"neverReopen");
+        // [17] Ohne Angabe die erste Ansicht.
+        bool allFirstView = true;
+        for (const OpenSpec& spec : resolution.specs) {
+            allFirstView &= spec.view == 1;
+        }
+        check(allFirstView, L"default view 1");
+        {
+            FastOpenGroup views = Group(L"v", L"V");
+            views.baseFolder = L"base";
+            views.entries = {GlobEntry(L"a.log"), GlobEntry(L"a.log"), GlobEntry(L"*.txt")};
+            views.entries[1].view = 2;
+            views.entries[2].view = 2;
+            const FastOpenResolution resolved = ResolveFastOpenGroup(views, root, now);
+            check(resolved.specs.size() == 3 && resolved.specs[0].view == 1 && resolved.specs[1].view == 2 &&
+                      resolved.specs[2].view == 2,
+                  L"entry views");
+            // Dieselbe Datei in beiden Ansichten ist keine Dublette.
+            const CollectResult both = CollectFiles(resolved.specs);
+            int first = 0;
+            int second = 0;
+            for (const CollectedFile& file : both.files) {
+                (file.view == 2 ? second : first) += 1;
+            }
+            check(first == 1 && second == 3 && both.duplicates.empty(),
+                  L"same file in both views " + std::to_wstring(first) + L"/" + std::to_wstring(second));
+        }
         if (resolution.specs.size() == 6) {
             check(resolution.specs[0].kind == OpenSpec::Kind::Path, L"a.log is a path");
             check(resolution.specs[1].kind == OpenSpec::Kind::Glob, L"*.txt is a glob");

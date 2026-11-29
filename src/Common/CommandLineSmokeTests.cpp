@@ -47,6 +47,18 @@ std::wstring ItemsText(const std::vector<OpenItem>& items) {
     return text;
 }
 
+// [17] "1:a|2:b" - Zielansicht und Datei.
+std::wstring ViewsText(const std::vector<OpenItem>& items) {
+    std::wstring text;
+    for (const OpenItem& item : items) {
+        if (!text.empty()) {
+            text += L"|";
+        }
+        text += std::to_wstring(item.view) + L":" + item.value;
+    }
+    return text;
+}
+
 std::wstring ListText(const std::vector<std::wstring>& list) {
     std::wstring text;
     for (const std::wstring& entry : list) {
@@ -70,6 +82,7 @@ std::wstring ProblemsText(const std::vector<CommandLineProblem>& problems) {
             case CommandLineProblem::Kind::InvalidLevel: text += L"level:"; break;
             case CommandLineProblem::Kind::InvalidGenerations: text += L"generations:"; break;
             case CommandLineProblem::Kind::InvalidSize: text += L"size:"; break;
+            case CommandLineProblem::Kind::InvalidView: text += L"view:"; break;
         }
         text += problem.argument;
     }
@@ -212,6 +225,29 @@ bool RunCommandLineSmokeTest(std::vector<std::wstring>& log) {
         expect(L"fast-open order", ItemsText(o.items), L"F:a.log|G:Server Logs|F:b.log|G:x");
         expect(L"fast-open missing", ProblemsText(o.problems), L"missing:--fast-open");
         expect(L"fast-open no log", Yes(o.logRequested), L"no");
+    }
+    // [17] Zielansicht als Praefix.
+    {
+        const CommandLineOptions o =
+            ParseCommandLine({L"1:C:\\meine\\Datei.txt", L"2:D:\\meine\\andere\\Datei.txt", L"plain.log"});
+        expect(L"view prefixes", ViewsText(o.items), L"1:C:\\meine\\Datei.txt|2:D:\\meine\\andere\\Datei.txt|1:plain.log");
+        expect(L"view prefixes no problems", ProblemsText(o.problems), L"");
+    }
+    {
+        const CommandLineOptions o = ParseCommandLine({L"2:C:\\logs\\*.log", L"2:relative\\x.log", L"C:\\x.log"});
+        expect(L"view prefix wildcard", ViewsText(o.items), L"2:C:\\logs\\*.log|2:relative\\x.log|1:C:\\x.log");
+    }
+    {
+        const CommandLineOptions o =
+            ParseCommandLine({L"0:a.log", L"3:b.log", L"12:c.log", L"2:", L"1:stream", L"x1:y.log"});
+        expect(L"view prefix invalid", ProblemsText(o.problems), L"view:0:a.log|view:3:b.log|view:12:c.log|view:2:");
+        // "1:stream" ist immer das Praefix ("1" mit NTFS-Datenstrom ist nicht
+        // erreichbar); "x1:" ist kein Praefix.
+        expect(L"view prefix wins", ViewsText(o.items), L"1:stream|1:x1:y.log");
+    }
+    {
+        const CommandLineOptions o = ParseCommandLine({L"--", L"2:a.log", L"--log"});
+        expect(L"view prefix after dashdash", ViewsText(o.items), L"2:a.log|1:--log");
     }
     {
         // [15] Export/Import der Konfiguration.
