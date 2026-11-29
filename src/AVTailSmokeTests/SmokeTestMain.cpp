@@ -29,6 +29,7 @@ int wmain(int argc, wchar_t** argv) {
     const bool filterResultStoreOk = avtail::RunFilterResultStoreSmokeTest(log);
     const bool lineFilterEngineOk = avtail::RunLineFilterEngineSmokeTest(log);
     const bool filterLineReaderOk = avtail::RunFilterLineReaderSmokeTest(log);
+    const bool filterLineNumberOk = avtail::RunFilterLineNumberSmokeTest(log);
     const bool loggingOk = avtail::RunLoggingSmokeTest(log);
     const bool displayTextOk = avtail::RunDisplayTextSmokeTest(log);
     const bool recentFileListOk = avtail::RunRecentFileListSmokeTest(log);
@@ -59,7 +60,7 @@ int wmain(int argc, wchar_t** argv) {
     const bool allPassed = longPathOk && fileWindowOk && fileWindowRefreshOk && fileWatchHandlerOk &&
                             textDecoderOk && fileViewManagerOk && truncateRewriteRaceOk &&
                             manualWindowPlannerOk && highlightingOk && filterResultStoreOk &&
-                            lineFilterEngineOk && filterLineReaderOk && loggingOk && displayTextOk &&
+                            lineFilterEngineOk && filterLineReaderOk && filterLineNumberOk && loggingOk && displayTextOk &&
                             recentFileListOk && activityMeterOk && encodingChoiceOk &&
                             tabStripModelOk && textWrapOk && lineSelectionOk &&
                             fileLineScannerOk && clipboardHtmlOk && lineCaretOk &&

@@ -21,6 +21,8 @@ bool RunHighlightingSmokeTest(std::vector<std::wstring>& log);
 bool RunFilterResultStoreSmokeTest(std::vector<std::wstring>& log);
 bool RunLineFilterEngineSmokeTest(std::vector<std::wstring>& log);
 bool RunFilterLineReaderSmokeTest(std::vector<std::wstring>& log);
+// [16]: Zeilennummern der Treffer und Zaehldurchlauf.
+bool RunFilterLineNumberSmokeTest(std::vector<std::wstring>& log);
 // GUI helpers (GuiSmokeTests.cpp).
 bool RunDisplayTextSmokeTest(std::vector<std::wstring>& log);
 bool RunRecentFileListSmokeTest(std::vector<std::wstring>& log);

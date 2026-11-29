@@ -119,6 +119,14 @@ void LineFilterEngine::SetConfig(WordBoundaryConfig wordBoundaries, FilterResult
     storeConfig_ = storeConfig;
 }
 
+void LineFilterEngine::SetLineCountPass(bool enabled) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        lineCountPassEnabled_ = enabled;
+    }
+    wakeCv_.notify_all();
+}
+
 void LineFilterEngine::SetLogTag(std::wstring tag) {
     std::lock_guard<std::mutex> lock(mutex_);
     logTag_ = std::move(tag);
@@ -162,6 +170,12 @@ bool LineFilterEngine::Start(FilterMode mode, std::vector<FilterExpression> filt
         currentFileResumeOffset_ = 0;
         tailUsed_ = ModeHasTail(mode);
         tailGapPending_ = false;
+        tailOriginKnown_ = false;
+        tailOrigin_ = 0;
+        tailCountedTo_ = 0;
+        tailLines_ = 0;
+        currentFileCountExact_ = true;
+        lineCountPassCancelled_ = false;
         startTime_ = std::chrono::steady_clock::now();
         evictionLogged_ = false;
     }
@@ -273,6 +287,10 @@ void LineFilterEngine::StopTail() {
         }
         tailState_ = FilterPhaseState::Inactive;
         tailSkippedLines_ = 0;
+        // [16]: der Zaehldurchlauf endet mit dem Filter.
+        if (!IsCurrentFileActive(currentFileState_)) {
+            lineCountPassCancelled_ = true;
+        }
         AVTAIL_LOG_INF(logTag_ + L"Tail filtering stopped, " + std::to_wstring(store_.Count()) + L" entries");
     }
     wakeCv_.notify_all();
@@ -319,6 +337,11 @@ void LineFilterEngine::ClearResults() {
         AVTAIL_LOG_INF(logTag_ + L"Filter results cleared (" + std::to_wstring(store_.Count()) + L" entries)");
         store_.Clear();
         ++clearCount_;
+        // [16]: "Clear" beendet den Zaehldurchlauf - spaetere T-Treffer
+        // bleiben dann relativ, solange CF die Basis nicht liefert.
+        if (lineCountRunning_ || LineCountPassWanted()) {
+            lineCountPassCancelled_ = true;
+        }
     }
     wakeCv_.notify_all();
 }
@@ -342,6 +365,8 @@ FilterStatus LineFilterEngine::StatusLocked() const {
             std::min(100.0, 100.0 * static_cast<double>(currentFilePosition_) / static_cast<double>(currentFileTarget_));
     }
     status.hitCount = store_.Count();
+    status.lineBaseKnown = store_.TailLineBase().has_value();
+    status.lineCountRunning = lineCountRunning_;
     status.evictedAtStart = store_.EvictedAtStart();
     status.missingAtEnd = store_.MissingAtEnd();
     status.evictedHitCount = store_.EvictedHitCount();
@@ -384,17 +409,52 @@ std::wstring LineFilterEngine::DecodeForMatching(const TextLine& line, const Dec
 
 // --- T: laeuft auf FileWatchHandlers Hintergrund-Thread ---
 
-void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
-    std::unique_lock<std::mutex> lock(mutex_);
-    if (currentFileState_ == FilterPhaseState::Inactive && tailState_ == FilterPhaseState::Inactive) {
-        return;  // noch nie eine Filterung gestartet.
+void LineFilterEngine::SetTailOrigin(std::int64_t origin, std::int64_t contentStart) {
+    tailOriginKnown_ = true;
+    tailOrigin_ = origin;
+    tailCountedTo_ = origin;
+    tailLines_ = 0;
+    if (origin <= contentStart) {
+        // Vor S liegt keine Zeile (leere Datei, Rollover auf eine neue
+        // Datei) - die Nummern sind sofort absolut.
+        store_.SetTailLineBase(0);
     }
+}
+
+std::uint64_t LineFilterEngine::CountTailLine(const TextLine& line) {
+    if (!tailOriginKnown_ || line.fileOffset < tailCountedTo_) {
+        return 0;  // vor S bzw. schon gezaehlt (erneut gelieferte Zeile).
+    }
+    tailCountedTo_ = line.fileOffset + 1;
+    ++tailLines_;
+    return tailLines_ > FilterHit::kLineNumberOverflow ? FilterHit::kLineNumberOverflow : tailLines_;
+}
+
+void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
+    // Vor dem Lock: FileViewManager darf hier nicht unter mutex_ gerufen
+    // werden.
+    const DecoderConfig config = fileViewManager_.CurrentDecoderConfig();
+    std::unique_lock<std::mutex> lock(mutex_);
     if (event.kind == FileChangeKind::Deleted) {
+        return;
+    }
+    const bool rollover = event.kind == FileChangeKind::Rotated || event.kind == FileChangeKind::TruncatedInPlace;
+    if (currentFileState_ == FilterPhaseState::Inactive && tailState_ == FilterPhaseState::Inactive) {
+        // Nie gestartet bzw. alles gestoppt. Lief T schon, wird weiter
+        // gezaehlt - ein spaeter wieder zugeschaltetes T nummeriert lueckenlos
+        // weiter ([16]). Nach einem Rollover gilt die Zaehlung nicht mehr.
+        if (rollover) {
+            tailOriginKnown_ = false;
+        } else {
+            for (const TextLine& line : event.newLines) {
+                CountTailLine(line);
+            }
+        }
         return;
     }
     bool wake = false;
 
-    if (event.kind == FileChangeKind::Rotated || event.kind == FileChangeKind::TruncatedInPlace) {
+    if (rollover) {
         // Rollover (docs/Decisions.md #20): die gespeicherten Offsets zeigen
         // auf eine Datei, die es so nicht mehr gibt - Liste verwerfen, ohne
         // "Anfang fehlt"-Merker (bezogen auf die neue Datei fehlt nichts).
@@ -410,6 +470,12 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
         }
         stopMarkerPending_ = false;
         currentFileResumeOffset_ = 0;
+        currentFileCountExact_ = true;
+        // [16]: die neue Datei bekommt eine neue Startposition S (die erste
+        // Nahtstelle nach dem Rollover) - beginnt sie dort, sind die Nummern
+        // sofort absolut.
+        tailOriginKnown_ = false;
+        lineCountPassCancelled_ = false;
         if (tailState_ != FilterPhaseState::Inactive) {
             seamKnown_ = false;
             tailNextOffset_ = 0;
@@ -419,6 +485,9 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
     }
 
     if (tailState_ == FilterPhaseState::Inactive) {
+        for (const TextLine& line : event.newLines) {
+            CountTailLine(line);
+        }
         lock.unlock();
         if (wake) {
             wakeCv_.notify_all();
@@ -441,6 +510,9 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
         }
         seamKnown_ = true;
         tailNextOffset_ = seam_;
+        if (!tailOriginKnown_) {
+            SetTailOrigin(seam_, static_cast<std::int64_t>(config.contentStartOffset));
+        }
         if (tailGapPending_) {
             tailGapPending_ = false;
             FilterResultEntry marker;
@@ -454,8 +526,9 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
         wake = true;
     }
 
-    std::vector<const TextLine*> candidates;
+    std::vector<std::pair<const TextLine*, std::uint64_t>> candidates;
     for (const TextLine& line : event.newLines) {
+        const std::uint64_t number = CountTailLine(line);
         if (line.fileOffset < tailNextOffset_) {
             continue;  // bereits gesehen (z.B. synthetisches Loaded nach Kodierungswechsel).
         }
@@ -463,7 +536,7 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
         if (tailState_ == FilterPhaseState::Paused) {
             ++tailSkippedLines_;
         } else {
-            candidates.push_back(&line);
+            candidates.emplace_back(&line, number);
         }
     }
 
@@ -472,19 +545,19 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
         const std::uint64_t generation = generation_;
         lock.unlock();
 
-        const DecoderConfig config = fileViewManager_.CurrentDecoderConfig();
         // Erkennungszeitpunkt ([16] "Zeitstempel"): einer je Event, in UTC.
         FILETIME now{};
         GetSystemTimeAsFileTime(&now);
         const std::uint64_t detectedUtc = (std::uint64_t{now.dwHighDateTime} << 32) | now.dwLowDateTime;
         std::vector<FilterResultEntry> hits;
-        for (const TextLine* line : candidates) {
+        for (const auto& [line, number] : candidates) {
             const int index = filters->FirstMatch(DecodeForMatching(*line, config));
             if (index >= 0) {
                 FilterResultEntry hit;
                 hit.fileOffset = line->fileOffset;
                 hit.lineLength = static_cast<std::uint32_t>(line->bytes.size());
                 hit.filterIndex = index;
+                hit.lineNumber = number;
                 hit.timeUtc = detectedUtc;
                 hits.push_back(hit);
             }
@@ -517,12 +590,18 @@ void LineFilterEngine::WorkerMain() {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 
     CurrentFileScan scan;
+    LineCountScan countScan;
     std::unique_lock<std::mutex> lock(mutex_);
     while (!shutdown_) {
         PlaceStopMarkerIfPending(scan);
         bool worked = false;
         if (currentFileState_ == FilterPhaseState::Running && (!ModeHasTail(mode_) || seamKnown_)) {
             worked = ProcessCurrentFileChunk(lock, scan);
+        } else if (LineCountPassWanted()) {
+            worked = ProcessLineCountChunk(lock, countScan);
+        } else if (lineCountRunning_) {
+            lineCountRunning_ = false;
+            AVTAIL_LOG_DBG(logTag_ + L"Line count pass ended without a result");
         }
         PlaceStopMarkerIfPending(scan);
         MaybeFireEvent(lock, /*force=*/!worked);
@@ -541,6 +620,104 @@ void LineFilterEngine::PlaceStopMarkerIfPending(CurrentFileScan& scan) {
     store_.MarkCurrentFileStopped(offset);
 }
 
+bool LineFilterEngine::LineCountPassWanted() const {
+    if (!lineCountPassEnabled_ || lineCountPassCancelled_ || !tailOriginKnown_ || store_.TailLineBase()) {
+        return false;
+    }
+    // Erreicht CF die Startposition S noch mit exakter Zaehlung, liefert es
+    // die Basis selbst ([16]: der Durchlauf laeuft nur, "wenn die Basis nicht
+    // anderweitig bekannt wird").
+    const bool currentFileDelivers = IsCurrentFileActive(currentFileState_) && ModeHasTail(mode_) &&
+                                     currentFileCountExact_ && seamKnown_ && seam_ == tailOrigin_;
+    return !currentFileDelivers;
+}
+
+bool LineFilterEngine::ProcessLineCountChunk(std::unique_lock<std::mutex>& lock, LineCountScan& scan) {
+    if (scan.generation != generation_) {
+        // Neue Generation: eigenes Fenster und eigener Decoder - ausserhalb
+        // des Locks (Datei-I/O).
+        const std::uint64_t generation = generation_;
+        const std::int64_t target = tailOrigin_;
+        lock.unlock();
+
+        const DecoderConfig config = fileViewManager_.CurrentDecoderConfig();
+        const bool opened = scan.window.Open(fileViewManager_.Path());
+        scan.decoder = StreamingTextDecoder(config, fileViewManager_.MaxLineBytes());
+        scan.decoder.Reset(static_cast<std::int64_t>(config.contentStartOffset), config);
+        scan.position = static_cast<std::int64_t>(config.contentStartOffset);
+        scan.target = target;
+        scan.unit = static_cast<std::int64_t>(CodeUnitSize(config.encoding));
+        scan.lineCount = 0;
+        scan.started = std::chrono::steady_clock::now();
+
+        const DWORD openError = opened ? ERROR_SUCCESS : GetLastError();
+        lock.lock();
+        if (!opened) {
+            AVTAIL_LOG_WRN(logTag_ + L"Cannot open the file for the line count pass, retrying: " +
+                           log::ErrorText(openError));
+            return false;
+        }
+        if (generation == generation_) {
+            scan.generation = generation;
+            lineCountRunning_ = true;
+            AVTAIL_LOG_DBG(logTag_ + L"Line count pass started: up to offset " + std::to_wstring(target));
+        }
+        return true;
+    }
+
+    const std::uint64_t generation = generation_;
+    lock.unlock();
+
+    bool done = false;
+    bool ioProblem = false;
+    if (scan.window.Refresh() == RefreshResult::Error) {
+        ioProblem = true;
+    } else {
+        // Wie CF: eine Code-Einheit ueber S hinaus lesen, gezaehlt werden nur
+        // die Zeilen vor S.
+        const std::int64_t readEnd =
+            std::min<std::int64_t>(scan.target + scan.unit, std::max(scan.target, scan.window.FileSize()));
+        if (scan.position >= readEnd) {
+            done = true;
+        } else {
+            const std::size_t length = static_cast<std::size_t>(
+                std::min<std::int64_t>(readEnd - scan.position, static_cast<std::int64_t>(kCurrentFileChunkBytes)));
+            if (!scan.window.SetWindow(scan.position, length) || scan.window.Size() == 0) {
+                ioProblem = true;
+            } else {
+                for (const TextLine& line :
+                     scan.decoder.Feed(scan.window.WindowStart(), scan.window.Data(), scan.window.Size())) {
+                    scan.lineCount += line.fileOffset < scan.target ? 1 : 0;
+                }
+                scan.position = scan.window.WindowStart() + static_cast<std::int64_t>(scan.window.Size());
+                done = scan.position >= readEnd;
+            }
+        }
+    }
+
+    const DWORD ioError = ioProblem ? GetLastError() : ERROR_SUCCESS;
+    lock.lock();
+    if (generation != generation_ || !LineCountPassWanted()) {
+        return true;  // neu gestartet bzw. nicht mehr gewollt - die Schleife raeumt auf.
+    }
+    if (ioProblem) {
+        AVTAIL_LOG_DBG(logTag_ + L"Line count pass could not read at offset " + std::to_wstring(scan.position) +
+                       L", retrying: " + log::ErrorText(ioError));
+        return false;
+    }
+    if (done) {
+        // Eine vor S noch offene Zeile endet an S und zaehlt mit (siehe CF).
+        const std::optional<TextLine> leftover = scan.decoder.PendingLeftover();
+        const std::uint64_t base = scan.lineCount + (leftover && leftover->fileOffset < scan.target ? 1 : 0);
+        store_.SetTailLineBase(base);
+        lineCountRunning_ = false;
+        AVTAIL_LOG_INF(logTag_ + L"Line count pass finished: " + std::to_wstring(base) + L" line(s) in " +
+                       std::to_wstring(scan.target) + L" bytes, " +
+                       log::Millis(std::chrono::steady_clock::now() - scan.started));
+    }
+    return true;
+}
+
 bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& lock, CurrentFileScan& scan) {
     if (scan.generation != generation_) {
         // Neuer Durchlauf (Start oder Rollover): eigenes Fenster/Decoder/
@@ -553,7 +730,13 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
 
         scan.config = fileViewManager_.CurrentDecoderConfig();
         const bool opened = scan.window.Open(fileViewManager_.Path());
+        // Dieselbe Zerteilung ueberlanger Zeilen wie der Follow-Decoder -
+        // sonst wichen die Zeilennummern ab ([16]).
+        scan.decoder = StreamingTextDecoder(scan.config, fileViewManager_.MaxLineBytes());
         scan.decoder.Reset(static_cast<std::int64_t>(scan.config.contentStartOffset), scan.config);
+        scan.lineCount = 0;
+        scan.lineCountExact = true;
+        scan.leftoverDoneAt = -1;
         scan.filters = std::make_unique<CompiledFilterList>(filters, boundaries);
         scan.position = static_cast<std::int64_t>(scan.config.contentStartOffset);
         scan.resumeOffset = scan.position;
@@ -571,6 +754,7 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
             scan.generation = generation;
             currentFilePosition_ = scan.position;
             currentFileResumeOffset_ = scan.resumeOffset;
+            currentFileCountExact_ = true;
         }
         return true;
     }
@@ -584,6 +768,7 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
     std::int64_t target = 0;
     bool reachedEnd = false;
     bool ioProblem = false;
+    std::int64_t lastLineOffset = -1;
     if (scan.window.Refresh() == RefreshResult::Error) {
         ioProblem = true;
     } else {
@@ -591,31 +776,57 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
         // Dateigroesse ([11]: "das Dateiende bei dessen Abschluss"), im
         // Modus CF+T die Nahtstelle zu T.
         target = hasTail ? seam : scan.window.FileSize();
-        if (scan.position >= target) {
+        // Bis zur Nahtstelle wird eine Code-Einheit weiter gelesen (sofern
+        // vorhanden): endet die Zeile davor mit einem einzelnen CR (Modus
+        // CR/LF), erkennt der Decoder sie sonst nicht als abgeschlossen und
+        // zerteilt sie ggf. anders als jeder Leser, der weiterliest ([16]:
+        // gleiche Zeilen wie die Hauptansicht). Die Zeile bei S zaehlt nicht.
+        const std::int64_t readEnd =
+            hasTail ? std::min<std::int64_t>(seam + static_cast<std::int64_t>(CodeUnitSize(scan.config.encoding)),
+                                             std::max(seam, scan.window.FileSize()))
+                    : target;
+        if (scan.position >= readEnd) {
             reachedEnd = true;
         } else {
             const std::size_t length = static_cast<std::size_t>(
-                std::min<std::int64_t>(target - scan.position, static_cast<std::int64_t>(kCurrentFileChunkBytes)));
+                std::min<std::int64_t>(readEnd - scan.position, static_cast<std::int64_t>(kCurrentFileChunkBytes)));
             if (!scan.window.SetWindow(scan.position, length) || scan.window.Size() == 0) {
                 ioProblem = true;
             } else {
                 const std::vector<TextLine> lines =
                     scan.decoder.Feed(scan.window.WindowStart(), scan.window.Data(), scan.window.Size());
-                for (const TextLine& line : lines) {
-                    if (hasTail && line.fileOffset >= seam) {
-                        break;
-                    }
+                auto evaluate = [&](const TextLine& line) {
+                    ++scan.lineCount;
+                    lastLineOffset = line.fileOffset;
                     const int index = scan.filters->FirstMatch(DecodeForMatching(line, scan.config));
                     if (index >= 0) {
                         FilterResultEntry hit;
                         hit.fileOffset = line.fileOffset;
                         hit.lineLength = static_cast<std::uint32_t>(line.bytes.size());
                         hit.filterIndex = index;
+                        hit.lineNumber = scan.lineCount;
                         hits.push_back(hit);
+                    }
+                };
+                for (const TextLine& line : lines) {
+                    if (hasTail && line.fileOffset >= seam) {
+                        break;
+                    }
+                    if (line.fileOffset != scan.leftoverDoneAt) {
+                        evaluate(line);
                     }
                 }
                 scan.position = scan.window.WindowStart() + static_cast<std::int64_t>(scan.window.Size());
-                const std::optional<TextLine> leftover = scan.decoder.PendingLeftover();
+                std::optional<TextLine> leftover = scan.decoder.PendingLeftover();
+                if (hasTail && scan.position >= seam && leftover && leftover->fileOffset < seam &&
+                    leftover->fileOffset != scan.leftoverDoneAt) {
+                    // Die Nahtstelle ist ein Zeilenanfang - eine hier noch
+                    // offene Zeile ist also vollstaendig (z.B. ein einzelnes CR
+                    // am Ende im Modus CR/LF, das der Decoder zurueckhaelt, weil
+                    // ein LF folgen koennte). T wertet sie nicht aus, also CF.
+                    scan.leftoverDoneAt = leftover->fileOffset;
+                    evaluate(*leftover);
+                }
                 scan.resumeOffset = leftover ? leftover->fileOffset : scan.position;
             }
         }
@@ -642,7 +853,13 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
         hits.erase(std::remove_if(hits.begin(), hits.end(),
                                   [this](const FilterResultEntry& hit) { return hit.fileOffset >= seam_; }),
                    hits.end());
+        // Gezaehlt wurde dann ggf. ueber S hinaus - die Basis liefert der
+        // Zaehldurchlauf.
+        if (lastLineOffset >= seam_) {
+            scan.lineCountExact = false;
+        }
     }
+    currentFileCountExact_ = scan.lineCountExact;
     currentFileTarget_ = target;
     currentFilePosition_ = scan.position;
     currentFileResumeOffset_ = scan.resumeOffset;
@@ -650,6 +867,18 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
         if (currentFileState_ == FilterPhaseState::Running) {
             currentFileState_ = FilterPhaseState::Finished;
             store_.CloseCurrentFile();
+        }
+        // [16] "Die Basis wird bekannt: im Modus CF+T, sobald CF die Position
+        // S erreicht." Eine vor S noch offene Zeile (z.B. ein einzelnes CR
+        // am Ende im Modus CR/LF) endet an S und zaehlt mit.
+        if (hasTail && tailOriginKnown_ && seam == tailOrigin_ && scan.lineCountExact && !store_.TailLineBase()) {
+            const std::optional<TextLine> leftover = scan.decoder.PendingLeftover();
+            const std::uint64_t base =
+                scan.lineCount +
+                (leftover && leftover->fileOffset < seam && leftover->fileOffset != scan.leftoverDoneAt ? 1 : 0);
+            store_.SetTailLineBase(base);
+            AVTAIL_LOG_DBG(logTag_ + L"Line number at the tail start known from the current-file search: " +
+                           std::to_wstring(base) + L" line(s) before offset " + std::to_wstring(seam));
         }
         return true;
     }

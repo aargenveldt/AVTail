@@ -73,6 +73,10 @@ struct FilterStatus {
     double currentFilePercent = 0.0;
 
     std::size_t hitCount = 0;
+    // [16]: die Zeilennummer bei S ist bekannt (T-Treffer absolut) bzw. der
+    // Zaehldurchlauf laeuft gerade.
+    bool lineBaseKnown = false;
+    bool lineCountRunning = false;
     bool evictedAtStart = false;
     bool missingAtEnd = false;
     std::uint64_t evictedHitCount = 0;
@@ -152,6 +156,9 @@ public:
     // Wortgrenzen und Speicher der Ergebnisliste fuer die naechsten Starts
     // ([14] Konfigurationsoptionen); eine laufende Filterung bleibt dabei.
     void SetConfig(WordBoundaryConfig wordBoundaries, FilterResultStore::Config storeConfig);
+    // Zaehldurchlauf ([16] "Zaehldurchlauf") ein/aus - wirkt ab sofort; aus
+    // bricht einen laufenden ab.
+    void SetLineCountPass(bool enabled);
 
     // CF-Steuerung - jeweils ohne Wirkung, wenn der Zustand nicht passt.
     void PauseCurrentFile();   // Running -> Paused
@@ -213,10 +220,44 @@ private:
         std::unique_ptr<CompiledFilterList> filters;
         std::int64_t position = 0;        // naechstes zu lesendes Byte.
         std::int64_t resumeOffset = 0;    // Beginn der ersten noch nicht abgeschlossenen Zeile.
+        // [16]: abgeschlossene Zeilen vor `resumeOffset` - die Zeilennummer
+        // der CF-Treffer und, bei Erreichen von S, die Basis des T-Bereichs.
+        // Nicht mehr exakt, wenn ein Block ueber eine waehrenddessen gesetzte
+        // Nahtstelle hinaus gezaehlt hat (dann liefert der Zaehldurchlauf).
+        std::uint64_t lineCount = 0;
+        bool lineCountExact = true;
+        // Eine Zeile, die vor der Nahtstelle beginnt und dort noch offen ist
+        // (einzelnes CR am Ende im Modus CR/LF), endet an der Nahtstelle - sie
+        // wurde schon ausgewertet und darf spaeter nicht noch einmal kommen.
+        std::int64_t leftoverDoneAt = -1;
+    };
+
+    // Zaehldurchlauf ([16]): zaehlt nur die Zeilen von Dateianfang bis S -
+    // ohne UTF-16 und ohne Matching, mit derselben Zeilenerkennung wie der
+    // Follow-Decoder (Kodierung, Zeilenende, Zerteilung ueberlanger Zeilen).
+    struct LineCountScan {
+        std::uint64_t generation = 0;  // fuer welche Generation initialisiert (0 = nie).
+        FileWindow window;
+        StreamingTextDecoder decoder;
+        std::int64_t position = 0;
+        std::int64_t target = 0;
+        std::int64_t unit = 1;  // Code-Einheit der Kodierung.
+        std::uint64_t lineCount = 0;
+        std::chrono::steady_clock::time_point started{};
     };
 
     void OnLineChangeEvent(const LineChangeEvent& event);
     void WorkerMain();
+    // Ein Block des Zaehldurchlaufs - true, wenn gearbeitet wurde. Aufruf mit
+    // gehaltenem `lock`, das zwischendurch freigegeben wird.
+    bool ProcessLineCountChunk(std::unique_lock<std::mutex>& lock, LineCountScan& scan);
+    bool LineCountPassWanted() const;
+    // Startposition S des T-Bereichs festlegen (erste Nahtstelle der
+    // Generation) - liegt vor S nichts, ist die Basis sofort 0.
+    void SetTailOrigin(std::int64_t origin, std::int64_t contentStart);
+    // Zeilen eines Events fuer die relative Nummerierung zaehlen - laeuft
+    // auch, waehrend T pausiert oder gestoppt ist.
+    std::uint64_t CountTailLine(const TextLine& line);
     // Liest und wertet einen Block aus - true, wenn gearbeitet wurde.
     // Aufruf mit gehaltenem `lock`, das zwischendurch freigegeben wird.
     bool ProcessCurrentFileChunk(std::unique_lock<std::mutex>& lock, CurrentFileScan& scan);
@@ -244,6 +285,19 @@ private:
     std::uint64_t generation_ = 0;
     // Zaehlt ClearResults()-Aufrufe (fuer FilterEvent::listReset).
     std::uint64_t clearCount_ = 0;
+
+    // [16] Zeilennummern: Startposition S des T-Bereichs (erste Nahtstelle
+    // der Generation), bis wohin T Zeilen gezaehlt hat und wie viele.
+    bool tailOriginKnown_ = false;
+    std::int64_t tailOrigin_ = 0;
+    std::int64_t tailCountedTo_ = 0;
+    std::uint64_t tailLines_ = 0;
+    // Spiegel von CurrentFileScan::lineCountExact (fuer LineCountPassWanted()).
+    bool currentFileCountExact_ = true;
+    bool lineCountPassEnabled_ = true;
+    // Clear()/StopTail() beenden den Zaehldurchlauf fuer diese Generation.
+    bool lineCountPassCancelled_ = false;
+    bool lineCountRunning_ = false;
 
     // Nur fuer Logmeldungen.
     std::wstring logTag_;

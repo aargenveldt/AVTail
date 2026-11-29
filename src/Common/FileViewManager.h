@@ -102,6 +102,10 @@ public:
     void SetLineObserver(LineChangeCallback observer);
 
     const std::wstring& Path() const { return path_; }
+    // Grenze, ab der der Follow-Decoder eine Zeile zerteilt - wer dieselben
+    // Zeilen zaehlen muss (Zeilennummern der Filterung, [16]), benutzt sie
+    // auch.
+    std::size_t MaxLineBytes() const { return maxLineBytes_; }
 
     // Praefix der Logmeldungen (z.B. "[tab 3] "), auch fuer den
     // FileWatchHandler. Vor Start() setzen.
@@ -189,6 +193,7 @@ private:
                               std::optional<TextLine> pendingLeftover);
 
     std::wstring path_;
+    std::size_t maxLineBytes_;
     std::wstring logTag_;
     LineEndingMode lineEndingMode_;
     // Nur Hintergrund-Thread: Zustand der letzten Meldung zur Zeilenlaenge.

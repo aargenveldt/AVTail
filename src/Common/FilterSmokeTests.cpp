@@ -18,6 +18,7 @@
 #include <thread>
 #include <vector>
 
+#include "FileLineScanner.h"
 #include "FileViewManager.h"
 #include "FilterLineReader.h"
 #include "FilterResultStore.h"
@@ -789,6 +790,302 @@ bool RunFilterLineReaderSmokeTest(std::vector<std::wstring>& log) {
               L"distant hits get separate reads; the reader follows file growth");
         check(result.incomplete && result.lines[2].empty(),
               L"a hit beyond the current end of file is reported as incomplete, not an error");
+    }
+
+    DeleteFileW(path.c_str());
+    return allPassed;
+}
+
+// [16] Zeilennummern: CF absolut; T relativ, nach Erreichen von S absolut;
+// Zaehldurchlauf; Rollover; zerteilte ueberlange Zeilen; alle Zeilenende-
+// Modi und Kodierungen.
+bool RunFilterLineNumberSmokeTest(std::vector<std::wstring>& log) {
+    bool allPassed = true;
+    auto check = [&](bool ok, const std::wstring& what) {
+        Report(log, ok, L"Filter line numbers: " + what);
+        allPassed &= ok;
+    };
+
+    wchar_t tempDirBuffer[4096];
+    const DWORD tempDirLength = GetTempPathW(static_cast<DWORD>(std::size(tempDirBuffer)), tempDirBuffer);
+    if (tempDirLength == 0 || tempDirLength >= std::size(tempDirBuffer)) {
+        check(false, L"could not determine a temp directory");
+        return false;
+    }
+    const std::wstring path = std::wstring(tempDirBuffer, tempDirLength) + L"AVTail_LineNumber_SmokeTest.tmp";
+    constexpr auto kPollInterval = std::chrono::milliseconds(10);
+    constexpr auto kTimeout = std::chrono::milliseconds(10000);
+
+    EncodingConfig utf8;
+    utf8.mode = EncodingConfig::Mode::Static;
+    utf8.staticEncoding = Encoding::Utf8;
+    const std::vector<FilterExpression> errorOnly{SearchPattern{SearchMode::PlainText, L"ERROR", false, false}};
+
+    // Zeilen "<n> text [ERROR]\n"; `numbers` = 1-basierte Nummern (ab
+    // `linesBefore` + 1) der ERROR-Zeilen.
+    struct Lines {
+        std::string content;
+        std::vector<std::uint64_t> numbers;
+    };
+    auto makeLines = [](int count, int errorEvery, std::uint64_t linesBefore) {
+        Lines result;
+        for (int i = 0; i < count; ++i) {
+            const bool error = errorEvery > 0 && i % errorEvery == 0;
+            result.content += std::to_string(1000000 + i) + " some ordinary log text" + (error ? " ERROR" : "") + "\n";
+            if (error) {
+                result.numbers.push_back(linesBefore + static_cast<std::uint64_t>(i) + 1);
+            }
+        }
+        return result;
+    };
+    auto numbersOf = [](const std::vector<FilterResultEntry>& hits, bool wantRelative, bool& kindOk) {
+        std::vector<std::uint64_t> numbers;
+        kindOk = true;
+        for (const FilterResultEntry& hit : hits) {
+            if (!hit.IsMarker()) {
+                numbers.push_back(hit.lineNumber);
+                kindOk &= hit.lineRelative == wantRelative;
+            }
+        }
+        return numbers;
+    };
+
+    const Lines initial = makeLines(3000, 7, 0);
+
+    // --- CF: absolute Nummern, keine Zeit ---
+    WriteWholeFile(path, initial.content);
+    {
+        FileViewManager manager(path, utf8, LineEndingMode::Lf, kPollInterval, 4096);
+        LineFilterEngine engine(manager);
+        manager.Start();
+        engine.Start(FilterMode::CurrentFile, errorOnly);
+        const bool finished =
+            WaitUntil([&] { return engine.Status().currentFile == FilterPhaseState::Finished; }, kTimeout);
+        const auto hits = engine.CopyHits(0, 100000);
+        bool absolute = false;
+        bool noTime = true;
+        for (const FilterResultEntry& hit : hits) noTime &= hit.timeUtc == 0;
+        check(finished && numbersOf(hits, false, absolute) == initial.numbers && absolute && noTime,
+              L"CF hits carry their absolute line number and no timestamp");
+        manager.Stop();
+    }
+
+    // --- CF+T: T zunaechst relativ, absolut sobald CF S erreicht ---
+    WriteWholeFile(path, initial.content);
+    {
+        FileViewManager manager(path, utf8, LineEndingMode::Lf, kPollInterval, 4096);
+        LineFilterEngine engine(manager);
+        engine.SetLineCountPass(false);  // die Basis muss von CF kommen.
+        manager.Start();
+        engine.Start(FilterMode::CurrentFileAndTail, errorOnly);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const Lines more = makeLines(100, 5, 3000);
+        AppendText(path, more.content);
+        std::vector<std::uint64_t> expected = initial.numbers;
+        expected.insert(expected.end(), more.numbers.begin(), more.numbers.end());
+        const bool settled = WaitUntil(
+            [&] {
+                const FilterStatus s = engine.Status();
+                return s.currentFile == FilterPhaseState::Finished && s.lineBaseKnown && s.hitCount >= expected.size();
+            },
+            kTimeout);
+        const auto hits = engine.CopyHits(0, 100000);
+        bool absolute = false;
+        bool tailTimed = hits.size() == expected.size();
+        for (std::size_t i = initial.numbers.size(); tailTimed && i < hits.size(); ++i) tailTimed &= hits[i].timeUtc != 0;
+        check(settled && numbersOf(hits, false, absolute) == expected && absolute && tailTimed,
+              L"CF+T: tail hits become absolute once CF reaches the tail start, tail hits are timestamped");
+        manager.Stop();
+    }
+
+    // --- Nur T ohne Zaehldurchlauf: relativ; Rollover: sofort absolut ---
+    WriteWholeFile(path, initial.content);
+    {
+        FileViewManager manager(path, utf8, LineEndingMode::Lf, kPollInterval, 4096);
+        LineFilterEngine engine(manager);
+        engine.SetLineCountPass(false);
+        manager.Start();
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));  // Loaded abwarten.
+        engine.Start(FilterMode::Tail, errorOnly);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const Lines more = makeLines(50, 5, 0);
+        AppendText(path, more.content);
+        WaitUntil([&] { return engine.Status().hitCount >= more.numbers.size(); }, kTimeout);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        bool relative = false;
+        check(numbersOf(engine.CopyHits(0, 1000), true, relative) == more.numbers && relative &&
+                  !engine.Status().lineBaseKnown,
+              L"tail only, no count pass: hits keep their distance to the start (\"+n\")");
+
+        // Pause: die Zeilen der Pause zaehlen weiter mit.
+        engine.PauseTail();
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        AppendText(path, makeLines(10, 0, 0).content);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        engine.ResumeTail();
+        const Lines afterPause = makeLines(10, 2, 60);
+        AppendText(path, afterPause.content);
+        WaitUntil([&] { return engine.Status().hitCount >= more.numbers.size() + afterPause.numbers.size(); }, kTimeout);
+        std::vector<std::uint64_t> expected = more.numbers;
+        expected.insert(expected.end(), afterPause.numbers.begin(), afterPause.numbers.end());
+        check(numbersOf(engine.CopyHits(0, 1000), true, relative) == expected,
+              L"lines written while the tail filter is paused are still counted");
+
+        const Lines rewritten = makeLines(30, 3, 0);
+        WriteWholeFile(path, rewritten.content);
+        bool absolute = false;
+        const bool rolloverOk = WaitUntil(
+            [&] { return numbersOf(engine.CopyHits(0, 1000), false, absolute) == rewritten.numbers && absolute; },
+            kTimeout);
+        check(rolloverOk && engine.Status().lineBaseKnown, L"after a rollover the numbers are absolute right away");
+        manager.Stop();
+    }
+
+    // --- Nur T mit Zaehldurchlauf; CF gestoppt -> Zaehldurchlauf ---
+    for (const FilterMode mode : {FilterMode::Tail, FilterMode::CurrentFileAndTail}) {
+        WriteWholeFile(path, initial.content);
+        FileViewManager manager(path, utf8, LineEndingMode::Lf, kPollInterval, 4096);
+        LineFilterEngine engine(manager);
+        manager.Start();
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));  // Loaded abwarten.
+        engine.Start(mode, errorOnly);
+        if (mode == FilterMode::CurrentFileAndTail) {
+            engine.StopCurrentFile();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const Lines more = makeLines(40, 4, 3000);
+        AppendText(path, more.content);
+        const bool known = WaitUntil(
+            [&] {
+                const FilterStatus s = engine.Status();
+                return s.lineBaseKnown && s.hitCount > 0;
+            },
+            kTimeout);
+        WaitUntil([&] { return engine.CopyHits(0, 100000).size() >= more.numbers.size(); }, kTimeout);
+        std::vector<FilterResultEntry> tailHits;
+        for (const FilterResultEntry& hit : engine.CopyHits(0, 100000)) {
+            if (!hit.IsMarker() && hit.timeUtc != 0) tailHits.push_back(hit);
+        }
+        bool absolute = false;
+        check(known && numbersOf(tailHits, false, absolute) == more.numbers && absolute,
+              mode == FilterMode::Tail ? L"tail only: the count pass supplies the base"
+                                       : L"CF stopped: the count pass supplies the base");
+        manager.Stop();
+    }
+
+    // --- Zaehldurchlauf = Hauptansicht (FileLineScanner) fuer alle
+    // Zeilenende-Modi und Kodierungen, mit zerteilten ueberlangen Zeilen ---
+    struct Variant {
+        const wchar_t* name;
+        Encoding encoding;
+        const char* eol;
+        LineEndingMode mode;
+    };
+    const Variant variants[] = {
+        {L"UTF-8 LF", Encoding::Utf8, "\n", LineEndingMode::Lf},
+        {L"UTF-8 CR", Encoding::Utf8, "\r", LineEndingMode::Cr},
+        {L"UTF-8 CRLF in CR/LF mode", Encoding::Utf8, "\r\n", LineEndingMode::CrAndLf},
+        {L"UTF-8 CR in CR/LF mode", Encoding::Utf8, "\r", LineEndingMode::CrAndLf},
+        {L"ANSI LF in CR/LF mode", Encoding::Ansi, "\n", LineEndingMode::CrAndLf},
+        {L"UTF-16LE CRLF", Encoding::Utf16LE, "\r\n", LineEndingMode::CrAndLf},
+        {L"UTF-16LE LF", Encoding::Utf16LE, "\n", LineEndingMode::Lf},
+        {L"UTF-16BE CR", Encoding::Utf16BE, "\r", LineEndingMode::Cr},
+    };
+    constexpr std::size_t kMaxLine = 1000;
+    for (const Variant& variant : variants) {
+        // Text in der Kodierung der Variante (ASCII-Inhalt; UTF-16 mit BOM).
+        auto encode = [&](const std::string& ascii) {
+            if (variant.encoding != Encoding::Utf16LE && variant.encoding != Encoding::Utf16BE) {
+                return ascii;
+            }
+            std::string bytes;
+            for (const char c : ascii) {
+                if (variant.encoding == Encoding::Utf16LE) {
+                    bytes += c;
+                    bytes += '\0';
+                } else {
+                    bytes += '\0';
+                    bytes += c;
+                }
+            }
+            return bytes;
+        };
+        std::string text;
+        std::uint64_t lines = 0;
+        // Gut 1 MiB (eine Blockgrenze), dazu eine ueberlange Zeile ueber der
+        // Blockgrenze - sie wird an kMaxLine zerteilt.
+        const std::size_t unit = (variant.encoding == Encoding::Utf16LE || variant.encoding == Encoding::Utf16BE) ? 2 : 1;
+        while (text.size() * unit < (std::size_t{1} << 20) - 3000) {
+            text += std::to_string(lines) + " ordinary line" + variant.eol;
+            ++lines;
+        }
+        text += std::string(5000, 'x') + variant.eol;
+        for (int i = 0; i < 20; ++i) {
+            text += "tail " + std::to_string(i) + variant.eol;
+        }
+        std::string bytes = encode(text);
+        if (variant.encoding == Encoding::Utf16LE) bytes = std::string("\xFF\xFE", 2) + bytes;
+        if (variant.encoding == Encoding::Utf16BE) bytes = std::string("\xFE\xFF", 2) + bytes;
+        WriteWholeFile(path, bytes);
+
+        EncodingConfig encoding;
+        encoding.mode = unit == 2 ? EncodingConfig::Mode::Auto : EncodingConfig::Mode::Static;
+        encoding.staticEncoding = variant.encoding;
+        FileViewManager manager(path, encoding, variant.mode, kPollInterval, 4096, kMaxLine);
+        LineFilterEngine engine(manager);
+        manager.Start();
+        WaitUntil([&] { return manager.CurrentDecoderConfig().encoding == variant.encoding; }, kTimeout);
+        std::uint64_t scannerLines = 0;
+        FileLineScanner scanner(path, manager.CurrentDecoderConfig(), FileLineScanner::kBlockBytes, kMaxLine);
+        scanner.ForEachLine(static_cast<std::int64_t>(manager.CurrentDecoderConfig().contentStartOffset),
+                            [&](TextLine&) {
+                                ++scannerLines;
+                                return true;
+                            });
+        engine.Start(FilterMode::Tail, errorOnly);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        // Eine Zeile mehr: im Modus CR/LF bleibt ein abschliessendes CR offen,
+        // bis das naechste Zeichen kommt.
+        AppendText(path, encode(std::string("new ERROR") + variant.eol + "end" + variant.eol));
+        const bool known = WaitUntil(
+            [&] {
+                const FilterStatus s = engine.Status();
+                return s.lineBaseKnown && s.hitCount == 1;
+            },
+            kTimeout);
+        const auto hits = engine.CopyHits(0, 10);
+        const bool split = scannerLines > lines + 20 + 1;
+        check(known && hits.size() == 1 && hits[0].lineNumber == scannerLines + 1 && !hits[0].lineRelative && split,
+              std::wstring(L"count pass = main view (") + variant.name + L", " + std::to_wstring(scannerLines) +
+                  L" lines incl. split ones; hit at " +
+                  std::to_wstring(hits.empty() ? 0 : hits[0].lineNumber) + L")");
+
+        manager.Stop();
+
+        // CF+T (ohne Zaehldurchlauf) liefert dieselbe Basis.
+        FileViewManager cfManager(path, encoding, variant.mode, kPollInterval, 4096, kMaxLine);
+        LineFilterEngine cfEngine(cfManager);
+        cfEngine.SetLineCountPass(false);
+        cfManager.Start();
+        WaitUntil([&] { return cfManager.CurrentDecoderConfig().encoding == variant.encoding; }, kTimeout);
+        cfEngine.Start(FilterMode::CurrentFileAndTail, errorOnly);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        AppendText(path, encode(std::string("second ERROR") + variant.eol + "end" + variant.eol));
+        const bool cfKnown = WaitUntil(
+            [&] {
+                const FilterStatus s = cfEngine.Status();
+                return s.lineBaseKnown && s.currentFile == FilterPhaseState::Finished && s.hitCount == 2;
+            },
+            kTimeout);
+        const auto cfHits = cfEngine.CopyHits(0, 10);
+        check(cfKnown && cfHits.size() == 2 && cfHits[0].lineNumber == scannerLines + 1 &&
+                  cfHits[1].lineNumber == scannerLines + 3 && !cfHits[1].lineRelative,
+              std::wstring(L"CF numbering = count pass (") + variant.name + L"; hits " +
+                  std::to_wstring(cfHits.size()) + L": " +
+                  (cfHits.empty() ? std::wstring() : std::to_wstring(cfHits.front().lineNumber)) + L" / " +
+                  (cfHits.size() < 2 ? std::wstring() : std::to_wstring(cfHits[1].lineNumber)) +
+                  (cfHits.empty() ? std::wstring() : (cfHits.front().timeUtc ? L" T" : L" CF")) + L")");
+        cfManager.Stop();
     }
 
     DeleteFileW(path.c_str());

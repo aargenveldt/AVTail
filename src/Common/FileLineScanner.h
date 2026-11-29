@@ -32,7 +32,11 @@ public:
     };
 
     // `blockBytes`: siehe kBlockBytes (kleiner nur fuer Tests).
-    FileLineScanner(std::wstring path, DecoderConfig config, std::size_t blockBytes = kBlockBytes);
+    // `maxLineBytes`: Zerteilung ueberlanger Zeilen wie im Follow-Decoder
+    // (FileViewManager::MaxLineBytes()) - damit Zeilen gleich gezaehlt werden
+    // wie bei der Filterung ([16] Zeilennummer).
+    FileLineScanner(std::wstring path, DecoderConfig config, std::size_t blockBytes = kBlockBytes,
+                    std::size_t maxLineBytes = kDefaultMaxLineBytes);
 
     // Ruft `visit` fuer jede Zeile ab dem Zeilenanfang `lineStart` in
     // Dateireihenfolge auf, bis `visit` false liefert oder das Dateiende
@@ -61,6 +65,7 @@ private:
     std::wstring path_;
     DecoderConfig config_;
     std::size_t blockBytes_;
+    std::size_t maxLineBytes_;
     FileWindow window_;
 };
 
