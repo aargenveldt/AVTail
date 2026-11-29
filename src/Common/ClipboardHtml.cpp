@@ -126,12 +126,10 @@ std::optional<COLORREF> LineBackground(const HtmlLine& line) {
     return covered >= line.text.size() ? std::optional<COLORREF>(background) : std::nullopt;
 }
 
-std::wstring LineHtml(const HtmlLine& line, int basePointSize) {
-    const std::optional<COLORREF> background = LineBackground(line);
-    std::wstring html = background ? L"<div style=\"background-color:" + Color(*background) + L";\">" : L"<div>";
-    if (line.text.empty()) {
-        return html + L"&nbsp;</div>";
-    }
+// Der Inhalt einer Zeile (ohne umschliessendes Element); `background`: die
+// Zeile hat einen durchgehenden Hintergrund, der am Element steht.
+std::wstring LineContentHtml(const HtmlLine& line, int basePointSize, bool background) {
+    std::wstring html;
     bool previousWasSpace = true;  // Leerzeichen am Zeilenanfang erhalten.
     std::size_t pos = 0;
     auto plain = [&](std::size_t end) {
@@ -142,27 +140,26 @@ std::wstring LineHtml(const HtmlLine& line, int basePointSize) {
     for (const StyledSegment& segment : line.segments) {
         plain(segment.start);
         const std::size_t end = std::min(segment.start + segment.length, line.text.size());
-        const std::wstring css = SpanStyle(segment.style, basePointSize, background.has_value());
+        const std::wstring css = SpanStyle(segment.style, basePointSize, background);
         const std::wstring text = EscapeText(line.text, segment.start, end, previousWasSpace);
         html += css.empty() ? text : L"<span style=\"" + css + L"\">" + text + L"</span>";
         pos = end;
     }
     plain(line.text.size());
-    return html + L"</div>";
+    return html;
 }
 
-}  // namespace
-
-std::string BuildClipboardHtml(const std::vector<HtmlLine>& lines, const std::wstring& fontFace, int fontPointSize) {
-    std::wstring fragment = L"<div style=\"font-family:'" + fontFace + L"',monospace;font-size:" +
-                            Points(static_cast<float>(fontPointSize)) + L";\">";
-    for (const HtmlLine& line : lines) {
-        fragment += LineHtml(line, fontPointSize);
-        fragment += L"\r\n";
+std::wstring LineHtml(const HtmlLine& line, int basePointSize) {
+    const std::optional<COLORREF> background = LineBackground(line);
+    std::wstring html = background ? L"<div style=\"background-color:" + Color(*background) + L";\">" : L"<div>";
+    if (line.text.empty()) {
+        return html + L"&nbsp;</div>";
     }
-    fragment += L"</div>";
+    return html + LineContentHtml(line, basePointSize, background.has_value()) + L"</div>";
+}
 
-    // CF_HTML: Kopf mit den Byte-Offsets (UTF-8) von Dokument und Fragment.
+// CF_HTML: Kopf mit den Byte-Offsets (UTF-8) von Dokument und Fragment.
+std::string WrapCfHtml(const std::wstring& fragment) {
     const std::string prefix = "<html><body>\r\n<!--StartFragment-->";
     const std::string body = ToUtf8(fragment);
     const std::string suffix = "<!--EndFragment-->\r\n</body></html>";
@@ -177,6 +174,40 @@ std::string BuildClipboardHtml(const std::vector<HtmlLine>& lines, const std::ws
     const std::size_t endHtml = endFragment + suffix.size();
     std::snprintf(header, sizeof(header), kHeaderFormat, startHtml, endHtml, startFragment, endFragment);
     return std::string(header) + prefix + body + suffix;
+}
+
+}  // namespace
+
+std::string BuildClipboardHtml(const std::vector<HtmlLine>& lines, const std::wstring& fontFace, int fontPointSize) {
+    std::wstring fragment = L"<div style=\"font-family:'" + fontFace + L"',monospace;font-size:" +
+                            Points(static_cast<float>(fontPointSize)) + L";\">";
+    for (const HtmlLine& line : lines) {
+        fragment += LineHtml(line, fontPointSize);
+        fragment += L"\r\n";
+    }
+    fragment += L"</div>";
+    return WrapCfHtml(fragment);
+}
+
+std::string BuildClipboardHtmlTable(const std::vector<HtmlTableRow>& rows, const std::wstring& fontFace,
+                                    int fontPointSize) {
+    std::wstring fragment = L"<table style=\"border-collapse:collapse;font-family:'" + fontFace +
+                            L"',monospace;font-size:" + Points(static_cast<float>(fontPointSize)) + L";\">";
+    const std::wstring cellStyle = L"padding:0 8pt 0 0;vertical-align:top;white-space:pre;";
+    for (const HtmlTableRow& row : rows) {
+        fragment += L"<tr>";
+        for (const std::wstring& cell : row.cells) {
+            bool previousWasSpace = true;
+            fragment += L"<td style=\"" + cellStyle + L"\">" + EscapeText(cell, 0, cell.size(), previousWasSpace) +
+                        L"</td>";
+        }
+        const std::optional<COLORREF> background = LineBackground(row.line);
+        fragment += L"<td style=\"vertical-align:top;white-space:pre;" +
+                    (background ? L"background-color:" + Color(*background) + L";" : std::wstring()) + L"\">" +
+                    LineContentHtml(row.line, fontPointSize, background.has_value()) + L"</td></tr>\r\n";
+    }
+    fragment += L"</table>";
+    return WrapCfHtml(fragment);
 }
 
 }  // namespace avtail

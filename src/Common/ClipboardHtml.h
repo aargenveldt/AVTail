@@ -30,4 +30,14 @@ struct HtmlLine {
 // Zeilenbreite.
 std::string BuildClipboardHtml(const std::vector<HtmlLine>& lines, const std::wstring& fontFace, int fontPointSize);
 
+// Filteransicht mit Spalten ([16] "Kopieren"): je Treffer eine Tabellenzeile
+// - die Zellen der Spalten als Text, die letzte Zelle die Trefferzeile mit
+// Highlighting. Leere Zellen bleiben als leere Zelle erhalten.
+struct HtmlTableRow {
+    std::vector<std::wstring> cells;
+    HtmlLine line;
+};
+std::string BuildClipboardHtmlTable(const std::vector<HtmlTableRow>& rows, const std::wstring& fontFace,
+                                    int fontPointSize);
+
 }  // namespace avtail

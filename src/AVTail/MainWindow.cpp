@@ -1023,6 +1023,7 @@ void MainWindow::OnCommand(int id) {
             break;
         case ID_EDIT_COPY:
         case ID_EDIT_COPY_HIGHLIGHTING:
+        case ID_EDIT_COPY_TEXT_ONLY:
         case ID_EDIT_GOTO_LINE:
             if (FileTab* tab = ActiveTab()) {
                 ExecuteEditCommand(id, *tab, tab->TargetView());
@@ -1245,6 +1246,11 @@ void MainWindow::ShowViewContextMenu(FileTab& tab, FileTab::View view, POINT scr
     const UINT copyState = MF_BYCOMMAND | (tab.HasSelection(view) ? MF_ENABLED : MF_GRAYED);
     EnableMenuItem(menu, ID_EDIT_COPY, copyState);
     EnableMenuItem(menu, ID_EDIT_COPY_HIGHLIGHTING, copyState);
+    // [16]: zeigt die Trefferansicht Spalten, zusaetzlich "Copy Text Only".
+    if (view == FileTab::View::Filter && tab.FilterViewHasColumns()) {
+        InsertMenuW(menu, 2, MF_BYPOSITION | MF_STRING | (tab.HasSelection(view) ? MF_ENABLED : MF_GRAYED),
+                    ID_EDIT_COPY_TEXT_ONLY, LoadStr(IDS_FC_COPY_TEXT_ONLY).c_str());
+    }
     const int command = static_cast<int>(
         TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, hwnd_, nullptr));
     DestroyMenu(menuBar);
@@ -1263,6 +1269,9 @@ void MainWindow::ExecuteEditCommand(int id, FileTab& tab, FileTab::View view) {
         case ID_EDIT_COPY:
         case ID_EDIT_COPY_HIGHLIGHTING:
             tab.CopySelection(view, /*withHighlighting=*/id == ID_EDIT_COPY_HIGHLIGHTING, hwnd_);
+            break;
+        case ID_EDIT_COPY_TEXT_ONLY:
+            tab.CopySelection(view, /*withHighlighting=*/false, hwnd_, /*textOnly=*/true);
             break;
         case ID_EDIT_GOTO_LINE: {
             // Zentriert ueber der Ansicht, auf die sich der Sprung bezieht.

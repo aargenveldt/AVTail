@@ -1146,7 +1146,8 @@ std::vector<std::wstring> FileTab::CollectEditSelection(View view, std::wstring&
     return pieces;
 }
 
-std::optional<std::vector<std::wstring>> FileTab::CollectSelectedLines(View view, HWND owner) {
+std::optional<std::vector<std::wstring>> FileTab::CollectSelectedLines(View view, HWND owner,
+                                                                       std::vector<FilterResultEntry>* entries) {
     std::vector<std::wstring> texts;
     const DecoderConfig config = fileViewManager_->CurrentDecoderConfig();
     std::int64_t bytes = 0;
@@ -1213,6 +1214,9 @@ std::optional<std::vector<std::wstring>> FileTab::CollectSelectedLines(View view
                         return std::nullopt;
                     }
                     hits.push_back(hit);
+                    if (entries) {
+                        entries->push_back(hit);
+                    }
                 }
             }
             for (std::wstring& text : filterSource_->LoadTexts(hits)) {
@@ -1224,7 +1228,7 @@ std::optional<std::vector<std::wstring>> FileTab::CollectSelectedLines(View view
     return texts;
 }
 
-void FileTab::CopySelection(View view, bool withHighlighting, HWND owner) {
+void FileTab::CopySelection(View view, bool withHighlighting, HWND owner, bool textOnly) {
     if (!HasSelection(view)) {
         return;
     }
@@ -1236,9 +1240,22 @@ void FileTab::CopySelection(View view, bool withHighlighting, HWND owner) {
     // Segmente der ganzen Zeile auf den Bereich zugeschnitten.
     std::wstring editLineText;
     const bool editing = source.IsEditing();
+    // [16] "Kopieren": aus der Trefferansicht die sichtbaren Spalten, TAB-
+    // getrennt vor dem Zeilentext - ausser bei "Nur Fundtext", "Copy Text
+    // Only" oder der Option "Nur Zeilentext kopieren".
+    const bool withColumns = view == View::Filter && !editing && !textOnly && filterView_->HasVisibleColumns() &&
+                             !CurrentSettings().filterCopyLineTextOnly;
+    std::vector<FilterResultEntry> entries;
     const std::optional<std::vector<std::wstring>> lines =
         editing ? std::optional<std::vector<std::wstring>>(CollectEditSelection(view, editLineText))
-                : CollectSelectedLines(view, owner);
+                : CollectSelectedLines(view, owner, withColumns ? &entries : nullptr);
+    std::vector<std::vector<std::wstring>> cells;
+    if (withColumns && lines && entries.size() == lines->size()) {
+        cells.reserve(lines->size());
+        for (std::size_t i = 0; i < lines->size(); ++i) {
+            cells.push_back(filterView_->VisibleCells(entries[i], (*lines)[i]));
+        }
+    }
     const std::vector<CharSelection::Range> editRanges = editing ? source.EditSelectionRanges()
                                                                  : std::vector<CharSelection::Range>{};
     bool ok = true;
@@ -1251,6 +1268,13 @@ void FileTab::CopySelection(View view, bool withHighlighting, HWND owner) {
         for (std::size_t i = 0; i < lines->size(); ++i) {
             if (i > 0) {
                 text += L"\r\n";
+            }
+            if (i < cells.size()) {
+                // Leere Zellen bleiben als leerer Wert, die TABs erhalten.
+                for (const std::wstring& cell : cells[i]) {
+                    text += cell;
+                    text += L'\t';
+                }
             }
             text += (*lines)[i];
         }
@@ -1288,7 +1312,17 @@ void FileTab::CopySelection(View view, bool withHighlighting, HWND owner) {
                 }
             }
             const std::wstring& face = source.FontFace().empty() ? TextViewBase::DefaultFontFace() : source.FontFace();
-            html = BuildClipboardHtml(htmlLines, face, source.FontPointSize());
+            if (!cells.empty()) {
+                std::vector<HtmlTableRow> rows;
+                rows.reserve(htmlLines.size());
+                for (std::size_t i = 0; i < htmlLines.size(); ++i) {
+                    rows.push_back(HtmlTableRow{i < cells.size() ? cells[i] : std::vector<std::wstring>{},
+                                                std::move(htmlLines[i])});
+                }
+                html = BuildClipboardHtmlTable(rows, face, source.FontPointSize());
+            } else {
+                html = BuildClipboardHtml(htmlLines, face, source.FontPointSize());
+            }
         }
         ok = CopyTextToClipboard(owner, text, html.empty() ? nullptr : &html);
         tooLargeForHtml = withHighlighting && text.size() > htmlMaxChars;

@@ -191,7 +191,11 @@ public:
     // Kopiert die markierten Zeilen der Ansicht in die Zwischenablage, als
     // reinen Text und mit `withHighlighting` zusaetzlich als HTML. `owner`
     // fuer Rueckfragen und Meldungen.
-    void CopySelection(View view, bool withHighlighting, HWND owner);
+    // `textOnly`: aus der Trefferansicht nur den Zeilentext, ohne Spalten
+    // ([16] "Nur Fundtext kopieren").
+    void CopySelection(View view, bool withHighlighting, HWND owner, bool textOnly = false);
+    // Die Trefferansicht zeigt Spalten (fuer "Copy Text Only" im Kontextmenue).
+    bool FilterViewHasColumns() const { return filterView_ && filterView_->HasVisibleColumns(); }
 
     // "Goto Line" ([12] Phase 7) in der Ansicht `view`, relativ zu ihrer
     // aktuellen Zeile (der zuletzt bewegten markierten, sonst der letzten).
@@ -285,7 +289,8 @@ private:
 
     // Text der markierten Zeilen in Dateireihenfolge - leer (nullopt), wenn
     // der Benutzer eine Rueckfrage zur Groesse verneint hat.
-    std::optional<std::vector<std::wstring>> CollectSelectedLines(View view, HWND owner);
+    std::optional<std::vector<std::wstring>> CollectSelectedLines(View view, HWND owner,
+                                                                  std::vector<FilterResultEntry>* entries = nullptr);
     // Edit-Modus (Phase 8): der Text der Edit-Zeile (aus der Datei, ohne das
     // "..." der Anzeige) und daraus die markierten Bereiche - jeder ein
     // Eintrag, mit dem Zeilenanfang im Ganzen fuer das Highlighting.
