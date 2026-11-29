@@ -63,5 +63,7 @@ bool RunSettingsModelSmokeTest(std::vector<std::wstring>& log);
 bool RunConfigTreeSmokeTest(std::vector<std::wstring>& log);
 bool RunConfigExchangeSmokeTest(std::vector<std::wstring>& log);
 bool RunConfigMergeSmokeTest(std::vector<std::wstring>& log);
+// Textexport der Filteransicht ([18]).
+bool RunFilterExportSmokeTest(std::vector<std::wstring>& log);
 
 }  // namespace avtail

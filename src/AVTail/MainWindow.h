@@ -16,6 +16,7 @@
 #include "ConfigFileWatcher.h"
 #include "ConfigSet.h"
 #include "FileTab.h"
+#include "FilterExportDialog.h"
 #include "FilterLibrary.h"
 #include "FastOpen.h"
 #include "FavoritesDialog.h"
@@ -198,6 +199,8 @@ private:
     HACCEL accelerators_ = nullptr;
     // Letzte Eingabe im "Goto Line"-Dialog ([12] Phase 7).
     GotoLineMemory gotoMemory_;
+    // [18] Speichern-Dialog des Textexports: letzte Wahl dieser Sitzung.
+    FilterExportMemory filterExportMemory_;
     MainToolbar toolbar_;
     Toast toast_;
 
@@ -288,6 +291,8 @@ private:
     void CommitConfigSets(const std::vector<ConfigSet>& sets, bool save = true);
     // [15] Tools > Export/Import Configuration. `path` leer: Datei-Dialog.
     void ExportConfiguration();
+    // [18] "Save Filter Results...": Dialog, Export im Hintergrund, Ergebnis.
+    void SaveFilterResults(FileTab& tab);
     void ImportConfiguration(std::wstring path);
     // [15] Phase 2: Tools > Configuration from File... / from Registry.
     void ConfigurationFromFile();

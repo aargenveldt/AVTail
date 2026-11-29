@@ -386,6 +386,9 @@ LineFilterEngine::HitWindow LineFilterEngine::CopyWindow(std::size_t first, std:
     window.hits = store_.CopyRange(window.first, count);
     window.evictedAtStart = store_.EvictedAtStart();
     window.missingAtEnd = store_.MissingAtEnd();
+    window.generation = generation_;
+    window.clearCount = clearCount_;
+    window.evictedHitCount = store_.EvictedHitCount();
     return window;
 }
 

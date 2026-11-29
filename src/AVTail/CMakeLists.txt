@@ -86,6 +86,8 @@ add_executable(AVTail WIN32
     Toast.cpp
     SearchProgress.h
     SearchProgress.cpp
+    FilterExportDialog.h
+    FilterExportDialog.cpp
     ConfigTransfer.h
     ConfigTransfer.cpp
     ConfigExchangeDialog.h

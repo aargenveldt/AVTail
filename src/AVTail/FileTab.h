@@ -15,6 +15,7 @@
 #include "ConfigSet.h"
 #include "EncodingChoice.h"
 #include "FileViewManager.h"
+#include "FilterExport.h"
 #include "FilterInputModel.h"
 #include "FilterResultView.h"
 #include "FollowBanner.h"
@@ -194,6 +195,20 @@ public:
     // `textOnly`: aus der Trefferansicht nur den Zeilentext, ohne Spalten
     // ([16] "Nur Fundtext kopieren").
     void CopySelection(View view, bool withHighlighting, HWND owner, bool textOnly = false);
+    // [18] "Select All" (Ctrl+A): alle Zeilen der Hauptansicht bzw. alle
+    // Treffer der Ergebnisliste - der Stand jetzt, spaeter eintreffende
+    // bleiben unmarkiert. Im Edit-Modus alle Zeichen der Zeile.
+    void SelectAll(View view);
+
+    // --- [18] Textexport der Filteransicht ---
+    // Es gibt einen Filterlauf (auch einen beendeten) - "Save Filter
+    // Results..." ist dann verfuegbar.
+    bool HasFilterRun() const { return runExists_; }
+    const LineFilterEngine& FilterEngine() const { return *lineFilter_; }
+    // Was der Export zum Lesen braucht (Kopien, fuer den Export-Thread) und
+    // die Spaltenkoepfe des Laufs.
+    FilterExportSource ExportSource() const;
+    FilterExportColumns ExportColumns() const;
     // Die Trefferansicht zeigt Spalten (fuer "Copy Text Only" im Kontextmenue).
     bool FilterViewHasColumns() const { return filterView_ && filterView_->HasVisibleColumns(); }
 
@@ -379,6 +394,11 @@ private:
     FilterLibrary* library_ = nullptr;
     FilterGroup runGroup_;           // womit der aktuelle Lauf gestartet wurde.
     bool runExists_ = false;
+    // [18]: Ausdruecke und Spaltenregeln des aktuellen Laufs (fuer den Export).
+    std::vector<FilterExpression> runExpressions_;
+    FilterGroupScope runGroupScope_ = FilterGroupScope::AllExpressions;
+    std::size_t runMaxGroupColumns_ = kDefaultMaxFilterGroupColumns;
+    bool runTimeTenths_ = false;
     bool stoppedByUser_ = false;
     bool runPaused_ = false;  // Pause per Button/Ctrl+F9 (nicht per Haken).
     bool rolledOver_ = false;        // Rotation/Loeschen seit dem Start.

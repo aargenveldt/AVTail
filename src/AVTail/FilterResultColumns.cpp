@@ -11,6 +11,7 @@
 #include <cwchar>
 
 #include "AppSettings.h"
+#include "FilterCellFormat.h"
 #include "FilterResultView.h"
 #include "Strings.h"
 #include "resource.h"
@@ -49,44 +50,6 @@ int TextWidth(HDC dc, const std::wstring& text) {
     SIZE size{};
     GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &size);
     return static_cast<int>(size.cx);
-}
-
-std::wstring FormatLineNumber(const FilterResultEntry& entry) {
-    if (entry.lineOverflow) {
-        return L">4G";
-    }
-    if (entry.lineNumber == 0) {
-        return {};
-    }
-    return (entry.lineRelative ? L"+" : L"") + std::to_wstring(entry.lineNumber);
-}
-
-std::wstring FormatTime(const FilterResultEntry& entry, bool timeOnly, bool tenths) {
-    if (entry.timeUtc == 0) {
-        return {};
-    }
-    FILETIME utc{};
-    utc.dwLowDateTime = static_cast<DWORD>(entry.timeUtc & 0xFFFFFFFFu);
-    utc.dwHighDateTime = static_cast<DWORD>(entry.timeUtc >> 32);
-    SYSTEMTIME utcTime{};
-    SYSTEMTIME local{};
-    // Gespeichert UTC, angezeigt Ortszeit - mit der Sommerzeitregel des
-    // jeweiligen Datums (nicht der aktuellen, wie FileTimeToLocalFileTime).
-    if (!FileTimeToSystemTime(&utc, &utcTime) || !SystemTimeToTzSpecificLocalTime(nullptr, &utcTime, &local)) {
-        return {};
-    }
-    wchar_t buffer[64];
-    if (timeOnly) {
-        swprintf_s(buffer, L"%02u:%02u:%02u", local.wHour, local.wMinute, local.wSecond);
-    } else {
-        swprintf_s(buffer, L"%04u-%02u-%02u %02u:%02u:%02u", local.wYear, local.wMonth, local.wDay, local.wHour,
-                   local.wMinute, local.wSecond);
-    }
-    std::wstring text = buffer;
-    if (tenths) {
-        text += L"." + std::to_wstring(local.wMilliseconds / 100);
-    }
-    return text;
 }
 
 }  // namespace
@@ -324,10 +287,10 @@ std::vector<std::wstring> FilterResultView::FormatCells(const FilterResultEntry&
     for (const Column& column : columns_) {
         switch (column.kind) {
             case ColumnKind::Line:
-                cells.push_back(FormatLineNumber(entry));
+                cells.push_back(FormatFilterLineNumber(entry));
                 break;
             case ColumnKind::Time:
-                cells.push_back(FormatTime(entry, columnOptions_.timeOnly, timeTenths_));
+                cells.push_back(FormatFilterTime(entry, columnOptions_.timeOnly, timeTenths_));
                 break;
             case ColumnKind::Group:
                 if (groupCells.empty() && groups_) {

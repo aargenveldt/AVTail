@@ -216,6 +216,10 @@ public:
     // hinzu (Ctrl). Die aktuelle Zeile ist danach `toKey`.
     void SelectLineByKey(std::int64_t key, bool keepOthers);
     void SelectSpanByKeys(std::int64_t fromKey, std::int64_t toKey, bool keepOthers);
+    // [18] "Select All" im Edit-Modus: alle Zeichen der Zeile (wie Ctrl+A
+    // dort). false ausserhalb des Edit-Modus - dann markiert der Aufrufer
+    // die Zeilen (FileTab::SelectAll()).
+    bool SelectAllEditText();
 
     // Nach jeder Aenderung der Markierung durch den Benutzer (nicht nach
     // ClearSelection()/Select...ByKey()).

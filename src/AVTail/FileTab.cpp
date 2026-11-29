@@ -740,11 +740,12 @@ void FileTab::StartFilter(std::optional<FilterMode> forcedMode) {
     if (lineFilter_->Start(mode, expressions)) {
         // [16]: Gruppenspalten, Ausdrucksnummern und Zeitaufloesung gelten
         // fuer diesen Lauf.
-        filterView_->SetFilterExpressions(expressions,
-                                          CurrentSettings().filterGroupScope == 1 ? FilterGroupScope::MainExpression
-                                                                                  : FilterGroupScope::AllExpressions,
-                                          static_cast<std::size_t>(std::max(0, CurrentSettings().filterMaxGroupColumns)),
-                                          storeConfig.timeStepMs == 100);
+        runExpressions_ = expressions;
+        runGroupScope_ = CurrentSettings().filterGroupScope == 1 ? FilterGroupScope::MainExpression
+                                                                 : FilterGroupScope::AllExpressions;
+        runMaxGroupColumns_ = static_cast<std::size_t>(std::max(0, CurrentSettings().filterMaxGroupColumns));
+        runTimeTenths_ = storeConfig.timeStepMs == 100;
+        filterView_->SetFilterExpressions(expressions, runGroupScope_, runMaxGroupColumns_, runTimeTenths_);
         runGroup_ = group;
         runExists_ = true;
         stoppedByUser_ = false;
@@ -1265,6 +1266,83 @@ std::optional<std::vector<std::wstring>> FileTab::CollectSelectedLines(View view
         }
     }
     return texts;
+}
+
+void FileTab::SelectAll(View view) {
+    if (!textView_ || !filterView_) {
+        return;
+    }
+    TextViewBase& target = ViewOf(view);
+    if (target.SelectAllEditText()) {
+        return;
+    }
+    if (view == View::Main) {
+        // Vom Dateianfang bis zum Anfang der letzten Zeile (der Folge-Puffer
+        // reicht immer bis zum Dateiende); kopiert wird direkt aus der Datei.
+        const std::optional<std::int64_t> last = textView_->LastLineOffset();
+        if (!last) {
+            return;
+        }
+        textView_->SelectSpanByKeys(0, *last, false);
+        selectionView_ = View::Main;
+        NotifyChanged();
+        return;
+    }
+    // Trefferansicht: vom ersten bis zum letzten Treffer, Marker an den
+    // Enden ausgenommen (sie sind ohnehin nicht markierbar). Ohne Mitfuehren
+    // der Hauptansicht - sie bliebe sonst am letzten Treffer stehen.
+    const std::size_t total = filterSource_->CopyWindow(0, 0).totalCount;
+    auto hitAt = [this](std::size_t index) -> std::optional<FilterResultEntry> {
+        const FilterResultView::Source::Window window = filterSource_->CopyWindow(index, 1);
+        if (window.hits.empty()) {
+            return std::nullopt;
+        }
+        return window.hits.front();
+    };
+    std::optional<FilterResultEntry> first;
+    for (std::size_t i = 0; i < total; ++i) {
+        first = hitAt(i);
+        if (!first || !first->IsMarker()) {
+            break;
+        }
+    }
+    std::optional<FilterResultEntry> last;
+    for (std::size_t i = total; i > 0; --i) {
+        last = hitAt(i - 1);
+        if (!last || !last->IsMarker()) {
+            break;
+        }
+    }
+    if (!first || !last || first->IsMarker() || last->IsMarker()) {
+        return;
+    }
+    filterView_->SelectSpanByKeys(first->fileOffset, last->fileOffset, false);
+    selectionView_ = View::Filter;
+    NotifyChanged();
+}
+
+FilterExportSource FileTab::ExportSource() const {
+    FilterExportSource source;
+    source.sourcePath = path_;
+    source.decoder = fileViewManager_->CurrentDecoderConfig();
+    source.filters = runExpressions_;
+    source.groupScope = runGroupScope_;
+    source.maxGroupColumns = runMaxGroupColumns_;
+    return source;
+}
+
+FilterExportColumns FileTab::ExportColumns() const {
+    FilterExportColumns columns;
+    columns.lineTitle = LoadStr(IDS_FC_LINE);
+    columns.timeTitle = LoadStr(IDS_FC_TIME);
+    columns.textTitle = LoadStr(IDS_FC_TEXT);
+    columns.timeTenths = runTimeTenths_;
+    // Dieselben Gruppenspalten wie die Anzeige - aus denselben Regeln.
+    const FilterGroupExtractor groups(runExpressions_, runGroupScope_, runMaxGroupColumns_);
+    for (const FilterGroupColumn& column : groups.Layout().columns) {
+        columns.groupTitles.push_back(column.key);
+    }
+    return columns;
 }
 
 void FileTab::CopySelection(View view, bool withHighlighting, HWND owner, bool textOnly) {

@@ -825,6 +825,33 @@ BEGIN
     IDS_SETERR_CONTROL_CHAR "Control characters are not allowed."
 END
 
+// [18] Textexport der Filteransicht.
+STRINGTABLE
+BEGIN
+    IDS_FX_MENU_SAVE "&Save Filter Results...\tCtrl+S"
+    IDS_FX_DIALOG_TITLE "Save Filter Results"
+    IDS_FX_TYPE_TEXT "Text only (*.txt)"
+    IDS_FX_TYPE_COLUMNS "All columns, TAB separated (*.tsv)"
+    IDS_FX_TYPE_JSONL "JSON Lines (*.jsonl)"
+    IDS_FX_ENCODING "Encoding:"
+    IDS_FX_ENC_UTF8 "UTF-8"
+    IDS_FX_ENC_UTF8_BOM "UTF-8 with BOM"
+    IDS_FX_ENC_UTF16 "UTF-16 LE"
+    IDS_FX_ENC_ANSI "ANSI (code page %u)"
+    IDS_FX_APPEND "&Append if file exists"
+    IDS_FX_PROGRESS "Saving filter results...\n%ls of %ls entries"
+    IDS_FX_SAVED "Filter results saved"
+    IDS_FX_SAVED_DETAIL "%ls entries, file now %ls"
+    IDS_FX_CANCELLED "Saving filter results cancelled"
+    IDS_FX_PARTIAL "The file contains the entries written so far."
+    IDS_FX_LIST_CHANGED "The filter results were discarded while saving (rollover of the file, new filter run or Clear)."
+    IDS_FX_WRITE_FAILED "Could not write %ls"
+    IDS_FX_NO_RESULTS "There are no filter results to save."
+    IDS_FX_ENCODING_MISMATCH "The existing file seems to use a different encoding"
+    IDS_FX_ENCODING_DETAIL "Appending as %ls would mix two encodings in one file."
+    IDS_FX_APPEND_ANYWAY "&Append Anyway"
+END
+
 // [12] GUI, Phase 1 "Hauptmenue". The "Open Recent Files" submenu is filled
 // at runtime (WM_INITMENUPOPUP) - the placeholder only exists because a
 // popup must not be empty.
@@ -841,6 +868,9 @@ BEGIN
         // while at least one group is enabled (MainWindow::RebuildFastOpenMenu).
         MENUITEM "Fast Open &Groups...", ID_FILE_FAST_OPEN_GROUPS
         MENUITEM SEPARATOR
+        // [18]: the content of the active tab's filter results view.
+        MENUITEM "&Save Filter Results...\tCtrl+S", ID_FILE_SAVE_FILTER_RESULTS
+        MENUITEM SEPARATOR
         MENUITEM "&Close\tCtrl+W", ID_FILE_CLOSE
         MENUITEM "Close &other", ID_FILE_CLOSE_OTHERS
         MENUITEM "Close &right", ID_FILE_CLOSE_RIGHT
@@ -855,6 +885,7 @@ BEGIN
     BEGIN
         MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
         MENUITEM "Copy with &Highlighting\tCtrl+Shift+C", ID_EDIT_COPY_HIGHLIGHTING
+        MENUITEM "Select &All\tCtrl+A", ID_EDIT_SELECT_ALL
         MENUITEM SEPARATOR
         MENUITEM "&Goto Line...\tCtrl+G", ID_EDIT_GOTO_LINE
         MENUITEM SEPARATOR
@@ -948,6 +979,7 @@ BEGIN
     BEGIN
         MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
         MENUITEM "Copy with &Highlighting\tCtrl+Shift+C", ID_EDIT_COPY_HIGHLIGHTING
+        MENUITEM "Select &All\tCtrl+A", ID_EDIT_SELECT_ALL
         MENUITEM SEPARATOR
         MENUITEM "&Goto Line...\tCtrl+G", ID_EDIT_GOTO_LINE
     END
@@ -1290,6 +1322,8 @@ BEGIN
     "C", ID_EDIT_COPY, VIRTKEY, CONTROL
     "C", ID_EDIT_COPY_HIGHLIGHTING, VIRTKEY, CONTROL, SHIFT
     VK_INSERT, ID_EDIT_COPY, VIRTKEY, CONTROL
+    "A", ID_EDIT_SELECT_ALL, VIRTKEY, CONTROL
+    "S", ID_FILE_SAVE_FILTER_RESULTS, VIRTKEY, CONTROL
     "G", ID_EDIT_GOTO_LINE, VIRTKEY, CONTROL
     "H", ID_VIEW_HIGHLIGHTING, VIRTKEY, CONTROL
     "D", ID_VIEW_FILTER_FAVORITES, VIRTKEY, CONTROL, SHIFT
