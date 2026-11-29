@@ -51,6 +51,21 @@ FilterExportMarker MarkerOf(const FilterResultEntry& entry) {
 
 }  // namespace
 
+FilterExportColumns MakeExportColumns(std::wstring lineTitle, std::wstring timeTitle, std::wstring textTitle,
+                                      const std::vector<FilterExpression>& filters, FilterGroupScope scope,
+                                      std::size_t maxGroupColumns, bool timeTenths) {
+    FilterExportColumns columns;
+    columns.lineTitle = std::move(lineTitle);
+    columns.timeTitle = std::move(timeTitle);
+    columns.textTitle = std::move(textTitle);
+    columns.timeTenths = timeTenths;
+    const FilterGroupExtractor groups(filters, scope, maxGroupColumns);
+    for (const FilterGroupColumn& column : groups.Layout().columns) {
+        columns.groupTitles.push_back(column.key);
+    }
+    return columns;
+}
+
 FilterExportEncoding EffectiveExportEncoding(FilterExportFormat format, FilterExportEncoding encoding) {
     return format == FilterExportFormat::JsonLines ? FilterExportEncoding::Utf8 : encoding;
 }
@@ -238,6 +253,7 @@ bool FilterExportWriter::Open(const std::wstring& path, const FilterExportOption
     columns_ = columns;
     buffer_.clear();
     hits_ = 0;
+    headerWritten_ = false;
     error_.clear();
     // FILE_SHARE_READ: die Datei bleibt waehrenddessen lesbar (auch fuer
     // AVTail selbst).
@@ -274,10 +290,13 @@ bool FilterExportWriter::WriteLine(const std::wstring& line) {
     return buffer_.size() < kFlushBytes || Flush();
 }
 
-bool FilterExportWriter::WriteHeader() {
-    if (options_.format != FilterExportFormat::Columns || !wasEmpty_) {
+bool FilterExportWriter::WriteHeader(bool force) {
+    // Einmal je Datei - Export und Spool rufen es beide; `force` (Spool nach
+    // einem Kriterienwechsel) schreibt die neuen Spaltenkoepfe immer.
+    if (options_.format != FilterExportFormat::Columns || (!force && (!wasEmpty_ || headerWritten_))) {
         return true;
     }
+    headerWritten_ = true;
     return WriteLine(FormatExportHeader(columns_));
 }
 
@@ -331,6 +350,7 @@ FilterExportOutcome ExportFilterResults(const LineFilterEngine& engine, const Fi
     // Stand beim Aufruf: Liste, Ende (der letzte Eintrag) und Merker.
     const LineFilterEngine::HitWindow start = engine.CopyWindow(0, 0);
     progress.total = start.totalCount;
+    progress.lastOffset.reset();
     if (!writer.WriteHeader()) {
         return FilterExportOutcome::WriteFailed;
     }
@@ -345,6 +365,7 @@ FilterExportOutcome ExportFilterResults(const LineFilterEngine& engine, const Fi
         }
         if (!tail.hits.empty()) {
             last = tail.hits.front();
+            progress.lastOffset = last->fileOffset;
         }
     }
     FilterGroupExtractor groups(source.filters, source.groupScope, source.maxGroupColumns);

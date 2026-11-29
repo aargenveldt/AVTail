@@ -578,9 +578,25 @@ Phase 1 (Select All, Save Filter Results) – Kandidaten (fest im Code):
 - **Nicht lesbare Zeile:** wird als leerer Text exportiert (die Anzeige
   zeigt "[Zeile nicht lesbar]") – bei Bedarf als Marker in JSON Lines.
 
-Phase 2 (Spool) bringt laut Anforderung drei Optionen: Höchstgröße der
-Spool-Datei (Standard 100 MiB), Höchstdauer (Standard 24 Stunden) und
-mindestens freier Platz auf dem Ziellaufwerk (Standard 10 GiB).
+Phase 2 (Spool) – umgesetzt als Optionen der Seite "Filter"
+(Konfigurationsdialog, Export/Import):
+
+- *Umgesetzt:* `SpoolMaxFileMiB` (Höchstgröße der Spool-Datei, Standard
+  100 MiB, 1–4096), `SpoolMaxHours` (Höchstdauer, Standard 24 h, 0 = ohne
+  Grenze, bis 720), `SpoolMinFreeDiskMiB` (mindestens freier Platz auf dem
+  Ziellaufwerk, Standard 10240 MiB, 0 = keine Prüfung).
+
+Weitere Kandidaten (fest im Code):
+
+- **Warteschlange des Spools:** `FilterSpool::kMaxQueuedEntries` (100000
+  Einträge; darüber werden Treffer verworfen und als Lücke vermerkt) –
+  niedrige Priorität, greift nur bei einem sehr langsamen Ziel.
+- **Prüftakt des Spools:** `kCheckIntervalMs` (1 s, Dauer) und
+  `kDiskCheckEvery` (freier Platz alle 5 Prüfungen) – niedrige Priorität.
+- **Vorgeschlagener Dateiname:** `_spool` an den Namen der überwachten
+  Datei (`MainWindow::StartSpool()`) – niedrige Priorität.
+- **Wahl des Spool-Dialogs dauerhaft merken:** wie beim Export nur für die
+  Sitzung (`MainWindow::spoolMemory_`).
 
 ### Leistung
 
@@ -794,6 +810,18 @@ gebaut mit denselben Presets, MSVC 14.52:
   sowie in UTF-8 mit BOM, UTF-16 LE und ANSI, die Warnung beim Anhängen mit
   anderem Encoding, der Fortschrittsdialog bei einer großen Liste
   (Abbrechen), Export während Tail läuft, der Toast nach dem Speichern.
+
+- **Spool von Hand** ([18] Phase 2, §49): Ctrl+Shift+S mit echter Tastatur
+  (getestet nur über `WM_COMMAND`), die Spool-Anzeige im Kopf der
+  Filteransicht (Text, Größe wächst mit, Tooltip, Platz bei schmalem
+  Fenster) und der rote Punkt am Reiter (auch vertikale Reiter, hoher
+  Kontrast), ein Stopp an der Größengrenze über die GUI (Option klein
+  setzen: Hinweis, "Spool stopped: ...", Klick quittiert), Rollover durch
+  Umbenennen (TestDataGenerator), Spool als JSON Lines und Spalten über den
+  Dialog, Encoding-Wechsel des Tabs während des Spools (Abschnittsmarke),
+  zwei Tabs in dieselbe Datei (abgelehnt), die Spool-Datei in einem zweiten
+  Tab mitlesen, Schließen des Tabs bzw. des Programms während des Spools
+  (Abschlussmarke "tab closed"), "Write Diagnostic State to Log".
 
 - **Spalten der Filteransicht von Hand** ([16], §47): Ctrl+L mit echter
   Tastatur (getestet nur über den Menübefehl per `WM_COMMAND`), Ziehen und

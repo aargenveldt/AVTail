@@ -129,6 +129,24 @@ struct FilterEvent {
 // T meldet neue Treffer nur per Weckruf an den Worker. Events werden
 // gebuendelt: Zustandswechsel sofort, alles andere hoechstens alle
 // kEventInterval.
+//
+// [18] Spool (docs/Decisions.md #49): ein FilterHitSink bekommt die neuen
+// T-Treffer samt dekodiertem Text sowie Start und Rollover - in derselben
+// Reihenfolge, in der sie in die Liste kommen (gerufen unter dem Lock der
+// Engine; der Sink darf daher nur kurz puffern und die Engine nicht rufen).
+class FilterHitSink {
+public:
+    virtual ~FilterHitSink() = default;
+    // Neue Filterung (Start()) - `filters` sind die Ausdruecke des Laufs.
+    virtual void OnFilterStarted(const std::vector<FilterExpression>& filters) = 0;
+    // Rollover bzw. Kuerzen der Datei - die Liste wurde verworfen.
+    virtual void OnFileRollover(bool truncated) = 0;
+    // Neue T-Eintraege (Treffer und Luecken-Marker) mit ihrem Text (Marker:
+    // leer), gleich lang wie `entries`.
+    virtual void OnTailEntries(const std::vector<FilterResultEntry>& entries,
+                               const std::vector<std::wstring>& texts) = 0;
+};
+
 class LineFilterEngine {
 public:
     using EventCallback = std::function<void(const FilterEvent&)>;
@@ -145,6 +163,9 @@ public:
 
     // Vor der ersten Filterung setzen, danach nicht mehr aendern.
     void SetEventCallback(EventCallback callback);
+    // [18] Spool: jederzeit setz- und entfernbar (nullptr). Nach der Rueckkehr
+    // von SetHitSink(nullptr) ruft die Engine den alten Sink nicht mehr.
+    void SetHitSink(std::shared_ptr<FilterHitSink> sink);
     // Praefix der Logmeldungen (z.B. "[tab 3] "); vor dem ersten Start setzen.
     void SetLogTag(std::wstring tag);
 
@@ -280,6 +301,7 @@ private:
     bool shutdown_ = false;
 
     // --- durch mutex_ geschuetzt ---
+    std::shared_ptr<FilterHitSink> hitSink_;  // [18] Spool.
     // Fuer den naechsten Start (SetConfig()) bzw. die laufende Filterung.
     WordBoundaryConfig wordBoundaries_;
     FilterResultStore::Config storeConfig_;

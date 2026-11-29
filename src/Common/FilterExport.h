@@ -55,6 +55,12 @@ struct FilterExportColumns {
     bool timeTenths = false;  // Zaehlschritt 100 ms - Zeit mit Zehnteln.
 };
 
+// Spaltenkoepfe eines Laufs: die festen Titel plus die Gruppenspalten aus
+// denselben Regeln wie die Anzeige (FilterGroupExtractor).
+FilterExportColumns MakeExportColumns(std::wstring lineTitle, std::wstring timeTitle, std::wstring textTitle,
+                                      const std::vector<FilterExpression>& filters, FilterGroupScope scope,
+                                      std::size_t maxGroupColumns, bool timeTenths);
+
 // JSON-Lines erzwingt UTF-8 ([18]: "bei JSON Lines immer UTF-8").
 FilterExportEncoding EffectiveExportEncoding(FilterExportFormat format, FilterExportEncoding encoding);
 
@@ -92,8 +98,11 @@ public:
     FilterExportWriter& operator=(const FilterExportWriter&) = delete;
 
     bool Open(const std::wstring& path, const FilterExportOptions& options, const FilterExportColumns& columns);
-    // Spalten: Kopfzeile, nur wenn die Datei beim Oeffnen leer war.
-    bool WriteHeader();
+    // Spalten: Kopfzeile, nur wenn die Datei beim Oeffnen leer war und nur
+    // einmal; `force`: immer (Spool, neue Spalten nach einem Kriterienwechsel).
+    bool WriteHeader(bool force = false);
+    // Spool: Spalten eines neuen Laufs (danach WriteHeader(true)).
+    void SetColumns(const FilterExportColumns& columns) { columns_ = columns; }
     bool WriteHit(const FilterResultEntry& entry, const std::wstring& text, const std::vector<std::wstring>& groupCells);
     bool WriteMarker(FilterExportMarker marker);
     // Eine fertige Zeile (ohne Zeilenende) - fuer Abschnittsmarken des Spools.
@@ -119,6 +128,7 @@ private:
     std::uint64_t fileSize_ = 0;
     std::size_t hits_ = 0;
     bool wasEmpty_ = true;
+    bool headerWritten_ = false;
     std::wstring error_;
 };
 
@@ -128,6 +138,9 @@ struct FilterExportProgress {
     std::atomic<bool> cancel{false};
     std::atomic<std::size_t> done{0};
     std::atomic<std::size_t> total{0};
+    // Offset des letzten Eintrags der Momentaufnahme (nach dem Export; der
+    // Spool laesst danach nur spaetere T-Treffer durch).
+    std::optional<std::int64_t> lastOffset;
 };
 
 // Was der Export zum Lesen braucht: Spalten des Laufs, Gruppenausdruecke,

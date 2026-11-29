@@ -19,6 +19,7 @@ namespace {
 constexpr DWORD kEncodingGroup = 1;
 constexpr DWORD kEncodingCombo = 2;
 constexpr DWORD kAppendCheck = 3;
+constexpr DWORD kCurrentFirstCheck = 4;  // nur Spool.
 
 // Dateitypen in der Reihenfolge der Liste (1-basiert im Dialog).
 struct TypeInfo {
@@ -163,7 +164,7 @@ std::wstring ExportEncodingName(FilterExportEncoding encoding) {
 
 std::optional<FilterExportChoice> ShowFilterExportDialog(HWND owner, const std::wstring& baseName,
                                                          const std::wstring& defaultFolder,
-                                                         FilterExportMemory& memory) {
+                                                         FilterExportMemory& memory, bool spool) {
     ComPtr<IFileSaveDialog> dialog;
     if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
         return std::nullopt;
@@ -171,7 +172,7 @@ std::optional<FilterExportChoice> ShowFilterExportDialog(HWND owner, const std::
     FILEOPENDIALOGOPTIONS options = 0;
     dialog->GetOptions(&options);
     dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_OVERWRITEPROMPT);
-    dialog->SetTitle(LoadStr(IDS_FX_DIALOG_TITLE).c_str());
+    dialog->SetTitle(LoadStr(spool ? IDS_SP_DIALOG_TITLE : IDS_FX_DIALOG_TITLE).c_str());
 
     std::wstring labels[std::size(kTypes)];
     COMDLG_FILTERSPEC filters[std::size(kTypes)];
@@ -205,6 +206,10 @@ std::optional<FilterExportChoice> ShowFilterExportDialog(HWND owner, const std::
         }
         customize->EndVisualGroup();
         customize->AddCheckButton(kAppendCheck, LoadStr(IDS_FX_APPEND).c_str(), memory.append ? TRUE : FALSE);
+        if (spool) {
+            customize->AddCheckButton(kCurrentFirstCheck, LoadStr(IDS_SP_WRITE_CURRENT).c_str(),
+                                      memory.writeCurrentFirst ? TRUE : FALSE);
+        }
     }
     ExportEvents* events = new ExportEvents(memory.encoding);
     events->ApplyType(dialog.Get(), memory.format);
@@ -219,8 +224,12 @@ std::optional<FilterExportChoice> ShowFilterExportDialog(HWND owner, const std::
             UINT index = 1;
             dialog->GetFileTypeIndex(&index);
             BOOL append = FALSE;
+            BOOL currentFirst = FALSE;
             if (customize) {
                 customize->GetCheckButtonState(kAppendCheck, &append);
+                if (spool) {
+                    customize->GetCheckButtonState(kCurrentFirstCheck, &currentFirst);
+                }
             }
             FilterExportChoice choice;
             choice.path = path;
@@ -228,6 +237,8 @@ std::optional<FilterExportChoice> ShowFilterExportDialog(HWND owner, const std::
             choice.options.format = TypeAt(index).format;
             choice.options.encoding = EffectiveExportEncoding(choice.options.format, events->Chosen());
             choice.options.append = append != FALSE;
+            choice.writeCurrentFirst = currentFirst != FALSE;
+            memory.writeCurrentFirst = choice.writeCurrentFirst;
             memory.format = choice.options.format;
             memory.encoding = events->Chosen();
             memory.append = choice.options.append;

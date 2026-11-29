@@ -34,6 +34,18 @@ als `#NN`). Quellen: `src/AVTail/main.cpp`, `TextViewBase.*`,
 > einer Gruppe "Encoding" mit Auswahlfeld und der Checkbox "Append if file
 > exists". Edit und die Kontextmenüs der Ansichten haben "Select All"
 > (Ctrl+A).
+>
+> [18] Phase 2: Darunter "Start Spooling..." (Ctrl+Shift+S; während eines
+> Spools "Stop Spooling (Dateiname)"), auch im Kontextmenü der
+> Trefferansicht. Derselbe Speichern-Dialog mit dem Titel "Start Spooling
+> Filter Results" und der zusätzlichen Checkbox "Write current results
+> first". Ein laufender Spool zeigt sich rechts in der Kopfzeile der
+> Filteransicht (vor dem Ein-/Ausklappen) als roter Punkt mit "Spool:
+> Dateiname (Größe)" – Tooltip mit Pfad, Laufzeit und Grenzen – und als
+> roter Punkt ganz rechts am Reiter, vertikal mittig neben der
+> Aktivitätsanzeige (der Reiter wird dafür breiter). Ein von selbst
+> gestoppter Spool bleibt im Kopf gedämpft mit hohlem Punkt als "Spool stopped: Grund" stehen, bis
+> ein Klick ihn quittiert.
 
 ## 1. Start
 
