@@ -96,6 +96,11 @@ add_library(AVTailCommon STATIC
     ConfigMerge.h
     ConfigMerge.cpp
     ConfigMergeSmokeTests.cpp
+    FilterCellFormat.h
+    FilterCellFormat.cpp
+    FilterExport.h
+    FilterExport.cpp
+    FilterExportSmokeTests.cpp
 )
 
 target_include_directories(AVTailCommon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

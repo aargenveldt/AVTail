@@ -5378,3 +5378,100 @@ ausgeklappter Filteransicht und gleichem Trenner, Ablage auf die
 Inhaltsfläche (Ende der Leiste, Zielrahmen), Geisterbild während des
 Ziehens, Trenner der gemeinsamen Leiste. Offen von Hand: Cursor mit "+",
 Flackern des Trenners, Aussehen der Reiter.
+
+## 49. Textexport der Filteransicht ([18])
+
+Anforderung `requirements/[18] Textexport der Filteransicht.md`: Ctrl+A
+("Select All") für Haupt- und Trefferansicht, Speichern der Ergebnisliste
+in eine Datei (Phase 1), laufendes Mitschreiben ("Spool", Phase 2).
+
+### Select All (Ctrl+A)
+
+- **Ein Bereich statt vieler Zeilen:** `FileTab::SelectAll()` setzt in der
+  Hauptansicht den laufenden Bereich von Offset 0 bis zum Anfang der
+  letzten Zeile (`LastLineOffset()`, der Folge-Puffer reicht immer bis zum
+  Dateiende), in der Trefferansicht vom ersten bis zum letzten Treffer
+  (Marker an den Enden übersprungen). Das kostet nichts, auch bei großen
+  Dateien; Copy liest wie bisher aus der Datei bzw. der Liste und fragt
+  oberhalb von `copyConfirmBytes`.
+- **Ohne Mitführen:** Select All in der Trefferansicht ruft den
+  Markierungs-Callback nicht auf – die Hauptansicht bliebe sonst am letzten
+  Treffer stehen und das Folgen endete. Es setzt nur die Zielansicht
+  (`selectionView_`).
+- **Edit-Modus und Eingabefelder:** Im Edit-Modus markiert der Befehl alle
+  Zeichen der Zeile (`TextViewBase::SelectAllEditText()`, dieselbe Funktion
+  wie das bisherige Ctrl+A dort). In `Edit`-Feldern (Symbolleiste, Suchfeld
+  der Filteransicht) lässt `PreTranslateMessage` Ctrl+A wie Ctrl+C durch.
+
+### Export: Bedienung
+
+- **Ein Menüpunkt, Format über den Dateityp:** "File → Save Filter
+  Results..." (Ctrl+S, auch im Kontextmenü der Trefferansicht) öffnet den
+  Speichern-Dialog von Windows (`IFileSaveDialog`) mit
+  `IFileDialogCustomize`: Dateityp = Format (Text only, All columns TAB,
+  JSON Lines, All files = Text), Combobox Encoding, Checkbox "Append if
+  file exists". Mit dem Projektverantwortlichen so entschieden – ein
+  Dialog statt dreier Menüpunkte.
+- **JSON Lines statt JSON-Dokument:** ein Objekt je Zeile, immer UTF-8
+  (`EffectiveExportEncoding`, die Combobox ist dann gesperrt). Anhängen und
+  Spoolen gehen ohne Umschreiben der Datei, und jq/PowerShell/Python lesen
+  zeilenweise. Escaping selbst geschrieben (`JsonEscape`): Steuerzeichen,
+  Anführungszeichen, Backslash; ein vollständiges Surrogatpaar bleibt, ein
+  einzelnes Surrogat wird als `\uXXXX` geschrieben (sonst würde es beim
+  Kodieren zu U+FFFD).
+- **Append ohne Überschreib-Rückfrage:** `OnOverwrite` antwortet bei
+  gesetzter Checkbox mit `FDEOR_ACCEPT`, sonst fragt der Dialog wie üblich.
+  Passt das gewählte Encoding nicht zum BOM der bestehenden Datei
+  (`AppendEncodingMatches`), warnt eine Rückfrage ("Append Anyway"). Ein
+  BOM kommt nur in eine neue bzw. leere Datei.
+- **Gemerkte Wahl nur für die Sitzung** (`MainWindow::filterExportMemory_`,
+  wie `gotoMemory_`): Ordner, Typ, Encoding, Append. Ohne gemerkten Ordner
+  ist der Ordner der überwachten Datei die Vorgabe (`SetDefaultFolder` –
+  Windows' eigener zuletzt benutzter Ordner hat Vorrang). Dauerhaft merken
+  wäre ein Eingriff in beide Speicher (Registry und State-Datei) – in
+  `docs/ToDo.md` vorgemerkt.
+
+### Export: Inhalt und Ablauf
+
+- **Momentaufnahme der ganzen Liste**, nicht nur des geladenen Fensters:
+  `ExportFilterResults()` (`src/Common/FilterExport.cpp`) hält beim Start
+  den letzten Eintrag fest; was danach eintrifft, gehört nicht dazu.
+- **Iteration nach Datei-Offset, nicht nach Index:** Positionen
+  verschieben sich bei Verdrängung am Anfang und wenn CF-Treffer vor
+  T-Treffern einsortiert werden. Weiter geht es jeweils mit
+  `LowerBound(letzter Offset)`; Einträge mit genau diesem Offset (ein
+  Marker kann ihn mit einem Treffer teilen) werden gezählt und
+  übersprungen.
+- **Andere Liste = Abbruch:** `HitWindow` trägt jetzt `generation`,
+  `clearCount` und `evictedHitCount` der Engine (aus demselben Lock). Ändert
+  sich Generation oder Clear-Zähler (Rollover, Neustart, Clear), bricht der
+  Export mit Hinweis ab; das Geschriebene bleibt. Hat die Verdrängung den
+  Export überholt, schreibt JSON Lines eine Lückenmarke.
+- **Alle Spalten des Laufs**, unabhängig von der Sichtbarkeit: Zeile, Zeit
+  (immer mit Datum; mit Zehnteln beim Zählschritt 100 ms), Gruppenspalten,
+  Text. Die Zelltexte kommen aus `FilterCellFormat` (aus
+  `FilterResultColumns.cpp` herausgelöst, Anzeige und Export teilen sie).
+  JSON: `line` als Zahl (`lineRelative`/`lineOverflow` als eigene Felder),
+  `time` ISO 8601 in Ortszeit mit Abstand zu UTC, `filter` 1-basiert wie im
+  Gutter, `groups` nur mit Werten. Marker nur in JSON Lines
+  (`evicted`/`missing`/`stopped`/`gap`).
+- **Eigener Thread mit Fortschritt:** Der Export liest mit eigenem
+  `FilterLineReader` und eigenem `FilterGroupExtractor` (beide nicht
+  thread-sicher) und einer Kopie der `DecoderConfig`; die Engine ist
+  thread-sicher. `RunWithProgress()` (aus `RunSearchWithProgress()`
+  verallgemeinert) zeigt nach einer Sekunde den Dialog mit Abbrechen und
+  sperrt das Hauptfenster – der Tab kann währenddessen nicht geschlossen
+  werden, Tail und Filter laufen weiter.
+- **Schreiben:** `FilterExportWriter` puffert bis 1 MiB, öffnet mit
+  `FILE_SHARE_READ` (die Datei bleibt lesbar, auch für AVTail selbst),
+  CRLF je Zeile.
+
+**Getestet:** Smoke-Tests (`RunFilterExportSmokeTest`): JSON-Escaping,
+Zeilen aller drei Formate, ISO-Zeit gegen die Anzeige, Kodierungen und
+BOM, Prüfung beim Anhängen, Writer (neu, anhängen mit nur einer
+Kopfzeile, überschreiben), Export einer CF-Liste mit Gruppenspalte als
+JSON Lines, Abbrechen. In der GUI (x64, PostMessage und Fenstermeldungen
+an den Dialog): Select All + Copy in der Trefferansicht (1000 Treffer),
+Export als Text, Anhängen, Überschreiben mit Rückfrage. Den Wechsel von
+Dateityp bzw. Encoding im Dialog übernimmt der Dialog nur bei echter
+Bedienung – das bleibt für die Prüfung von Hand (`docs/ToDo.md`).

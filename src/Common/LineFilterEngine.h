@@ -203,6 +203,12 @@ public:
         std::size_t totalCount = 0;
         bool evictedAtStart = false;
         bool missingAtEnd = false;
+        // [18] Export/Spool: aendert sich `generation` (Start, Rollover) oder
+        // `clearCount` (Abloeschen), ist es eine andere Liste;
+        // `evictedHitCount` waechst mit jeder Verdraengung am Anfang.
+        std::uint64_t generation = 0;
+        std::uint64_t clearCount = 0;
+        std::uint64_t evictedHitCount = 0;
     };
     HitWindow CopyWindow(std::size_t first, std::size_t count) const;
 

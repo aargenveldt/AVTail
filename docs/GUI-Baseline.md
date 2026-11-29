@@ -27,6 +27,13 @@ als `#NN`). Quellen: `src/AVTail/main.cpp`, `TextViewBase.*`,
 > farbigen Rahmen, der aktive Tab der anderen ist gedimmt; eine leere
 > Ansicht zeigt einen Hinweistext. Mit nur einer Ansicht bleibt der Aufbau
 > wie zuvor.
+>
+> Seit [18] (#49) hat das File-Menü "Save Filter Results..." (Ctrl+S, auch
+> im Kontextmenü der Trefferansicht): der Speichern-Dialog von Windows mit
+> Dateityp als Format (Text only, All columns TAB, JSON Lines), darunter
+> einer Gruppe "Encoding" mit Auswahlfeld und der Checkbox "Append if file
+> exists". Edit und die Kontextmenüs der Ansichten haben "Select All"
+> (Ctrl+A).
 
 ## 1. Start
 
