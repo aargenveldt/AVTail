@@ -77,6 +77,8 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.recentFilesCount = static_cast<int>(Number(values, L"RecentFilesCount"));
     s.recentPathMaxChars = static_cast<int>(Number(values, L"RecentPathMaxChars"));
     s.dialogsOptimizedSize = ChoiceIndex(values, L"DialogInitialSize") == 1;
+    s.configAutoReload = Flag(values, L"ConfigAutoReload");
+    s.configReloadToast = ChoiceIndex(values, L"ConfigReloadNotice") == 0;
 
     s.followTailOnOpen = Flag(values, L"FollowTailOnOpen");
     s.askForDuplicates = Flag(values, L"AskForDuplicates");
@@ -148,6 +150,7 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.tabDragScrollMs = static_cast<int>(Number(values, L"TabDragScrollMs"));
     s.doubleEscapeMs = static_cast<int>(Number(values, L"DoubleEscapeMs"));
     s.tripleEscapeMs = static_cast<int>(Number(values, L"TripleEscapeMs"));
+    s.configReloadDelayMs = static_cast<int>(Number(values, L"ConfigReloadDelayMs"));
     for (ActivityMeter::Config* config : {&s.tabActivity, &s.filterActivity}) {
         config->windowMs = Number(values, L"ActivityWindowMs");
         config->idleMs = Number(values, L"ActivityIdleMs");

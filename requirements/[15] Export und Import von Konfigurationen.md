@@ -463,7 +463,7 @@ Phase 3 schließt diese Lücke und lässt Änderungen anderer Instanzen (oder ei
 * Erkennen:
 
   * Überwachung des Verzeichnisses der Konfigurationsdatei (Änderungsbenachrichtigung für Dateinamen und Schreibzeit - das atomare Schreiben ersetzt die Datei per Umbenennen) in einem eigenen Thread, der das Hauptfenster benachrichtigt.
-  * Entprellen (Konfigurationsoption, Standard 300 ms), dann Prüfung über Zeitstempel und Größe, ob sich die Datei wirklich geändert hat.
+  * Kurz warten (Konfigurationsoption, Standard 300 ms; weitere Meldungen verlängern die Wartezeit nicht - im selben Verzeichnis kann laufend eine Logdatei wachsen), dann Prüfung über Zeitstempel und Größe, ob sich die Datei wirklich geändert hat.
   * Eigene Schreibvorgänge lösen kein Neuladen aus.
   * Zusätzlich beim Aktivieren des Hauptfensters eine Prüfung über Zeitstempel und Größe - das fängt Laufwerke ab, die keine zuverlässigen Benachrichtigungen liefern (z.B. manche Netzlaufwerke).
 
@@ -488,9 +488,9 @@ Werden mit Phase 3 umgesetzt (Konfigurationsdialog, Hilfetexte, Export):
 
 | Option | Seite | Werte | Standard |
 |---|---|---|---|
-| `AutoReload` - Änderungen anderer Instanzen automatisch übernehmen (nur Datei-Modus) | General | an/aus | an |
-| `ReloadNotice` - Hinweis beim automatischen Neuladen | General | Toast / nur Log | Toast |
-| `ReloadDelay` - Entprellzeit nach einer Änderung der Datei | Advanced: Timing & Activity | 50 - 5000 ms | 300 ms |
+| `ConfigAutoReload` - Änderungen anderer Instanzen automatisch übernehmen (nur Datei-Modus) | General | an/aus | an |
+| `ConfigReloadNotice` - Hinweis beim automatischen Neuladen | General | `Toast` / `Log` (nur Log) | `Toast` |
+| `ConfigReloadDelayMs` - Wartezeit nach einer Änderung im Verzeichnis | Advanced: Timing & Activity | 50 - 5000 ms | 300 ms |
 
 Die Optionen wirken sofort (Apply).
 
@@ -518,7 +518,7 @@ Die Optionen wirken sofort (Apply).
 
 * Eine von Hand kaputt gespeicherte Datei wird nicht übernommen; nach der Korrektur wird sie übernommen.
 
-* Die drei Konfigurationsoptionen wirken; mit `AutoReload` aus wird nur von Hand neu geladen.
+* Die drei Konfigurationsoptionen wirken; mit `ConfigAutoReload` aus wird nur von Hand neu geladen.
 
 * Importdialog: Zeitstempel aus der Datei, ggf. die abweichende Änderungszeit; "Choose what to import" in eigener Zeile.
 

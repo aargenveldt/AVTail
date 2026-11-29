@@ -27,6 +27,10 @@ struct AppSettings {
     int recentFilesCount = 15;
     int recentPathMaxChars = 50;
     bool dialogsOptimizedSize = false;
+    // [15] Phase 3: Aenderungen anderer Instanzen an der Konfigurationsdatei
+    // automatisch uebernehmen; Hinweis als Toast (sonst nur im Log).
+    bool configAutoReload = true;
+    bool configReloadToast = true;
 
     // Opening Files.
     bool followTailOnOpen = true;
@@ -104,6 +108,7 @@ struct AppSettings {
     int tabDragScrollMs = 150;
     int doubleEscapeMs = 1000;
     int tripleEscapeMs = 1500;
+    int configReloadDelayMs = 300;  // [15] Phase 3: Entprellen.
     ActivityMeter::Config tabActivity;
     ActivityMeter::Config filterActivity;
 

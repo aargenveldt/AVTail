@@ -5,11 +5,14 @@
 #include <commctrl.h>
 #include <shellapi.h>
 
+#include <cstdint>
+
 #include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "ConfigFileWatcher.h"
 #include "ConfigSet.h"
 #include "FileTab.h"
 #include "FilterLibrary.h"
@@ -224,6 +227,50 @@ private:
     // Laedt alles aus dem aktiven Speicher und wendet es an wie "Apply" im
     // Konfigurationsdialog - ohne zurueckzuschreiben.
     void ReloadConfiguration();
+
+    // [15] Phase 3: Neuladen von Hand und automatisch (Datei-Modus).
+    // Bereiche der Konfiguration, die ein offener Dialog bearbeitet.
+    enum ConfigArea : unsigned {
+        kConfigOptions = 1,
+        kConfigSets = 2,
+        kConfigFastOpen = 4,
+        kConfigAll = 7,
+    };
+    // Waehrend ein modaler Dialog bzw. Ablauf Bereiche bearbeitet, werden sie
+    // nicht von aussen neu geladen; beim Ende folgen die aufgeschobenen.
+    class ConfigBusy {
+    public:
+        ConfigBusy(MainWindow& window, unsigned areas) : window_(window), previous_(window.configBusy_) {
+            window_.configBusy_ |= areas;
+        }
+        ~ConfigBusy() {
+            window_.configBusy_ = previous_;
+            window_.ApplyPendingConfigReload();
+        }
+        ConfigBusy(const ConfigBusy&) = delete;
+        ConfigBusy& operator=(const ConfigBusy&) = delete;
+
+    private:
+        MainWindow& window_;
+        unsigned previous_;
+    };
+    void ReloadConfigurationByHand();
+    void ReloadConfigAreas(unsigned areas);
+    unsigned BlockedConfigAreas() const;
+    // Prueft die Datei (nach dem Entprellen, beim Aktivieren) und laedt neu.
+    void CheckConfigReload();
+    void ApplyPendingConfigReload();
+    // Ueberwachung des Verzeichnisses: an im Datei-Modus mit AutoReload.
+    void UpdateConfigWatcher();
+    // Der aktuelle Stand des Speichers gilt als angewendet.
+    void SyncConfigGeneration();
+    ConfigFileWatcher configWatcher_;
+    unsigned configBusy_ = 0;
+    unsigned pendingConfigAreas_ = 0;
+    bool pendingConfigNotice_ = false;
+    bool configReloadTimerArmed_ = false;
+    std::uint64_t appliedConfigGeneration_ = 0;
+    std::uint64_t shownConfigErrorGeneration_ = 0;
     std::wstring pendingImport_;  // --import-config, nach dem Start.
     // [14] Tools > Options und das Uebernehmen geaenderter Einstellungen.
     void ShowOptionsDialog();

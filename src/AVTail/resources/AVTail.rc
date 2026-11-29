@@ -577,6 +577,12 @@ BEGIN
     IDS_OPT_RECENT_FILES_COUNT_HELP "How many files File > Open Recent Files remembers. 0 switches the list off; entries already stored beyond the limit are dropped."
     IDS_OPT_RECENT_PATH_MAX_CHARS_TITLE "Path length in the recent files menu"
     IDS_OPT_RECENT_PATH_MAX_CHARS_HELP "Longer paths are shortened in the menu (folders in the middle are replaced by ""..."")."
+    IDS_OPT_CONFIG_AUTO_RELOAD_TITLE "Reload the configuration file automatically"
+    IDS_OPT_CONFIG_AUTO_RELOAD_HELP "Only when the configuration is kept in a file (Tools > Configuration from File...): changes made by another running AVTail instance or by hand in an editor take effect in this instance right away, as after ""Apply"" in this dialog.\r\n\r\nWhile a dialog with its own unsaved changes is open (e.g. this one), the areas it edits are taken over when it is closed; on OK, only the values changed in the dialog overwrite the changes made elsewhere.\r\n\r\nOff: changes made elsewhere take effect with Tools > Reload Configuration or with the next start. They are never lost - saving merges them value by value.\r\n\r\nTakes effect immediately."
+    IDS_OPT_CONFIG_RELOAD_NOTICE_TITLE "Notice when the configuration was taken over"
+    IDS_OPT_CONFIG_RELOAD_NOTICE_HELP "How AVTail reports that it has taken over a change to the configuration file made elsewhere (see the option above). The diagnostic log always contains an entry.\r\n\r\nTakes effect immediately."
+    IDS_OPT_CONFIG_RELOAD_NOTICE_C0 "Toast"
+    IDS_OPT_CONFIG_RELOAD_NOTICE_C1 "Log only"
     IDS_OPT_DIALOG_INITIAL_SIZE_TITLE "Initial size of the editing dialogs"
     IDS_OPT_DIALOG_INITIAL_SIZE_HELP "Size of the Highlighting Rules, Filter Favorites and Configuration Sets dialogs when they open: the minimum size, or somewhat larger."
     IDS_OPT_DIALOG_INITIAL_SIZE_C0 "Minimal"
@@ -737,6 +743,8 @@ BEGIN
     IDS_OPT_DOUBLE_ESCAPE_MS_HELP "Pressing Esc twice within this time discards the line selection in a view. (In edit mode of a line, the first Esc ends the edit mode.)\r\n\r\nLarger: the second Esc may come later; two separate Esc presses are more likely to be taken as one double press.\r\n\r\nSmaller: the second Esc must follow quickly.\r\n\r\nTakes effect immediately."
     IDS_OPT_TRIPLE_ESCAPE_MS_TITLE "Time for Esc three times (clear the input line)"
     IDS_OPT_TRIPLE_ESCAPE_MS_HELP "Pressing Esc three times within this time clears the input line of the filter view and of the search fields.\r\n\r\nLarger: the presses may be further apart; separate Esc presses are more likely to clear the input by mistake.\r\n\r\nSmaller: the three presses must follow quickly.\r\n\r\nTakes effect immediately."
+    IDS_OPT_CONFIG_RELOAD_DELAY_MS_TITLE "Delay before taking over a changed configuration file"
+    IDS_OPT_CONFIG_RELOAD_DELAY_MS_HELP "After a change in the folder of the configuration file is reported, AVTail waits this long before it checks the file and takes it over. Further changes in this time do not extend the wait (a log file in the same folder may grow constantly). Only with ""Reload the configuration file automatically"".\r\n\r\nLarger: an editor or another instance that writes in several steps has finished before AVTail reads; changes take effect later.\r\n\r\nSmaller: changes take effect sooner; the file may be checked more often.\r\n\r\nTakes effect with the next change."
     IDS_OPT_ACTIVITY_WINDOW_MS_TITLE "Time span of the activity indicators"
     IDS_OPT_ACTIVITY_WINDOW_MS_HELP "The activity indicators (five bars on the tab and in the filter view) show the average number of new lines or hits per second over this time span.\r\n\r\nLarger: calmer display; short bursts are smoothed out, changes show up later.\r\n\r\nSmaller: the display follows the current rate more closely and flickers more.\r\n\r\nApplies to the indicators of the tabs and of the filter views. Takes effect immediately."
     IDS_OPT_ACTIVITY_IDLE_MS_TITLE "Idle time until the activity indicator turns gray"
@@ -869,6 +877,7 @@ BEGIN
         MENUITEM "&Export Configuration...", ID_TOOLS_EXPORT_CONFIG
         MENUITEM "&Import Configuration...", ID_TOOLS_IMPORT_CONFIG
         MENUITEM SEPARATOR
+        MENUITEM "Reloa&d Configuration", ID_TOOLS_RELOAD_CONFIG
         MENUITEM "Configuration from &File...", ID_TOOLS_CONFIG_FROM_FILE
         MENUITEM "Configuration from &Registry", ID_TOOLS_CONFIG_FROM_REGISTRY
         MENUITEM "&Clear Configuration from Registry...", ID_TOOLS_CLEAR_REGISTRY
@@ -1063,6 +1072,12 @@ BEGIN
     IDS_CF_WARNING_COUNT "%ls warning(s) - details in the diagnostic log."
     IDS_TOAST_CF_NOT_SAVED "Change not saved"
     IDS_TOAST_CF_WRITE_FAILED "Configuration file could not be written"
+    IDS_TOAST_CF_UPDATED "Configuration updated"
+    IDS_CF_UPDATED_ELSEWHERE "Changed by another instance or by hand."
+    IDS_CF_UPDATE_DEFERRED "Areas edited in an open dialog follow when it is closed."
+    IDS_TOAST_CF_NOT_TAKEN "Changed configuration file not taken over"
+    IDS_CF_PREVIOUS_KEPT "The previous configuration stays active."
+    IDS_TOAST_CF_RELOADED "Configuration reloaded"
     IDS_CF_STATE_FILE "State file: %ls"
     IDS_CF_REGISTRY "Registry (HKEY_CURRENT_USER\\Software\\Aargenveldt\\AVTail)"
     IDS_CF_DIALOG_TITLE "Configuration from File"

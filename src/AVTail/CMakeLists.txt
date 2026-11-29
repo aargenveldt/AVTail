@@ -63,6 +63,8 @@ add_executable(AVTail WIN32
     ConfigStore.cpp
     ConfigFile.h
     ConfigFile.cpp
+    ConfigFileWatcher.h
+    ConfigFileWatcher.cpp
     FastOpenRegistry.h
     FastOpenRegistry.cpp
     FastOpenDialog.h

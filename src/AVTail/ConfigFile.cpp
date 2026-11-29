@@ -8,6 +8,7 @@
 
 #include "ChoiceDialog.h"
 #include "ConfigExchange.h"
+#include "ConfigMerge.h"
 #include "ConfigTransfer.h"
 #include "FilterLibraryRegistry.h"
 #include "LogText.h"
@@ -231,9 +232,24 @@ public:
             configStamp_ = StampOf(path_);
         }
         RefreshStateLocked();
+        baseOptions_ = options_;
+        baseSets_ = sets_;
+        baseGroups_ = groups_;
         result.readOnly = readOnly_;
         result.ok = true;
         return true;
+    }
+
+    ConfigSnapshot ReadSnapshot() override {
+        MutexLock lock(mutex_);
+        RefreshConfigLocked();
+        return ConfigSnapshot{options_, sets_, groups_};
+    }
+
+    ExternalChange CheckExternalChange() override {
+        MutexLock lock(mutex_);
+        RefreshConfigLocked();
+        return ExternalChange{generation_, errorGeneration_, lastError_};
     }
 
     ConfigStoreInfo Info() const override {
@@ -248,13 +264,17 @@ public:
     SettingsValues LoadOptions() override {
         MutexLock lock(mutex_);
         RefreshConfigLocked();
+        baseOptions_ = options_;
         return options_;
     }
     bool SaveOptions(const SettingsValues& values) override {
         MutexLock lock(mutex_);
         RefreshConfigLocked();
-        options_ = values;
-        fileOptions_ = values;
+        std::vector<std::wstring> conflicts;
+        options_ = merge::MergeOptions(baseOptions_, values, options_, conflicts);
+        LogConflicts(conflicts);
+        fileOptions_ = options_;
+        baseOptions_ = values;
         SaveConfigLocked();
         return true;  // Nur-Lesen bzw. Schreibfehler meldet ein Toast.
     }
@@ -277,18 +297,25 @@ public:
     std::vector<ConfigSet> LoadConfigSets() override {
         MutexLock lock(mutex_);
         RefreshConfigLocked();
+        baseSets_ = sets_;
         return sets_;
     }
     void SaveConfigSets(const std::vector<ConfigSet>& sets) override {
         MutexLock lock(mutex_);
         RefreshConfigLocked();
-        sets_ = sets;
+        std::vector<std::wstring> conflicts;
+        sets_ = merge::MergeConfigSets(baseSets_, sets, sets_, conflicts);
+        LogConflicts(conflicts);
+        baseSets_ = sets;
         SaveConfigLocked();
     }
     void SaveConfigSetRules(const std::wstring& setId, const std::vector<HighlightRuleEntry>& rules) override {
         MutexLock lock(mutex_);
         RefreshConfigLocked();
-        if (ConfigSet* set = FindSet(setId)) {
+        if (ConfigSet* base = FindSet(baseSets_, setId)) {
+            base->rules = rules;  // das Programm hat diesen Stand.
+        }
+        if (ConfigSet* set = FindSet(sets_, setId)) {
             set->rules = rules;
             SaveConfigLocked();
         } else {
@@ -298,7 +325,10 @@ public:
     void SaveConfigSetFavorites(const std::wstring& setId, const std::vector<FilterGroup>& favorites) override {
         MutexLock lock(mutex_);
         RefreshConfigLocked();
-        if (ConfigSet* set = FindSet(setId)) {
+        if (ConfigSet* base = FindSet(baseSets_, setId)) {
+            base->favorites = favorites;
+        }
+        if (ConfigSet* set = FindSet(sets_, setId)) {
             set->favorites = favorites;
             SaveConfigLocked();
         } else {
@@ -310,12 +340,16 @@ public:
     std::vector<FastOpenGroup> LoadFastOpenGroups() override {
         MutexLock lock(mutex_);
         RefreshConfigLocked();
+        baseGroups_ = groups_;
         return groups_;
     }
     void SaveFastOpenGroups(const std::vector<FastOpenGroup>& groups) override {
         MutexLock lock(mutex_);
         RefreshConfigLocked();
-        groups_ = groups;
+        std::vector<std::wstring> conflicts;
+        groups_ = merge::MergeFastOpenGroups(baseGroups_, groups, groups_, conflicts);
+        LogConflicts(conflicts);
+        baseGroups_ = groups;
         SaveConfigLocked();
     }
 
@@ -373,13 +407,19 @@ private:
         return groups;
     }
 
-    ConfigSet* FindSet(const std::wstring& id) {
-        for (ConfigSet& set : sets_) {
+    static ConfigSet* FindSet(std::vector<ConfigSet>& sets, const std::wstring& id) {
+        for (ConfigSet& set : sets) {
             if (set.id == id) {
                 return &set;
             }
         }
         return nullptr;
+    }
+
+    static void LogConflicts(const std::vector<std::wstring>& conflicts) {
+        for (const std::wstring& conflict : conflicts) {
+            AVTAIL_LOG_WRN(L"Configuration file merge: " + conflict);
+        }
     }
 
     // Uebernimmt den gelesenen Stand; fehlende Bereiche ergeben Standardwerte.
@@ -404,13 +444,17 @@ private:
         exchange::ImportData data;
         std::wstring error;
         if (!ReadConfigurationFile(path_, L"Configuration file", data, error)) {
-            AVTAIL_LOG_WRN(L"Configuration file changed but could not be read again - previous state kept");
+            AVTAIL_LOG_WRN(L"Configuration file changed but could not be read again - previous state kept: " + error);
             configStamp_ = stamp;  // nicht bei jedem Zugriff erneut.
+            lastError_ = error;
+            ++errorGeneration_;
             return;
         }
-        AVTAIL_LOG_DBG(L"Configuration file changed outside this instance - read again");
+        AVTAIL_LOG_INF(L"Configuration file changed outside this instance - read again");
         Take(data);
         configStamp_ = stamp;
+        lastError_.clear();
+        ++generation_;
     }
 
     void RefreshStateLocked() {
@@ -540,6 +584,15 @@ private:
     std::vector<ConfigSet> sets_;
     std::vector<FastOpenGroup> groups_;
     exchange::StateData state_;
+    // [15] Phase 3: Basis des Zusammenfuehrens je Bereich (der Stand, den das
+    // Programm zuletzt geladen bzw. gespeichert hat) und Zaehler der von
+    // aussen gelesenen Staende.
+    SettingsValues baseOptions_;
+    std::vector<ConfigSet> baseSets_;
+    std::vector<FastOpenGroup> baseGroups_;
+    std::uint64_t generation_ = 0;
+    std::uint64_t errorGeneration_ = 0;
+    std::wstring lastError_;
 };
 
 std::wstring KnownFolder(REFKNOWNFOLDERID id) {
