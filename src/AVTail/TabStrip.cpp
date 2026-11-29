@@ -173,6 +173,9 @@ LRESULT TabStrip::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             if (index >= 0 && callbacks_.contextMenu) {
                 ClientToScreen(hwnd_, &point);
                 callbacks_.contextMenu(index, point);
+            } else if (index < 0 && HitButton(point) == kButtonNone && callbacks_.emptyContextMenu) {
+                ClientToScreen(hwnd_, &point);
+                callbacks_.emptyContextMenu(point);
             }
             return 0;
         }
@@ -185,6 +188,29 @@ LRESULT TabStrip::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             if (wParam == VK_ESCAPE && dragging_) {
                 EndDrag(false);  // Drag & Drop abbrechen.
                 return 0;
+            }
+            if (wParam == VK_CONTROL && dragging_) {
+                // [17] Verschieben/Duplizieren wechselt mit Ctrl.
+                POINT cursor{};
+                GetCursorPos(&cursor);
+                ScreenToClient(hwnd_, &cursor);
+                UpdateOutsideDrag(cursor, false);
+                return 0;
+            }
+            return DefWindowProcW(hwnd_, msg, wParam, lParam);
+        case WM_KEYUP:
+            if (wParam == VK_CONTROL && dragging_) {
+                POINT cursor{};
+                GetCursorPos(&cursor);
+                ScreenToClient(hwnd_, &cursor);
+                UpdateOutsideDrag(cursor, false);
+                return 0;
+            }
+            return DefWindowProcW(hwnd_, msg, wParam, lParam);
+        case WM_SETCURSOR:
+            if (dragging_) {
+                UpdateDragCursor();
+                return TRUE;
             }
             return DefWindowProcW(hwnd_, msg, wParam, lParam);
         case WM_TIMER:
@@ -343,6 +369,45 @@ void TabStrip::RefreshIndicators() {
                 InvalidateRect(hwnd_, &visible, FALSE);
             }
         }
+    }
+}
+
+void TabStrip::SetDimmed(bool dimmed) {
+    if (dimmed != dimmed_) {
+        dimmed_ = dimmed;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+bool TabStrip::ContainsScreenPoint(POINT screen) const {
+    if (!hwnd_ || !IsWindowVisible(hwnd_)) {
+        return false;
+    }
+    RECT window{};
+    GetWindowRect(hwnd_, &window);
+    return PtInRect(&window, screen) != FALSE;
+}
+
+int TabStrip::ShowExternalDropMark(POINT screen) {
+    if (!ContainsScreenPoint(screen)) {
+        HideExternalDropMark();
+        return -1;
+    }
+    POINT point = screen;
+    ScreenToClient(hwnd_, &point);
+    const int position = std::clamp(AxisPosition(point), 0, std::max(0, AvailableLength() - 1));
+    const int slot = tabstrip::InsertionSlot(Extents(), first_, position);
+    if (slot != externalSlot_) {
+        externalSlot_ = slot;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+    return slot;
+}
+
+void TabStrip::HideExternalDropMark() {
+    if (externalSlot_ >= 0) {
+        externalSlot_ = -1;
+        InvalidateRect(hwnd_, nullptr, FALSE);
     }
 }
 
@@ -546,10 +611,12 @@ void TabStrip::Paint(HDC target) {
             PaintItem(dc, i, now);
         }
     }
-    // Einfuegemarke beim Drag & Drop.
-    if (dragging_ && dropSlot_ >= 0) {
+    // Einfuegemarke beim Drag & Drop (auch fuer einen Reiter aus einer
+    // anderen Leiste, [17]).
+    const int markSlot = dragging_ && dropSlot_ >= 0 ? dropSlot_ : externalSlot_;
+    if (markSlot >= 0) {
         const int width = std::max(2, accent_ - 1);
-        int position = tabstrip::Offset(Extents(), first_, dropSlot_);
+        int position = tabstrip::Offset(Extents(), first_, markSlot);
         const int available = AvailableLength();
         position = std::clamp(position - width / 2, 0, std::max(0, available - width));
         const RECT marker = IsHorizontal() ? RECT{position, area.top, position + width, area.bottom}
@@ -582,7 +649,10 @@ void TabStrip::PaintItem(HDC dc, int index, std::int64_t now) {
     const bool active = index == active_;
     const COLORREF face = GetSysColor(COLOR_BTNFACE);
     const COLORREF window = GetSysColor(COLOR_WINDOW);
-    FillSolid(dc, rect, active ? window : (index == hot_ ? Blend(face, window) : face));
+    // [17] Abgeschwaecht (Ansicht nicht fokussiert): halb hell wie unter der
+    // Maus, die Akzentleiste grau.
+    const COLORREF activeFill = dimmed_ ? Blend(face, window) : window;
+    FillSolid(dc, rect, active ? activeFill : (index == hot_ ? Blend(face, window) : face));
 
     // Trennstrich zum naechsten Reiter.
     const COLORREF shadow = GetSysColor(COLOR_3DSHADOW);
@@ -635,7 +705,7 @@ void TabStrip::PaintItem(HDC dc, int index, std::int64_t now) {
             case Position::Left: accent.right = accent.left + accent_; break;
             case Position::Right: accent.left = accent.right - accent_; break;
         }
-        FillSolid(dc, accent, GetSysColor(COLOR_HIGHLIGHT));
+        FillSolid(dc, accent, GetSysColor(dimmed_ ? COLOR_3DSHADOW : COLOR_HIGHLIGHT));
     }
 }
 
@@ -723,11 +793,123 @@ void TabStrip::OnMouseMove(POINT point, bool leftDown) {
         SetFocus(hwnd_);
         SetTimer(hwnd_, kAutoScrollTimerId, static_cast<UINT>(CurrentSettings().tabDragScrollMs), nullptr);
     }
+    if (UpdateOutsideDrag(point, false)) {
+        return;
+    }
     const int position = std::clamp(AxisPosition(point), 0, std::max(0, AvailableLength() - 1));
     const int slot = tabstrip::InsertionSlot(Extents(), first_, position);
     if (slot != dropSlot_) {
         dropSlot_ = slot;
         InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+namespace {
+
+// [17] Mauszeiger "Pfeil mit +" fuer das Duplizieren per Drag & Drop - aus
+// dem Standardpfeil gezeichnet (Farb- und Maskenbitmap, auch Windows 7).
+HCURSOR DragCopyCursor() {
+    static HCURSOR cursor = nullptr;
+    if (cursor) {
+        return cursor;
+    }
+    HCURSOR arrow = LoadCursorW(nullptr, IDC_ARROW);
+    const int width = GetSystemMetrics(SM_CXCURSOR);
+    const int height = GetSystemMetrics(SM_CYCURSOR);
+    ICONINFO arrowInfo{};
+    if (!GetIconInfo(arrow, &arrowInfo)) {
+        return arrow;
+    }
+    HDC screen = GetDC(nullptr);
+    HDC colorDc = CreateCompatibleDC(screen);
+    HDC maskDc = CreateCompatibleDC(screen);
+    HBITMAP color = CreateCompatibleBitmap(screen, width, height);
+    HBITMAP mask = CreateBitmap(width, height, 1, 1, nullptr);
+    HGDIOBJ oldColor = SelectObject(colorDc, color);
+    HGDIOBJ oldMask = SelectObject(maskDc, mask);
+    const RECT all{0, 0, width, height};
+    FillRect(colorDc, &all, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    FillRect(maskDc, &all, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+    DrawIconEx(colorDc, 0, 0, arrow, width, height, 0, nullptr, DI_IMAGE);
+    DrawIconEx(maskDc, 0, 0, arrow, width, height, 0, nullptr, DI_MASK);
+    // Kaestchen mit "+" rechts unter der Spitze.
+    const int box = std::max(9, width * 11 / 32) | 1;
+    const int left = std::min(width - box, width / 2);
+    const int top = std::min(height - box, height / 2);
+    const RECT outer{left, top, left + box, top + box};
+    FillRect(colorDc, &outer, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    FillRect(maskDc, &outer, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    const RECT inner{left + 1, top + 1, left + box - 1, top + box - 1};
+    FillRect(colorDc, &inner, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+    const int mid = box / 2;
+    const int arm = std::max(2, box / 2 - 2);
+    const RECT horizontal{left + mid - arm, top + mid, left + mid + arm + 1, top + mid + 1};
+    const RECT vertical{left + mid, top + mid - arm, left + mid + 1, top + mid + arm + 1};
+    FillRect(colorDc, &horizontal, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    FillRect(colorDc, &vertical, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    SelectObject(colorDc, oldColor);
+    SelectObject(maskDc, oldMask);
+    DeleteDC(colorDc);
+    DeleteDC(maskDc);
+    ReleaseDC(nullptr, screen);
+    ICONINFO info{};
+    info.fIcon = FALSE;
+    info.xHotspot = arrowInfo.xHotspot;
+    info.yHotspot = arrowInfo.yHotspot;
+    info.hbmMask = mask;
+    info.hbmColor = color;
+    cursor = CreateIconIndirect(&info);
+    DeleteObject(color);
+    DeleteObject(mask);
+    if (arrowInfo.hbmColor) {
+        DeleteObject(arrowInfo.hbmColor);
+    }
+    if (arrowInfo.hbmMask) {
+        DeleteObject(arrowInfo.hbmMask);
+    }
+    if (!cursor) {
+        cursor = arrow;
+    }
+    return cursor;
+}
+
+bool ControlDown() { return (GetKeyState(VK_CONTROL) & 0x8000) != 0; }
+
+}  // namespace
+
+// [17] Ziehen ausserhalb der Leiste: fragt das Hauptfenster nach einem Ziel
+// in einer anderen Leiste bzw. Ansicht. true = die Maus ist ausserhalb (die
+// eigene Einfuegemarke ist dann aus).
+bool TabStrip::UpdateOutsideDrag(POINT client, bool drop) {
+    RECT rect{};
+    GetClientRect(hwnd_, &rect);
+    POINT screen = client;
+    ClientToScreen(hwnd_, &screen);
+    const bool outside = !PtInRect(&rect, client) && callbacks_.dragOutside;
+    if (!outside) {
+        if (outsideTarget_ && callbacks_.dragCancelled) {
+            callbacks_.dragCancelled();
+        }
+        outsideTarget_ = false;
+        UpdateDragCursor();
+        return false;
+    }
+    // Ohne Ziel dort bleibt es beim Umsortieren in dieser Leiste (wie bisher:
+    // Marke am naechsten Platz).
+    outsideTarget_ = callbacks_.dragOutside(pressIndex_, screen, ControlDown(), drop);
+    if (outsideTarget_ && dropSlot_ >= 0) {
+        dropSlot_ = -1;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+    UpdateDragCursor();
+    return outsideTarget_;
+}
+
+void TabStrip::UpdateDragCursor() {
+    if (dragging_ && outsideTarget_ && ControlDown()) {
+        SetCursor(DragCopyCursor());
+    } else {
+        SetCursor(LoadCursorW(nullptr, IDC_ARROW));
     }
 }
 
@@ -765,15 +947,31 @@ void TabStrip::EndDrag(bool commit) {
     KillTimer(hwnd_, kAutoScrollTimerId);
     const int from = pressIndex_;
     const int slot = dropSlot_;
+    const bool outside = outsideTarget_;
+    outsideTarget_ = false;
     dropSlot_ = -1;
     pressIndex_ = -1;
     if (GetCapture() == hwnd_) {
         ReleaseCapture();
     }
+    SetCursor(LoadCursorW(nullptr, IDC_ARROW));
     if (focusBeforeDrag_ && IsWindow(focusBeforeDrag_)) {
         SetFocus(focusBeforeDrag_);
     }
     focusBeforeDrag_ = nullptr;
+
+    // [17] Ziel in einer anderen Leiste: dort ausfuehren (bzw. abbrechen).
+    if (outside) {
+        if (commit && from >= 0 && callbacks_.dragOutside) {
+            POINT cursor{};
+            GetCursorPos(&cursor);
+            callbacks_.dragOutside(from, cursor, ControlDown(), /*drop=*/true);
+        } else if (callbacks_.dragCancelled) {
+            callbacks_.dragCancelled();
+        }
+        UpdateLayout();
+        return;
+    }
 
     if (commit && from >= 0 && slot >= 0) {
         const int to = tabstrip::MoveTarget(from, slot);
@@ -807,6 +1005,11 @@ void TabStrip::AutoScrollWhileDragging() {
     POINT cursor{};
     GetCursorPos(&cursor);
     ScreenToClient(hwnd_, &cursor);
+    RECT inside{};
+    GetClientRect(hwnd_, &inside);
+    if (outsideTarget_ && !PtInRect(&inside, cursor)) {
+        return;  // [17] ausserhalb: Ziel in einer anderen Ansicht.
+    }
     const int position = AxisPosition(cursor);
     const int margin = std::max(8, rowHeight_ / 2);
     const int before = first_;
@@ -815,7 +1018,9 @@ void TabStrip::AutoScrollWhileDragging() {
     } else if (position > AvailableLength() - margin) {
         ScrollTo(first_ + 1);
     }
-    if (first_ != before) {
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    if (first_ != before && PtInRect(&client, cursor)) {
         const int clamped = std::clamp(position, 0, std::max(0, AvailableLength() - 1));
         dropSlot_ = tabstrip::InsertionSlot(Extents(), first_, clamped);
         InvalidateRect(hwnd_, nullptr, FALSE);

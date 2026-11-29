@@ -26,10 +26,12 @@ struct FastOpenEntry {
     std::wstring pattern;
     std::wstring folder;     // Regex: durchsuchter Ordner (leer = Basisordner).
     bool recursive = false;  // Regex: Unterordner einbeziehen.
+    // [17] Zielansicht: 1 = erste (Standard), 2 = zweite.
+    int view = 1;
 
     bool operator==(const FastOpenEntry& other) const {
         return kind == other.kind && pattern == other.pattern && folder == other.folder &&
-               recursive == other.recursive;
+               recursive == other.recursive && view == other.view;
     }
     bool operator!=(const FastOpenEntry& other) const { return !(*this == other); }
 };

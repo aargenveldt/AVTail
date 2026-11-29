@@ -10,7 +10,7 @@ Mausaktionen der Oberfläche.
 > steht in `docs/Decisions.md` (Verweise als `#NN`), die Vorgaben in
 > `requirements/[12] GUI (in Phasen).md`.
 >
-> Stand: 2026-11-28.
+> Stand: 2026-11-29.
 
 **Begriffe:** *Cursortasten* schließt Bild auf/ab (Page Up/Down) ein.
 *Aktuelle Zeile* = die zuletzt angeklickte bzw. bewegte markierte Zeile;
@@ -34,10 +34,11 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 
 | Taste | Funktion |
 |---|---|
-| Ctrl+O | File → Open... |
+| Ctrl+O | File → Open... (öffnet in der Ansicht mit dem Fokus, [17]) |
 | Ctrl+W, Ctrl+F4 | aktuellen Tab schließen |
 | Alt+F4 | Programm beenden |
-| Ctrl+Tab / Ctrl+Shift+Tab | nächster / vorheriger Tab |
+| Ctrl+Tab / Ctrl+Shift+Tab | nächster / vorheriger Tab (innerhalb der Ansicht mit dem Fokus, [17]) |
+| Ctrl+Shift+F6 | zur anderen Ansicht wechseln (View → Switch to Other View, Alt+V, I; nur bei zwei Ansichten, [17], #48) |
 | Ctrl+C, Ctrl+Einfg | Copy – markierte Zeilen der Zielansicht (im Edit-Modus: markierte Zeichen). In einem Eingabefeld kopiert es dessen Text. |
 | Ctrl+Shift+C | Copy with Highlighting (Text + HTML) |
 | Ctrl+G | Goto Line... (Abschnitt 6) |
@@ -65,6 +66,10 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | File → Open Recent Files: 0–9 | Eintrag direkt wählen (auch Ziffernblock) |
 | File → Fast Open (Alt+F, F) → Gruppe | Fast-Open-Gruppe öffnen ([13], #44); das Untermenü gibt es nur bei mindestens einer aktiven Gruppe, Tooltip mit Name und Beschreibung |
 | File → Fast Open Groups... (Alt+F, G) | Verwaltungsdialog der Fast-Open-Gruppen (modal) |
+| View → Show Second View (Alt+V, S) | zweite Ansicht einblenden (leer, bekommt den Fokus; [17], #48) |
+| View → Hide Empty View (Alt+V, Y) | die leere Ansicht mit dem Fokus ausblenden; die verbleibende wird die erste |
+| View → Close All and Hide View (Alt+V, L) | alle Tabs der Ansicht mit dem Fokus schließen und sie ausblenden |
+| View → Move All to Other View and Hide (Alt+V, M) | alle Tabs der Ansicht mit dem Fokus hinter die der anderen hängen und sie ausblenden |
 | Help → Write Diagnostic State to Log (Alt+H, D) | schreibt den aktuellen Zustand (Fenster, alle Tabs, Konfigurationssätze, Einstellungen, Speicher/Handles) ins Diagnose-Log, unabhängig vom Level; ausgegraut, solange kein Log offen ist ([08]) |
 
 | Maus | Funktion |
@@ -72,7 +77,11 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | Symbolleiste "Following"/"Paused" (grün/bernstein) | "Follow Tail" des aktiven Tabs umschalten ([14]); Tooltip mit Zustand und Ctrl+T |
 | Maus über Button, Auswahlfeld oder Pfadfeld der Symbolleiste | Tooltip: Beschreibung (mit Tastenkürzel, wo es eines gibt) – auch bei Buttons mit Textbeschriftung; über dem Pfadfeld der volle Pfad (#45, 2026-11-29) |
 | Klick auf die Hinweisleiste "Follow Tail paused" unten in der Hauptansicht | Folgen wieder aufnehmen (wie Ctrl+Ende, [14]) |
-| Dateien aus dem Explorer auf das Fenster ziehen (beliebige Stelle) | öffnen wie über File → Open... mit "Follow Tail" an, jede in einem eigenen Tab; Ordner werden übergangen (#39) |
+| Dateien aus dem Explorer auf das Fenster ziehen (beliebige Stelle) | öffnen wie über File → Open... mit "Follow Tail" an, jede in einem eigenen Tab; Ordner werden übergangen (#39). Bei zwei Ansichten in der Ansicht unter dem Mauszeiger ([17]) |
+| Klick in eine Ansicht (Reiterleiste, Inhalt, leere Fläche) | gibt ihr den Fokus ([17]); farbiger Rahmen = Ansicht mit dem Fokus (Option `FocusFrameColor`) |
+| Senkrechten Trenner zwischen den Ansichten ziehen | Breitenverteilung ändern (Verhältnis bleibt beim Vergrößern, Mindestbreite je Ansicht) |
+| Doppelklick auf den Trenner zwischen den Ansichten | auf die Mitte zurücksetzen |
+| Rechtsklick in eine leere Ansicht oder auf die freie Fläche der Reiterleiste | Kontextmenü: Hide Empty View, Close All and Hide View, Move All to Other View and Hide |
 
 *Zielansicht* von Copy und Goto Line: die Ansicht mit dem Fokus, sonst die,
 in der zuletzt markiert wurde, anfangs die Hauptansicht (#31).
@@ -205,8 +214,10 @@ Diese Hotkeys gelten im aktiven Tab, egal welches Kind-Fenster den Fokus hat.
 |---|---|
 | Linksklick | Tab aktivieren |
 | Mittelklick | Tab schließen (abschaltbar: Option "Close tabs with the middle mouse button", [14]) |
-| Rechtsklick | Kontextmenü des Tabs |
+| Rechtsklick | Kontextmenü des Tabs; oben Move to Second View / Duplicate to Second View (bei zwei Ansichten "…Other View"), unten Close All and Hide View, Move All to Other View and Hide (nur bei zwei Ansichten) – [17] |
 | Ziehen | Tab verschieben; ESC bricht das Ziehen ab |
+| Ziehen in die andere Ansicht (auf deren Reiterleiste mit Einfügemarke oder in die leere Ansicht) | Tab dorthin verschieben – voller Zustand, wird dort aktiv, die Ansicht bekommt den Fokus ([17], #48) |
+| Ctrl beim Ziehen in die andere Ansicht | duplizieren statt verschieben (Mauszeiger mit "+"; Ctrl darf während des Ziehens wechseln) |
 | Mausrad | Reiter rollen (wenn nicht alle hineinpassen) |
 | Ctrl+Tab / Ctrl+Shift+Tab | nächster / vorheriger Tab |
 

@@ -43,6 +43,14 @@ public:
         std::function<void(int index)> select;        // Linksklick.
         std::function<void(int index)> close;         // Mittelklick.
         std::function<void(int index, POINT screen)> contextMenu;  // Rechtsklick.
+        // [17] Rechtsklick auf die freie Flaeche der Leiste (ohne Reiter).
+        std::function<void(POINT screen)> emptyContextMenu;
+        // [17] Drag & Drop in eine andere Leiste: waehrend des Ziehens
+        // ausserhalb dieser Leiste (Bildschirmkoordinaten, Ctrl gehalten?) -
+        // true, wenn dort ein Ziel liegt; `drop` = losgelassen (nur dann
+        // ausfuehren), `cancel` = abgebrochen (Anzeige des Ziels entfernen).
+        std::function<bool(int index, POINT screen, bool copy, bool drop)> dragOutside;
+        std::function<void()> dragCancelled;
         // Drag & Drop: Reiter `from` steht jetzt an Index `to` (die Leiste
         // hat ihre eigenen Reiter bereits umgeordnet).
         std::function<void(int from, int to)> moved;
@@ -86,6 +94,19 @@ public:
 
     // Zeichnet die Reiter neu, deren Anzeigen sich geaendert haben (Timer).
     void RefreshIndicators();
+
+    // [17] Die Ansicht der Leiste ist nicht fokussiert: der aktive Reiter
+    // wird abgeschwaecht gezeichnet (wie ein inaktiver Fensterrahmen).
+    void SetDimmed(bool dimmed);
+    bool IsDimmed() const { return dimmed_; }
+
+    // [17] Einfuegemarke fuer einen Reiter, der aus einer anderen Leiste
+    // gezogen wird: `screen` ueber der Leiste liefert den Einfuegeplatz
+    // (0..Count()) und zeigt die Marke; ausserhalb -1 ohne Marke.
+    int ShowExternalDropMark(POINT screen);
+    void HideExternalDropMark();
+    // Liegt `screen` auf der Leiste?
+    bool ContainsScreenPoint(POINT screen) const;
 
 private:
     struct Item {
@@ -134,6 +155,12 @@ private:
     HFONT boldFont_ = nullptr;
     Callbacks callbacks_;
     Position position_ = Position::Top;
+    bool dimmed_ = false;
+    int externalSlot_ = -1;  // [17] Marke fuer einen Reiter aus einer anderen Leiste.
+    // [17] Ziehen ausserhalb der Leiste: ein Ziel in einer anderen Leiste.
+    bool outsideTarget_ = false;
+    bool UpdateOutsideDrag(POINT client, bool drop);
+    void UpdateDragCursor();
 
     std::vector<Item> items_;
     int active_ = -1;

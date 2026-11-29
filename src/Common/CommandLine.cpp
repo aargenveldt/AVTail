@@ -61,6 +61,27 @@ bool SplitParameter(const std::wstring& arg, std::wstring& name, std::optional<s
     return true;
 }
 
+// [17] Datei-Argument mit optionalem Praefix der Zielansicht ("2:C:\x").
+// Eine oder mehrere Ziffern vor dem ersten ":" sind ein Praefix; ein
+// Laufwerksbuchstabe ("C:") nicht.
+void AddFile(CommandLineOptions& options, const std::wstring& arg) {
+    std::size_t digits = 0;
+    while (digits < arg.size() && arg[digits] >= L'0' && arg[digits] <= L'9') {
+        ++digits;
+    }
+    if (digits == 0 || digits >= arg.size() || arg[digits] != L':') {
+        options.items.push_back({OpenItem::Kind::File, arg, 1});
+        return;
+    }
+    const std::wstring prefix = arg.substr(0, digits);
+    const std::wstring path = arg.substr(digits + 1);
+    if ((prefix != L"1" && prefix != L"2") || path.empty()) {
+        options.problems.push_back({CommandLineProblem::Kind::InvalidView, arg});
+        return;
+    }
+    options.items.push_back({OpenItem::Kind::File, path, prefix == L"2" ? 2 : 1});
+}
+
 }  // namespace
 
 CommandLineOptions ParseCommandLine(const std::vector<std::wstring>& args) {
@@ -72,7 +93,7 @@ CommandLineOptions ParseCommandLine(const std::vector<std::wstring>& args) {
             continue;
         }
         if (onlyFiles) {
-            options.items.push_back({OpenItem::Kind::File, arg});
+            AddFile(options, arg);
             continue;
         }
         if (arg == L"--") {
@@ -83,7 +104,7 @@ CommandLineOptions ParseCommandLine(const std::vector<std::wstring>& args) {
         std::wstring name;
         std::optional<std::wstring> value;
         if (!SplitParameter(arg, name, value)) {
-            options.items.push_back({OpenItem::Kind::File, arg});
+            AddFile(options, arg);
             continue;
         }
 

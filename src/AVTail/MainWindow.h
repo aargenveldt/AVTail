@@ -5,6 +5,7 @@
 #include <commctrl.h>
 #include <shellapi.h>
 
+#include <array>
 #include <cstdint>
 
 #include <map>
@@ -25,6 +26,7 @@
 #include "MainToolbar.h"
 #include "RecentFileList.h"
 #include "TabStrip.h"
+#include "TabView.h"
 #include "Toast.h"
 
 namespace avtail {
@@ -36,7 +38,11 @@ namespace avtail {
 // Die Tab-Leiste ist seit Phase 5 eine eigene Reiterleiste (TabStrip, #28) -
 // oben, unten, links oder rechts. Die Inhalte der Tabs (FileTab-Container,
 // Kinder des Hauptfensters) liegen auf der restlichen Flaeche, nur der aktive
-// ist sichtbar. tabs_ und die Reiter der Leiste haben dieselbe Reihenfolge.
+// ist sichtbar.
+//
+// [17] (docs/Decisions.md #48): Tab-Leiste und Tabs bilden eine Ansicht
+// (TabView). Es gibt eine oder - nebeneinander, mit Trenner - zwei; genau
+// eine ist fokussiert und Ziel von Symbolleiste, Menue und Tastenkuerzeln.
 //
 // Alle Methoden nur auf dem UI-Thread aufrufen.
 class MainWindow {
@@ -58,7 +64,9 @@ public:
     // Ansicht geoeffnet werden soll - "Nein" aktiviert den vorhandenen Tab.
     // Meldet einen Fehler selbst (MessageBox) und liefert dann false.
     // `askIfOpen` = false: ohne Rueckfrage eine weitere Ansicht.
-    bool OpenFile(const std::wstring& path, bool followTail, bool askIfOpen = true);
+    // [17] `view`: 0 = die fokussierte Ansicht, 1/2 = erste/zweite (die
+    // zweite wird bei Bedarf eingeblendet); Duplikate zaehlen nur dort.
+    bool OpenFile(const std::wstring& path, bool followTail, bool askIfOpen = true, int view = 0);
 
     // [13]: oeffnet Pfade, Muster (Wildcards) und Fast-Open-Eintraege in
     // der gegebenen Reihenfolge - jede Datei hoechstens einmal. Muster ohne
@@ -90,17 +98,56 @@ private:
     LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);
 
     void CreateUiFonts();
-    void CreateTabStrip();
+    void CreateViews();
     void LayoutChildren();
-    RECT TabContentRect() const;
     void SetTabPosition(TabStrip::Position position);
-    // Drag & Drop (Phase 5): die Leiste hat Reiter `from` nach `to` gezogen.
-    void MoveTab(int from, int to);
+
+    // --- [17] Ansichten -------------------------------------------------
+    // Index (0/1) einer Ansicht; nach dem Ausblenden der ersten ist die
+    // verbleibende wieder Index 0.
+    int ViewIndex(const TabView& view) const;
+    TabView& View(int index) const { return *views_[static_cast<std::size_t>(index)]; }
+    TabView& FocusedView() const { return View(focused_); }
+    // Alle Tabs beider Ansichten.
+    std::vector<FileTab*> AllTabs() const;
+    // Ansicht und Index eines Tabs (false: unbekannt, z.B. geschlossen).
+    bool LocateTab(const FileTab* tab, int& view, int& index) const;
+    // Ansicht, zu der das Fenster gehoert (-1: keine).
+    int ViewOwning(HWND window) const;
+    // Ansicht unter einem Punkt (Client-Koordinaten des Hauptfensters).
+    int ViewAt(POINT client) const;
+    // Zielansicht 0/1/2 (0 = fokussiert) -> Index; blendet ggf. ein.
+    int ResolveTargetView(int view);
+    void SetFocusedView(int index, bool moveKeyboardFocus);
+    // Tastaturfokus in die Ansicht: aktiver Tab, sonst Platzhalter.
+    void FocusViewContent(int index);
+    void UpdateViewDecorations();
+    void ShowSecondView();
+    // Nur eine leere Ansicht; false = nicht ausgeblendet.
+    bool HideView(int index);
+    // Leere Ansicht automatisch ausblenden (Konfigurationsoption).
+    void MaybeAutoHideView(int index);
+    void CloseAllAndHideView(int index);
+    void MoveAllAndHideView(int index);
+    // Verschiebt den Tab in die andere Ansicht (`slot` -1: ans Ende).
+    void MoveTabToView(int from, int index, int to, int slot, bool autoHide = true);
+    // Neuer, eigenstaendiger Tab derselben Datei in der Ansicht `to`.
+    void DuplicateTabToView(int from, int index, int to, int slot);
+    // Drag & Drop eines Reiters aus der Ansicht `from` ausserhalb ihrer Leiste.
+    bool OnTabDragOutside(int from, int index, POINT screen, bool copy, bool drop);
+    void ClearDropMarks();
+    // Kontextmenue der freien Leistenflaeche und der leeren Ansicht.
+    void ShowViewAreaMenu(int view, POINT screen);
+    void ExecuteViewCommand(int id, int view);
+    void PaintViewFrames(HDC dc);
+    bool IsOverViewSplitter(POINT client) const;
+    // Erzeugt, oeffnet und aktiviert einen Tab in der Ansicht `view`.
+    FileTab* CreateTab(const std::wstring& path, bool followTail, int view, int slot, const wchar_t* note);
 
     void OnCommand(int id);
-    void ExecuteCloseCommand(int id, int index);
+    void ExecuteCloseCommand(int view, int id, int index);
     // `screen`: Klickposition in Bildschirmkoordinaten.
-    void ShowTabContextMenu(int index, POINT screen);
+    void ShowTabContextMenu(int view, int index, POINT screen);
     // [12] GUI, Phase 7: Kontextmenue der Haupt-/Trefferansicht und die
     // Befehle des Edit-Menues fuer eine Ansicht.
     void ShowViewContextMenu(FileTab& tab, FileTab::View view, POINT screen);
@@ -114,14 +161,14 @@ private:
     void RebuildRecentFilesMenu(HMENU fileMenu);
     void AddToRecentFiles(const std::wstring& path);
 
-    void ActivateTab(int index);
-    void CloseTab(int index);
+    void ActivateTab(int view, int index);
+    void CloseTab(int view, int index);
     // Schliesst alle Tabs in [first, last) ausser `keep` (-1 = keinen
     // ausnehmen); der aktive Tab wird danach wie bei CloseTab() bestimmt.
-    void CloseTabs(int first, int last, int keep);
-    int FindTab(const std::wstring& path) const;
+    // `autoHide`: eine leer gewordene Ansicht ggf. ausblenden.
+    void CloseTabs(int view, int first, int last, int keep, bool autoHide = true);
     void RenumberViews();
-    void UpdateTabLabel(int index);
+    void UpdateTabLabel(int view, int index);
     std::wstring TabTooltip(const FileTab& tab) const;
     void UpdateWindowTitle();
     void UpdateToolbar();
@@ -152,11 +199,20 @@ private:
     // Letzte Eingabe im "Goto Line"-Dialog ([12] Phase 7).
     GotoLineMemory gotoMemory_;
     MainToolbar toolbar_;
-    TabStrip tabStrip_;
     Toast toast_;
 
-    std::vector<std::unique_ptr<FileTab>> tabs_;
-    int activeIndex_ = -1;
+    // [17] Die Ansichten: [0] immer da, [1] nur bei secondVisible_ sichtbar.
+    std::array<std::unique_ptr<TabView>, 2> views_;
+    bool secondVisible_ = false;
+    int focused_ = 0;
+    // Trenner zwischen den Ansichten: Anteil der ersten an der Breite (ohne
+    // Trenner), Flaechen der Ansichten (mit Rahmen) und des Trenners.
+    double viewSplitRatio_ = 0.5;
+    bool viewSplitDragging_ = false;
+    std::array<RECT, 2> viewRects_{};
+    RECT viewSplitter_{};
+    int viewSplitArea_ = 0;  // Breite ohne Trenner beim letzten Layout.
+    int viewSplitLeft_ = 0;  // linke Kante der Flaeche beider Ansichten.
 
     // "Open Recent Files": die gespeicherte Liste und - beim letzten
     // Aufklappen des File-Menues ermittelt - die davon angezeigten (noch

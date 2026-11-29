@@ -24,6 +24,10 @@ struct AppSettings {
     int tabPosition = 0;  // TabStrip::Position: Top, Bottom, Left, Right.
     int tabNameMaxChars = 30;
     bool middleClickClosesTab = true;
+    // [17] Zweite Ansicht: leere Ansicht automatisch ausblenden, Farbe des
+    // Rahmens der fokussierten Ansicht.
+    bool autoHideEmptyView = false;
+    COLORREF focusFrameColor = RGB(0x00, 0x78, 0xD7);
     int recentFilesCount = 15;
     int recentPathMaxChars = 50;
     bool dialogsOptimizedSize = false;

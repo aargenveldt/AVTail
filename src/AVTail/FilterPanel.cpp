@@ -583,6 +583,8 @@ void FilterPanel::SetLibrary(FilterLibrary* library) { input_->SetLibrary(librar
 
 FilterGroup FilterPanel::CurrentGroup() const { return input_->CurrentGroup(); }
 
+void FilterPanel::LoadGroup(const FilterGroup& group) { input_->LoadGroup(group); }
+
 void FilterPanel::OnRunStarted() { input_->BeginSession(); }
 
 void FilterPanel::Fire(Command command) {

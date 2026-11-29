@@ -126,10 +126,16 @@ bereits eingetragen).
 
 ### Verhalten
 
-- *Diskutiert 2026-11-28, noch nicht umgesetzt.* **Zweite Ansicht:**
-  Option „leere Ansicht automatisch ausblenden“ (Standard aus: leere
-  Ansicht bleibt mit Infotext stehen); Farbe des Rahmens der fokussierten
-  Ansicht; Fast Open: Zielansicht (Standard erste).
+- *Umgesetzt mit [17] (Decisions §48).* **Zweite Ansicht:**
+  `AutoHideEmptyView` – leere Ansicht automatisch ausblenden (Standard aus:
+  leere Ansicht bleibt mit Infotext stehen); `FocusFrameColor` – Farbe des
+  Rahmens der fokussierten Ansicht (Standard `#0078D7`, bei hohem Kontrast
+  die Systemfarbe); Fast Open: Zielansicht je Eintrag (Standard erste).
+- **Zweite Ansicht – feste Werte** ([17], §48), niedrige Priorität:
+  Breite des Trenners `kViewSplitterPx` (6 px), Mindestbreite je Ansicht
+  `kMinViewPx` (150 px), Rahmenbreite `kViewFramePx` (2 px), Lücke zwischen
+  den Hälften der gemeinsamen senkrechten Reiterleiste `kSharedStripGapPx`
+  (8 px) – alle in `MainWindow.cpp`, bei 96 dpi; Startverhältnis 50 %.
 - **Sitzung speichern/wiederherstellen** (zurückgestellt): offene Tabs je
   Ansicht, Position des Ansichtstrenners, ggf. Fensterposition.
 
@@ -743,6 +749,17 @@ gebaut mit denselben Presets, MSVC 14.52:
   (Shell-Dialog, nicht automatisch getestet), Menü-Tooltips, Toast;
   Logging mit mehreren gleichzeitig laufenden Instanzen im Alltag.~~ –
   vom Projektverantwortlichen geprüft und in Ordnung (2026-11-28).
+
+- **Zweite Ansicht von Hand** ([17], §48): Ziehen und Doppelklick des
+  Ansichtstrenners, Drag & Drop eines Tabs in die andere Ansicht (mit und
+  ohne Ctrl, Cursor mit "+", ESC), Explorer-Drop auf die Ansicht unter der
+  Maus, Darstellung mit der Reiterleiste links/rechts (gemeinsame Leiste in
+  zwei Hälften) und unten, gedimmter aktiver Tab der inaktiven Ansicht,
+  Rahmenfarbe, Ctrl+Shift+F6 mit echter Tastatur, nicht modale Dialoge beim
+  Fokuswechsel, Duplikat mit pausiertem Folgen und Bildlaufposition sowie
+  vorbelegter Filtereingabe. Per PostMessage getestet: Fokuswechsel,
+  Duplizieren, Verschieben, Ausblenden der leeren Ansicht, "Close All and
+  Hide View", "Move All to Other View and Hide", Kommandozeile `2:datei`.
 
 - **Spalten der Filteransicht von Hand** ([16], §47): Ctrl+L mit echter
   Tastatur (getestet nur über den Menübefehl per `WM_COMMAND`), Ziehen und

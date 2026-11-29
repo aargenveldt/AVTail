@@ -124,6 +124,8 @@ public:
     // Die aktuelle Eingabe als Gruppe: die aus der Liste gewaehlte (auch mit
     // mehreren Eintraegen), sonst ein Eintrag aus Text und Optionen.
     FilterGroup CurrentGroup() const;
+    // [17] Zeigt `group` als Ausgangsstand der Eingabe (Duplikat eines Tabs).
+    void LoadGroup(const FilterGroup& group);
     // Nach einem Filterstart beginnt eine neue Editiersitzung.
     void OnRunStarted();
     // [14] Geaenderte Einstellungen (Beschriftung der Buttons).
