@@ -598,6 +598,28 @@ Weitere Kandidaten (fest im Code):
 - **Wahl des Spool-Dialogs dauerhaft merken:** wie beim Export nur für die
   Sitzung (`MainWindow::spoolMemory_`).
 
+### Filtergruppen ([20], noch nicht umgesetzt)
+
+Vorgesehen als Optionen (Konfigurationsdialog, Export/Import):
+
+- **Höchstzahl Zeilen je offener Scoped group:** Standard 1000; Vorbelegung
+  im Bearbeitungsdialog, dort je Gruppe änderbar.
+- **Höchstzahl gleichzeitig offener Scoped groups:** Standard 20; darüber
+  wird die älteste offene Gruppe abgebrochen.
+- **Toast bei Abbruch einer offenen Gruppe:** Standard an (zusammengefasst je
+  Event-Takt).
+- **Farben der Gutter-Symbole:** Treffer/allgemeine Elemente (blau), Trigger
+  (grün), Terminator (rot).
+- **Gutter-Breite und Symbolhöhe:** neue Standardwerte für eine lesbare
+  einstellige Nummer (bisher `GutterWidthPx` 12, `MarkerDiameterPx` 6);
+  Bezeichner "Gutter" statt "Bar at the left edge".
+
+Ausblick (kein Konfigurationswert):
+
+- **Parallele CF-Auswertung:** blockweise und ausdrucksparallel (je Thread ein
+  Element über einen 1-MiB-Block, danach kleinster Index je Zeile) – nur für
+  List of expressions, nicht für Scoped groups; erst nach Messung.
+
 ### Leistung
 
 - **Highlighting sehr langer Zeilen – umgesetzt, siehe Abschnitt 30:** zwei
