@@ -621,6 +621,21 @@ Ausblick (kein Konfigurationswert):
   Element über einen 1-MiB-Block, danach kleinster Index je Zeile) – nur für
   List of expressions, nicht für Scoped groups; erst nach Messung.
 
+### Optimierung der Filterengine ([21], noch nicht umgesetzt)
+
+Nur Diagnose bzw. Feinabstimmung, keine Benutzeroptionen (siehe
+requirements/[21] Optimierung Filterengine.md):
+
+- **Byte-Vorfilter an/aus:** zur Fehlersuche, falls ein Ergebnis abweicht.
+- **PCRE2-JIT an/aus und Schwelle:** zur Fehlersuche bzw. bei Problemen mit
+  ausführbarem Speicher. Heute fest: JIT nach 256 Suchaufrufen eines
+  Matchers (`kDefaultRegexJitThreshold`); `SetRegexJitThreshold()` nimmt
+  schon 0 (sofort) und `kRegexJitNever` (aus) – fehlt nur die Einstellung.
+- **Blockgröße der CF-Suche:** heute fest 1 MiB (`kCurrentFileChunkBytes`).
+- **Rückfallregel des Vorfilters:** heute fest "mehr als jede 2. Zeile eines
+  Blocks ist ein Kandidat" (`kPrefilterDensity`) und höchstens 16 Blöcke
+  Pause (`kPrefilterMaxPauseBlocks`) - gemessen, siehe [21] "Umsetzung".
+
 ### Leistung
 
 - **Highlighting sehr langer Zeilen – umgesetzt, siehe Abschnitt 30:** zwei
@@ -634,7 +649,8 @@ Ausblick (kein Konfigurationswert):
 
 Release-Build: x64 ca. 1,2 MB, x86 ca. 1,1 MB. Aufteilung laut Linker-Map
 (x64): PCRE2 283 KB (davon 118 KB Unicode-Tabellen, nötig für
-`PCRE2_UTF`/`PCRE2_UCP`; JIT nur ein 1,6-KB-Stummel), Ressourcen 226 KB,
+`PCRE2_UTF`/`PCRE2_UCP`; JIT nur ein 1,6-KB-Stummel – seit [21] Ansatz 3
+wird JIT genutzt: x64 +208 KiB, x86 +160 KiB), Ressourcen 226 KB,
 eigener Code ca. 350 KB, statische C/C++-Laufzeit 181 KB. Ungenutzte
 Bibliotheken oder Ressourcen gibt es nicht.
 

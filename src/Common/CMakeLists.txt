@@ -17,6 +17,8 @@ add_library(AVTailCommon STATIC
     ManualWindowPlanner.cpp
     Matcher.h
     Matcher.cpp
+    BytePrefilter.h
+    BytePrefilter.cpp
     Highlighting.h
     FilterResultStore.h
     FilterResultStore.cpp
@@ -35,6 +37,7 @@ add_library(AVTailCommon STATIC
     SmokeTests.h
     SmokeTests.cpp
     FilterSmokeTests.cpp
+    FilterEqualitySmokeTests.cpp
     DisplayText.h
     DisplayText.cpp
     RecentFileList.h

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -106,6 +107,26 @@ private:
 std::optional<std::wstring> ValidateRegex(const std::wstring& pattern, bool caseInsensitive,
                                           std::size_t* errorOffset = nullptr);
 
+// [21] Ansatz 2 (Byte-Vorfilter): trifft ein Muster mit Ignore case an der
+// Stelle des ASCII-Zeichens `ch` nur `ch` selbst und sein Gegenstueck in der
+// anderen Schreibweise - und kein anderes Zeichen? Geprueft mit genau der
+// Faltung der Suche: Text ueber CharUpperBuffW (wie FoldUpper), Regex ueber
+// PCRE2_CASELESS (z.B. trifft "k" auch das Kelvin-Zeichen U+212A, "s" das
+// lange s U+017F). Einmal je Prozess berechnet (beim ersten Aufruf).
+bool CaseInsensitiveAsciiIsClosed(wchar_t ch, SearchMode mode);
+
+// [21] Ansatz 3 (PCRE2-JIT): ein Regex-Matcher wird JIT-kompiliert, sobald
+// er mehr als RegexJitThreshold() Suchaufrufe (HasMatch, FindMatches,
+// FirstMatchGroups) hinter sich hat - so zahlen Matcher, die nur wenige
+// Zeilen sehen oder nur nach ihren Gruppen gefragt werden, die
+// JIT-Kompilierung nicht. 0 = schon vor dem ersten Aufruf, kRegexJitNever =
+// nie. Gilt fuer Matcher, die danach ihren naechsten Aufruf machen. Schlaegt
+// die JIT-Kompilierung fehl, wird interpretiert wie ohne JIT.
+inline constexpr std::uint32_t kRegexJitNever = 0xFFFFFFFFu;
+inline constexpr std::uint32_t kDefaultRegexJitThreshold = 256;
+void SetRegexJitThreshold(std::uint32_t matchCalls);
+std::uint32_t RegexJitThreshold();
+
 // Ein einmalig kompiliertes SearchPattern. Ein Regex-Muster, das sich nicht
 // kompilieren laesst, fuehrt nicht zum Abbruch, sondern zu einem Matcher,
 // der nie etwas findet (IsValid() == false) - protokolliert per
@@ -135,9 +156,13 @@ public:
     std::vector<MatchSpan> FindMatches(const std::wstring& line, bool stopAtFirst,
                                         const WordBoundaryClassifier& boundaries) const;
 
-    // Kurzform fuer "gibt es mindestens eine Fundstelle".
+    // Kurzform fuer "gibt es mindestens eine Fundstelle" - dasselbe Ergebnis
+    // wie !FindMatches(..., stopAtFirst=true, ...).empty(), aber ohne
+    // Rueckgabe-Vektor und ohne Kopie der Zeile ([21] Ansatz 1). Bei Ignore
+    // case wird in einen wiederverwendeten Puffer gefaltet.
+    bool HasMatch(const wchar_t* text, std::size_t length, const WordBoundaryClassifier& boundaries) const;
     bool HasMatch(const std::wstring& line, const WordBoundaryClassifier& boundaries) const {
-        return !FindMatches(line, /*stopAtFirst=*/true, boundaries).empty();
+        return HasMatch(line.data(), line.size(), boundaries);
     }
 
     // Die erfassenden Gruppen eines gueltigen Regex ([16] "Regex-Gruppen"),
@@ -155,14 +180,26 @@ public:
     // Gruppen sind nullopt. Leer, wenn kein Treffer oder kein Regex.
     std::vector<std::optional<MatchSpan>> FirstMatchGroups(const std::wstring& line) const;
 
+    // Liegt fuer diesen Regex JIT-Code vor? (Tests und Benchmark.)
+    bool IsJitCompiled() const;
+
 private:
+    // Zaehlt einen Regex-Suchaufruf und kompiliert bei Erreichen der
+    // Schwelle per JIT (siehe RegexJitThreshold()).
+    void CountRegexCall() const;
+
     SearchPattern pattern_;
     std::unique_ptr<void, detail::Pcre2Code16Deleter> code_;
     std::unique_ptr<void, detail::Pcre2MatchData16Deleter> matchData_;
     // Fuer PlainText + caseInsensitive einmalig vorab gefaltet, statt bei
     // jeder Zeile erneut.
     std::wstring foldedNeedle_;
+    // Puffer fuer HasMatch() mit Ignore case (der Matcher ist ohnehin nicht
+    // thread-sicher).
+    mutable std::wstring foldBuffer_;
     std::vector<CaptureGroup> captureGroups_;
+    mutable std::uint32_t regexCalls_ = 0;
+    mutable bool jitAttempted_ = false;
 };
 
 }  // namespace avtail

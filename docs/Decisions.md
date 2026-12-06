@@ -5678,3 +5678,142 @@ Smoke-Tests zu Namensidentität, `Replace` und `UniqueGroupName`; GUI:
 Hauptfenster bei offenem Dialog bedienbar, nur ein Dialog, OK ersetzt,
 Umbenennen mit Rückfrage, "Save as new" mit Zähler, vergebener Name mit
 Rückfrage "Replace", "New" mit Rückfrage, Cancel ändert nichts.
+
+## 51. Optimierung der Filterengine ([21])
+
+Anlass und Messungen: requirements/[21] Optimierung Filterengine.md. Rund
+75 % der Zeit einer CF-Suche gingen in Zeilenkopien und neue UTF-16-Strings
+je Zeile, nicht in die Suche. Grundsatz: dieselben Ergebnisse wie vorher
+(Zeilengrenzen, Treffer, Zeilennummern, Marker).
+
+### Ansatz 1: Ansicht statt Kopie
+
+- **`StreamingTextDecoder::ScanLines()`** liefert dieselben Zeilen wie
+  `Feed()` (gleicher Zustand danach: angefangene Zeile, unbestätigter
+  Anfang, Zerteilung überlanger Zeilen, `MaxObservedLineBytes`), aber als
+  `TextLineView` direkt auf den Block. Zwischengespeichert wird nur die
+  angefangene Zeile am Blockende; im nächsten Aufruf wird an sie nur das
+  Stück bis zu ihrem Zeilenende angehängt (bei CR/LF samt der Einheit
+  danach, damit ein CR am Ende nicht als halbes CR/LF gilt). Der erste
+  Block nach `Reset()` bzw. einer Lücke geht wie bei `Feed()` ganz über den
+  Zwischenspeicher (Ausrichtung, BOM). `Feed()` bleibt für Hauptansicht und
+  Tail unverändert.
+- **Eine Grenzfindung:** `FindLineBoundaries` ist ein Kern mit Rückruf
+  (`ScanLineBoundaries`), den `Feed()`, `ScanLines()`,
+  `DecodeWindowedLines()` und `FindLineStarts()` teilen. Bei Byte-Kodierungen
+  springt er per `memchr` von Zeilenende zu Zeilenende (zwischengemerkte
+  nächste CR- und LF-Position) und trifft dieselben Entscheidungen wie die
+  allgemeine Schleife.
+- **`DecodeBytesToWide(data, length, config, out)`** füllt einen Puffer des
+  Aufrufers; die Dekodierer schreiben direkt hinein (höchstens so viele
+  UTF-16-Einheiten wie Bytes bzw. zwei je UTF-32-Einheit, danach gekürzt).
+  UTF-8 übernimmt ASCII in Achterblöcken. ANSI: eine reine ASCII-Zeile wird
+  ohne `MultiByteToWideChar` übernommen, wenn die Codepage 0x00–0x7F
+  nachweislich auf dieselben Werte abbildet (einmal je Thread und Codepage
+  geprüft); sonst ein Aufruf mit Puffer in Bytelänge, notfalls wie bisher
+  mit Größenabfrage.
+- **`CompiledMatcher::HasMatch(text, length, ...)`** ohne `MatchSpan`-Vektor
+  und ohne Kopie der Zeile: Regex ein `pcre2_match` ab 0 (wie der erste
+  Aufruf in `RunRegex`), Text über `wstring_view::find` mit derselben Folge
+  nicht überlappender Fundstellen (wichtig für "ganzes Wort"); bei Ignore
+  case wird mit `CharUpperBuffW` in einen Puffer des Matchers gefaltet –
+  dieselbe Faltung wie `FoldUpper`.
+- **Engine:** CF und Zähldurchlauf lesen über `ScanLines()`; CF dekodiert in
+  einen Puffer von `CurrentFileScan`, T und die Übergabe einer Scoped group
+  in einen Puffer je Event. `DecodeForMatching` dekodiert nur die Bytes
+  (keine Markierung bei `isLeftover`/`isTruncated`, wie vorher).
+
+**Getestet:** Smoke-Test `Filter equality` (bleibt dauerhaft): Referenzkopien
+der bisherigen Dekodierer und der allgemeinen Zeilentrennung gegen den neuen
+Weg (alle Kodierungen, Zeilenende-Modi, ANSI 0/1252/437/932/65001/ungültig),
+`ScanLines()` gegen `Feed()` mit zufälligen Blöcken, Überlappungen, Lücken,
+BOM, unbestätigtem Anfang und kleinen `maxLineBytes`, `HasMatch()` gegen
+`FindMatches()`, und die CF-Suche der Engine gegen den bisherigen Weg
+Eintrag für Eintrag (UTF-8, UTF-16 LE, ANSI 1252; CR am Blockende,
+überlange Zeile über eine Blockgrenze, angefangene letzte Zeile).
+Messung (`--bench-line-count`, 350 MiB, warm, x64 Release): CF-Suche
+3,5 s → 0,53 s, Zähldurchlauf 1,27 s → 0,22 s.
+
+### Ansatz 2: Byte-Vorfilter
+
+- **Prinzip:** Ein Literal, das jeder Treffer eines Ausdrucks enthalten muss,
+  wird in den Bytes des Blocks gesucht (`BytePrefilter`). Eine Zeile ohne
+  eines der Literale trifft sicher nicht; sie wird nur gezählt, nicht
+  dekodiert und nicht geprüft. Bei "Invert match" trifft sie sicher: Ergebnis
+  ist der erste invertierte Ausdruck. Alle anderen Zeilen entscheidet der
+  Matcher wie bisher. Zeilengrenzen und -nummern kommen unverändert aus
+  `ScanLines()`.
+- **Nur wo sicher:** CF-Suche einer List of expressions (keine Scoped group,
+  kein T), Kodierung UTF-8 oder ANSI mit Ein-Byte-Codepage. Jeder Ausdruck
+  braucht ein Literal; ein ungültiger oder leerer Ausdruck schaltet den
+  Vorfilter ab. UTF-8: beliebige Zeichen außer U+FFFD und Ersatzhälften
+  (unser Dekodierer liefert jedes andere Zeichen nur aus seiner kanonischen
+  Folge). ANSI: nur ASCII-Zeichen, die in der Codepage ausschließlich aus
+  ihrem eigenen Byte entstehen (Tabelle über `MultiByteToWideChar`).
+- **Literal:** Text – der Suchtext (auch bei "ganzes Wort"). Regex – das
+  längste Stück der obersten Verkettung, das jeder Treffer enthält;
+  konservativ: `|` auf oberster Ebene, Inline-Optionen (`(?i)`), `\Q`,
+  Kommentare, Verben und unbekannte Escapes ergeben kein Literal, Gruppen,
+  Klassen und Anker beenden ein Stück, `?`, `*` und `{` nehmen das Zeichen
+  davor heraus.
+- **Ignore case:** nur ASCII-Zeichen, bei denen die Faltung der Suche kein
+  anderes Zeichen mit ihnen zusammenfallen lässt
+  (`CaseInsensitiveAsciiIsClosed`, zur Laufzeit je Zeichen geprüft: Text über
+  `CharUpperBuffW`, Regex über `PCRE2_CASELESS`). So bekommt z.B. ein Regex
+  mit "k" oder "s" und Ignore case keinen Vorfilter (Kelvin-Zeichen, langes
+  s); die Prüfung folgt auch dem Gebietsschema des Systems.
+- **Suche:** Horspool ab drei Bytes, darunter `memchr` auf das erste Byte
+  (bei Ignore case auf beide Schreibweisen); die nächste Fundstelle je
+  Literal wird gemerkt, je Zeile bleibt ein Vergleich.
+- **Rückfallregel:** Ist in einem Block mehr als jede zweite Zeile ein
+  Kandidat, laufen die nächsten Blöcke ohne Vorfilter (1, 2, 4 … höchstens
+  16, solange es dicht bleibt; ein dünner Block setzt das zurück). Gemessen:
+  bis 47 % Kandidaten ist der Vorfilter schneller, bei 75 % und 100 %
+  langsamer.
+
+**Getestet:** Smoke-Test `Filter equality` erweitert: Literale der
+Regex-Analyse, Byte-Suche gegen eine naive Suche je Zeile (mit und ohne
+Ignore case, Literale von 1 bis 5 Bytes), Faltungsprüfung (k/s im Regex),
+CF-Suche der Engine gegen den bisherigen Weg für sieben Ausdruckslisten
+(mit und ohne Vorfilter, invertiert, Ignore case, Nicht-ASCII, dichter
+Block mit Rückfallregel) in UTF-8, UTF-16 LE und ANSI 1252.
+Messung (`--bench-line-count`, 350 MiB, warm, x64 Release): kein Treffer
+0,55 s → 0,30 s, Regex `ERROR` 0,94 s → 0,43 s, Text `error` mit Ignore
+case 1,46 s → 0,64 s, Regex `\d{2}:\d{2}\.\d{3}\s+ERROR` 3,0 s → 0,45 s.
+
+### Ansatz 3: PCRE2-JIT
+
+- **Wann:** Ein Regex-`CompiledMatcher` wird JIT-kompiliert
+  (`pcre2_jit_compile(..., PCRE2_JIT_COMPLETE)`), sobald er mehr als 256
+  Suchaufrufe hinter sich hat (`HasMatch`, `FindMatches`,
+  `FirstMatchGroups`; `kDefaultRegexJitThreshold`). Nicht schon beim
+  Kompilieren: viele Matcher sehen nur wenige Zeilen (Scoped groups
+  kompilieren einen je geöffneter Gruppe) oder werden nur nach ihren Gruppen
+  gefragt (Gruppendialog, Spaltenbelegung); die laufen weiter interpretiert
+  und zahlen die JIT-Kompilierung nicht. `pcre2_match` nutzt den JIT-Code
+  danach von selbst, es gibt keinen zweiten Suchweg.
+- **Rückfall:** Schlägt die JIT-Kompilierung fehl (z.B. kein ausführbarer
+  Speicher), bleibt es beim Interpreter; einmal je Prozess als Info
+  protokolliert. Liefert eine Suche `PCRE2_ERROR_JIT_STACKLIMIT` (der
+  Standard-JIT-Stack von 32 KiB reicht für die Zeile nicht), wird dieselbe
+  Suche mit `PCRE2_NO_JIT` wiederholt – Ergebnis wie ohne JIT. Ein eigener,
+  größerer JIT-Stack je Matcher ist damit nicht nötig.
+- **Grenze:** Bei pathologischen Ausdrücken, die das Match-Limit von PCRE2
+  erreichen (`PCRE2_ERROR_MATCHLIMIT`, zählt als "kein Treffer"), zählen
+  JIT und Interpreter verschieden; dort kann das Ergebnis abweichen. Das
+  betrifft nur Ausdrücke mit katastrophalem Backtracking.
+- **Nicht JIT-kompiliert:** die Hilfsmuster von `WordBoundaryClassifier` und
+  der Faltungsprüfung des Vorfilters (einzelne Zeichen).
+- **Windows 7 (x86):** PCRE2 holt den ausführbaren Speicher per
+  `VirtualAlloc`; schlägt das fehl, greift der Rückfall oben.
+
+**Getestet:** Smoke-Test `Filter equality`: 30 Ausdrücke (Wildcards,
+Alternativen, Gruppen, Rückverweis, Lookaround, Ignore case, Nicht-ASCII)
+mit JIT gegen den Interpreter auf Zufallszeilen (`HasMatch`, alle
+Fundstellen, Gruppen des ersten Treffers); Schwelle (JIT erst beim
+richtigen Aufruf); `(a|b)*c` auf 200.000 Zeichen reißt nachweislich den
+JIT-Stack und liefert über den Rückfall das Ergebnis des Interpreters.
+Messung (`--bench-line-count`, 350 MiB, warm, x64 Release, mit Vorfilter):
+`connection.{0,40}socket` 0,65 s → 0,47 s, `error.*session` mit Ignore case
+1,03 s → 0,73 s, `\b\w{11,}\b` 13,1 s → 4,1 s; Ausdrücke aus festen Wörtern
+unverändert. Programmgröße x64 +208 KiB, x86 +160 KiB.
