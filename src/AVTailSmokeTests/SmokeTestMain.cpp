@@ -66,6 +66,8 @@ int wmain(int argc, wchar_t** argv) {
     const bool scopedGroupOk = avtail::RunScopedGroupSmokeTest(log);
     const bool filterEqualityOk = avtail::RunFilterEqualitySmokeTest(log);
     const bool findTextOk = avtail::RunFindTextSmokeTest(log);
+    const bool helpDocumentOk = avtail::RunHelpDocumentSmokeTest(log);
+    const bool helpContentOk = avtail::RunHelpContentSmokeTest(log);
     const bool allPassed = longPathOk && fileWindowOk && fileWindowRefreshOk && fileWatchHandlerOk &&
                             textDecoderOk && fileViewManagerOk && truncateRewriteRaceOk &&
                             manualWindowPlannerOk && highlightingOk && filterResultStoreOk &&
@@ -78,7 +80,7 @@ int wmain(int argc, wchar_t** argv) {
                             sharedLogOk && globOk && fileCollectorOk && pathMacrosOk &&
                             fastOpenOk && settingsModelOk && configTreeOk &&
                             configExchangeOk && configMergeOk && filterExportOk && filterSpoolOk && scopedGroupOk &&
-                            filterEqualityOk && findTextOk;
+                            filterEqualityOk && findTextOk && helpDocumentOk && helpContentOk;
 
     for (const std::wstring& line : log) {
         std::fwprintf(stdout, L"%ls\n", line.c_str());

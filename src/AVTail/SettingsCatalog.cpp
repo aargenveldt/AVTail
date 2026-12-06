@@ -40,6 +40,13 @@ const std::vector<OptionDef> kCatalog = {
      L"Toast", 0, 0, 0, {{L"Toast", IDS_OPT_CONFIG_RELOAD_NOTICE_C0}, {L"Log", IDS_OPT_CONFIG_RELOAD_NOTICE_C1}}},
     {L"DialogInitialSize", nullptr, OptionKind::Choice, {SettingsGroup::General}, IDS_OPT_DIALOG_INITIAL_SIZE_TITLE, IDS_OPT_DIALOG_INITIAL_SIZE_HELP,
      L"Minimal", 0, 0, 0, {{L"Minimal", IDS_OPT_DIALOG_INITIAL_SIZE_C0}, {L"Optimized", IDS_OPT_DIALOG_INITIAL_SIZE_C1}}},
+    // [23] Hilfe und Cheat-Sheets.
+    {L"HelpZoomPercent", nullptr, OptionKind::Int, {SettingsGroup::General}, IDS_OPT_HELP_ZOOM_PERCENT_TITLE, IDS_OPT_HELP_ZOOM_PERCENT_HELP,
+     L"100", 50, 300, IDS_SETUNIT_PERCENT, {}},
+    {L"CheatSheetsOnTop", nullptr, OptionKind::Bool, {SettingsGroup::General}, IDS_OPT_CHEAT_SHEETS_ON_TOP_TITLE, IDS_OPT_CHEAT_SHEETS_ON_TOP_HELP,
+     L"0", 0, 0, 0, {}},
+    {L"HelpEscCloses", nullptr, OptionKind::Bool, {SettingsGroup::General}, IDS_OPT_HELP_ESC_CLOSES_TITLE, IDS_OPT_HELP_ESC_CLOSES_HELP,
+     L"1", 0, 0, 0, {}},
     {L"FollowTailOnOpen", nullptr, OptionKind::Bool, {SettingsGroup::Opening, SettingsGroup::FollowTail}, IDS_OPT_FOLLOW_TAIL_ON_OPEN_TITLE, IDS_OPT_FOLLOW_TAIL_ON_OPEN_HELP,
      L"1", 0, 0, 0, {}},
     {L"AskForDuplicates", L"Open", OptionKind::Bool, {SettingsGroup::Opening}, IDS_OPT_OPEN_ASK_FOR_DUPLICATES_TITLE, IDS_OPT_OPEN_ASK_FOR_DUPLICATES_HELP,

@@ -14,6 +14,7 @@
 #include "RegistryValues.h"
 #include "ShellActions.h"
 #include "Strings.h"
+#include "ContextHelp.h"
 #include "resource.h"
 
 namespace avtail {
@@ -415,6 +416,7 @@ INT_PTR CALLBACK HelpPanelProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM lPar
     auto* state = reinterpret_cast<HelpPanelState*>(GetWindowLongPtrW(dialog, DWLP_USER));
     switch (msg) {
         case WM_INITDIALOG:
+            SetHelpTopic(dialog, L"about");  // [23] Lizenzen bzw. --help-panel
             SetWindowLongPtrW(dialog, DWLP_USER, lParam);
             InitHelpPanel(dialog, *reinterpret_cast<HelpPanelState*>(lParam));
             return FALSE;  // Fokus selbst gesetzt.

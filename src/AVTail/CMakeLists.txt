@@ -119,6 +119,19 @@ add_executable(AVTail WIN32
     FilterColumnHeader.h
     FilterColumnHeader.cpp
     TextViewControl.cpp
+    ContextHelp.h
+    ContextHelp.cpp
+    HelpContextTable.h
+    HelpPictures.h
+    HelpPictures.cpp
+    HelpContent.h
+    HelpContent.cpp
+    HelpTextView.h
+    HelpTextView.cpp
+    HelpActions.h
+    HelpActions.cpp
+    HelpWindow.h
+    HelpWindow.cpp
     resources/AVTail.rc
     resources/resource.h
 )
@@ -166,6 +179,23 @@ add_custom_command(
 )
 add_custom_target(AVTailThirdPartyNotices DEPENDS "${AVTAIL_NOTICES}")
 add_dependencies(AVTail AVTailThirdPartyNotices)
+# [23] Help content: docs/help/en/*.md (+ cheatsheets/) joined into one
+# UTF-8 file, embedded via AVTail.rc (RCDATA IDR_HELP_CONTENT).
+set(AVTAIL_HELP_DIR "${PROJECT_SOURCE_DIR}/docs/help/en")
+set(AVTAIL_HELP_CONTENT "${CMAKE_CURRENT_BINARY_DIR}/generated/help-en.md")
+file(GLOB_RECURSE AVTAIL_HELP_SOURCES CONFIGURE_DEPENDS "${AVTAIL_HELP_DIR}/*.md")
+add_custom_command(
+    OUTPUT "${AVTAIL_HELP_CONTENT}"
+    COMMAND "${CMAKE_COMMAND}"
+        "-DHELP_DIR=${AVTAIL_HELP_DIR}"
+        "-DOUTPUT=${AVTAIL_HELP_CONTENT}"
+        -P "${PROJECT_SOURCE_DIR}/cmake/GenerateHelpContent.cmake"
+    DEPENDS ${AVTAIL_HELP_SOURCES} "${PROJECT_SOURCE_DIR}/cmake/GenerateHelpContent.cmake"
+    COMMENT "Generating help-en.md"
+    VERBATIM
+)
+add_custom_target(AVTailHelpContent DEPENDS "${AVTAIL_HELP_CONTENT}")
+add_dependencies(AVTail AVTailHelpContent)
 target_include_directories(AVTail PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}/generated"
     "${CMAKE_CURRENT_SOURCE_DIR}/resources"
@@ -178,7 +208,7 @@ target_include_directories(AVTail PRIVATE
 # something else forces a from-scratch rebuild.
 file(GLOB AVTAIL_TOOLBAR_ICONS "${CMAKE_CURRENT_SOURCE_DIR}/resources/toolbar/*.ico")
 set_source_files_properties(resources/AVTail.rc PROPERTIES
-    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest;${CMAKE_CURRENT_SOURCE_DIR}/resources/AVTail.ico;${CMAKE_CURRENT_SOURCE_DIR}/resources/resource.h;${CMAKE_CURRENT_BINARY_DIR}/generated/AVTailVersion.h;${AVTAIL_NOTICES};${AVTAIL_TOOLBAR_ICONS}"
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest;${CMAKE_CURRENT_SOURCE_DIR}/resources/AVTail.ico;${CMAKE_CURRENT_SOURCE_DIR}/resources/resource.h;${CMAKE_CURRENT_BINARY_DIR}/generated/AVTailVersion.h;${AVTAIL_NOTICES};${AVTAIL_HELP_CONTENT};${AVTAIL_TOOLBAR_ICONS}"
 )
 
 # The manifest is embedded via resources/AVTail.rc instead of letting the

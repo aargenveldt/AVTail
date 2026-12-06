@@ -40,4 +40,7 @@ struct HtmlTableRow {
 std::string BuildClipboardHtmlTable(const std::vector<HtmlTableRow>& rows, const std::wstring& fontFace,
                                     int fontPointSize);
 
+// [23] Hilfe: ein fertiges HTML-Fragment als CF_HTML (Kopf mit Offsets).
+std::string BuildClipboardHtmlFragment(const std::wstring& fragment);
+
 }  // namespace avtail

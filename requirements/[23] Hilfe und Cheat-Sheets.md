@@ -420,3 +420,22 @@ Die Optionen werden in docs/ToDo.md (Konfigurierbare Parameter) geführt. Dort k
   * Export (Markdown, HTML, RTF), Drucken und "Microsoft Print to PDF"
   * mehrere Cheat-Sheets gleichzeitig mit "Always on top"
   * DPI-Wechsel zwischen Monitoren
+
+
+
+## Nachtrag nach der Umsetzung
+
+Umgesetzt auf dem Branch `feature/23-help` (docs/Decisions.md #53). Abweichungen und Ergänzungen gegenüber dem Vorschlag oben:
+
+* **Dateien:** Parser, Themenbaum, RTF/HTML/Markdown-Ausgabe, Suche und Prüfung liegen zusammen in `src/Common/HelpDocument.*` (statt `HelpMarkdown`, `HelpRtfWriter`, `HelpHtmlWriter`, `HelpIndex`). Druck und Export stehen in `HelpActions.*` (statt `HelpPrinting`). Das Cheat-Sheet-Fenster steckt mit dem Hilfefenster in `HelpWindow.cpp` (gemeinsame Basis), nicht in `CheatSheetWindow.*`.
+* **F1 und Shift+F1** fängt ein Nachrichten-Hook des UI-Threads ab (`ContextHelp.cpp`), nicht die Beschleuniger-Tabelle. So wirken sie auch in modalen Dialogen und in Steuerelementen, die Tasten selbst verarbeiten; ein eigenes Routing in den Dialog-Schleifen ist nicht nötig.
+* **Persistenz:** Position, Größe, Splitter, Zoom und letztes Thema von Hilfe und Cheat-Sheets sowie "Always on top" je Sheet gelten nur für die Sitzung. Dauerhaft sind die Optionen `HelpZoomPercent`, `CheatSheetsOnTop` und `HelpEscCloses` (Seite General). Das dauerhafte Speichern ist Kandidat in docs/ToDo.md.
+* **Hilfe-Knopf der Symbolleiste:** zurückgestellt (docs/ToDo.md); F1, Shift+F1 und das Menü genügen vorerst.
+* **Menü:** Help → Contents (F1), Search the Help..., Context Help (Shift+F1), Cheat Sheets. Das Untermenü hat die Zugriffstaste T ("Chea&t Sheets"), weil S schon "Search the Help..." gehört.
+* **Tastenbelegung (Single Source):** `docs/Tastenbelegung.md` (deutsch, für die Entwicklung) bleibt neben dem englischen Cheat-Sheet `docs/help/en/cheatsheets/20-keyboard.md`. Die Pflegeregel dort verlangt, beide im selben Commit anzupassen. Eine Erzeugung des Cheat-Sheets aus einer gemeinsamen Quelle lohnt erst bei weiteren Sprachen.
+* **Bilder:** gehen als EMF (`\emfblip`) ins RTF. RichEdit verwirft Bilder ohne `IRichEditOleCallback` (Speicher für das OLE-Objekt) stillschweigend; die Hilfe setzt einen minimalen Callback und ruft beim ersten Öffnen `OleInitialize`.
+* **Tabellen in RichEdit:** Die privaten Marken (Links, Blockanfänge) werden über `EM_FINDTEXTEXW` gesucht, weil der Text aus `EM_GETTEXTRANGE` die Strukturzeichen der Tabellen weglässt und seine Indizes dort nicht stimmen. Die Blockmarke einer Tabelle steht vor der Tabelle. Der Druck nimmt die Textlänge ebenfalls in Zeichenpositionen, die Suche den Text mit `GT_RAWTEXT`; RichEdit-Versionen ohne `GT_RAWTEXT` könnten Suchtreffer hinter einer Tabelle leicht verschoben hervorheben.
+* **Mehrsprachigkeit:** Die Struktur ist vorbereitet (Ressource je Sprache, sprachunabhängige Themen-IDs). Einen Rückfall auf Englisch je fehlendem Thema gibt es noch nicht, da nur Englisch existiert; der Smoke-Test dazu entfällt bis zur ersten Übersetzung.
+* **Inhalte:** 98 Themen einschließlich der sechs Cheat-Sheets; die Kommandozeile wird beim Laden aus demselben Text wie `--help` (`IDS_CMD_HELP`) eingesetzt (`{{generated:command-line}}`).
+
+Noch offen sind die manuellen Prüfungen aus "Dokumentation und Tests", vor allem Windows 7 (x86, mit und ohne KB2533623), Druck auf "Microsoft Print to PDF", Kopieren nach Word und der DPI-Wechsel.

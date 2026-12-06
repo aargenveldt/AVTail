@@ -31,6 +31,7 @@ Technische Eckdaten: C++20 mit rohem Win32-API (kein GUI-Framework), PCRE2 (16 B
 | `docs/Decisions.md` | Architektur- und Technologieentscheidungen mit Begründung (*Warum* und *warum so und nicht anders*), verworfene Alternativen, Stolpersteine, Umsetzungsstand und "Noch offen" je Thema. Nummerierte Abschnitte, wird bei einer Revidierung aktualisiert, nicht nur ergänzt | **verbindlich** für das *Wie/Warum* |
 | `docs/Tastenbelegung.md` | Durchgängige Übersicht aller Tasten, Hotkeys, Shortcuts und Mausaktionen der Oberfläche | **wird kontinuierlich aktuell gehalten** – jede Änderung an einer Taste/Mausaktion ergänzt es im selben Commit |
 | `docs/ToDo.md` | Zurückgestellte Arbeiten und die vollständige Liste der Konfigurationskandidaten (mit Fundstelle; die mit [14] umgesetzten sind markiert) | gepflegt |
+| `docs/help/<Sprache>/` | Benutzerhilfe und Cheat-Sheets (Englisch, Markdown-Teilmenge, [23]); beim Build zusammengefügt und in die EXE eingebettet (Help → Contents, F1) | **wird mit jeder Funktion gepflegt** – ein neuer Befehl, Dialog oder Toolbar-Eintrag braucht ein Hilfethema und seine Zuordnung in `src/AVTail/HelpContextTable.h`; der Smoke-Test `[HelpContent]` prüft das |
 | `requirements/_summaries/` | Zusammenfassungen früherer Arbeitssitzungen, jeweils zum Sitzungsende eingefroren | **historisch**, nicht verbindlich (siehe `requirements/_summaries/README.md`) |
 | Quelltext-Kommentare | Das *Was* einer Klasse/Methode und lokale Begründungen; verweisen auf die Abschnitte in `docs/Decisions.md` | gepflegt |
 
@@ -60,9 +61,9 @@ AVTail/
 ├─ CMakeLists.txt          Wurzel-Build (C++20, statische CRT, Ausgabe nach build/<preset>/bin)
 ├─ CMakePresets.json       Konfigurations-/Build-Presets (siehe unten)
 ├─ vcpkg.json              Abhängigkeiten (pcre2) im vcpkg-Manifest-Modus, inkl. builtin-baseline
-├─ docs/                   Decisions.md, ToDo.md
+├─ docs/                   Decisions.md, ToDo.md, help/ (Benutzerhilfe, [23])
 ├─ requirements/           Anforderungsdokumente, _summaries/ (Sitzungsprotokolle)
-├─ cmake/                  CMake-Skripte (Prüfung der Release-EXE auf lokale Spuren)
+├─ cmake/                  CMake-Skripte (Prüfung der Release-EXE auf lokale Spuren, Zusammenfügen der Hilfe)
 ├─ tools/                  Sign-Release.ps1, Verify-Release.ps1, release-signing/ (öffentliche Schlüssel)
 └─ src/
    ├─ Common/              Gemeinsame, HWND-unabhängige Logik: Dateifenster, Dateiüberwachung,
@@ -284,6 +285,7 @@ Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffn
 | Strg+G, Edit → Goto Line | Relativ zur aktuellen Zeile springen (±N Zeilen); "Select range" markiert den Bereich, Strg+Enter erweitert die Auswahl |
 | Strg+F, Edit → Find | Text oder regulären Ausdruck in der Haupt- bzw. Trefferansicht suchen – ab der aktuellen Zeile vorwärts/rückwärts oder vom Anfang/Ende; Esc bricht eine laufende Suche ab (`docs/Decisions.md` §52) |
 | F3 / Umschalt+F3 | Weitersuchen / Rückwärtssuchen |
+| F1 / Umschalt+F1, Help → Contents / Context Help | Hilfe zum Bereich mit dem Fokus (bei offenem Menü: zum markierten Befehl) / Hilfemodus: nächster Klick zeigt das Thema des Elements; Help → Cheat Sheets öffnet Spickzettel (Kommandozeile, Tasten, Regex, Globbing, Filtersymbole, Scoped Groups) in eigenen Fenstern (`docs/Decisions.md` §53) |
 | Strg+Tab / Strg+Umschalt+Tab | Nächster / vorheriger Tab |
 | Pfeil↑/↓, Bild↑/↓ | Aktuelle Zeile bewegen (einzige markierte); in der Trefferansicht führt sie die Hauptansicht mit (`docs/Decisions.md` §35) |
 | Strg+Pfeil↑/↓, Strg+Bild↑/↓, Mausrad, Rollbalken | Scrollen; nach oben verlässt den Automatik-Modus (Folgen), Erreichen des Endes nimmt ihn wieder auf |

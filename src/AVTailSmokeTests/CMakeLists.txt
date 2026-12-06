@@ -4,6 +4,15 @@
 # PCRE2, so it is not linked here.
 add_executable(AVTailSmokeTests
     SmokeTestMain.cpp
+    HelpContentSmokeTests.cpp
 )
 
 target_link_libraries(AVTailSmokeTests PRIVATE AVTailCommon)
+
+# [23] HelpContentSmokeTests: liest docs/help/en aus dem Quellbaum und prueft
+# die Zuordnung der Kontexthilfe (src/AVTail/HelpContextTable.h, resource.h).
+target_include_directories(AVTailSmokeTests PRIVATE
+    "${PROJECT_SOURCE_DIR}/src/AVTail"
+    "${PROJECT_SOURCE_DIR}/src/AVTail/resources"
+)
+target_compile_definitions(AVTailSmokeTests PRIVATE "AVTAIL_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")

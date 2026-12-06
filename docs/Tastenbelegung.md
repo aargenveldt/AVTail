@@ -10,6 +10,10 @@ Mausaktionen der Oberfläche.
 > steht in `docs/Decisions.md` (Verweise als `#NN`), die Vorgaben in
 > `requirements/[12] GUI (in Phasen).md`.
 >
+> Ebenso im selben Commit: die englische Benutzerhilfe ([23]) – das
+> Cheat-Sheet `docs/help/en/cheatsheets/20-keyboard.md` und das Thema des
+> betroffenen Bereichs unter `docs/help/en/`.
+>
 > Stand: 2026-12-06.
 
 **Begriffe:** *Cursortasten* schließt Bild auf/ab (Page Up/Down) ein.
@@ -26,7 +30,10 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 `ConfigSetsDialog::PreTranslateMessage()`;
 `OptionsDialog::PreTranslateMessage()`; `ToolbarLayoutEditor::ListProc()`;
 `CheckListView` (Listen der Dialoge); `TabStrip`;
-`MainToolbar` (Comboboxen).
+`MainToolbar` (Comboboxen); F1/Shift+F1 im Nachrichten-Hook von
+`ContextHelp.cpp` (`GetMessageHook`, Hilfemodus im Hilfsfenster dort),
+Tasten des Hilfefensters und der Cheat-Sheets in `HelpWindow.cpp`
+(`HelpFrame::CommonKey()`, `HandleKey()` der beiden Fenster, `ChildProc`).
 
 ---
 
@@ -75,6 +82,10 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | View → Hide Empty View (Alt+V, Y) | die leere Ansicht mit dem Fokus ausblenden; die verbleibende wird die erste |
 | View → Close All and Hide View (Alt+V, L) | alle Tabs der Ansicht mit dem Fokus schließen und sie ausblenden |
 | View → Move All to Other View and Hide (Alt+V, M) | alle Tabs der Ansicht mit dem Fokus hinter die der anderen hängen und sie ausblenden |
+| F1 | Kontexthilfe ([23], #53): öffnet das Hilfethema des Bereichs mit dem Fokus (Hauptansicht, Trefferansicht, Filteransicht, Eingabezeile, Reiterleiste, Symbolleiste, Dialoge – auch modale). Bei offenem Menü das Thema des markierten Menübefehls. Help → Contents zeigt F1 an. |
+| Shift+F1 | Hilfemodus ([23]; Help → Context Help, Alt+H, H): Cursor mit Fragezeichen, der nächste Linksklick auf ein Element (Ansicht, Knopf, Toolbar-Eintrag, Dialog-Steuerelement) öffnet dessen Thema; ESC, Rechts- oder Mittelklick brechen ab |
+| Help → Contents (Alt+H, C) / Search the Help... (Alt+H, S) | Hilfefenster (nicht modal) mit dem zuletzt gezeigten Thema bzw. mit dem Fokus im Suchfeld |
+| Help → Cheat Sheets (Alt+H, T) | Untermenü aus den Hilfeinhalten (Kommandozeile, Tastatur, Regex, Globbing, Filtersymbole, Scoped Groups); öffnet das Cheat-Sheet nicht modal, ein schon offenes kommt nach vorn |
 | Help → Write Diagnostic State to Log (Alt+H, D) | schreibt den aktuellen Zustand (Fenster, alle Tabs, Konfigurationssätze, Einstellungen, Speicher/Handles) ins Diagnose-Log, unabhängig vom Level; ausgegraut, solange kein Log offen ist ([08]) |
 | Help → Third-Party Licenses... (Alt+H, L) | zeigt die Lizenztexte der enthaltenen Fremdkomponenten (PCRE2, toml++, Fugue Icons) in einem kopierbaren Textfenster; auch über den Button "Licenses..." im About-Dialog (Alt+L dort) |
 
@@ -478,3 +489,34 @@ Auswahl unverändert.
 **Comboboxen der Symbolleiste (Kodierung, Schrift, Größe):** ENTER
 übernimmt die Eingabe, ESC stellt den aktuellen Wert wieder her (bei offener
 Liste wirken beide wie gewohnt auf die Liste).
+
+**Hilfefenster (F1, Help → Contents, [23], #53):** nicht modal, eine Instanz;
+die Tasten gelten im ganzen Fenster (jedes Steuerelement leitet sie weiter).
+
+| Taste / Maus | Funktion |
+|---|---|
+| TAB / Shift+TAB | Fokus reihum (Knöpfe, Suchfeld, Optionen, Reiter, Baum bzw. Liste, Text) |
+| F6 | zwischen Baum bzw. Trefferliste und Text wechseln |
+| Ctrl+F | Suchfeld fokussieren; ENTER sucht (Reiter "Search Results") |
+| F3 / Shift+F3 | nächste / vorherige Fundstelle im Text |
+| Alt+Links / Alt+Rechts, Backspace (nicht im Suchfeld), Maustasten Zurück/Vor | Verlauf zurück / vor |
+| Ctrl+C | markierten Text kopieren (RTF, HTML und Text) |
+| Ctrl+Shift+C | Markierung bzw. Thema als Markdown kopieren |
+| Ctrl+A | ganzen Text markieren (im Suchfeld: dessen Text) |
+| Ctrl+P / Ctrl+S | Drucken / Exportieren (Abfrage: Thema, Thema mit Unterthemen, alles) |
+| Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Zoom größer / kleiner / Standard (Option HelpZoomPercent) |
+| ESC | Fenster schließen (abschaltbar: Option HelpEscCloses) |
+| Klick auf einen Link | internes Thema öffnen; Web-Link nach Rückfrage im Browser |
+| Rechtsklick in den Text, Knopf "Copy" | Kopiermenü (Copy, Copy as Markdown, Copy as HTML, Select All) |
+| Splitter ziehen | Breite von Baum und Text |
+
+**Cheat-Sheet-Fenster (Help → Cheat Sheets, [23]):** nicht modal, je Sheet
+eine Instanz; dieselben Tasten wie im Hilfefenster für TAB, Kopieren,
+Markieren, Drucken, Export, Zoom und ESC, dazu:
+
+| Taste | Funktion |
+|---|---|
+| Ctrl+F | Suchfeld des Sheets fokussieren |
+| ENTER (im Suchfeld), F3 / Shift+F3 | nächste / vorherige Fundstelle (Text, ohne Groß-/Kleinschreibung) |
+| "Always on top" (Checkbox) | Fenster bleibt im Vordergrund (Vorgabe: Option CheatSheetsOnTop) |
+| "Open in Help" | dasselbe Thema im Hilfefenster |

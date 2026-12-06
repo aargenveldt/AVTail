@@ -37,6 +37,9 @@
 #include "ShellActions.h"
 #include "Strings.h"
 #include "TextViewBase.h"
+#include "ContextHelp.h"
+#include "HelpContent.h"
+#include "HelpWindow.h"
 #include "resource.h"
 
 namespace avtail {
@@ -696,6 +699,11 @@ FileTab* MainWindow::ActiveTab() const {
 }
 
 bool MainWindow::PreTranslateMessage(MSG& msg) {
+    // [23] Hilfe- und Cheat-Sheet-Fenster verarbeiten ihre Tasten selbst
+    // (unterklassierte Steuerelemente) - keine Beschleuniger/Hotkeys hier.
+    if (OwnsHelpWindowMessage(msg.hwnd)) {
+        return false;
+    }
     // [17] Fokuswechsel: ein Klick in eine Ansicht (Reiter, Haupt- und
     // Filteransicht, Kopf-/Eingabebereich, Platzhalter) fokussiert sie -
     // bevor die Ansicht den Klick verarbeitet. Tastatur: die Ansicht mit dem
@@ -826,6 +834,9 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             // WS_EX_ACCEPTFILES - die Kindfenster haben es nicht, also landet
             // jede Ablage (Reiter, Ansichten, Filterbereich) hier.
             DragAcceptFiles(hwnd_, TRUE);
+            // [23] Hilfe und Kontexthilfe (F1, Shift+F1).
+            InitHelpWindows(instance_, hwnd_, uiFont_);
+            InstallContextHelp(instance_, hwnd_, [](const std::wstring& topic) { ShowHelpTopic(topic); });
             return 0;
         case WM_DROPFILES:
             OnDropFiles(reinterpret_cast<HDROP>(wParam));
@@ -931,7 +942,12 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_INITMENUPOPUP:
             OnInitMenuPopup(reinterpret_cast<HMENU>(wParam));
             return 0;
+        case WM_HELP:
+            // [23] F1 bei geoeffnetem Menue (HELPINFO_MENUITEM).
+            HandleHelpMessage(lParam);
+            return TRUE;
         case WM_MENUSELECT:
+            NoteMenuSelect(wParam, lParam);
             OnMenuSelect(reinterpret_cast<HMENU>(lParam), LOWORD(wParam), HIWORD(wParam));
             return 0;
         case WM_EXITMENULOOP:
@@ -965,6 +981,8 @@ LRESULT MainWindow::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             KillTimer(hwnd_, kConfigReloadTimerId);
             configWatcher_.Stop();
             toast_.Close();
+            UninstallContextHelp();
+            CloseHelpWindows();
             // Joins every tab's background threads (FileTab::Close()). Die
             // Ansichten selbst bleiben bis zum Destruktor (ihre Fenster
             // bekommen noch WM_DESTROY).
@@ -1551,6 +1569,16 @@ void MainWindow::ApplyTabPosition(TabStrip::Position position) {
 void MainWindow::OnCommand(int id) {
     const int count = FocusedView().Count();
     const int activeIndex = FocusedView().ActiveIndex();
+    if (id >= ID_HELP_CHEAT_FIRST && id <= ID_HELP_CHEAT_LAST) {
+        // Reihenfolge wie im Menue (UpdateCheatSheetMenu): die Cheat-Sheets der Inhalte.
+        const help::Document& doc = GetHelpDocument(instance_);
+        const std::vector<int> sheets = doc.CheatSheets();
+        const std::size_t index = static_cast<std::size_t>(id - ID_HELP_CHEAT_FIRST);
+        if (index < sheets.size()) {
+            ShowCheatSheet(doc.topics[static_cast<std::size_t>(sheets[index])].id);
+        }
+        return;
+    }
     switch (id) {
         case ID_FILE_OPEN:
             ShowOpenDialog();
@@ -1606,6 +1634,15 @@ void MainWindow::OnCommand(int id) {
             break;
         case ID_HELP_ABOUT:
             ShowAboutDialog(instance_, hwnd_);
+            break;
+        case ID_HELP_CONTENTS:
+            ShowHelpTopic(std::wstring());
+            break;
+        case ID_HELP_SEARCH:
+            ShowHelpTopic(std::wstring(), true);
+            break;
+        case ID_HELP_CONTEXT:
+            StartHelpMode();
             break;
         case ID_HELP_LICENSES:
             ShowThirdPartyNotices(instance_, hwnd_);
@@ -2040,6 +2077,35 @@ void MainWindow::ShowTabContextMenu(int view, int index, POINT screen) {
 // Close-Befehle und loest (ueber TrackPopupMenu mit diesem Fenster als
 // Besitzer) WM_INITMENUPOPUP aus - dort beziehen sie sich aber auf den
 // angeklickten, nicht den aktiven Tab (ShowTabContextMenu()).
+void MainWindow::UpdateCheatSheetMenu(HMENU menu) {
+    // [23] Help -> Cheat Sheets: aus den Inhalten (docs/help/<Sprache>/cheatsheets).
+    while (GetMenuItemCount(menu) > 0) {
+        DeleteMenu(menu, 0, MF_BYPOSITION);
+    }
+    int count = 0;
+    const help::Document& doc = GetHelpDocument(instance_);
+    for (int topic : doc.CheatSheets()) {
+        const UINT id = ID_HELP_CHEAT_FIRST + static_cast<UINT>(count);
+        if (id > ID_HELP_CHEAT_LAST) {
+            break;
+        }
+        ++count;
+        std::wstring title = doc.topics[static_cast<std::size_t>(topic)].title;
+        // '&' im Titel nicht als Zugriffstaste.
+        std::wstring escaped;
+        for (wchar_t c : title) {
+            escaped += c;
+            if (c == L'&') {
+                escaped += L'&';
+            }
+        }
+        AppendMenuW(menu, MF_STRING, id, escaped.c_str());
+    }
+    if (count == 0) {
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, ID_HELP_CHEAT_FIRST, LoadStr(IDS_HELP_MISSING).c_str());
+    }
+}
+
 void MainWindow::OnInitMenuPopup(HMENU menu) {
     // View -> Tab Position: die aktuelle Lage als Optionspunkt markieren.
     const HMENU editMenu = GetSubMenu(GetMenu(hwnd_), 1);
@@ -2060,6 +2126,10 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
     // Untermenues von View (am ersten Eintrag erkannt - WM_INITMENUPOPUP
     // kommt fuer jedes aufklappende Untermenue).
     const UINT firstId = GetMenuItemCount(menu) > 0 ? GetMenuItemID(menu, 0) : 0;
+    if (firstId >= ID_HELP_CHEAT_FIRST && firstId <= ID_HELP_CHEAT_LAST) {
+        UpdateCheatSheetMenu(menu);
+        return;
+    }
     if (firstId >= ID_VIEW_ENCODING_FIRST && firstId <= ID_VIEW_ENCODING_LAST) {
         UpdateEncodingMenu(menu);
         return;
@@ -3059,6 +3129,7 @@ INT_PTR CALLBACK CodePageDialogProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM
     auto* request = reinterpret_cast<CodePageRequest*>(GetWindowLongPtrW(dialog, DWLP_USER));
     switch (msg) {
         case WM_INITDIALOG:
+            SetHelpTopic(dialog, L"files.encoding");  // [23]
             SetWindowLongPtrW(dialog, DWLP_USER, lParam);
             request = reinterpret_cast<CodePageRequest*>(lParam);
             SetDlgItemTextW(dialog, IDC_CP_VALUE, request->text.c_str());
