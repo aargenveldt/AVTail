@@ -362,6 +362,15 @@ bool RunScopedGroupSmokeTest(std::vector<std::wstring>& log) {
         ok &= Expect(log, L"display placeholder", display[1].pattern.pattern == L"err (?:.*?)" &&
                                                       display[2].pattern.pattern == L"end ");
     }
+    {
+        // Makrohilfe: Text einer erfassenden Gruppe des Triggers.
+        const std::wstring regex = L"^(?:x)(\\d+) [(]a(?<id>b(c)d)\\(e(?=f)(g)";
+        ok &= Expect(log, L"group text 1", CaptureGroupText(regex, 1) == L"(\\d+)");
+        ok &= Expect(log, L"group text named", CaptureGroupText(regex, 2) == L"(?<id>b(c)d)");
+        ok &= Expect(log, L"group text nested", CaptureGroupText(regex, 3) == L"(c)");
+        ok &= Expect(log, L"group text after lookahead", CaptureGroupText(regex, 4) == L"(g)");
+        ok &= Expect(log, L"group text missing", CaptureGroupText(regex, 5).empty());
+    }
 
     // --- Pruefung der Gruppe ---
     ok &= Expect(log, L"program valid",
