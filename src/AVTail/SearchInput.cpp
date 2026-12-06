@@ -36,6 +36,7 @@ enum : int {
     kImgInvert,
     kImgDropDown,
     kImgGroup,  // "{" + Liste: Gruppe mit mehreren Eintraegen.
+    kImgScopedGroup,  // [20] "{" + Zahnrad: Scoped group.
 };
 
 // Abstand zwischen Regex|Textsearch und den uebrigen Optionen (Pixel bei
@@ -197,6 +198,7 @@ bool SearchInput::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
     glyphs.regex = kImgRegex;
     glyphs.text = kImgText;
     glyphs.group = kImgGroup;
+    glyphs.scopedGroup = kImgScopedGroup;
     glyphs.ignoreCase = kImgIgnoreCase;
     glyphs.wholeWord = kImgWholeWord;
     glyphs.invert = kImgInvert;
@@ -242,6 +244,7 @@ HIMAGELIST SearchInput::BuildImageList(COLORREF glyph) const {
     const COLORREF triangle = glyph == RGB(30, 30, 30) ? RGB(0, 0, 0) : glyph;
     add(RenderGlyph(iconSize_, triangle, [](HDC dc, int size) { DrawGlyphTriangle(dc, size, false, size / 3); }));
     add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L"{\x2261"); }));
+    add(RenderGlyph(iconSize_, glyph, [](HDC dc, int size) { DrawGlyphText(dc, size, L"{\x2699"); }));
     return images;
 }
 

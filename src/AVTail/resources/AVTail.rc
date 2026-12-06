@@ -1324,6 +1324,7 @@ BEGIN
     IDS_FC_TIP_TEXT "The text of the hit line."
     IDS_FC_TIP_EXPRESSION "Expression %d: %ls"
     IDS_FC_TIP_ELEMENT "%ls: %ls"
+    IDS_FV_TIP_SCOPED "Scoped group of %d search texts/expressions: trigger, general expressions, optional terminator - the options apply per entry"
     IDS_FC_COPY_TEXT_ONLY "Copy &Text Only"
     // [16] options (SettingsCatalog.cpp).
     IDS_OPT_FILTER_COLUMN_LINE_TITLE "Filter view: column ""Line"""

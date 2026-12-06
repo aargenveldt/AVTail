@@ -34,5 +34,8 @@ int FindSameFavorite(const std::vector<FilterGroup>& favorites, const FilterGrou
 // "Beschreibung", darunter der komplette Suchtext/-ausdruck - bei einer
 // Gruppe mit mehreren Eintraegen jeder in einer eigenen Zeile.
 std::wstring FilterListTipText(const FilterGroup& group, bool favorite);
+// [20] Eine Zeile je Element mit Rolle und Optionen, z.B.
+// "Trigger (regex, ignore case): ..." bzw. "2 (text, invert): ...".
+std::wstring FilterGroupElementsText(const FilterGroup& group);
 
 }  // namespace avtail
