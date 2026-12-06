@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "BytePrefilter.h"
 #include "FileViewManager.h"
 #include "FilterProgram.h"
 #include "FilterResultStore.h"
@@ -254,6 +255,13 @@ public:
     static constexpr std::chrono::milliseconds kEventInterval{100};
     // [20] Obergrenze des Puffers bis zur Uebergabe CF -> T.
     static constexpr std::size_t kHandoffBufferBytes = std::size_t{16} << 20;
+    // [21] Ansatz 2: ist mehr als jede kPrefilterDensity-te Zeile eines Blocks
+    // ein Kandidat, werden die naechsten Bloecke ohne Vorfilter ausgewertet
+    // (1, 2, 4 ... hoechstens kPrefilterMaxPauseBlocks, solange es dicht
+    // bleibt). Gemessen: bis 47 % Kandidaten ist der Vorfilter schneller, ab
+    // etwa 75 % langsamer (requirements/[21], "Umsetzung").
+    static constexpr std::size_t kPrefilterDensity = 2;
+    static constexpr std::size_t kPrefilterMaxPauseBlocks = 16;
 
 private:
     // Nur fuer den Worker-Thread.
@@ -279,6 +287,13 @@ private:
         std::int64_t leftoverDoneAt = -1;
         // [21] Ansatz 1: Dekodierpuffer, ueber alle Zeilen wiederverwendet.
         std::wstring text;
+        // [21] Ansatz 2: Byte-Vorfilter (nur List of expressions, UTF-8/ANSI);
+        // nullptr = keiner. Lagen in einem Block zu viele Zeilen unter den
+        // Kandidaten (kPrefilterDensity), laufen die naechsten
+        // `prefilterPauseBlocks` Bloecke ohne ihn.
+        std::unique_ptr<BytePrefilter> prefilter;
+        std::size_t prefilterPauseBlocks = 0;
+        std::size_t prefilterNextPause = 1;
     };
 
     // Zaehldurchlauf ([16]): zaehlt nur die Zeilen von Dateianfang bis S -

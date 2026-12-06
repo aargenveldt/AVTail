@@ -909,12 +909,16 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
         scan.lineCount = 0;
         scan.lineCountExact = true;
         scan.leftoverDoneAt = -1;
+        scan.prefilterPauseBlocks = 0;
+        scan.prefilterNextPause = 1;
         if (program.IsScoped()) {
             scan.filters.reset();
+            scan.prefilter.reset();  // [21]: Scoped group zunaechst ohne Vorfilter.
             scan.scoped = std::make_shared<ScopedGroupEvaluator>(program, boundaries);
         } else {
             scan.scoped.reset();
             scan.filters = std::make_unique<CompiledFilterList>(filters, boundaries);
+            scan.prefilter = BytePrefilter::Create(filters, scan.config);
         }
         scan.position = static_cast<std::int64_t>(scan.config.contentStartOffset);
         scan.resumeOffset = scan.position;
@@ -927,7 +931,9 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
             return false;
         }
         AVTAIL_LOG_DBG(logTag_ + L"Current-file search set up: from offset " + std::to_wstring(scan.position) +
-                       L", encoding " + DescribeDecoderConfig(scan.config));
+                       L", encoding " + DescribeDecoderConfig(scan.config) +
+                       (scan.prefilter ? L", byte prefilter " + scan.prefilter->Describe()
+                                       : std::wstring(L", no byte prefilter")));
         if (generation == generation_) {
             scan.generation = generation;
             currentFilePosition_ = scan.position;
@@ -996,17 +1002,63 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
                         hits.push_back(hit);
                     }
                 };
+                // [21] Ansatz 2: Zeilen ohne Literal im Block sind entschieden,
+                // ohne Dekodierung und Matcher. Zeilen ausserhalb des Blocks
+                // (angefangene Zeile vom letzten Mal, Zerteilung) und alle bei
+                // pausiertem Vorfilter gehen den normalen Weg.
+                const std::byte* const blockBegin = scan.window.Data();
+                const std::byte* const blockEnd = blockBegin + scan.window.Size();
+                BytePrefilter* const prefilter = scan.prefilterPauseBlocks > 0 ? nullptr : scan.prefilter.get();
+                if (scan.prefilterPauseBlocks > 0) {
+                    --scan.prefilterPauseBlocks;
+                }
+                if (prefilter) {
+                    prefilter->SetBlock(blockBegin, scan.window.Size());
+                }
+                std::size_t prefilterLines = 0;
+                std::size_t prefilterCandidates = 0;
                 bool pastSeam = false;  // Zeilen ab der Nahtstelle sind Sache von T.
-                scan.decoder.ScanLines(scan.window.WindowStart(), scan.window.Data(), scan.window.Size(),
-                                       [&](const TextLineView& line) {
-                                           if (pastSeam || (hasTail && line.fileOffset >= seam)) {
-                                               pastSeam = true;
-                                               return;
-                                           }
-                                           if (line.fileOffset != scan.leftoverDoneAt) {
-                                               evaluate(line.fileOffset, line.data, line.length);
-                                           }
-                                       });
+                scan.decoder.ScanLines(
+                    scan.window.WindowStart(), scan.window.Data(), scan.window.Size(), [&](const TextLineView& line) {
+                        if (pastSeam || (hasTail && line.fileOffset >= seam)) {
+                            pastSeam = true;
+                            return;
+                        }
+                        if (line.fileOffset == scan.leftoverDoneAt) {
+                            return;
+                        }
+                        if (prefilter && line.data >= blockBegin && line.data + line.length <= blockEnd) {
+                            ++prefilterLines;
+                            const auto start = static_cast<std::size_t>(line.data - blockBegin);
+                            if (!prefilter->LineHasCandidate(start, start + line.length)) {
+                                ++scan.lineCount;
+                                lastLineOffset = line.fileOffset;
+                                const int index = prefilter->NonCandidateResult();
+                                if (index >= 0) {
+                                    FilterResultEntry hit;
+                                    hit.fileOffset = line.fileOffset;
+                                    hit.lineLength = static_cast<std::uint32_t>(line.length);
+                                    hit.filterIndex = index;
+                                    hit.lineNumber = scan.lineCount;
+                                    hits.push_back(hit);
+                                }
+                                return;
+                            }
+                            ++prefilterCandidates;
+                        }
+                        evaluate(line.fileOffset, line.data, line.length);
+                    });
+                // Rueckfallregel: dichte Kandidaten - die naechsten Bloecke ohne
+                // Vorfilter, danach erneut probieren; bleibt es dicht, wird die
+                // Pause laenger (bis kPrefilterMaxPauseBlocks).
+                if (prefilter) {
+                    if (prefilterCandidates * kPrefilterDensity > prefilterLines) {
+                        scan.prefilterPauseBlocks = scan.prefilterNextPause;
+                        scan.prefilterNextPause = std::min(scan.prefilterNextPause * 2, kPrefilterMaxPauseBlocks);
+                    } else {
+                        scan.prefilterNextPause = 1;
+                    }
+                }
                 scan.position = scan.window.WindowStart() + static_cast<std::int64_t>(scan.window.Size());
                 std::optional<TextLine> leftover = scan.decoder.PendingLeftover();
                 if (hasTail && scan.position >= seam && leftover && leftover->fileOffset < seam &&

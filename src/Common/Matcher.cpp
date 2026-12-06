@@ -6,7 +6,9 @@
 #include <pcre2.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <mutex>
 #include <string_view>
 
 #include "Logging.h"
@@ -118,6 +120,101 @@ std::wstring FoldUpper(const std::wstring& s) {
 }
 
 }  // namespace
+
+namespace {
+
+std::uint32_t AsciiPartnerOf(std::uint32_t a) {
+    if (a >= 'a' && a <= 'z') return a - 32;
+    if (a >= 'A' && a <= 'Z') return a + 32;
+    return a;
+}
+
+// Je Zeichen bei Bedarf berechnet und gemerkt (0 = noch offen, 1 = ja,
+// 2 = nein) - der Vorfilter fragt nur die Zeichen seiner Literale ab.
+struct CaselessClosureCache {
+    std::mutex mutex;
+    std::array<std::uint8_t, 128> text{};
+    std::array<std::uint8_t, 128> regex{};
+    std::vector<wchar_t> upper;  // CharUpperBuffW je BMP-Zeichen.
+    std::wstring all;            // alle Zeichen ausser ASCII, als UTF-16.
+};
+
+// Text: jedes Zeichen der BMP einzeln gefaltet (ohne Ersatzhaelften); `a`
+// ist abgeschlossen, wenn kein anderes Zeichen als es selbst und sein
+// ASCII-Gegenstueck auf dieselbe Faltung kommt.
+bool TextClosed(CaselessClosureCache& cache, std::uint32_t a) {
+    if (cache.upper.empty()) {
+        cache.upper.resize(0x10000);
+        for (std::uint32_t u = 0; u < 0x10000; ++u) {
+            wchar_t ch = static_cast<wchar_t>(u);
+            if (u < 0xD800 || u > 0xDFFF) {
+                CharUpperBuffW(&ch, 1);
+            }
+            cache.upper[u] = ch;
+        }
+    }
+    for (std::uint32_t u = 0; u < 0x10000; ++u) {
+        if (u != a && u != AsciiPartnerOf(a) && (u < 0xD800 || u > 0xDFFF) && cache.upper[u] == cache.upper[a]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Regex: das Zeichen allein mit PCRE2_CASELESS gegen alle Zeichen
+// ausserhalb von ASCII (alle Ebenen) und gegen die ASCII-Zeichen ausser ihm
+// selbst und seinem Gegenstueck.
+bool RegexClosed(CaselessClosureCache& cache, std::uint32_t a) {
+    if (cache.all.empty()) {
+        cache.all.reserve(0x220000);
+        for (std::uint32_t cp = 0x80; cp <= 0x10FFFF; ++cp) {
+            if (cp >= 0xD800 && cp <= 0xDFFF) {
+                continue;
+            }
+            if (cp < 0x10000) {
+                cache.all.push_back(static_cast<wchar_t>(cp));
+            } else {
+                const std::uint32_t value = cp - 0x10000;
+                cache.all.push_back(static_cast<wchar_t>(0xD800 + (value >> 10)));
+                cache.all.push_back(static_cast<wchar_t>(0xDC00 + (value & 0x3FF)));
+            }
+        }
+    }
+    wchar_t pattern[16];
+    swprintf_s(pattern, L"\\x{%x}", a);
+    Pcre2CodePtr code = CompilePattern(pattern, /*caseInsensitive=*/true, L"Prefilter check");
+    Pcre2MatchDataPtr matchData = CreateMatchData(code);
+    if (!code || !matchData) {
+        return false;
+    }
+    auto matches = [&](const wchar_t* subject, std::size_t length) {
+        return pcre2_match(static_cast<pcre2_code*>(code.get()), reinterpret_cast<PCRE2_SPTR>(subject), length, 0, 0,
+                           static_cast<pcre2_match_data*>(matchData.get()), nullptr) >= 0;
+    };
+    for (std::uint32_t b = 0; b < 128; ++b) {
+        const wchar_t ch = static_cast<wchar_t>(b);
+        if (b != a && b != AsciiPartnerOf(a) && matches(&ch, 1)) {
+            return false;
+        }
+    }
+    return !matches(cache.all.data(), cache.all.size());
+}
+
+}  // namespace
+
+bool CaseInsensitiveAsciiIsClosed(wchar_t ch, SearchMode mode) {
+    const auto a = static_cast<std::uint32_t>(ch);
+    if (a >= 128) {
+        return false;
+    }
+    static CaselessClosureCache cache;
+    std::lock_guard<std::mutex> lock(cache.mutex);
+    std::uint8_t& state = mode == SearchMode::Regex ? cache.regex[a] : cache.text[a];
+    if (state == 0) {
+        state = (mode == SearchMode::Regex ? RegexClosed(cache, a) : TextClosed(cache, a)) ? 1 : 2;
+    }
+    return state == 1;
+}
 
 WordBoundaryClassifier::WordBoundaryClassifier(WordBoundaryConfig config) : config_(std::move(config)) {
     whitespaceClassCode_ = CompilePattern(L"\\p{Z}", false, L"Wortgrenzen-Klasse");

@@ -106,6 +106,14 @@ private:
 std::optional<std::wstring> ValidateRegex(const std::wstring& pattern, bool caseInsensitive,
                                           std::size_t* errorOffset = nullptr);
 
+// [21] Ansatz 2 (Byte-Vorfilter): trifft ein Muster mit Ignore case an der
+// Stelle des ASCII-Zeichens `ch` nur `ch` selbst und sein Gegenstueck in der
+// anderen Schreibweise - und kein anderes Zeichen? Geprueft mit genau der
+// Faltung der Suche: Text ueber CharUpperBuffW (wie FoldUpper), Regex ueber
+// PCRE2_CASELESS (z.B. trifft "k" auch das Kelvin-Zeichen U+212A, "s" das
+// lange s U+017F). Einmal je Prozess berechnet (beim ersten Aufruf).
+bool CaseInsensitiveAsciiIsClosed(wchar_t ch, SearchMode mode);
+
 // Ein einmalig kompiliertes SearchPattern. Ein Regex-Muster, das sich nicht
 // kompilieren laesst, fuehrt nicht zum Abbruch, sondern zu einem Matcher,
 // der nie etwas findet (IsValid() == false) - protokolliert per

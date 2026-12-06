@@ -14,6 +14,7 @@
 #include <cstring>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <random>
 #include <string>
@@ -21,6 +22,7 @@
 #include <thread>
 #include <vector>
 
+#include "BytePrefilter.h"
 #include "FileViewManager.h"
 #include "LineFilterEngine.h"
 #include "Matcher.h"
@@ -499,8 +501,99 @@ bool CheckHasMatch(std::mt19937& rng, std::wstring& failure) {
     return true;
 }
 
+// [21] Ansatz 2: BytePrefilter::LineHasCandidate() gegen eine naive Suche je
+// Zeile (Horspool ab drei Bytes, memchr darunter; mit und ohne Ignore case).
+bool CheckPrefilterSearch(std::mt19937& rng, std::wstring& failure) {
+    DecoderConfig config;  // UTF-8.
+    const char kAlphabet[] = {'a', 'b', 'A', 'B', 'c', ' ', '\n'};
+    for (int round = 0; round < 600; ++round) {
+        std::wstring needle(1 + rng() % 5, L'a');
+        for (wchar_t& ch : needle) {
+            ch = static_cast<wchar_t>("abAB"[rng() % 4]);
+        }
+        const bool ic = rng() % 2 == 0;
+        const std::unique_ptr<BytePrefilter> prefilter =
+            BytePrefilter::Create({SearchPattern{SearchMode::PlainText, needle, ic, false}}, config);
+        if (!prefilter) {
+            failure = L"no prefilter for text \"" + needle + L"\"";
+            return false;
+        }
+        std::string block(rng() % 300, 'a');
+        for (char& ch : block) {
+            ch = kAlphabet[rng() % std::size(kAlphabet)];
+        }
+        prefilter->SetBlock(reinterpret_cast<const std::byte*>(block.data()), block.size());
+        std::string folded;
+        for (const wchar_t ch : needle) {
+            folded.push_back(static_cast<char>(ch));  // nur ASCII.
+        }
+        auto lower = [](std::string s) {
+            for (char& ch : s) {
+                ch = (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch + 32) : ch;
+            }
+            return s;
+        };
+        // Zeilen: Bereiche zwischen '\n' (aufsteigend, wie in der Engine).
+        std::size_t lineStart = 0;
+        while (lineStart <= block.size()) {
+            std::size_t lineEnd = block.find('\n', lineStart);
+            if (lineEnd == std::string::npos) {
+                lineEnd = block.size();
+            }
+            const std::string line = block.substr(lineStart, lineEnd - lineStart);
+            const bool expected = ic ? lower(line).find(lower(folded)) != std::string::npos
+                                     : line.find(folded) != std::string::npos;
+            if (prefilter->LineHasCandidate(lineStart, lineEnd) != expected) {
+                failure = L"needle \"" + needle + (ic ? L"\" (ic)" : L"\"") + L", round " + std::to_wstring(round);
+                return false;
+            }
+            lineStart = lineEnd + 1;
+        }
+    }
+    return true;
+}
+
+// [21] Ansatz 2: welche Literale die Regex-Analyse liefert (bzw. keines).
+bool CheckRegexLiterals(std::wstring& failure) {
+    struct Case {
+        const wchar_t* pattern;
+        const wchar_t* literal;  // nullptr = keines.
+    };
+    const Case cases[] = {
+        {L"ERROR", L"ERROR"},
+        {L"\\d{2}:\\d{2}\\.\\d{3}\\s+ERROR", L"ERROR"},
+        {L"abc+d", L"abc"},
+        {L"ab?cd", L"cd"},
+        {L"abc*d", L"ab"},
+        {L"abc{2}de", L"ab"},
+        {L"a\\.b\\ c", L"a.b c"},
+        {L"[abc\\]x]def", L"def"},
+        {L"foo(bar|baz)?qux", L"foo"},
+        {L"(?:x|y)hello(?=z)", L"hello"},
+        {L"^id=\\d+$", L"id="},
+        {L"a|b", nullptr},
+        {L"(?i)abc", nullptr},
+        {L"\\Qabc\\E", nullptr},
+        {L"abc\\x41", nullptr},
+        {L"(*CR)abc", nullptr},
+        {L"(?#c)abc", nullptr},
+        {L".*", nullptr},
+        {L"\\d+", nullptr},
+    };
+    for (const Case& c : cases) {
+        const std::optional<std::wstring> literal = RequiredRegexLiteral(c.pattern);
+        const bool ok = c.literal ? literal && *literal == c.literal : !literal.has_value();
+        if (!ok) {
+            failure = std::wstring(L"regex \"") + c.pattern + L"\" gave " + (literal ? L"\"" + *literal + L"\"" : L"none");
+            return false;
+        }
+    }
+    return true;
+}
+
 // Die CF-Suche der Engine gegen den bisherigen Weg (Feed() in Bloecken der
-// Engine, Dekodierung je Zeile, FindMatches()): Eintrag fuer Eintrag gleich.
+// Engine, Dekodierung je Zeile, FindMatches()): Eintrag fuer Eintrag gleich -
+// fuer mehrere Ausdruckslisten, mit und ohne Byte-Vorfilter.
 bool CheckEngine(std::vector<std::wstring>& log, Encoding encoding, unsigned int codePage) {
     wchar_t tempDirBuffer[4096];
     const DWORD tempDirLength = GetTempPathW(static_cast<DWORD>(std::size(tempDirBuffer)), tempDirBuffer);
@@ -512,7 +605,8 @@ bool CheckEngine(std::vector<std::wstring>& log, Encoding encoding, unsigned int
 
     // ~2,5 MiB Text: Zeilen mit CR/LF, LF und einzelnem CR, ein CR genau am
     // Ende des ersten Blocks, eine ueberlange Zeile ueber die zweite
-    // Blockgrenze (wird zerteilt), angefangene letzte Zeile.
+    // Blockgrenze (wird zerteilt), angefangene letzte Zeile. Abschnittsweise
+    // seltene und haeufige Woerter (Rueckfallregel des Vorfilters).
     constexpr std::size_t kMaxLineBytes = 5000;
     constexpr std::size_t kChunk = LineFilterEngine::kCurrentFileChunkBytes;
     std::mt19937 rng(4711);
@@ -521,15 +615,24 @@ bool CheckEngine(std::vector<std::wstring>& log, Encoding encoding, unsigned int
     auto put = [&](std::wstring_view text) {
         for (const wchar_t ch : text) {
             if (encoding == Encoding::Ansi || encoding == Encoding::Utf8) {
-                // UTF-8: ein ungueltiges Byte, ANSI: ein Zeichen der Codepage.
-                PutUnit(file, encoding, ch < 0x80 ? ch : 0xE9);
+                if (ch == 0x01) {
+                    PutUnit(file, encoding, 0xE9);  // UTF-8: ungueltiges Byte, ANSI: ein Zeichen.
+                } else if (ch < 0x80) {
+                    PutUnit(file, encoding, ch);
+                } else if (encoding == Encoding::Utf8) {
+                    PutUnit(file, encoding, 0xC0 | (ch >> 6));
+                    PutUnit(file, encoding, 0x80 | (ch & 0x3F));
+                } else {
+                    PutUnit(file, encoding, 0xE9);
+                }
             } else {
-                PutUnit(file, encoding, ch);
+                PutUnit(file, encoding, ch == 0x01 ? 0xE9 : ch);
             }
         }
     };
-    const std::wstring words[] = {L"ERROR", L"warn7", L"WARN3", L"info", L"x", L"ERRORS", L"abc",
-                                  Ch(0xE9) + L"t" + Ch(0xE9)};
+    const std::wstring rareWords[] = {L"ERROR", L"warn7", L"WARN3", L"info", L"ERRORS", L"abc", L"bad\x01",
+                                      L"t" + Ch(0xE9), Ch(0xE9) + L"t" + Ch(0xE9), L"x", L"kelvin", L"ID"};
+    const std::wstring denseWords[] = {L"ERROR", L"ERROR", L"warn1", L"abc", L"x"};
     const std::size_t target = (std::size_t{5} << 19) / unit * unit;
     bool boundaryCrPlaced = false;
     bool longLinePlaced = false;
@@ -548,9 +651,11 @@ bool CheckEngine(std::vector<std::wstring>& log, Encoding encoding, unsigned int
             longLinePlaced = true;
             continue;
         }
+        // Im zweiten Block fast nur haeufige Woerter.
+        const bool dense = file.size() >= kChunk && file.size() < 2 * kChunk;
         const std::size_t count = rng() % 8;
         for (std::size_t i = 0; i < count; ++i) {
-            put(words[rng() % std::size(words)]);
+            put(dense ? denseWords[rng() % std::size(denseWords)] : rareWords[rng() % std::size(rareWords)]);
             put(L" ");
         }
         const unsigned ending = rng() % 10;
@@ -571,76 +676,123 @@ bool CheckEngine(std::vector<std::wstring>& log, Encoding encoding, unsigned int
         return false;
     }
 
-    const std::vector<FilterExpression> filters{
-        SearchPattern{SearchMode::PlainText, L"ERROR", false, true},
-        SearchPattern{SearchMode::Regex, L"warn\\d", true, false},
-        FilterExpression{SearchPattern{SearchMode::PlainText, L"I", true, false}, /*invertMatch=*/true},
-    };
-
-    // Referenz: der bisherige Weg.
     DecoderConfig config;
     config.encoding = encoding;
     config.lineEndingMode = LineEndingMode::CrAndLf;
     config.ansiCodePage = codePage;
-    std::vector<CompiledMatcher> matchers;
-    for (const FilterExpression& filter : filters) {
-        matchers.emplace_back(filter.pattern, L"Equality test");
-    }
-    const WordBoundaryClassifier boundaries{WordBoundaryConfig{}};
-    std::vector<FilterResultEntry> expected;
-    StreamingTextDecoder decoder(config, kMaxLineBytes);
-    decoder.Reset(0, config);
-    std::uint64_t lineNumber = 0;
-    for (std::size_t offset = 0; offset < file.size(); offset += kChunk) {
-        const std::size_t length = std::min(kChunk, file.size() - offset);
-        for (const TextLine& line : decoder.Feed(static_cast<std::int64_t>(offset), file.data() + offset, length)) {
-            ++lineNumber;
-            const std::wstring text = RefDecode(line.bytes.data(), line.bytes.size(), config);
-            for (std::size_t i = 0; i < matchers.size(); ++i) {
-                if (matchers[i].FindMatches(text, true, boundaries).empty() == filters[i].invert) {
-                    FilterResultEntry hit;
-                    hit.fileOffset = line.fileOffset;
-                    hit.lineLength = static_cast<std::uint32_t>(line.bytes.size());
-                    hit.filterIndex = static_cast<int>(i);
-                    hit.lineNumber = lineNumber;
-                    expected.push_back(hit);
-                    break;
+
+    struct FilterCase {
+        const wchar_t* label;
+        std::vector<FilterExpression> filters;
+        bool prefilterExpected;  // fuer UTF-8 und ANSI.
+        // Mehr als die Haelfte der Zeilen des zweiten Blocks treffen (bei
+        // einem Text-Ausdruck: enthalten das Literal) - Rueckfallregel.
+        bool denseSecondBlock = false;
+    };
+    const std::vector<FilterCase> cases{
+        {L"list with inverted regex 'k' ic",
+         {SearchPattern{SearchMode::PlainText, L"ERROR", false, true},
+          SearchPattern{SearchMode::Regex, L"warn\\d", true, false},
+          FilterExpression{SearchPattern{SearchMode::Regex, L"k", true, false}, /*invertMatch=*/true}},
+         false},
+        {L"list with inverted 'abc' third",
+         {SearchPattern{SearchMode::PlainText, L"ERROR", false, true},
+          SearchPattern{SearchMode::Regex, L"warn\\d", true, false},
+          FilterExpression{SearchPattern{SearchMode::PlainText, L"abc", false, false}, /*invertMatch=*/true}},
+         true},
+        {L"regex ERRORS? and text 'warn' ic",
+         {SearchPattern{SearchMode::Regex, L"ERRORS?\\b", false, false},
+          SearchPattern{SearchMode::PlainText, L"warn", true, false}},
+         true},
+        // Im zweiten Block stehen in ~80 % der Zeilen Kandidaten: Rueckfallregel.
+        {L"'ERROR' dense in block 2 (fallback)",
+         {SearchPattern{SearchMode::PlainText, L"ERROR", false, false}},
+         true,
+         true},
+        {L"text 'x'", {SearchPattern{SearchMode::PlainText, L"x", false, false}}, true},
+        {L"non-ASCII text (prefilter only in UTF-8)",
+         {SearchPattern{SearchMode::PlainText, L"t" + Ch(0xE9), false, false}},
+         encoding == Encoding::Utf8},
+        {L"regex 'kel' ic (Kelvin sign)", {SearchPattern{SearchMode::Regex, L"kel", true, false}}, false},
+    };
+
+    bool allSame = true;
+    for (const FilterCase& filterCase : cases) {
+        const bool hasPrefilter = BytePrefilter::Create(filterCase.filters, config) != nullptr;
+        const bool prefilterOk = hasPrefilter == (filterCase.prefilterExpected &&
+                                                  (encoding == Encoding::Utf8 || encoding == Encoding::Ansi));
+
+        // Referenz: der bisherige Weg.
+        std::vector<CompiledMatcher> matchers;
+        for (const FilterExpression& filter : filterCase.filters) {
+            matchers.emplace_back(filter.pattern, L"Equality test");
+        }
+        const WordBoundaryClassifier boundaries{WordBoundaryConfig{}};
+        std::vector<FilterResultEntry> expected;
+        StreamingTextDecoder decoder(config, kMaxLineBytes);
+        decoder.Reset(0, config);
+        std::uint64_t lineNumber = 0;
+        std::size_t secondBlockLines = 0;
+        std::size_t secondBlockHits = 0;
+        for (std::size_t offset = 0; offset < file.size(); offset += kChunk) {
+            const std::size_t length = std::min(kChunk, file.size() - offset);
+            for (const TextLine& line : decoder.Feed(static_cast<std::int64_t>(offset), file.data() + offset, length)) {
+                ++lineNumber;
+                const bool inSecondBlock = line.fileOffset >= static_cast<std::int64_t>(kChunk) &&
+                                           line.fileOffset < static_cast<std::int64_t>(2 * kChunk);
+                secondBlockLines += inSecondBlock ? 1 : 0;
+                const std::wstring text = RefDecode(line.bytes.data(), line.bytes.size(), config);
+                for (std::size_t i = 0; i < matchers.size(); ++i) {
+                    if (matchers[i].FindMatches(text, true, boundaries).empty() == filterCase.filters[i].invert) {
+                        FilterResultEntry hit;
+                        hit.fileOffset = line.fileOffset;
+                        hit.lineLength = static_cast<std::uint32_t>(line.bytes.size());
+                        hit.filterIndex = static_cast<int>(i);
+                        hit.lineNumber = lineNumber;
+                        expected.push_back(hit);
+                        secondBlockHits += inSecondBlock ? 1 : 0;
+                        break;
+                    }
                 }
             }
         }
-    }
+        const bool denseOk = !filterCase.denseSecondBlock || secondBlockHits * 2 > secondBlockLines;
 
-    // Die Engine.
-    EncodingConfig encodingConfig;
-    encodingConfig.mode = EncodingConfig::Mode::Static;
-    encodingConfig.staticEncoding = encoding;
-    encodingConfig.ansiCodePage = codePage;
-    FileViewManager manager(path, encodingConfig, LineEndingMode::CrAndLf, std::chrono::milliseconds(10), 4096,
-                            kMaxLineBytes);
-    LineFilterEngine engine(manager);
-    manager.Start();
-    engine.Start(FilterMode::CurrentFile, filters);
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
-    while (engine.Status().currentFile != FilterPhaseState::Finished && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    const FilterStatus status = engine.Status();
-    const std::vector<FilterResultEntry> hits = engine.CopyHits(0, status.hitCount);
-    manager.Stop();
+        // Die Engine.
+        EncodingConfig encodingConfig;
+        encodingConfig.mode = EncodingConfig::Mode::Static;
+        encodingConfig.staticEncoding = encoding;
+        encodingConfig.ansiCodePage = codePage;
+        FileViewManager manager(path, encodingConfig, LineEndingMode::CrAndLf, std::chrono::milliseconds(10), 4096,
+                                kMaxLineBytes);
+        LineFilterEngine engine(manager);
+        manager.Start();
+        engine.Start(FilterMode::CurrentFile, filterCase.filters);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        while (engine.Status().currentFile != FilterPhaseState::Finished &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        const FilterStatus status = engine.Status();
+        const std::vector<FilterResultEntry> hits = engine.CopyHits(0, status.hitCount);
+        manager.Stop();
 
-    bool same = status.currentFile == FilterPhaseState::Finished && hits.size() == expected.size() &&
-                !status.missingAtEnd && !status.evictedAtStart;
-    for (std::size_t i = 0; same && i < hits.size(); ++i) {
-        same = hits[i].fileOffset == expected[i].fileOffset && hits[i].lineLength == expected[i].lineLength &&
-               hits[i].filterIndex == expected[i].filterIndex && hits[i].lineNumber == expected[i].lineNumber;
+        bool same = status.currentFile == FilterPhaseState::Finished && hits.size() == expected.size() &&
+                    !status.missingAtEnd && !status.evictedAtStart && !expected.empty();
+        for (std::size_t i = 0; same && i < hits.size(); ++i) {
+            same = hits[i].fileOffset == expected[i].fileOffset && hits[i].lineLength == expected[i].lineLength &&
+                   hits[i].filterIndex == expected[i].filterIndex && hits[i].lineNumber == expected[i].lineNumber;
+        }
+        Report(log, same && prefilterOk && denseOk,
+               L"Filter equality: current-file search, " + EncodingText(encoding) +
+                   (encoding == Encoding::Ansi ? L" " + std::to_wstring(codePage) : std::wstring()) + L", " +
+                   filterCase.label + (hasPrefilter ? L" [prefilter]" : L" [no prefilter]") + L": " +
+                   std::to_wstring(hits.size()) + L" of " + std::to_wstring(expected.size()) +
+                   L" expected entries, all equal (offset, length, expression, line number)");
+        allSame &= same && prefilterOk && denseOk;
     }
-    Report(log, same,
-           L"Filter equality: current-file search, " + EncodingText(encoding) +
-               (encoding == Encoding::Ansi ? L" " + std::to_wstring(codePage) : std::wstring()) + L": " +
-               std::to_wstring(hits.size()) + L" of " + std::to_wstring(expected.size()) +
-               L" expected entries, all equal (offset, length, expression, line number)");
     DeleteFileW(path.c_str());
-    return same;
+    return allSame;
 }
 
 }  // namespace
@@ -666,6 +818,16 @@ bool RunFilterEqualitySmokeTest(std::vector<std::wstring>& log) {
     check(CheckHasMatch(rng, failure),
           L"HasMatch() without copy equals FindMatches() (text, regex, ignore case, whole word)" +
               (failure.empty() ? std::wstring() : L" - differs: " + failure));
+    failure.clear();
+    check(CheckRegexLiterals(failure), L"required literals of regular expressions (conservative)" +
+                                           (failure.empty() ? std::wstring() : L" - " + failure));
+    failure.clear();
+    check(CheckPrefilterSearch(rng, failure), L"byte prefilter finds exactly the lines containing the literal" +
+                                                  (failure.empty() ? std::wstring() : L" - differs: " + failure));
+    check(!CaseInsensitiveAsciiIsClosed(L'k', SearchMode::Regex) && !CaseInsensitiveAsciiIsClosed(L'S', SearchMode::Regex) &&
+              CaseInsensitiveAsciiIsClosed(L'a', SearchMode::Regex) && CaseInsensitiveAsciiIsClosed(L'E', SearchMode::PlainText) &&
+              CaseInsensitiveAsciiIsClosed(L'=', SearchMode::PlainText),
+          L"ignore case: 'k'/'s' match non-ASCII characters in a regex (Kelvin sign, long s), 'a'/'E' do not");
     allPassed &= CheckEngine(log, Encoding::Utf8, 0);
     allPassed &= CheckEngine(log, Encoding::Utf16LE, 0);
     allPassed &= CheckEngine(log, Encoding::Ansi, 1252);

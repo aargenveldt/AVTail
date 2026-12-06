@@ -202,17 +202,34 @@ Zähldurchlauf und die CF-Suche der Engine mit mehreren Ausdrücken. Datei:
 TestDataGenerator (`{timestamp} {llevel:E10,I90} [{thread:5}] {text:70-110} id={line}`).
 x64 Release, warm, Zeiten in ms (Mittel aus drei Läufen).
 
-| Ausdruck | Treffer | vorher | nach Ansatz 1 |
-|---|---|---|---|
-| Zähldurchlauf | - | 1.270 | 215 |
-| `no such text in the file` (Text, kein Treffer) | 0 | 3.480 | 545 |
-| `ERROR` (Regex) | 25.308 | - | 940 |
-| `error` (Text, Ignore case) | 282.232 | - | 1.455 |
-| `\d{2}:\d{2}\.\d{3}\s+ERROR` (Regex) | 25.308 | - | 3.015 |
+| Ausdruck | Treffer | vorher | nach Ansatz 1 | nach Ansatz 2 |
+|---|---|---|---|---|
+| Zähldurchlauf | - | 1.270 | 215 | 220 |
+| `no such text in the file` (Text, kein Treffer) | 0 | 3.480 | 545 | 300 |
+| `ERROR` (Regex) | 25.308 | - | 940 | 427 |
+| `error` (Text, Ignore case) | 282.232 | - | 1.455 | 645 |
+| `\d{2}:\d{2}\.\d{3}\s+ERROR` (Regex) | 25.308 | - | 3.015 | 451 |
 
-"-": mit dem alten Benchmark nicht gemessen. Die letzten drei Zeilen sind
-jetzt von der Suche selbst bestimmt (Regex ohne JIT, Faltung bei Ignore
-case) - Ansatz 3 und 2 setzen dort an.
+"-": mit dem alten Benchmark nicht gemessen. Nach Ansatz 1 bestimmte bei den
+letzten drei Zeilen die Suche selbst die Zeit (Regex ohne JIT, Faltung bei
+Ignore case); der Vorfilter erspart sie für die meisten Zeilen.
+
+Schwellwert der Rückfallregel (Ansatz 2), Text-Ausdrücke unterschiedlicher
+Dichte, Vorfilter immer an gegen aus (die dichten Läufe enden, wenn die
+Ergebnisliste voll ist, bei denselben Zeilen):
+
+| Ausdruck | Kandidatenzeilen | ohne Vorfilter | mit Vorfilter |
+|---|---|---|---|
+| ` INFO ` | 8,6 % | 590 | 465 |
+| ` DEBUG ` | 14 % | 590 | 455 |
+| ` TRACE ` | 29 % | 395 | 335 |
+| ` VERBOSE ` | 47 % | 240 | 205 |
+| ` TRACE ` und ` VERBOSE ` | 76 % | 187 | 223 |
+| `id=` | 100 % | 124 | 200 |
+
+Daraus: Rückfall, sobald mehr als jede zweite Zeile eines Blocks ein
+Kandidat ist (statt der vorgeschlagenen jeden vierten); bleibt es dicht,
+wird die Pause länger (bis 16 Blöcke).
 
 Gleichheit: Smoke-Test `Filter equality` (siehe docs/Decisions.md #51).
 
