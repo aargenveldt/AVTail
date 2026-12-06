@@ -466,6 +466,22 @@ std::size_t LineFilterEngine::LowerBound(std::int64_t fileOffset) const {
     return store_.LowerBound(fileOffset);
 }
 
+std::optional<int> LineFilterEngine::HitFilterIndexAt(std::int64_t fileOffset) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const std::size_t count = store_.Count();
+    // Marker koennen denselben Offset tragen - ein paar Schritte weiter.
+    for (std::size_t index = store_.LowerBound(fileOffset), steps = 0; index < count && steps < 4; ++index, ++steps) {
+        const FilterResultEntry entry = store_.At(index);
+        if (entry.fileOffset != fileOffset) {
+            break;
+        }
+        if (!entry.IsMarker()) {
+            return entry.filterIndex;
+        }
+    }
+    return std::nullopt;
+}
+
 std::wstring LineFilterEngine::DecodeForMatching(const TextLine& line, const DecoderConfig& config) {
     // DecodeLineText() haengt bei isLeftover/isTruncated eine sichtbare
     // Markierung an - die darf nicht mitgesucht werden. Kopie nur in diesem

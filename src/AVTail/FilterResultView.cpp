@@ -27,11 +27,7 @@ constexpr std::int64_t kBottomMarkerOffset = std::numeric_limits<std::int64_t>::
 
 FilterResultView::FilterResultView() = default;
 
-FilterResultView::~FilterResultView() {
-    if (gutterFont_) {
-        DeleteObject(gutterFont_);
-    }
-}
+FilterResultView::~FilterResultView() = default;
 
 void FilterResultView::SetSource(Source* source) {
     source_ = source;

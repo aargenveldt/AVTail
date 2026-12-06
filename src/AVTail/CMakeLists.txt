@@ -109,6 +109,7 @@ add_executable(AVTail WIN32
     FilterResultView.h
     FilterResultView.cpp
     FilterResultColumns.cpp
+    GutterSymbols.cpp
     FilterColumnHeader.h
     FilterColumnHeader.cpp
     TextViewControl.cpp

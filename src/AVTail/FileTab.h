@@ -429,6 +429,7 @@ private:
     bool runExists_ = false;
     // [18]: Ausdruecke und Spaltenregeln des aktuellen Laufs (fuer den Export).
     std::vector<FilterExpression> runExpressions_;
+    GroupShape runShape_;  // [20] Rollen der Elemente des Laufs (Gutter).
     FilterGroupScope runGroupScope_ = FilterGroupScope::AllExpressions;
     std::size_t runMaxGroupColumns_ = kDefaultMaxFilterGroupColumns;
     bool runTimeTenths_ = false;

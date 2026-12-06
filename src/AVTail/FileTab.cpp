@@ -326,6 +326,7 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     // [16] Spaltenkopf ueber der Trefferansicht.
     const HFONT headerFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
     filterView_->SetUiFont(headerFont);
+    textView_->SetGutterUiFont(headerFont);  // [20] Nummern im Gutter.
     filterHeader_ = std::make_unique<FilterColumnHeader>(*filterView_);
     filterHeader_->Create(container_, instance, headerFont);
     filterView_->SetColumnsChangedCallback([this]() {
@@ -439,6 +440,18 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
                                                      FilterStoreConfig());
     lineFilter_->SetLogTag(logTag_);
     filterSource_ = std::make_unique<FilterViewSource>(*lineFilter_, *fileViewManager_);
+    // [20] "Hauptansicht": Treffer des Tab-Filters per Binaersuche in der
+    // Ergebnisliste; verdraengte/zurueckgehaltene bleiben unmarkiert.
+    textView_->SetHitSymbolProvider([this](std::int64_t fileOffset) -> std::optional<GutterSymbol> {
+        if (!runExists_ || !lineFilter_) {
+            return std::nullopt;
+        }
+        const std::optional<int> index = lineFilter_->HitFilterIndexAt(fileOffset);
+        if (!index) {
+            return std::nullopt;
+        }
+        return SymbolForElement(runShape_, *index);
+    });
     filterView_->SetSource(filterSource_.get());
     lineFilter_->SetEventCallback([this, target, tag = logTag_](const FilterEvent& event) {
         if (event.listReset) {
@@ -857,6 +870,7 @@ void FileTab::StartFilter(std::optional<FilterMode> forcedMode) {
                         static_cast<std::uint32_t>(std::max(1, CurrentSettings().scopedMaxOpenGroups)));
     GetSystemTimeAsFileTime(&program.macroTime);
     const std::vector<FilterExpression> expressions = DisplayExpressions(program);
+    const GroupShape shape = ShapeOf(program);
     // [16]: Gruppenspalten, Ausdrucksnummern und Zeitaufloesung gelten fuer
     // diesen Lauf - [18] ein laufender Spool uebernimmt sie mit der
     // Abschnittsmarke, die Start() ausloest.
@@ -872,6 +886,8 @@ void FileTab::StartFilter(std::optional<FilterMode> forcedMode) {
         runGroupScope_ = groupScope;
         runMaxGroupColumns_ = maxGroupColumns;
         runTimeTenths_ = timeTenths;
+        runShape_ = shape;
+        filterView_->SetGroupShape(shape);
         filterView_->SetFilterExpressions(expressions, runGroupScope_, runMaxGroupColumns_, runTimeTenths_);
         runGroup_ = group;
         runExists_ = true;
@@ -2155,6 +2171,9 @@ void FileTab::OnFilterChange() {
     }
     if (filterView_) {
         filterView_->OnResultsChanged(listReset);
+    }
+    if (textView_) {
+        textView_->RefreshGutter();  // [20] Treffersymbole der Hauptansicht.
     }
     UpdateFilterHeader();
     NotifyChanged();

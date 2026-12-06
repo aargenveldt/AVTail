@@ -224,6 +224,10 @@ public:
     FilterStatus Status() const;
     std::vector<FilterResultEntry> CopyHits(std::size_t first, std::size_t count) const;
     std::size_t LowerBound(std::int64_t fileOffset) const;
+    // [20] Hauptansicht: filterIndex des Treffers der Zeile ab `fileOffset`
+    // (Binaersuche in der sortierten Liste) - nullopt, wenn sie keiner ist
+    // bzw. er nicht (mehr) in der Liste steht.
+    std::optional<int> HitFilterIndexAt(std::int64_t fileOffset) const;
 
     // Ein Ausschnitt der Ergebnisliste plus Gesamtzahl und beide Merker -
     // alles aus EINEM konsistenten Stand (ein Lock), damit eine Anzeige

@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "GutterSymbols.h"
 #include "Highlighting.h"
 #include "LineCaret.h"
 #include "LineSelection.h"
@@ -198,6 +199,8 @@ public:
     // Leiste am linken Rand ([14] Advanced: Colors & Markers) geaendert:
     // neu zeichnen, bei anderer Textposition auch neu umbrechen.
     void RefreshGutter();
+    // Grundlage der Schrift fuer Nummern im Gutter ([20]): die UI-Schrift.
+    void SetGutterUiFont(HFONT uiFont);
     // Highlighting einer ganzen Zeile (G-Regel): true = der Hintergrund
     // reicht bis zum rechten Rand - ohne Umbruch die Breite der laengsten
     // Zeile (maxLineWidthPx_), mit Umbruch die Breite der Ansicht; false =
@@ -324,12 +327,8 @@ protected:
     // Text in der Grundschrift auf der Grundlinie der Zeile.
     virtual void PaintLinePrefix(HDC /*dc*/, const DisplayLine& /*line*/, int /*left*/, int /*y*/,
                                  int /*rowHeight*/, int /*textY*/, bool /*selected*/) const {}
-    // Zeichnet die Zeilenanfangs-Markierung selbst (statt des Kreises) -
-    // true, wenn erledigt.
-    virtual bool PaintGutterMarker(HDC /*dc*/, const DisplayLine& /*line*/, int /*centerY*/,
-                                   int /*gutterWidth*/) const {
-        return false;
-    }
+    // Symbol am Zeilenanfang ([20]): nullopt = der Zeilenstartkreis.
+    virtual std::optional<GutterSymbol> GutterSymbolOf(const DisplayLine& /*line*/) const { return std::nullopt; }
     // Vor der eigenen Behandlung jeder Nachricht (Tooltips): true = erledigt
     // mit `result`.
     virtual bool PreviewMessage(UINT /*msg*/, WPARAM /*wParam*/, LPARAM /*lParam*/, LRESULT& /*result*/) {
@@ -453,6 +452,8 @@ protected:
     int horizontalScrollPx_ = 0;
 
 private:
+    HFONT gutterUiFont_ = nullptr;
+    mutable GutterNumberFont gutterNumberFont_;
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);
 
