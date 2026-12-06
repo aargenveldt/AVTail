@@ -101,6 +101,38 @@ void ForEachRun(const std::wstring& text, const std::vector<StyledSegment>& segm
     }
 }
 
+// [22] Legt die Bereiche `matches` (sortiert, ueberschneidungsfrei) mit dem
+// Hintergrund `background` ueber die Laeufe der Zeile: Laeufe werden an den
+// Bereichsgrenzen geteilt, Schrift und Vordergrund bleiben erhalten.
+std::vector<StyledSegment> OverlayBackground(const std::wstring& text, const std::vector<StyledSegment>& segments,
+                                             const std::vector<std::pair<std::size_t, std::size_t>>& matches,
+                                             COLORREF background) {
+    std::vector<StyledSegment> result;
+    std::size_t next = 0;  // erster Bereich, der noch nicht vor dem Lauf endet.
+    ForEachRun(text, segments, [&](std::size_t start, std::size_t length, const HighlightStyle& style) {
+        const std::size_t end = start + length;
+        std::size_t pos = start;
+        while (next < matches.size() && matches[next].first + matches[next].second <= pos) {
+            ++next;
+        }
+        for (std::size_t m = next; m < matches.size() && matches[m].first < end && pos < end; ++m) {
+            const std::size_t from = std::max(matches[m].first, pos);
+            const std::size_t to = std::min(matches[m].first + matches[m].second, end);
+            if (from > pos) {
+                result.push_back({pos, from - pos, style});
+            }
+            HighlightStyle marked = style;
+            marked.background = background;
+            result.push_back({from, to - from, marked});
+            pos = to;
+        }
+        if (pos < end) {
+            result.push_back({pos, end - pos, style});
+        }
+    });
+    return result;
+}
+
 }  // namespace
 
 TextViewBase::TextViewBase() = default;
@@ -147,7 +179,9 @@ HWND TextViewBase::Create(HWND parent, HINSTANCE instance, int id, int x, int y,
                               int height) {
     RegisterWindowClass(instance);
     CreateWindowExW(WS_EX_CLIENTEDGE, kWindowClassName, L"",
-                     WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | WS_TABSTOP, x, y, width,
+                     // WS_CLIPSIBLINGS: [22] die Aktivitaetsanzeige der Suche liegt als
+                     // Geschwisterfenster ueber der Ansicht.
+                     WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_VSCROLL | WS_HSCROLL | WS_TABSTOP, x, y, width,
                      height, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), instance,
                      this);
     // hwnd_ is already set by WM_NCCREATE (StaticWndProc) by the time
@@ -1276,6 +1310,9 @@ void TextViewBase::OnPaint() {
 }
 
 void TextViewBase::PaintToBackBuffer(HDC dc, int width, int height) {
+    // Jede Aenderung der Zeichenmarkierung (NotifySelectionChanged()) und
+    // das Ende des Edit-Modus zeichnen die ganze Ansicht neu.
+    selectionMatch_ = SelectionMatchText();
     HFONT oldFont = static_cast<HFONT>(SelectObject(dc, font_));
     SetBkColor(dc, backgroundColor_);
     SetTextColor(dc, textColor_);
@@ -1402,6 +1439,7 @@ void TextViewBase::SetGutterUiFont(HFONT uiFont) {
 
 void TextViewBase::ClearSelection() {
     ExitEditMode();
+    ClearFindMark();
     if (selection_.Empty()) {
         return;
     }
@@ -1411,8 +1449,30 @@ void TextViewBase::ClearSelection() {
     }
 }
 
+void TextViewBase::SetFindMark(std::int64_t key, FindMarkProvider spans) {
+    findMarkKey_ = key;
+    findMarkSpans_ = std::move(spans);
+    if (hwnd_) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+void TextViewBase::ClearFindMark() {
+    if (!findMarkKey_) {
+        return;
+    }
+    findMarkKey_.reset();
+    findMarkSpans_ = nullptr;
+    if (hwnd_) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
 void TextViewBase::SelectLineByKey(std::int64_t key, bool keepOthers) {
     ExitEditMode();
+    if (findMarkKey_ && (*findMarkKey_ != key || keepOthers)) {
+        ClearFindMark();
+    }
     const LineSelection::Range line{key, key + 1};
     if (keepOthers) {
         selection_.Add(line);
@@ -1424,6 +1484,7 @@ void TextViewBase::SelectLineByKey(std::int64_t key, bool keepOthers) {
 
 void TextViewBase::SelectSpanByKeys(std::int64_t fromKey, std::int64_t toKey, bool keepOthers) {
     ExitEditMode();
+    ClearFindMark();
     selection_.SelectSpan(LineSelection::Range{fromKey, fromKey + 1}, LineSelection::Range{toKey, toKey + 1},
                           keepOthers);
     InvalidateRect(hwnd_, nullptr, FALSE);
@@ -1486,6 +1547,14 @@ void TextViewBase::SetBusy(bool busy) {
 }
 
 void TextViewBase::NotifySelectionChanged() {
+    // Eine andere aktuelle Zeile oder der Edit-Modus beenden die
+    // Hervorhebung der Fundstelle ([22]).
+    if (findMarkKey_) {
+        const auto current = selection_.Current();
+        if (IsEditing() || !current || current->start != *findMarkKey_) {
+            ClearFindMark();
+        }
+    }
     InvalidateRect(hwnd_, nullptr, FALSE);
     if (selectionChangedCallback_) {
         selectionChangedCallback_();
@@ -2497,6 +2566,34 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
                                   : y + (rowHeight - extraLineSpacingPx_ - fontLineHeightPx_) / 2;
         ExtTextOutW(dc, x, baselineY, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str() + start,
                     static_cast<UINT>(end - start), nullptr);
+        if (findMarkKey_ && *findMarkKey_ == line.fileOffset && findMarkSpans_) {
+            // [22] Fundstellen der Suche in der Trefferzeile: normale
+            // Textfarbe auf eigenem Hintergrund, in der Grundschrift.
+            SetBkColor(dc, CurrentSettings().findMatchBackground);
+            SetTextColor(dc, textColor_);
+            for (const MatchSpan& span : findMarkSpans_(line.text)) {
+                const std::size_t from = std::max(span.start, start);
+                const std::size_t to = std::min(span.start + span.length, end);
+                if (from >= to) {
+                    continue;
+                }
+                SIZE before{};
+                SIZE extent{};
+                GetTextExtentPoint32W(dc, line.text.c_str() + start, static_cast<int>(from - start), &before);
+                GetTextExtentPoint32W(dc, line.text.c_str() + from, static_cast<int>(to - from), &extent);
+                const int spanX = x + before.cx;
+                RECT spanRect{std::max<int>(spanX, textLeft), y, std::min<int>(spanX + extent.cx, width), y + rowHeight};
+                if (spanRect.left < spanRect.right) {
+                    ExtTextOutW(dc, spanX, baselineY, ETO_OPAQUE | ETO_CLIPPED, &spanRect, line.text.c_str() + from,
+                                static_cast<UINT>(to - from), nullptr);
+                }
+            }
+        }
+        return;
+    }
+    std::vector<StyledSegment> matched;
+    if (SelectionMatchSegments(line, matched)) {
+        DrawStyledRow(dc, y, line, matched, start, end, x, width);
         return;
     }
     if (SegmentsOf(line).empty() && !LineFillOf(line) && !baseNeedsStyledPath_) {
@@ -2514,7 +2611,40 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
                     static_cast<UINT>(end - start), nullptr);
         return;
     }
-    DrawStyledRow(dc, y, line, start, end, x, width);
+    DrawStyledRow(dc, y, line, SegmentsOf(line), start, end, x, width);
+}
+
+std::wstring TextViewBase::SelectionMatchText() const {
+    if (!IsEditing()) {
+        return {};
+    }
+    const std::vector<CharSelection::Range> ranges = charSelection_.Ranges();
+    const std::optional<std::wstring> text = EditLineText();
+    if (ranges.size() != 1 || !text || ranges.front().start >= text->size()) {
+        return {};
+    }
+    const std::size_t end = std::min(ranges.front().end, text->size());
+    std::wstring marked = text->substr(ranges.front().start, end - ranges.front().start);
+    if (marked.find_first_not_of(L" \t") == std::wstring::npos) {
+        return {};
+    }
+    return marked;
+}
+
+bool TextViewBase::SelectionMatchSegments(const DisplayLine& line, std::vector<StyledSegment>& out) const {
+    if (selectionMatch_.empty()) {
+        return false;
+    }
+    std::vector<std::pair<std::size_t, std::size_t>> matches;
+    for (std::size_t pos = line.text.find(selectionMatch_); pos != std::wstring::npos;
+         pos = line.text.find(selectionMatch_, pos + selectionMatch_.size())) {
+        matches.emplace_back(pos, selectionMatch_.size());
+    }
+    if (matches.empty()) {
+        return false;
+    }
+    out = OverlayBackground(line.text, SegmentsOf(line), matches, CurrentSettings().selectionMatchBackground);
+    return true;
 }
 
 // Zeichnet die Zeichen [start, end) einer Zeile mit mindestens einem
@@ -2539,8 +2669,8 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
 // docs/Decisions.md #18) - mit Umbruch gilt sie fuer jede ihrer Teilzeilen
 // (Rueckfrage 5 zu Phase 6: alle Teilzeilen so hoch wie die hoechste Schrift
 // der Zeile).
-void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, std::size_t start, std::size_t end, int x,
-                                 int width) {
+void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, const std::vector<StyledSegment>& segments,
+                                 std::size_t start, std::size_t end, int x, int width) {
     const int rowHeight = LineHeightPx(line, dc);
     const int baselineOffsetPx = LineBaselineOffsetPx(line, dc);
     const int textLeft = TextLeftPx();
@@ -2604,7 +2734,7 @@ void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, std::si
         SelectObject(dc, oldFont);
         xPx += extent.cx;
     };
-    ForEachRun(line.text, SegmentsOf(line), drawRun);
+    ForEachRun(line.text, segments, drawRun);
 
     xPx = std::max(xPx, textLeft);
     if (const std::optional<COLORREF> fill = LineFillOf(line); fill && xPx < width) {

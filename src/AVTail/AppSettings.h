@@ -68,6 +68,8 @@ struct AppSettings {
     // Filter.
     int filterHistorySize = 50;
     int filterSyncContextLines = 3;
+    // [22] Filteransicht ein-/ausklappen zusaetzlich zu F8 auch mit F4.
+    bool filterViewKeyF4 = false;
     bool collapsedKeepsHeader = true;
     bool pausedChangeHighlightsRestart = false;
     int filterMaxResultsMiB = 8;
@@ -96,6 +98,14 @@ struct AppSettings {
 
     // Highlighting & Search.
     int highlightHistorySize = 50;
+    // [22] Treffer-Cache der Suche je Ansicht und Datei (0 = aus).
+    int findCacheSize = 100;
+    // [22] Hintergrund der Stellen, die dem im Edit-Modus markierten Text
+    // gleichen (helles Gruengelb).
+    COLORREF selectionMatchBackground = RGB(0xE2, 0xF5, 0xA3);
+    // [22] Hintergrund der Fundstellen in der Trefferzeile einer Suche
+    // (helles Orange).
+    COLORREF findMatchBackground = RGB(0xFF, 0xC8, 0x7A);
     WordBoundaryConfig wordBoundaries;
 
     // Encoding & Line Endings.

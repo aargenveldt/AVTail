@@ -14,6 +14,7 @@
 #include "CrashHandler.h"
 #include "DisplayText.h"
 #include "FilterGroupDialog.h"
+#include "FindDialog.h"
 #include "LogText.h"
 #include "Logging.h"
 #include "LongPath.h"
@@ -745,6 +746,11 @@ bool MainWindow::PreTranslateMessage(MSG& msg) {
         FileTab* tab = ActiveTab();
         if (tab && tab->IsGotoRunning()) {
             tab->CancelGoto();
+            return true;
+        }
+        // [22] ESC bricht eine laufende Suche ab (und verwirft den Cache).
+        if (tab && tab->IsFindRunning()) {
+            tab->CancelFind();
             return true;
         }
     }
@@ -1581,6 +1587,9 @@ void MainWindow::OnCommand(int id) {
         case ID_EDIT_COPY_TEXT_ONLY:
         case ID_EDIT_SELECT_ALL:
         case ID_EDIT_GOTO_LINE:
+        case ID_EDIT_FIND:
+        case ID_EDIT_FIND_NEXT:
+        case ID_EDIT_FIND_PREVIOUS:
             if (FileTab* tab = ActiveTab()) {
                 ExecuteEditCommand(id, *tab, tab->TargetView());
             }
@@ -1875,8 +1884,59 @@ void MainWindow::ExecuteEditCommand(int id, FileTab& tab, FileTab::View view) {
             }
             break;
         }
+        case ID_EDIT_FIND:
+            ShowFindDialog(tab, view);
+            break;
+        case ID_EDIT_FIND_NEXT:
+        case ID_EDIT_FIND_PREVIOUS: {
+            // [22] F3 / Shift+F3; ohne vorherige Suche in der Ansicht der
+            // Dialog, mit der Richtung vorgewaehlt.
+            const FindDirection direction = id == ID_EDIT_FIND_NEXT ? FindDirection::Forward : FindDirection::Backward;
+            if (!tab.FindAgain(view, direction)) {
+                ShowFindDialog(tab, view,
+                               direction == FindDirection::Forward ? FindOrigin::ForwardFromCurrent
+                                                                   : FindOrigin::BackwardFromCurrent);
+            }
+            break;
+        }
         default:
             break;
+    }
+}
+
+void MainWindow::ShowFindDialog(FileTab& tab, FileTab::View view, std::optional<FindOrigin> origin) {
+    FindDialogParams params;
+    params.instance = instance_;
+    params.owner = hwnd_;
+    params.uiFont = uiFont_;
+    params.inputFont = filterInputFont_;
+    params.library = &filterLibrary_;
+    GetWindowRect(tab.ViewHandle(view), &params.centerOn);
+    params.filterView = view == FileTab::View::Filter;
+    params.hasCurrentLine = tab.HasCurrentLine(view);
+    std::optional<FilterEntry> initial = tab.LastFindEntry(view);
+    if (!initial) {
+        initial = lastFindEntry_;
+    }
+    if (initial) {
+        params.initial = *initial;
+    } else {
+        params.initial.mode = SearchMode::PlainText;  // Vorgabe fuer eine erste Suche.
+    }
+    params.origin = origin.value_or(tab.LastFindOrigin(view));
+    const std::optional<FindDialogResult> result = avtail::ShowFindDialog(params);
+    // Wie bei "Goto Line": der Fokus zurueck an die durchsuchte Ansicht.
+    SetFocus(tab.ViewHandle(view));
+    if (!result) {
+        return;
+    }
+    // Der Tab kann waehrend des Dialogs geschlossen worden sein.
+    for (FileTab* existing : AllTabs()) {
+        if (existing == &tab) {
+            lastFindEntry_ = result->entry;
+            tab.StartFind(view, result->entry, result->origin);
+            break;
+        }
     }
 }
 
@@ -1991,6 +2051,9 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
         EnableMenuItem(menu, ID_EDIT_COPY_HIGHLIGHTING, MF_BYCOMMAND | (hasSelection ? MF_ENABLED : MF_GRAYED));
         EnableMenuItem(menu, ID_EDIT_SELECT_ALL, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
         EnableMenuItem(menu, ID_EDIT_GOTO_LINE, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
+        EnableMenuItem(menu, ID_EDIT_FIND, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
+        EnableMenuItem(menu, ID_EDIT_FIND_NEXT, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
+        EnableMenuItem(menu, ID_EDIT_FIND_PREVIOUS, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
         EnableMenuItem(menu, ID_EDIT_COPY_PATH, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
         return;
     }

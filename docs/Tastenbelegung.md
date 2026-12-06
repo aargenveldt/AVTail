@@ -10,7 +10,7 @@ Mausaktionen der Oberfläche.
 > steht in `docs/Decisions.md` (Verweise als `#NN`), die Vorgaben in
 > `requirements/[12] GUI (in Phasen).md`.
 >
-> Stand: 2026-11-29.
+> Stand: 2026-12-06.
 
 **Begriffe:** *Cursortasten* schließt Bild auf/ab (Page Up/Down) ein.
 *Aktuelle Zeile* = die zuletzt angeklickte bzw. bewegte markierte Zeile;
@@ -45,20 +45,22 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | Ctrl+S | File → Save Filter Results... ([18], #49): Inhalt der Trefferansicht des aktiven Tabs in eine Datei – Speichern-Dialog mit Dateityp (= Format: Text only / All columns, TAB / JSON Lines), Encoding und "Append if file exists"; ausgegraut ohne Filterlauf. Auch im Kontextmenü der Trefferansicht. |
 | Ctrl+Shift+S | File → Start Spooling... bzw. Stop Spooling (Dateiname) ([18] Phase 2, #49): neue Treffer des aktiven Tabs laufend in eine Datei schreiben – derselbe Speichern-Dialog wie bei Ctrl+S, Append vorausgewählt, dazu "Write current results first"; noch einmal gedrückt beendet es den Spool. Auch im Kontextmenü der Trefferansicht. |
 | Ctrl+G | Goto Line... (Abschnitt 6) |
+| Ctrl+F | Edit → Find... ([22], #52): Suchdialog für die Zielansicht – Haupt- oder Trefferansicht (Abschnitt 6). Auch im Kontextmenü beider Ansichten. |
+| F3 / Shift+F3 | Edit → Find Next / Find Previous ([22]): letzte Suche dieser Ansicht vorwärts / rückwärts fortsetzen (bereits gefundene Treffer kommen aus dem Cache); ohne vorherige Suche öffnet sich der Suchdialog. Kein (weiterer) Treffer: Toast mit der Anzahl bisheriger Treffer. In der gefundenen (markierten) Zeile sind die Fundstellen orange hinterlegt (bei einem Treffer der Trefferansicht auch in der Hauptansicht), bis eine andere Zeile aktuell wird oder der Edit-Modus beginnt |
 | Ctrl+T | "Follow Tail" des aktiven Tabs umschalten (an ↔ aus; View → Follow Tail, Haken = folgt); wirkt auch bei Fokus in der Trefferansicht und in Eingabefeldern, die Ctrl+T selbst nicht belegen ([14]) |
 | Alt+Z | Zeilenumbruch der Hauptansicht ein/aus |
 | Ctrl+H | Highlighting-Dialog öffnen bzw. nach vorn holen |
 | Ctrl+Shift+D | Favoriten-Dialog öffnen bzw. nach vorn holen (auch ohne offene Datei; View → Filter Favorites...) |
 | Ctrl+Shift+K | Dialog der Konfigurationssätze (modal; View → Configuration Sets..., #42) |
 | Ctrl+Plus / Ctrl+Minus (Haupttastatur und Ziffernblock) | Schrift des aktiven Tabs um einen Punkt größer / kleiner (View → Font → Larger / Smaller, wie Symbolleiste "Font +"/"Font -"); der Fokus bleibt, wo er ist (#45, 2026-11-29) |
-| View → Filter Results View (Alt+V, R) | Filteransicht ein-/ausklappen (wie F4 und Symbolleiste "Filter"; Haken = ausgeklappt) |
+| View → Filter Results View (Alt+V, R) | Filteransicht ein-/ausklappen (wie F8 und Symbolleiste "Filter"; Haken = ausgeklappt) |
 | View → Encoding (Alt+V, N) → Eintrag | Kodierung des aktiven Tabs (die Einträge der Kodierungsauswahl der Symbolleiste, Optionspunkt am aktuellen) |
 | View → Encoding → Code Page... (Alt+V, N, P) | Codepage-Nummer eingeben (wie Eingabe in der Kodierungsauswahl); ENTER = OK, ESC = Cancel; ungültige Nummer: Meldung, Dialog bleibt offen |
 | View → Font (Alt+V, O) | Larger (L), Smaller (S), Font Size (Z) → Größe, Font... (F: Standarddialog für Schriftart und -größe), Line Spacing Larger (A) / Smaller (M) |
 | View → Reset Display (Alt+V, D) | Kodierung, Schrift, Größe und Zeilenabstand auf die Vorgaben des Konfigurationssatzes (wie Symbolleiste "Reset") |
 | Edit → Copy Full Path (Alt+E, P) | vollständigen Pfad der Datei des aktiven Tabs kopieren (Gegenstück zum Pfadfeld der Symbolleiste) |
 | View → Configuration Set → Eintrag | Konfigurationssatz des aktiven Tabs wechseln |
-| ESC | bricht ein laufendes "Goto Line" der Hauptansicht ab (Wartecursor) |
+| ESC | bricht ein laufendes "Goto Line" der Hauptansicht ab (Wartecursor) bzw. eine laufende Suche (Ctrl+F, F3, Shift+F3; wie "Cancel" der Aktivitätsanzeige oben rechts in der Ansicht) – dabei wird der Treffer-Cache verworfen |
 | Alt+Buchstabe | Menüs per Mnemonic (File, Edit, View, Tools = Alt+O, Help); Alt+T bleibt "Textsearch" der Filteransicht |
 | Tools → Options... (Alt+O, O) | Konfigurationsdialog (modal, [14], #45) |
 | Tools → Export Configuration... (Alt+O, E) / Import Configuration... (Alt+O, I) | Export bzw. Import der Konfiguration als TOML-Datei ([15], #46): Auswahldialog, dann Datei-Dialog bzw. umgekehrt |
@@ -160,6 +162,11 @@ Eine Zeile wird nicht verändert, nur mit einem Caret durchsucht/markiert.
 | Ctrl+Ziehen | weiteren unabhängigen Bereich hinzufügen |
 | Klick auf eine andere Zeile | Edit-Modus beenden, wirkt wie in Abschnitt 2 |
 
+Ist genau ein Bereich markiert (nicht nur Leerzeichen/Tabs), erhalten alle
+anderen gleichen Stellen der Ansicht (Groß-/Kleinschreibung beachtet) einen
+hellen grüngelben Hintergrund – auch beim Rollen ([22], #52; Farbe: Option
+"Background of matches of the marked text").
+
 Wird "Follow Tail" wieder aufgenommen (Hinweiszeile, Symbolleiste, Ctrl+T,
 Ctrl+Ende), endet der Edit-Modus; die Zeile bleibt die aktuelle Zeile.
 
@@ -169,14 +176,14 @@ Diese Hotkeys gelten im aktiven Tab, egal welches Kind-Fenster den Fokus hat.
 
 | Taste | Funktion |
 |---|---|
-| F4 | Filteransicht ein-/ausklappen (wie Symbolleiste "Filter") |
-| F3 | Eingabezeile aktivieren (klappt bei Bedarf aus); bis 2026-11 auf F6 |
+| F8 | Filteransicht ein-/ausklappen (wie Symbolleiste "Filter"); bis 2026-12 auf F4. F4 tut dasselbe zusätzlich, wenn die Option "F4 also shows or hides the filter view" an ist (Standard aus) |
+| Shift+F8 | Eingabezeile aktivieren (klappt bei Bedarf aus); bis 2026-12 auf F3, bis 2026-11 auf F6 |
 | F9, ENTER in der Eingabezeile | Start / Neu starten |
 | Ctrl+F9 | Pause / Fortsetzen |
 | Shift+F9 | Stopp |
 | F7 | "Filter Tail" umschalten |
 | Shift+F7 | "Follow Filter Tail" durchschalten (Automatik → immer → nie) |
-| Ctrl+F8 | Clear (F8 allein bewusst nicht belegt) |
+| Ctrl+Shift+F9 | Clear; bis 2026-12 auf Ctrl+F8 |
 | Ctrl+D | aktuellen Suchtext den Favoriten hinzufügen |
 | Ctrl+Shift+D | Favoriten-Dialog (#41) |
 | Ctrl+E | Gruppe bearbeiten (Stift): Bearbeitungsdialog für Filtergruppen ([20], #50); ist er schon offen (auch für einen anderen Tab), wird er nur nach vorn geholt |
@@ -238,6 +245,20 @@ Diese Hotkeys gelten im aktiven Tab, egal welches Kind-Fenster den Fokus hat.
 | Ctrl+ENTER / OK mit Ctrl | bestehende Auswahl erweitern statt ersetzen |
 | Alt+L / Alt+S | Eingabefeld / "Select range" |
 | ESC | abbrechen |
+
+**Find (Ctrl+F, [22], #52):** Eingabe wie in der Eingabezeile der
+Filteransicht, aber nur ein einzelner Ausdruck (Gruppen werden nicht
+angeboten). Der Titel nennt die durchsuchte Ansicht.
+
+| Taste | Funktion |
+|---|---|
+| ENTER / Find | suchen; der Dialog schließt sich, während der Suche zeigt eine Aktivitätsanzeige oben rechts in der Ansicht Fortschritt und "Cancel" |
+| ESC / Cancel | abbrechen |
+| Alt+R / Alt+T | Regex / Textsearch |
+| Alt+C / Alt+W / Alt+I | Ignore Case / Whole word / Invert match |
+| Alt+Cursor runter | Liste (Favoriten mit einem Ausdruck und Verlauf) ein-/ausklappen |
+| Alt+F / Alt+B | ab der aktuellen Zeile vorwärts / rückwärts (ausgegraut ohne aktuelle Zeile) |
+| Alt+A / Alt+E | vom Anfang vorwärts / vom Ende rückwärts |
 
 **Highlighting-Dialog (Ctrl+H, #34):** Der Dialog erhält seine Tastatur
 selbst; die Hotkeys des Hauptfensters gelten dort nicht.

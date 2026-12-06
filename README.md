@@ -282,19 +282,21 @@ Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffn
 | Satz-Auswahl der Symbolleiste, View → Configuration Set | Konfigurationssatz des aktiven Tabs wechseln |
 | Strg+Umschalt+C, Edit → Copy with Highlighting | Zusätzlich als HTML mit dem Highlighting – für Word, Outlook, Teams, Browser |
 | Strg+G, Edit → Goto Line | Relativ zur aktuellen Zeile springen (±N Zeilen); "Select range" markiert den Bereich, Strg+Enter erweitert die Auswahl |
+| Strg+F, Edit → Find | Text oder regulären Ausdruck in der Haupt- bzw. Trefferansicht suchen – ab der aktuellen Zeile vorwärts/rückwärts oder vom Anfang/Ende; Esc bricht eine laufende Suche ab (`docs/Decisions.md` §52) |
+| F3 / Umschalt+F3 | Weitersuchen / Rückwärtssuchen |
 | Strg+Tab / Strg+Umschalt+Tab | Nächster / vorheriger Tab |
 | Pfeil↑/↓, Bild↑/↓ | Aktuelle Zeile bewegen (einzige markierte); in der Trefferansicht führt sie die Hauptansicht mit (`docs/Decisions.md` §35) |
 | Strg+Pfeil↑/↓, Strg+Bild↑/↓, Mausrad, Rollbalken | Scrollen; nach oben verlässt den Automatik-Modus (Folgen), Erreichen des Endes nimmt ihn wieder auf |
 | Strg+Pos1 / Strg+Ende | Dateianfang / Dateiende (Folgen) |
 | Pos1 / Ende, ←/→ | Horizontal scrollen |
-| F4, Symbolleiste "Filter" | Filteransicht ein-/ausklappen (eingeklappt bleibt ihre Kopfzeile unten sichtbar) |
-| F3 | Eingabezeile der Filteransicht aktivieren (klappt sie bei Bedarf aus) |
+| F8, Symbolleiste "Filter" | Filteransicht ein-/ausklappen (eingeklappt bleibt ihre Kopfzeile unten sichtbar); F4 zusätzlich per Option |
+| Umschalt+F8 | Eingabezeile der Filteransicht aktivieren (klappt sie bei Bedarf aus) |
 | F6 | Zwischen Haupt- und Trefferansicht wechseln (`docs/Decisions.md` §36) |
 | F9 / Enter in der Eingabezeile | Filterung starten bzw. neu starten – über die ganze Datei, mit gedrücktem "Filter Tail" zusätzlich das Tail |
 | Strg+F9 / Umschalt+F9 | Pausieren bzw. fortsetzen / stoppen |
 | F7 | "Filter Tail" umschalten |
 | Umschalt+F7, Button "Follow" | "Follow Filter Tail" durchschalten: Automatik ("A", Standard, folgt ab Erreichen des Endes) / immer (gedrückt, springt ans Ende und folgt) / nie (Querstrich) |
-| Strg+F8 | Ergebnisliste leeren (Clear) |
+| Strg+Umschalt+F9 | Ergebnisliste leeren (Clear) |
 | Alt+R / Alt+T / Alt+C / Alt+W / Alt+I | Regex / Textsuche / Ignore Case / Whole word / Invert match – auch während der Eingabe |
 | Alt+↓ | Liste der Favoriten und zuletzt verwendeten Ausdrücke ein-/ausklappen (Strg+Leertaste: Favoritenbereich ein/aus); bei leerer Eingabe filtert Tippen die Liste |
 | Strg+D | Aktuellen Suchtext/-ausdruck den Favoriten hinzufügen |
