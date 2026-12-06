@@ -517,6 +517,8 @@ FileTab* MainWindow::CreateTab(const std::wstring& path, bool followTail, int ta
     tab->SetFavoritesDialogCallback([this]() { ShowFavoritesDialog(); });
     tab->SetSpoolStoppedCallback(
         [this](FileTab& stopped, const FilterSpoolStatus& status) { OnSpoolStopped(stopped, status); });
+    tab->SetToastCallback(
+        [this](const std::wstring& title, const std::vector<std::wstring>& lines) { ShowToast(title, lines); });
     FileTab* const owner = tab.get();
     tab->SetFavoriteAddedCallback([this, owner](const FilterGroup& group) {
         // Strg+D hat in den Satz des Tabs gespeichert (filterLibrary_ haelt

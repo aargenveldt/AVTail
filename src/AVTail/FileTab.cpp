@@ -19,6 +19,7 @@
 #include "ConfigStore.h"
 #include "FilterLibraryRegistry.h"
 #include "FilterPanel.h"
+#include "FilterProgram.h"
 #include "ShellActions.h"
 #include "Strings.h"
 #include "resource.h"
@@ -443,6 +444,9 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
         if (event.listReset) {
             filterListResetPending_ = true;
         }
+        if (event.scopedGroupsAborted != 0) {
+            scopedAbortsPending_ += event.scopedGroupsAborted;
+        }
         if (!filterMessagePosted_.exchange(true)) {
             if (!PostMessageW(target, kFilterChangeMessage, 0, 0)) {
                 filterMessagePosted_ = false;
@@ -737,10 +741,35 @@ FilterGroup FileTab::CurrentInputGroup() const {
 }
 
 std::optional<std::wstring> FileTab::ValidateInput(const FilterEntry& entry) const {
-    if (entry.mode != SearchMode::Regex || entry.text.empty()) {
+    if (entry.text.empty()) {
         return std::nullopt;
     }
-    return ValidateRegex(entry.text, entry.caseInsensitive);
+    // Syntax des Ausdrucks samt Makros ([20]: Makros aus [13]).
+    FilterGroup single;
+    single.entries.push_back(entry);
+    if (const auto problem = CheckFilterProgram(single.ToProgram(1, 1))) {
+        return problem->message;
+    }
+    return std::nullopt;
+}
+
+std::optional<std::wstring> FileTab::ValidateGroup(const FilterGroup& group) const {
+    const AppSettings& settings = CurrentSettings();
+    const FilterProgram program = group.ToProgram(static_cast<std::uint32_t>(std::max(1, settings.scopedMaxLines)),
+                                                  static_cast<std::uint32_t>(std::max(1, settings.scopedMaxOpenGroups)));
+    const auto problem = CheckFilterProgram(program);
+    if (!problem) {
+        return std::nullopt;
+    }
+    if (problem->index >= group.entries.size()) {
+        return FormatStr(IDS_SG_INVALID_GROUP, problem->message);
+    }
+    if (group.entries.size() == 1) {
+        return problem->message;
+    }
+    return FormatStr(IDS_SG_INVALID_GROUP,
+                     L"#" + std::to_wstring(problem->index + 1) + L" " + log::Quote(group.entries[problem->index].text) +
+                         L": " + problem->message);
 }
 
 void FileTab::OnPanelCommand(int command) {
@@ -802,14 +831,12 @@ void FileTab::StartFilter(std::optional<FilterMode> forcedMode) {
     }
     // Regulaere Ausdruecke vorher pruefen; bei einem Fehler startet nichts
     // und das Statuslabel zeigt ihn ([12]).
-    for (const FilterEntry& entry : group.entries) {
-        expressionError_ = ValidateInput(entry);
-        if (expressionError_) {
-            AVTAIL_LOG_INF(logTag_ + L"Filter not started, invalid expression " + log::Quote(entry.text) + L": " +
-                           *expressionError_);
-            UpdateFilterHeader();
-            return;
-        }
+    // [20]: die ganze Gruppe samt Rollen und Makros.
+    expressionError_ = ValidateGroup(group);
+    if (expressionError_) {
+        AVTAIL_LOG_INF(logTag_ + L"Filter not started: " + *expressionError_);
+        UpdateFilterHeader();
+        return;
     }
     AVTAIL_LOG_DBG(logTag_ + L"Filter requested from the input (config set " + log::Quote(configSetId_) +
                    (forcedMode ? L", mode forced" : L"") + L", filter tail " +
@@ -823,7 +850,13 @@ void FileTab::StartFilter(std::optional<FilterMode> forcedMode) {
     const FilterResultStore::Config storeConfig = FilterStoreConfig();
     lineFilter_->SetConfig(CurrentSettings().wordBoundaries, storeConfig);
     lineFilter_->SetLineCountPass(CurrentSettings().filterLineCountPass);
-    const std::vector<FilterExpression> expressions = group.ToExpressions();
+    // [20]: Makros einmal beim Start - die Anzeige (Spalten, Export, Spool)
+    // sieht dieselben Werte wie die Engine.
+    FilterProgram program =
+        group.ToProgram(static_cast<std::uint32_t>(std::max(1, CurrentSettings().scopedMaxLines)),
+                        static_cast<std::uint32_t>(std::max(1, CurrentSettings().scopedMaxOpenGroups)));
+    GetSystemTimeAsFileTime(&program.macroTime);
+    const std::vector<FilterExpression> expressions = DisplayExpressions(program);
     // [16]: Gruppenspalten, Ausdrucksnummern und Zeitaufloesung gelten fuer
     // diesen Lauf - [18] ein laufender Spool uebernimmt sie mit der
     // Abschnittsmarke, die Start() ausloest.
@@ -834,7 +867,7 @@ void FileTab::StartFilter(std::optional<FilterMode> forcedMode) {
     if (IsSpooling()) {
         spool_->SetNextRun(groupScope, maxGroupColumns, timeTenths);
     }
-    if (lineFilter_->Start(mode, expressions)) {
+    if (lineFilter_->Start(mode, std::move(program))) {
         runExpressions_ = expressions;
         runGroupScope_ = groupScope;
         runMaxGroupColumns_ = maxGroupColumns;
@@ -2115,6 +2148,11 @@ void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
 void FileTab::OnFilterChange() {
     filterMessagePosted_ = false;
     const bool listReset = filterListResetPending_.exchange(false);
+    // [20] "Failsafes": Abbrueche eines Event-Takts gesammelt melden.
+    if (const std::size_t aborted = scopedAbortsPending_.exchange(0);
+        aborted != 0 && toastCallback_ && CurrentSettings().scopedAbortToast) {
+        toastCallback_(LoadStr(IDS_SG_TOAST_TITLE), {FormatStr(IDS_SG_TOAST_ABORTED, std::to_wstring(aborted)), path_});
+    }
     if (filterView_) {
         filterView_->OnResultsChanged(listReset);
     }
