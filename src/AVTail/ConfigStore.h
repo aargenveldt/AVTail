@@ -135,6 +135,9 @@ void NotifyConfig(const std::wstring& title, const std::vector<std::wstring>& li
 // Aendern mit Abgleich: vorher frisch lesen (eine parallel laufende
 // AVTail-Instanz kann inzwischen gespeichert haben), aendern, zurueckschreiben.
 void UseInFilterHistory(FilterLibrary& library, const FilterGroup& group);
+// [20] Nachtrag: `origin` (Ausgangsstand des Gruppendialogs) durch `group`
+// ersetzen.
+void ReplaceInFilterHistory(FilterLibrary& library, const FilterGroup& origin, const FilterGroup& group);
 // Verlauf des Highlighting-Dialogs; `library.favorites` bleibt leer.
 void UseInHighlightHistory(FilterLibrary& library, const FilterGroup& group);
 // Vergibt einer neuen Gruppe ohne Id eine GUID. true = hinzugefuegt (kein

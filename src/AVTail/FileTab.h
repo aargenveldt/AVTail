@@ -16,6 +16,7 @@
 #include "EncodingChoice.h"
 #include "FileViewManager.h"
 #include "FilterExport.h"
+#include "FilterGroupDialog.h"
 #include "FilterInputModel.h"
 #include "FilterResultView.h"
 #include "FilterSpool.h"
@@ -328,6 +329,7 @@ private:
     void AddCurrentToFavorites();
     // [20] Ctrl+E bzw. Stift: Bearbeitungsdialog fuer Filtergruppen.
     void EditGroup();
+    void OnGroupEdited(const FilterGroupDialog::Result& result);
     void UpdateFilterHeader();
     FilterGroup CurrentInputGroup() const;
     // Fehler im regulaeren Ausdruck der Eingabe (leer = keiner bzw. Text).

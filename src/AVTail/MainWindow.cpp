@@ -13,6 +13,7 @@
 #include "ChoiceDialog.h"
 #include "CrashHandler.h"
 #include "DisplayText.h"
+#include "FilterGroupDialog.h"
 #include "LogText.h"
 #include "Logging.h"
 #include "LongPath.h"
@@ -721,6 +722,10 @@ bool MainWindow::PreTranslateMessage(MSG& msg) {
     if (favoritesDialog_.IsOpen() &&
         (msg.hwnd == favoritesDialog_.Handle() || IsChild(favoritesDialog_.Handle(), msg.hwnd))) {
         return favoritesDialog_.PreTranslateMessage(msg);
+    }
+    // [20] Nachtrag: der nicht modale Gruppendialog ebenso.
+    if (FilterGroupDialog::Owns(msg.hwnd)) {
+        return FilterGroupDialog::PreTranslateMessage(msg);
     }
     // Strg+C/Strg+Einfg in einem Eingabefeld (Comboboxen, Pfadfeld der
     // Symbolleiste, Suchfeld der Filteransicht) kopieren dessen Text - nicht
