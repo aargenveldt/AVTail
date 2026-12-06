@@ -81,7 +81,11 @@ void PaintGutterSymbol(HDC dc, const GutterSymbol& symbol, int centerX, int cent
     }
     maxWidth = std::max(2, maxWidth);
     height = std::max(2, height);
-    const int side = std::min(height, maxWidth);  // Kreis, Dreieck, Quadrat.
+    // Kreis, Dreieck, Quadrat. Der reine Zeilenanfang hat seine eigene,
+    // kleinere Groesse ([20] Nachtrag).
+    const int side = std::min(symbol.kind == GutterSymbolKind::LineStart ? std::max(2, settings.lineMarkerDiameterPx)
+                                                                         : height,
+                              maxWidth);
 
     HPEN pen = CreatePen(PS_SOLID, 1, settings.markerBorderColor);
     HBRUSH brush = CreateSolidBrush(fill);

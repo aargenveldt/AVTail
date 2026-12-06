@@ -190,6 +190,7 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.markerFillColor = Color(values, L"MarkerFillColor").value_or(s.markerFillColor);
     s.gutterWidthPx = static_cast<int>(Number(values, L"GutterWidthPx"));
     s.markerDiameterPx = static_cast<int>(Number(values, L"MarkerDiameterPx"));
+    s.lineMarkerDiameterPx = static_cast<int>(Number(values, L"LineMarkerDiameterPx"));
     s.textPaddingPx = static_cast<int>(Number(values, L"TextPaddingPx"));
     s.hitMarkerColor = Color(values, L"HitMarkerColor").value_or(s.hitMarkerColor);
     s.hitSymbolColor = Color(values, L"HitSymbolColor").value_or(s.hitSymbolColor);

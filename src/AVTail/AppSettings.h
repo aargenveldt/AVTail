@@ -146,6 +146,9 @@ struct AppSettings {
     COLORREF markerFillColor = RGB(211, 211, 211);
     int gutterWidthPx = 17;
     int markerDiameterPx = 11;
+    // [20] Nachtrag: der reine Zeilenanfangskreis (Hauptansicht, Zeilen
+    // ohne Treffer) - unauffaelliger als die Treffersymbole.
+    int lineMarkerDiameterPx = 6;
     int textPaddingPx = 3;
     COLORREF hitMarkerColor = RGB(128, 128, 128);
     // [20] Symbole im Gutter: Treffer bzw. allgemeines Element, Trigger,
