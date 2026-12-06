@@ -96,6 +96,11 @@ std::optional<ProgramProblem> CheckFilterProgram(const FilterProgram& program);
 // Makrofehler, steht der Ausdruck unveraendert da.
 std::vector<FilterExpression> DisplayExpressions(const FilterProgram& program);
 
+// Der Text der erfassenden Gruppe `number` (1-basiert) in `regex`, samt
+// Klammern - fuer Tooltips der Makrohilfe ([20]); leer, wenn nicht
+// ermittelbar.
+std::wstring CaptureGroupText(const std::wstring& regex, int number);
+
 // Expandiert die Makros eines Ausdrucks fuer den Lauf. `triggerValue`: die
 // Werte zu den Bezuegen (nullptr = Bezuege bleiben unveraendert stehen).
 // Bei einem Fehler bleibt der Text unveraendert (und `problem` ist gesetzt).

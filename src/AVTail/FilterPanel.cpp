@@ -602,6 +602,8 @@ FilterGroup FilterPanel::CurrentGroup() const { return input_->CurrentGroup(); }
 
 void FilterPanel::LoadGroup(const FilterGroup& group) { input_->LoadGroup(group); }
 
+void FilterPanel::ChooseGroup(const FilterGroup& group, bool favorite) { input_->ChooseGroup(group, favorite); }
+
 void FilterPanel::OnRunStarted() { input_->BeginSession(); }
 
 void FilterPanel::Fire(Command command) {

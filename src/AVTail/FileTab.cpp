@@ -18,6 +18,7 @@
 #include "FilterLineReader.h"
 #include "ConfigStore.h"
 #include "FilterLibraryRegistry.h"
+#include "FilterGroupDialog.h"
 #include "FilterPanel.h"
 #include "FilterProgram.h"
 #include "ShellActions.h"
@@ -817,8 +818,7 @@ void FileTab::OnPanelCommand(int command) {
             }
             break;
         case FilterPanel::Command::EditGroup:
-            MessageBoxW(container_, LoadStr(IDS_FP_EDIT_GROUP_LATER).c_str(), LoadStr(IDS_APP_NAME).c_str(),
-                        MB_OK | MB_ICONINFORMATION);
+            EditGroup();
             break;
         case FilterPanel::Command::DropDown:
             panel_->ToggleList();
@@ -1018,6 +1018,66 @@ void FileTab::RefreshFilterList() {
     if (panel_) {
         panel_->RefreshList();
     }
+}
+
+void FileTab::EditGroup() {
+    // [20] "Aufruf und Uebernahme": die gewaehlte Gruppe bzw. die Eingabe
+    // als Liste mit einem Element.
+    FilterGroup group = CurrentInputGroup();
+    if (group.entries.size() == 1 && group.entries.front().text.empty()) {
+        group.entries.clear();
+    }
+    // Ein Favorit des Satzes (keine Referenz): "Update favorite".
+    int favoriteIndex = -1;
+    if (library_ && !group.id.empty()) {
+        for (std::size_t i = 0; i < library_->favorites.size(); ++i) {
+            if (library_->favorites[i].id == group.id && !library_->favorites[i].IsReference()) {
+                favoriteIndex = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+    const auto option = !library_ ? FilterGroupDialog::FavoriteOption::None
+                        : favoriteIndex >= 0 ? FilterGroupDialog::FavoriteOption::Update
+                                             : FilterGroupDialog::FavoriteOption::Save;
+    const HINSTANCE instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(container_, GWLP_HINSTANCE));
+    const std::optional<FilterGroupDialog::Result> result =
+        FilterGroupDialog::Run(instance, GetAncestor(container_, GA_ROOT), uiFont_, inputFont_, library_, group,
+                               option, std::max(1, CurrentSettings().scopedMaxLines));
+    if (!result || result->group.entries.empty()) {
+        return;
+    }
+    FilterGroup edited = result->group;
+    if (result->favorite && library_) {
+        if (favoriteIndex >= 0) {
+            library_->favorites[static_cast<std::size_t>(favoriteIndex)] = edited;
+            ActiveConfigStore().SaveConfigSetFavorites(configSetId_, library_->favorites);
+            if (favoriteUpdatedCallback_) {
+                favoriteUpdatedCallback_();
+            }
+        } else {
+            edited.id.clear();  // ein neuer Favorit.
+            if (AddToFilterFavorites(*library_, configSetId_, edited) && !library_->favorites.empty()) {
+                edited = library_->favorites.back();
+                if (favoriteAddedCallback_) {
+                    favoriteAddedCallback_(edited);
+                }
+            }
+        }
+    } else if (favoriteIndex < 0) {
+        edited.id.clear();  // ad hoc: kein Favorit.
+    }
+    // In die Eingabezeile und den Verlauf - wirksam beim naechsten Start.
+    if (library_) {
+        UseInFilterHistory(*library_, edited);
+    }
+    panel_->RefreshList();
+    panel_->ChooseGroup(edited, !edited.id.empty() && (result->favorite || favoriteIndex >= 0));
+    expressionError_.reset();
+    AVTAIL_LOG_INF(logTag_ + L"Filter group edited: " + std::to_wstring(edited.entries.size()) + L" element(s), " +
+                   (edited.IsScoped() ? L"scoped group" : L"list of expressions") +
+                   (result->favorite ? L", saved as favorite" : L""));
+    UpdateFilterHeader();
 }
 
 void FileTab::AddCurrentToFavorites() {
