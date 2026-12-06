@@ -83,6 +83,11 @@ SearchInput::~SearchInput() {
             DestroyIcon(icon);
         }
     }
+    for (HICON icon : groupIcons_) {
+        if (icon) {
+            DestroyIcon(icon);
+        }
+    }
     if (images_) {
         ImageList_Destroy(images_);
     }
@@ -147,6 +152,10 @@ bool SearchInput::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
     star_ = CreateWindowExW(0, WC_STATICW, nullptr, WS_CHILD | SS_ICON | SS_CENTERIMAGE, 1, 0, iconSize_, iconSize_,
                             edit_, nullptr, instance_, nullptr);
     SendMessageW(star_, STM_SETICON, reinterpret_cast<WPARAM>(starIcon_), 0);
+    groupIcons_[0] = ImageList_GetIcon(images_, kImgGroup, ILD_TRANSPARENT);
+    groupIcons_[1] = ImageList_GetIcon(images_, kImgScopedGroup, ILD_TRANSPARENT);
+    groupMark_ = CreateWindowExW(0, WC_STATICW, nullptr, WS_CHILD | SS_ICON | SS_CENTERIMAGE, 1, 0, iconSize_,
+                                 iconSize_, edit_, nullptr, instance_, nullptr);
     std::vector<TBBUTTON> inputButtons;
     if (config_.groupEditButton) {
         inputButtons.push_back(button(kImgEditGroup, kCmdEditGroup, 0, texts_[0]));
@@ -671,12 +680,16 @@ void SearchInput::OnEditChanged() {
     }
     lastChangeWasTyping_ = typingKey_;
     // Eine Aenderung von Hand loest die Auswahl aus der Liste.
+    const bool marked = MarkedGroup() != nullptr;
     if (selectedGroup_) {
         selectedGroup_.reset();
         selectedFavorite_ = false;
         UpdateStar();
     }
     completion_.reset();
+    if (marked) {
+        UpdateStar();  // [20] Nachtrag: das Gruppensymbol der Vervollstaendigung.
+    }
     const std::wstring text = Entry().text;
     if (dropDown_ && dropDown_->IsVisible() && listFiltering_) {
         // Liste mit leerer Eingabe geoeffnet: Eingaben filtern sie; nach ESC
@@ -733,6 +746,7 @@ void SearchInput::AutoComplete() {
     updating_ = false;
     completion_ = std::move(completion);
     currentState_ = CaptureState();
+    UpdateStar();  // [20] Nachtrag: trifft die Vervollstaendigung eine Gruppe?
 }
 
 void SearchInput::ToggleList() {
@@ -774,13 +788,30 @@ void SearchInput::UpdateStar() {
     const bool shown = selectedFavorite_ || referenceMark_ != 0;
     SendMessageW(star_, STM_SETICON,
                  reinterpret_cast<WPARAM>(referenceMark_ != 0 ? referenceIcons_[referenceMark_ - 1] : starIcon_), 0);
-    const int margin = shown ? iconSize_ + 4 : 1;
+    // [20] Nachtrag: dahinter das Symbol der Gruppe - fuer die gewaehlte
+    // (gesperrte) Gruppe bzw. die Gruppe, die die Vervollstaendigung trifft.
+    const FilterGroup* group = MarkedGroup();
+    if (group) {
+        SendMessageW(groupMark_, STM_SETICON, reinterpret_cast<WPARAM>(groupIcons_[group->IsScoped() ? 1 : 0]), 0);
+    }
+    const int slot = iconSize_ + 2;
+    const int margin = (shown ? slot : 0) + (group ? slot : 0) + (shown || group ? 2 : 1);
     SendMessageW(edit_, EM_SETMARGINS, EC_LEFTMARGIN, MAKELPARAM(margin, 0));
     RECT client{};
     GetClientRect(edit_, &client);
-    SetWindowPos(star_, nullptr, 1, std::max(0, static_cast<int>(client.bottom) - iconSize_) / 2, iconSize_, iconSize_,
+    const int top = std::max(0, static_cast<int>(client.bottom) - iconSize_) / 2;
+    SetWindowPos(star_, nullptr, 1, top, iconSize_, iconSize_,
                  SWP_NOZORDER | SWP_NOACTIVATE | (shown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    SetWindowPos(groupMark_, nullptr, 1 + (shown ? slot : 0), top, iconSize_, iconSize_,
+                 SWP_NOZORDER | SWP_NOACTIVATE | (group ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     InvalidateRect(edit_, nullptr, TRUE);
+}
+
+const FilterGroup* SearchInput::MarkedGroup() const {
+    if (selectedGroup_ && selectedGroup_->IsMulti()) {
+        return &*selectedGroup_;
+    }
+    return completion_ && completion_->group.IsMulti() ? &completion_->group : nullptr;
 }
 
 void SearchInput::SetReferenceMark(int kind) {
@@ -996,15 +1027,18 @@ LRESULT CALLBACK SearchInput::EditSubclassProc(HWND hwnd, UINT msg, WPARAM wPara
             break;
         }
         case WM_CTLCOLORSTATIC:
-            if (reinterpret_cast<HWND>(lParam) == self->star_) {
+            if (reinterpret_cast<HWND>(lParam) == self->star_ || reinterpret_cast<HWND>(lParam) == self->groupMark_) {
                 // Der Stern auf dem Hintergrund des Eingabefelds.
                 if (self->referenceMark_ != 0) {
                     SetBkColor(reinterpret_cast<HDC>(wParam),
                                self->referenceMark_ == 1 ? ReferenceTint() : ReferencedTint());
                     return reinterpret_cast<LRESULT>(ReferenceTintBrush(self->referenceMark_ != 1));
                 }
-                SetBkColor(reinterpret_cast<HDC>(wParam), GetSysColor(COLOR_WINDOW));
-                return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
+                // "Nur lesen" (gewaehlte Gruppe): grau wie das Eingabefeld.
+                const int background =
+                    (GetWindowLongW(hwnd, GWL_STYLE) & ES_READONLY) != 0 ? COLOR_3DFACE : COLOR_WINDOW;
+                SetBkColor(reinterpret_cast<HDC>(wParam), GetSysColor(background));
+                return reinterpret_cast<LRESULT>(GetSysColorBrush(background));
             }
             break;
         case WM_CONTEXTMENU:
