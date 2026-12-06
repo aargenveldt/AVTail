@@ -140,6 +140,9 @@ public:
     // anzeigen - liegt er nicht schon ganz im sichtbaren Bereich, moeglichst
     // senkrecht mittig.
     void ShowHitCentered(std::size_t hitIndex);
+    // [22] Find Text: den Treffer `hitIndex` anzeigen - liegt er nicht schon
+    // ganz im sichtbaren Bereich, als oberste Zeile.
+    void ShowHitAtTop(std::size_t hitIndex);
 
     // --- Spalten ([16] Filteransicht: Spalten, Zeilennummer, Zeitstempel und
     // Regex-Gruppen) ---

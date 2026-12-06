@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -20,6 +21,7 @@
 #include "FilterInputModel.h"
 #include "FilterResultView.h"
 #include "FilterSpool.h"
+#include "FindText.h"
 #include "FollowBanner.h"
 #include "GotoLineDialog.h"
 #include "Highlighting.h"
@@ -30,6 +32,7 @@ namespace avtail {
 
 class FilterColumnHeader;
 class FilterViewSource;
+class FindActivity;
 class FilterPanel;
 struct FilterLibrary;
 
@@ -245,6 +248,27 @@ public:
     bool IsGotoRunning() const { return gotoThread_.joinable(); }
     void CancelGoto();
 
+    // --- [22] Find Text (docs/Decisions.md #52) ---
+    // Die Ansicht hat eine aktuelle Zeile (die zuletzt bewegte markierte) -
+    // nur dann bietet der Dialog die Suche ab der aktuellen Zeile an.
+    bool HasCurrentLine(View view) const;
+    // Neue Suche (Dialog): verwirft den Treffer-Cache der Ansicht und sucht
+    // im eigenen Thread; waehrenddessen die Aktivitaetsanzeige. Ein Treffer
+    // wird die aktuelle Zeile; sonst ein Hinweis (Toast).
+    void StartFind(View view, const FilterEntry& entry, FindOrigin origin);
+    // F3 / Shift+F3: weitersuchen ab der aktuellen Zeile (ohne: ab dem Anfang
+    // bzw. Ende) - aus dem Cache, wenn der Treffer dort sicher bekannt ist.
+    // false, wenn in der Ansicht noch nicht gesucht wurde (dann der Dialog).
+    bool FindAgain(View view, FindDirection direction);
+    bool IsFindRunning() const { return findThread_.joinable(); }
+    // ESC bzw. "Cancel" der Aktivitaetsanzeige: bricht ab und verwirft den
+    // Cache ([22]).
+    void CancelFind();
+    // Vorbelegung des Dialogs: der zuletzt gesuchte Ausdruck der Ansicht
+    // (leer = noch keiner) und der zuletzt gewaehlte Ausgangspunkt.
+    std::optional<FilterEntry> LastFindEntry(View view) const;
+    FindOrigin LastFindOrigin(View view) const;
+
     // Rechtsklick/Kontextmenue-Taste in einer der Ansichten.
     using ViewContextMenuCallback = std::function<void(FileTab& tab, View view, POINT screen)>;
     void SetViewContextMenuCallback(ViewContextMenuCallback callback) {
@@ -298,9 +322,10 @@ public:
     void PresetFilterLayout(bool visible, double ratio);
 
     // Hotkeys der Filteransicht ([12] Phase 9, Rueckfrage 3; docs/
-    // Decisions.md #36): F3 (Eingabezeile), F4, F6 (Ansicht wechseln), F9
-    // (Ctrl/Shift), F7, Ctrl+F8, Ctrl+D, Ctrl+Shift+D, Ctrl+E und Alt+R/T/C/W/I
-    // (auch waehrend der Eingabe). `msg`: WM_KEYDOWN/WM_SYSKEYDOWN aus der
+    // Decisions.md #36; [22] Umbelegung): F8 (optional auch F4) ein-/
+    // ausklappen, Shift+F8 (Eingabezeile), F6 (Ansicht wechseln), F9
+    // (Ctrl/Shift), Ctrl+Shift+F9 (Clear), F7, Ctrl+D, Ctrl+Shift+D, Ctrl+E und
+    // Alt+R/T/C/W/I (auch waehrend der Eingabe). `msg`: WM_KEYDOWN/WM_SYSKEYDOWN aus der
     // Nachrichtenschleife. true, wenn die Taste verarbeitet wurde.
     bool HandleFilterHotkey(const MSG& msg);
 
@@ -309,6 +334,7 @@ private:
     LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);
 
     void LayoutChildren();
+    void LayoutViews();
     void ShowFilterView();
     bool IsOverSplitter(int y) const;
 
@@ -366,6 +392,36 @@ private:
     void OnGotoDone(bool ok);
     void StopGotoThread();
 
+    // [22] Find Text.
+    struct FindState {
+        std::optional<FilterEntry> entry;  // der zuletzt gesuchte Ausdruck.
+        FindOrigin origin = FindOrigin::ForwardFromCurrent;
+        FindHitCache cache;
+        std::set<std::int64_t> found;  // verschiedene Treffer seit der letzten neuen Suche.
+    };
+    FindState& FindStateOf(View view) { return findStates_[view == View::Main ? 0 : 1]; }
+    const FindState& FindStateOf(View view) const { return findStates_[view == View::Main ? 0 : 1]; }
+    std::optional<std::int64_t> CurrentLineOffset(View view) const;
+    // Zeilennummer der Zeile bei `offset`, soweit bekannt (Cache, Treffer
+    // der Filteransicht); 0 = unbekannt.
+    std::uint64_t KnownLineNumber(View view, std::int64_t offset) const;
+    void RunFind(View view, FindDirection direction, std::optional<std::int64_t> from);
+    void OnFindDone();
+    void StopFindThread();
+    void ShowFindHit(View view, const FindHit& hit);
+    // Fundstellen der Suche in der Trefferzeile hervorheben bzw. die
+    // Hervorhebung entfernen (bei der Filteransicht auch in der
+    // mitgefuehrten Hauptansicht).
+    void MarkFindHit(View view, std::int64_t fileOffset);
+    void ClearFindMark(View view);
+    void ReportFindMiss(View view, FindDirection direction, bool failed);
+    // Datei neu bzw. anders dekodiert, Ergebnisliste neu: laufende Suche
+    // abbrechen, Cache verwerfen.
+    void InvalidateFind(View view);
+    std::wstring FindActivityText() const;
+    RECT ViewRectInContainer(View view) const;
+    void RepositionFindActivity();
+
     std::wstring path_;
     // Kennung in Logmeldungen ("[tab 3] "), laufend je Programmlauf.
     unsigned logId_ = 0;
@@ -403,6 +459,16 @@ private:
     std::atomic<std::int64_t> gotoResult_{0};
     GotoLineRequest gotoRequest_;
     std::int64_t gotoFrom_ = 0;
+
+    // [22] Laufende Suche (hoechstens eine je Tab).
+    FindState findStates_[2];
+    std::thread findThread_;
+    FindProgress findProgress_;
+    FindResult findResult_;  // vom Such-Thread geschrieben, nach dem Join gelesen.
+    View findView_ = View::Main;
+    FindDirection findDirection_ = FindDirection::Forward;
+    std::optional<std::int64_t> findFrom_;
+    std::unique_ptr<FindActivity> findActivity_;
 
     HWND container_ = nullptr;
     std::unique_ptr<TextViewControl> textView_;

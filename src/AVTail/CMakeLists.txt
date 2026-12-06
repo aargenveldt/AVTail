@@ -4,6 +4,10 @@ add_executable(AVTail WIN32
     FileTab.cpp
     GotoLineDialog.h
     GotoLineDialog.cpp
+    FindDialog.h
+    FindDialog.cpp
+    FindActivity.h
+    FindActivity.cpp
     MainWindow.h
     MainWindow.cpp
     Strings.h

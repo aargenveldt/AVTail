@@ -218,6 +218,15 @@ public:
     // `toKey` (je inkl.) markieren - `keepOthers`: zur bisherigen Markierung
     // hinzu (Ctrl). Die aktuelle Zeile ist danach `toKey`.
     void SelectLineByKey(std::int64_t key, bool keepOthers);
+
+    // [22] Fundstellen einer Suche in der markierten Trefferzeile `key`
+    // hervorheben: `spans` liefert sie fuer den angezeigten Text (leer =
+    // keine). Bleibt, bis eine andere Zeile markiert wird, der Edit-Modus
+    // beginnt oder ClearFindMark() - gezeichnet nur, solange die Zeile
+    // markiert ist.
+    using FindMarkProvider = std::function<std::vector<MatchSpan>(const std::wstring&)>;
+    void SetFindMark(std::int64_t key, FindMarkProvider spans);
+    void ClearFindMark();
     void SelectSpanByKeys(std::int64_t fromKey, std::int64_t toKey, bool keepOthers);
     // [18] "Select All" im Edit-Modus: alle Zeichen der Zeile (wie Ctrl+A
     // dort). false ausserhalb des Edit-Modus - dann markiert der Aufrufer
@@ -498,8 +507,17 @@ private:
     std::optional<COLORREF> LineFillOf(const DisplayLine& line) const;
     // Zeichnet Teilzeile `row` von `line` (ohne Umbruch: die ganze Zeile).
     void DrawRow(HDC dc, int y, const DisplayLine& line, int row, int width, bool selected);
-    // Zeichen [start, end) einer Zeile mit Format-Segmenten ab x.
-    void DrawStyledRow(HDC dc, int y, const DisplayLine& line, std::size_t start, std::size_t end, int x, int width);
+    // Zeichen [start, end) einer Zeile mit den Format-Segmenten `segments`
+    // (SegmentsOf(), ggf. mit SelectionMatchSegments() ueberlagert) ab x.
+    void DrawStyledRow(HDC dc, int y, const DisplayLine& line, const std::vector<StyledSegment>& segments,
+                       std::size_t start, std::size_t end, int x, int width);
+    // [22] Hervorhebung des im Edit-Modus markierten Texts an anderen
+    // Stellen: der markierte Text (genau ein Bereich, nicht nur Leerraum),
+    // sonst leer - zu Beginn jedes Zeichnens neu bestimmt.
+    std::wstring SelectionMatchText() const;
+    // Die Segmente der Zeile, an den Fundstellen von selectionMatch_ mit
+    // dem Hintergrund aus den Einstellungen; false = keine Fundstelle.
+    bool SelectionMatchSegments(const DisplayLine& line, std::vector<StyledSegment>& out) const;
 
     // Umbruch (siehe DisplayLine::wrapBreaks): Anzahl Teilzeilen einer Zeile
     // (ohne Umbruch 1) und deren Gesamthoehe. MeasureCharWidths() misst
@@ -637,6 +655,9 @@ private:
     // Edit-Modus (Phase 8).
     std::optional<std::int64_t> editKey_;
     CharSelection charSelection_;
+    std::wstring selectionMatch_;  // siehe SelectionMatchText().
+    std::optional<std::int64_t> findMarkKey_;  // siehe SetFindMark().
+    FindMarkProvider findMarkSpans_;
     int editDesiredX_ = -1;      // fuer Cursor hoch/runter; -1 = aus dem Caret.
     bool editCaretAtRowEnd_ = false;  // siehe EditCaretRow().
     bool editDragging_ = false;
