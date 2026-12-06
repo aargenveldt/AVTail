@@ -982,7 +982,17 @@ bool RunFavoriteListSmokeTest(std::vector<std::wstring>& log) {
     FilterGroup multi = favorite(L"X", L"a", L"Pair");
     multi.entries.push_back(multi.entries[0]);
     multi.entries[1].text = L"b";
-    expect(L"tip group", FilterListTipText(multi, true), L"Pair\na\nb");
+    expect(L"tip group", FilterListTipText(multi, true), L"Pair\nList of expressions:\n1 (regex): a\n2 (regex): b");
+    // [20] Scoped group: Rollen statt Nummern.
+    FilterGroup scoped = multi;
+    scoped.kind = FilterGroupKind::Scoped;
+    scoped.entries.push_back(multi.entries[0]);
+    scoped.entries[2].text = L"c";
+    scoped.entries[2].mode = SearchMode::PlainText;
+    scoped.entries[2].caseInsensitive = true;
+    scoped.hasTerminator = true;
+    expect(L"tip scoped group", FilterListTipText(scoped, false),
+           L"Scoped group:\nTrigger (regex): a\n    Expression (regex): b\nTerminator (text, ignore case): c");
 
     log.push_back(ok ? L"  FavoriteList OK" : L"  FavoriteList FAILED");
     return ok;
