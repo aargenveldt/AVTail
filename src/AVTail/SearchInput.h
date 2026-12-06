@@ -97,6 +97,9 @@ public:
     // [20] Wie die Wahl von `group` aus der Liste (mit Rueckgaengig-Schritt):
     // eine Gruppe mit mehreren Eintraegen mit ihrem Namen, "Nur lesen".
     void ChooseGroup(const FilterGroup& group, bool favorite) { SelectGroup(group, favorite); }
+    // [20] Nachtrag: die Gruppe, deren Symbol links in der Eingabezeile steht
+    // (gewaehlte Gruppe bzw. Treffer der Vervollstaendigung), sonst nullptr.
+    const FilterGroup* MarkedGroup() const;
     // Zeigt die Eingabe gerade eine Gruppe mit mehreren Eintraegen ("Nur
     // lesen")?
     bool ShowsMultiGroup() const { return selectedGroup_ && selectedGroup_->IsMulti(); }
@@ -158,6 +161,10 @@ private:
     HWND star_ = nullptr;          // gelber Stern im Rand der Eingabezeile (Kind des Edit-Controls).
     HICON starIcon_ = nullptr;
     HICON referenceIcons_[2] = {};  // Referenz, referenziert (Phase 14).
+    // [20] Nachtrag: Symbol der Gruppe (mehrere Ausdruecke bzw. Scoped group)
+    // links in der Eingabezeile, solange die Eingabe fuer eine Gruppe steht.
+    HWND groupMark_ = nullptr;
+    HICON groupIcons_[2] = {};  // Liste, Scoped group.
     int referenceMark_ = 0;
     HWND inputButtons_ = nullptr;  // (Stift,) Liste.
     HWND modeBar_ = nullptr;       // Regex|Textsearch.
