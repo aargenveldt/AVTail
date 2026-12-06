@@ -35,6 +35,7 @@ add_library(AVTailCommon STATIC
     SmokeTests.h
     SmokeTests.cpp
     FilterSmokeTests.cpp
+    FilterEqualitySmokeTests.cpp
     DisplayText.h
     DisplayText.cpp
     RecentFileList.h

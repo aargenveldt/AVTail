@@ -33,7 +33,8 @@ public:
     CompiledFilterList(const std::vector<FilterExpression>& filters, const WordBoundaryConfig& wordBoundaries);
 
     // 0-basierter Index des ersten zutreffenden Ausdrucks, -1 wenn keiner.
-    int FirstMatch(const std::wstring& line) const;
+    int FirstMatch(const wchar_t* text, std::size_t length) const;
+    int FirstMatch(const std::wstring& line) const { return FirstMatch(line.data(), line.size()); }
 
 private:
     std::vector<CompiledMatcher> matchers_;
@@ -276,6 +277,8 @@ private:
         // (einzelnes CR am Ende im Modus CR/LF), endet an der Nahtstelle - sie
         // wurde schon ausgewertet und darf spaeter nicht noch einmal kommen.
         std::int64_t leftoverDoneAt = -1;
+        // [21] Ansatz 1: Dekodierpuffer, ueber alle Zeilen wiederverwendet.
+        std::wstring text;
     };
 
     // Zaehldurchlauf ([16]): zaehlt nur die Zeilen von Dateianfang bis S -
@@ -322,7 +325,9 @@ private:
     bool HandOffScopedToTail(CurrentFileScan& scan);
     // [20] Zeilen fuer die Uebergabe puffern, solange CF noch aufholt.
     void BufferForHandoff(const std::vector<TextLine>& lines, std::uint64_t detectedUtc);
-    static std::wstring DecodeForMatching(const TextLine& line, const DecoderConfig& config);
+    // Text einer Zeile fuer die Suche - ohne die Markierung, die
+    // DecodeLineText() bei isLeftover/isTruncated anhaengt - in `out`.
+    static void DecodeForMatching(const TextLine& line, const DecoderConfig& config, std::wstring& out);
 
     FileViewManager& fileViewManager_;
     EventCallback eventCallback_;

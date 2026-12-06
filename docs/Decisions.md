@@ -5678,3 +5678,58 @@ Smoke-Tests zu Namensidentität, `Replace` und `UniqueGroupName`; GUI:
 Hauptfenster bei offenem Dialog bedienbar, nur ein Dialog, OK ersetzt,
 Umbenennen mit Rückfrage, "Save as new" mit Zähler, vergebener Name mit
 Rückfrage "Replace", "New" mit Rückfrage, Cancel ändert nichts.
+
+## 51. Optimierung der Filterengine ([21])
+
+Anlass und Messungen: requirements/[21] Optimierung Filterengine.md. Rund
+75 % der Zeit einer CF-Suche gingen in Zeilenkopien und neue UTF-16-Strings
+je Zeile, nicht in die Suche. Grundsatz: dieselben Ergebnisse wie vorher
+(Zeilengrenzen, Treffer, Zeilennummern, Marker).
+
+### Ansatz 1: Ansicht statt Kopie
+
+- **`StreamingTextDecoder::ScanLines()`** liefert dieselben Zeilen wie
+  `Feed()` (gleicher Zustand danach: angefangene Zeile, unbestätigter
+  Anfang, Zerteilung überlanger Zeilen, `MaxObservedLineBytes`), aber als
+  `TextLineView` direkt auf den Block. Zwischengespeichert wird nur die
+  angefangene Zeile am Blockende; im nächsten Aufruf wird an sie nur das
+  Stück bis zu ihrem Zeilenende angehängt (bei CR/LF samt der Einheit
+  danach, damit ein CR am Ende nicht als halbes CR/LF gilt). Der erste
+  Block nach `Reset()` bzw. einer Lücke geht wie bei `Feed()` ganz über den
+  Zwischenspeicher (Ausrichtung, BOM). `Feed()` bleibt für Hauptansicht und
+  Tail unverändert.
+- **Eine Grenzfindung:** `FindLineBoundaries` ist ein Kern mit Rückruf
+  (`ScanLineBoundaries`), den `Feed()`, `ScanLines()`,
+  `DecodeWindowedLines()` und `FindLineStarts()` teilen. Bei Byte-Kodierungen
+  springt er per `memchr` von Zeilenende zu Zeilenende (zwischengemerkte
+  nächste CR- und LF-Position) und trifft dieselben Entscheidungen wie die
+  allgemeine Schleife.
+- **`DecodeBytesToWide(data, length, config, out)`** füllt einen Puffer des
+  Aufrufers; die Dekodierer schreiben direkt hinein (höchstens so viele
+  UTF-16-Einheiten wie Bytes bzw. zwei je UTF-32-Einheit, danach gekürzt).
+  UTF-8 übernimmt ASCII in Achterblöcken. ANSI: eine reine ASCII-Zeile wird
+  ohne `MultiByteToWideChar` übernommen, wenn die Codepage 0x00–0x7F
+  nachweislich auf dieselben Werte abbildet (einmal je Thread und Codepage
+  geprüft); sonst ein Aufruf mit Puffer in Bytelänge, notfalls wie bisher
+  mit Größenabfrage.
+- **`CompiledMatcher::HasMatch(text, length, ...)`** ohne `MatchSpan`-Vektor
+  und ohne Kopie der Zeile: Regex ein `pcre2_match` ab 0 (wie der erste
+  Aufruf in `RunRegex`), Text über `wstring_view::find` mit derselben Folge
+  nicht überlappender Fundstellen (wichtig für "ganzes Wort"); bei Ignore
+  case wird mit `CharUpperBuffW` in einen Puffer des Matchers gefaltet –
+  dieselbe Faltung wie `FoldUpper`.
+- **Engine:** CF und Zähldurchlauf lesen über `ScanLines()`; CF dekodiert in
+  einen Puffer von `CurrentFileScan`, T und die Übergabe einer Scoped group
+  in einen Puffer je Event. `DecodeForMatching` dekodiert nur die Bytes
+  (keine Markierung bei `isLeftover`/`isTruncated`, wie vorher).
+
+**Getestet:** Smoke-Test `Filter equality` (bleibt dauerhaft): Referenzkopien
+der bisherigen Dekodierer und der allgemeinen Zeilentrennung gegen den neuen
+Weg (alle Kodierungen, Zeilenende-Modi, ANSI 0/1252/437/932/65001/ungültig),
+`ScanLines()` gegen `Feed()` mit zufälligen Blöcken, Überlappungen, Lücken,
+BOM, unbestätigtem Anfang und kleinen `maxLineBytes`, `HasMatch()` gegen
+`FindMatches()`, und die CF-Suche der Engine gegen den bisherigen Weg
+Eintrag für Eintrag (UTF-8, UTF-16 LE, ANSI 1252; CR am Blockende,
+überlange Zeile über eine Blockgrenze, angefangene letzte Zeile).
+Messung (`--bench-line-count`, 350 MiB, warm, x64 Release): CF-Suche
+3,5 s → 0,53 s, Zähldurchlauf 1,27 s → 0,22 s.

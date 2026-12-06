@@ -621,6 +621,16 @@ Ausblick (kein Konfigurationswert):
   Element über einen 1-MiB-Block, danach kleinster Index je Zeile) – nur für
   List of expressions, nicht für Scoped groups; erst nach Messung.
 
+### Optimierung der Filterengine ([21], noch nicht umgesetzt)
+
+Nur Diagnose bzw. Feinabstimmung, keine Benutzeroptionen (siehe
+requirements/[21] Optimierung Filterengine.md):
+
+- **Byte-Vorfilter an/aus:** zur Fehlersuche, falls ein Ergebnis abweicht.
+- **PCRE2-JIT an/aus:** zur Fehlersuche bzw. bei Problemen mit ausführbarem
+  Speicher.
+- **Blockgröße der CF-Suche:** heute fest 1 MiB (`kCurrentFileChunkBytes`).
+
 ### Leistung
 
 - **Highlighting sehr langer Zeilen – umgesetzt, siehe Abschnitt 30:** zwei

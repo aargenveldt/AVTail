@@ -135,9 +135,13 @@ public:
     std::vector<MatchSpan> FindMatches(const std::wstring& line, bool stopAtFirst,
                                         const WordBoundaryClassifier& boundaries) const;
 
-    // Kurzform fuer "gibt es mindestens eine Fundstelle".
+    // Kurzform fuer "gibt es mindestens eine Fundstelle" - dasselbe Ergebnis
+    // wie !FindMatches(..., stopAtFirst=true, ...).empty(), aber ohne
+    // Rueckgabe-Vektor und ohne Kopie der Zeile ([21] Ansatz 1). Bei Ignore
+    // case wird in einen wiederverwendeten Puffer gefaltet.
+    bool HasMatch(const wchar_t* text, std::size_t length, const WordBoundaryClassifier& boundaries) const;
     bool HasMatch(const std::wstring& line, const WordBoundaryClassifier& boundaries) const {
-        return !FindMatches(line, /*stopAtFirst=*/true, boundaries).empty();
+        return HasMatch(line.data(), line.size(), boundaries);
     }
 
     // Die erfassenden Gruppen eines gueltigen Regex ([16] "Regex-Gruppen"),
@@ -162,6 +166,9 @@ private:
     // Fuer PlainText + caseInsensitive einmalig vorab gefaltet, statt bei
     // jeder Zeile erneut.
     std::wstring foldedNeedle_;
+    // Puffer fuer HasMatch() mit Ignore case (der Matcher ist ohnehin nicht
+    // thread-sicher).
+    mutable std::wstring foldBuffer_;
     std::vector<CaptureGroup> captureGroups_;
 };
 
