@@ -18,7 +18,7 @@
 namespace avtail {
 
 // Auswertung einer Scoped group ([20] Filtergruppen.md, docs/Decisions.md
-// #51) - reine Logik, zeilenweise gefuettert, ohne Thread, Datei oder HWND.
+// #50) - reine Logik, zeilenweise gefuettert, ohne Thread, Datei oder HWND.
 // Nicht thread-sicher; der Besitzer (CF-Worker bzw. T-Thread der
 // LineFilterEngine) fuettert sie der Reihe nach in Dateireihenfolge.
 //

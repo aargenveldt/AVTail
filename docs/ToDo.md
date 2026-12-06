@@ -598,9 +598,10 @@ Weitere Kandidaten (fest im Code):
 - **Wahl des Spool-Dialogs dauerhaft merken:** wie beim Export nur für die
   Sitzung (`MainWindow::spoolMemory_`).
 
-### Filtergruppen ([20], noch nicht umgesetzt)
+### Filtergruppen ([20], umgesetzt)
 
-Vorgesehen als Optionen (Konfigurationsdialog, Export/Import):
+Umgesetzt als Optionen (Konfigurationsdialog, Export/Import; siehe
+docs/Konfigurationsgruppen.md und docs/Decisions.md #50):
 
 - **Höchstzahl Zeilen je offener Scoped group:** Standard 1000; Vorbelegung
   im Bearbeitungsdialog, dort je Gruppe änderbar.

@@ -179,7 +179,7 @@ Diese Hotkeys gelten im aktiven Tab, egal welches Kind-Fenster den Fokus hat.
 | Ctrl+F8 | Clear (F8 allein bewusst nicht belegt) |
 | Ctrl+D | aktuellen Suchtext den Favoriten hinzufügen |
 | Ctrl+Shift+D | Favoriten-Dialog (#41) |
-| Ctrl+E | Gruppe bearbeiten (Stift) |
+| Ctrl+E | Gruppe bearbeiten (Stift): Bearbeitungsdialog für Filtergruppen ([20], #50) |
 | Alt+R / Alt+T | Regex / Textsearch – auch während der Eingabe |
 | Alt+C / Alt+W / Alt+I | Ignore Case / Whole word / Invert match |
 | Alt+Cursor runter | Liste ein-/ausklappen (Fokus in der Eingabezeile) |
@@ -292,6 +292,37 @@ Tastatur selbst; die Hotkeys des Hauptfensters gelten dort nicht.
 | Klick in den Rest der Zeile | Eintrag wird aktuell |
 | Trenner im Kopf (Name\|Suchtext, Suchtext\|Beschreibung) ziehen | Breite von Name bzw. Beschreibung ändern – nur bis zum Schließen des Dialogs |
 | Doppelklick auf einen Trenner | Standardbreite (6× "W") wiederherstellen |
+| Button "Edit group..." (Alt+G) | Bearbeitungsdialog für Filtergruppen mit dem aktuellen Eintrag ([20], #50) |
+
+**Bearbeitungsdialog für Filtergruppen (Ctrl+E bzw. Stift der
+Filteransicht, "Edit group..." im Favoriten-Editor; [20], #50):** modal,
+erhält seine Tastatur selbst.
+
+| Taste | Funktion |
+|---|---|
+| Alt+L / Alt+G | Typ "List of expressions" / "Scoped group" |
+| Alt+M / Alt+O | Name / Beschreibung der Gruppe |
+| Alt+S | Eingabezeile des Elements |
+| ENTER in der Eingabezeile oder der Beschreibung des Elements | zeigt die Eingabe den Text des aktuellen Elements: Update, sonst Add (nach dem aktuellen Element) |
+| Alt+R/T/C/W/I | wie in der Filteransicht ("Invert match" bei Trigger und Terminator gesperrt) |
+| Alt+K | Terminator umschalten: das letzte Element ist Terminator bzw. allgemeines Element (nur Scoped group, ab zwei Elementen) |
+| Alt+Cursor runter | Liste der Eingabezeile (Favoriten und Verlauf) ein-/ausklappen |
+| Alt+A / Alt+P / Alt+D / Alt+E | Add / Update / Delete / Clear |
+| Alt+U / Alt+N | Move up / Move down |
+| Alt+X / Alt+Y | "Max. lines per open group" / "Only one open group at a time" (Scoped group) |
+| Alt+F | "Save as favorite" bzw. "Update favorite" (nur aus der Filteransicht) |
+| Liste: Cursor hoch/runter, Bild auf/ab, Pos1, Ende | Element auswählen |
+| Liste: Leertaste / Ctrl+A | Markierung des aktuellen / aller Elemente umschalten (Delete löscht markierte) |
+| Liste: Kontextmenü-Taste, Shift+F10 | Kontextmenü (Terminator umschalten) |
+| ENTER (sonst), ESC | OK (prüft die Gruppe; bei einem Fehler bleibt der Dialog offen) / Cancel |
+
+| Maus | Funktion |
+|---|---|
+| Klick auf das Rollensymbol des letzten Elements (umrahmt) | Terminator umschalten |
+| Rechtsklick in die Liste | Kontextmenü: "Last element is the terminator" |
+| Maus auf Rollensymbol / Optionen / Ausdruck / Beschreibung | Tooltip: Rolle; Zustand der Option; voller Text |
+| Info-Button ("i") der Makrohilfe | nicht modales Infofenster zum gewählten Makro bzw. zur Trigger-Gruppe |
+| Insert | gewähltes Makro an der Cursorposition der Eingabezeile einfügen |
 
 **Klappfeld einer Referenz (Phase 14, #43):** zeigt den definierenden
 bzw. die referenzierenden Konfigurationssätze.

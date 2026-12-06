@@ -96,6 +96,9 @@ Spring/Breite für das Pfadfeld – [14] "Konfiguration der Symbolleiste".
 | Eingeklappt: Kopfzeile bleibt sichtbar | Checkbox | an | – | B | sofort |
 | Pausiert und Eingabe geändert: "Neu starten" hervorheben statt "Fortsetzen" sperren | Checkbox | aus | – | B | sofort |
 | Höchstgröße der Trefferliste | Up/Down | 8 MiB | 1–256 MiB | B | neue Filterläufe |
+| Scoped group: max. Zeilen je offener Gruppe (`ScopedMaxLines`; Vorgabe, je Gruppe überschreibbar, [20]) | Up/Down | 1000 | 1–10.000.000 | B | neue Filterläufe |
+| Scoped group: max. offene Gruppen (`ScopedMaxOpenGroups`, [20]) | Up/Down | 20 | 1–1000 | B | neue Filterläufe |
+| Scoped group: Toast bei zwangsweise geschlossenen Gruppen (`ScopedAbortToast`, [20]) | Checkbox | an | – | B | sofort |
 
 ## 7. Highlighting & Search
 
@@ -183,9 +186,10 @@ einen ausführlichen Hilfetext (Wirkung, Folgen von Erhöhen/Senken, wann eine
 | Bar: background (`GutterColor`) | #606060 | – | sofort |
 | Bar: dividing line (`GutterLineColor`) | #000000 | – | sofort |
 | Marker: border (`MarkerBorderColor`) | #000000 | – | sofort |
-| Marker: fill (`MarkerFillColor`) | #D3D3D3 | – | sofort |
-| Bar: width (`GutterWidthPx`) | 12 px | 4–48 | sofort (Neuumbruch) |
-| Marker: diameter (`MarkerDiameterPx`) | 6 px | 2–48, höchstens Leistenbreite | sofort |
+| Marker: fill (`MarkerFillColor`; [20]: nur Zeilen ohne Treffer in der Hauptansicht) | #D3D3D3 | – | sofort |
+| Gutter: width (`GutterWidthPx`; [20]: Platz für eine Ziffer + 3 px je Seite) | 17 px (bis [20]: 12) | 4–48 | sofort (Neuumbruch) |
+| Gutter: symbol height (`MarkerDiameterPx`; [20]: Höhe aller Symbole) | 11 px (bis [20]: 6) | 2–48, beim Zeichnen höchstens die Gutterbreite | sofort |
+| Gutter: hit / trigger / terminator symbol (`HitSymbolColor`, `TriggerSymbolColor`, `TerminatorSymbolColor`, [20]) | #4080E0 / #28AA46 / #DC3232 | – | sofort |
 | Space between bar and text (`TextPaddingPx`) | 3 px | 0–20 | sofort (Neuumbruch) |
 | Hit view: notice lines (`HitMarkerColor`) | #808080 | – | nächstes Laden |
 | References: symbol colors (`ReferenceSymbolColor`, `ReferencedSymbolColor`) | #195ABE / #A51E8C | – | nächstes Öffnen eines Editierdialogs |

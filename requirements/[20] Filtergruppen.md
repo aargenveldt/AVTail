@@ -285,7 +285,7 @@ Der Dialog orientiert sich am Favoriten-Dialog ([12] Phase 11):
 
 * Die allgemeinen Elemente erscheinen in der Liste nach rechts eingerückt.
 
-* Terminator umschalten: Das Rollensymbol des letzten Elements (ab zwei Elementen) ist ein Umschalter zwischen "allgemeines Element" und "Terminator". Gleiche Funktion über das Kontextmenü der Liste und eine Taste (Vorschlag: Alt+M, wird bei der Umsetzung mit den vorhandenen Dialogtasten abgeglichen). Tooltip: "Last element: Terminator / general expression (click to toggle)".
+* Terminator umschalten: Das Rollensymbol des letzten Elements (ab zwei Elementen) ist ein Umschalter zwischen "allgemeines Element" und "Terminator". Gleiche Funktion über das Kontextmenü der Liste und eine Taste (umgesetzt als Alt+K, da Alt+M bereits das Mnemonic von "Name" ist; docs/Decisions.md #50). Tooltip: "Last element: Terminator / general expression (click to toggle)".
 
   Die Kennzeichnung haftet an der Position (siehe "Aufbau und Rollen").
 
