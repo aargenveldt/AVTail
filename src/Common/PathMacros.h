@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -47,15 +48,32 @@ struct ExpandResult {
     std::optional<Problem> problem;  // Gesetzt: `text` ist unbrauchbar.
 };
 
+// [20] Bezuege, deren Wert erst die Filterung kennt: {x:TRIGGER:param} bzw.
+// {x:T:param} (Gruppe des Trigger-Ausdrucks einer Scoped group). Ohne
+// Resolver sind sie unbekannte Makros. Param: Gruppennummer oder -name.
+struct Reference {
+    std::wstring value;
+    bool raw = false;  // true: unmaskiert einfuegen (Platzhalter der Anzeige).
+};
+// `param` wie geschrieben, `macroText` das ganze Makro ("{x:T:id}") - z.B.
+// um es unveraendert stehen zu lassen. nullopt: unbekannte Gruppe
+// (Problem::Kind::InvalidParam, detail = param).
+using ReferenceResolver =
+    std::function<std::optional<Reference>(const std::wstring& param, const std::wstring& macroText)>;
+bool IsReferenceMacroName(const std::wstring& name);
+
 // Enthaelt `text` ein Makro ("{x:")?
 bool ContainsMacro(const std::wstring& text);
 
 ExpandResult Expand(const std::wstring& text, Target target, const FILETIME& nowUtc);
 // Mit der aktuellen Zeit.
 ExpandResult Expand(const std::wstring& text, Target target);
+// Mit Bezuegen ([20]).
+ExpandResult Expand(const std::wstring& text, Target target, const FILETIME& nowUtc, const ReferenceResolver& refs);
 
 // Nur die Syntax (fuer die laufende Rueckmeldung im Dialog).
 std::optional<Problem> Validate(const std::wstring& text);
+std::optional<Problem> Validate(const std::wstring& text, const ReferenceResolver& refs);
 
 // Regulaere Metazeichen mit "\" schuetzen.
 std::wstring EscapeRegex(const std::wstring& text);

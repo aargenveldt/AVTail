@@ -8,6 +8,7 @@
 
 #include "ConfigSetReferences.h"
 #include "EncodingChoice.h"
+#include "FilterProgram.h"
 #include "FilterResultStore.h"
 #include "HighlightRuleList.h"
 #include "Matcher.h"
@@ -181,6 +182,13 @@ Node ExportFavorite(const FilterGroup& group) {
     }
     node.Add(L"name", Node::String(group.name));
     node.Add(L"description", Node::String(group.description));
+    if (group.IsScoped()) {
+        // [20] Scoped group - ohne "kind" ist es eine List of expressions.
+        node.Add(L"kind", Node::String(L"scoped"));
+        node.Add(L"terminator", Node::Boolean(group.hasTerminator));
+        node.Add(L"maxLines", Node::Integer(group.maxLines));
+        node.Add(L"singleOpen", Node::Boolean(group.singleOpen));
+    }
     Node& entries = node.Add(L"entries", Node::Array());
     entries.compact = true;
     for (const FilterEntry& entry : group.entries) {
@@ -577,6 +585,22 @@ std::optional<FilterGroup> ImportFavorite(const Node& node, const std::wstring& 
     }
     group.name = fields.String(L"name").value_or(L"");
     group.description = fields.String(L"description").value_or(L"");
+    if (const auto kind = fields.Choice(L"kind", {L"list", L"scoped"})) {
+        group.kind = *kind == 1 ? FilterGroupKind::Scoped : FilterGroupKind::List;
+    }
+    const std::optional<bool> terminator = fields.Bool(L"terminator");
+    const std::optional<std::int64_t> maxLines = fields.Int(L"maxLines");
+    const std::optional<bool> singleOpen = fields.Bool(L"singleOpen");
+    if (group.IsScoped()) {
+        group.hasTerminator = terminator.value_or(false);
+        if (maxLines && (*maxLines < 0 || *maxLines > kMaxScopedMaxLines)) {
+            context.Warn(node, path, L"maxLines " + std::to_wstring(*maxLines) + L" out of range (0.." +
+                                         std::to_wstring(kMaxScopedMaxLines) + L") - default used");
+        } else {
+            group.maxLines = static_cast<std::uint32_t>(maxLines.value_or(0));
+        }
+        group.singleOpen = singleOpen.value_or(false);
+    }
     if (const Node* entries = fields.List(L"entries")) {
         for (std::size_t i = 0; i < entries->children.size(); ++i) {
             const Node& item = entries->children[i];
@@ -622,6 +646,18 @@ std::optional<FilterGroup> ImportFavorite(const Node& node, const std::wstring& 
                                      L" entries, only the first " + std::to_wstring(kMaxFilterExpressions) +
                                      L" are kept");
         group.entries.resize(kMaxFilterExpressions);
+    }
+    // [20] Regeln einer Scoped group - Verstoesse werden gemeldet (wie
+    // ungueltige Ausdruecke), die Gruppe bleibt erhalten.
+    if (group.IsScoped()) {
+        if (const std::optional<ProgramProblem> problem = CheckFilterProgram(group.ToProgram())) {
+            context.Warn(node, path,
+                         L"favorite \"" + group.name + L"\": " +
+                             (problem->index == static_cast<std::size_t>(-1)
+                                  ? std::wstring()
+                                  : L"entry " + std::to_wstring(problem->index + 1) + L": ") +
+                             problem->message);
+        }
     }
     return group;
 }

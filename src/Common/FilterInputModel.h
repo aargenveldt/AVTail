@@ -1,11 +1,13 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "FilterProgram.h"
 #include "LineFilterEngine.h"
 #include "Matcher.h"
 
@@ -43,12 +45,26 @@ struct FilterGroup {
     // `id` des Satzes `refSet` (Inhalt = Kopie des Originals, nur zur
     // Anzeige). Verlauf und Schnelleintraege sind nie Referenzen.
     std::wstring refSet;
+    // [20] Typ und Einstellungen einer Scoped group (bei einer List of
+    // expressions ohne Bedeutung).
+    FilterGroupKind kind = FilterGroupKind::List;
+    bool hasTerminator = false;  // das letzte Element ist der Terminator.
+    std::uint32_t maxLines = 0;  // je offener Gruppe; 0 = Programmvorgabe.
+    bool singleOpen = false;     // "Only one open group at a time".
 
     bool IsReference() const { return !refSet.empty(); }
     bool IsMulti() const { return entries.size() > 1; }
-    // Gleiche Eintraege in gleicher Reihenfolge (Name/Beschreibung zaehlen
-    // nicht) - "exakt gleicher Eintrag" fuer Verlauf und Favoriten.
+    bool IsScoped() const { return kind == FilterGroupKind::Scoped; }
+    // Gleiche Eintraege in gleicher Reihenfolge und - bei einer Scoped group -
+    // gleiche Einstellungen (Name/Beschreibung zaehlen nicht) - "exakt
+    // gleicher Eintrag" fuer Verlauf und Favoriten ([20] "Anzeige").
     bool SameContent(const FilterGroup& other) const;
+    // Typ und Einstellungen von `other` uebernehmen (nicht die Eintraege).
+    void CopySettingsFrom(const FilterGroup& other);
+    // Das Filterprogramm fuer die Engine; `defaultMaxLines`/`maxOpenGroups`
+    // aus der Programmkonfiguration ([20] "Failsafes").
+    FilterProgram ToProgram(std::uint32_t defaultMaxLines = kDefaultScopedMaxLines,
+                            std::uint32_t maxOpenGroups = kDefaultScopedMaxOpenGroups) const;
     // Was die Liste in der Spalte "Suchtext" zeigt: der Ausdruck, bei einer
     // Gruppe mit mehreren Eintraegen "[x] " + der erste ([12]).
     std::wstring ListText() const;

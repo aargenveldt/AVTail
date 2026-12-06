@@ -66,5 +66,7 @@ bool RunConfigMergeSmokeTest(std::vector<std::wstring>& log);
 // Textexport der Filteransicht ([18]).
 bool RunFilterExportSmokeTest(std::vector<std::wstring>& log);
 bool RunFilterSpoolSmokeTest(std::vector<std::wstring>& log);
+// Filtergruppen ([20]).
+bool RunScopedGroupSmokeTest(std::vector<std::wstring>& log);
 
 }  // namespace avtail

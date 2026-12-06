@@ -13,22 +13,11 @@
 #include <vector>
 
 #include "FileViewManager.h"
+#include "FilterProgram.h"
 #include "FilterResultStore.h"
 #include "Matcher.h"
 
 namespace avtail {
-
-// Ein Filterausdruck: das Suchkriterium plus "Suchergebnis umkehren"
-// ([12] GUI, Phase 9 "Invert match"; [11]). Invertiert trifft der Ausdruck
-// eine Zeile, in der das Suchkriterium NICHT vorkommt. Implizit aus einem
-// SearchPattern konstruierbar (nicht invertiert).
-struct FilterExpression {
-    FilterExpression() = default;
-    FilterExpression(SearchPattern searchPattern, bool invertMatch = false)  // NOLINT: bewusst implizit.
-        : pattern(std::move(searchPattern)), invert(invertMatch) {}
-    SearchPattern pattern;
-    bool invert = false;
-};
 
 // Die Filterausdruecke einer Filteroperation, einmalig kompiliert. [11]
 // "Bewertung der Filterausdruecke": Auswertung in Listenreihenfolge, Abbruch
