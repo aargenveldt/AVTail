@@ -5893,3 +5893,93 @@ markierten Text einen eigenen Hintergrund (Option
   Leerraum (Leerzeichen/Tabs); Groß-/Kleinschreibung zählt; Fundstellen
   überlappen nicht. Markierte Zeilen (Systemfarben) bleiben ohne. Nur in der
   Ansicht mit dem Edit-Modus, nicht in der anderen.
+
+## 53. Hilfe und Cheat-Sheets ([23])
+
+Vorgabe: requirements/[23] Hilfe und Cheat-Sheets.md. Code:
+`src/Common/HelpDocument.*` (Parser, Themenbaum, RTF/HTML/Markdown/Text,
+Suche, Prüfung; ohne Win32-Oberfläche), `HelpContent` (Ressource laden,
+generierte Teile), `HelpTextView` (RichEdit-Anzeige), `HelpPictures`
+(Laufzeitbilder), `HelpActions` (Druck, Export, Kopieren),
+`HelpWindow` (Hilfefenster und Cheat-Sheet-Fenster), `ContextHelp` und
+`HelpContextTable.h` (F1, Hilfemodus, Zuordnung). Inhalte:
+`docs/help/en/*.md`, Cheat-Sheets in `docs/help/en/cheatsheets/`.
+
+- **RichEdit für Hilfetext (Abgrenzung zu #1):** #1 schließt RichEdit für die
+  Log-Ansicht aus (Größe, Geschwindigkeit, Kontrolle über das Zeichnen). Für
+  Hilfetext zählt das nicht; RichEdit bringt Formatierung, Tabellen, Links,
+  Markieren und Kopieren mit Formatierung sowie seitenweisen Druck
+  (`EM_FORMATRANGE`) mit und ist in jedem Windows vorhanden.
+- **Msftedit.dll verzögert und nur aus System32:** geladen beim ersten
+  Öffnen eines Hilfefensters mit `LoadLibraryExW(...,
+  LOAD_LIBRARY_SEARCH_SYSTEM32)`; kennt Windows 7 ohne KB2533623 das Flag
+  nicht (`ERROR_INVALID_PARAMETER`), mit vollem Pfad aus
+  `GetSystemDirectoryW`. Schlägt das fehl: Eintrag im Diagnose-Log und
+  Klartext in einem EDIT; Baum, Suche und Export bleiben.
+- **OLE für Bilder:** RichEdit legt `\pict` als statisches OLE-Objekt an und
+  verwirft es ohne `IRichEditOleCallback::GetNewStorage` stillschweigend;
+  die Hilfe setzt deshalb einen minimalen Callback (Speicher in
+  `CreateILockBytesOnHGlobal`) und ruft beim ersten Laden `OleInitialize`
+  (main.cpp initialisiert nur COM). Bilder gehen als EMF (`\emfblip`) hinein;
+  `\dibitmap` zeigt RichEdit nicht an.
+- **Markdown-Teilmenge als Quelle:** eine Datei je Kapitel, beim Build
+  (`cmake/GenerateHelpContent.cmake`) zu einer Datei je Sprache
+  zusammengefügt und als RCDATA `IDR_HELP_CONTENT` eingebettet;
+  Dateigrenzen als Kommentarzeile `<!-- @file ... -->`. Zur Laufzeit wird
+  der Text einmal geparst; RTF, HTML und Markdown entstehen aus demselben
+  Modell. Rohes HTML außer `<kbd>` ist nicht erlaubt (die Prüfung meldet
+  es).
+- **Marken im RTF:** Links und Blockanfänge kommen als Zeichen aus dem
+  privaten Bereich (U+E000–U+E002) im Text an; nach dem Laden sucht die
+  Ansicht sie mit `EM_FINDTEXTEXW` (Zeichenpositionen – der Text aus
+  `EM_GETTEXTRANGE` lässt die Strukturzeichen der Tabellen weg), merkt sich
+  die Positionen und entfernt sie. Links werden so zu `CFE_LINK`, die
+  Blockanfänge bilden eine Markierung auf die Markdown-Blöcke ab ("Copy as
+  Markdown"). Die Blockmarke einer Tabelle steht in einem winzigen Absatz
+  davor, nicht in der ersten Zelle (ihr Entfernen störte dort die Tabelle).
+- **Laufzeitbilder statt Bilddateien:** `![alt](avtail:name)` wird mit dem
+  Zeichencode der Oberfläche gemalt (Gutter-Symbole, Anzeigen, Glyphen der
+  Eingabezeile, Kopfknöpfe); die Cheat-Sheets zeigen so die echten Symbole
+  und bleiben aktuell. Unbekannte Namen meldet die Prüfung.
+- **Kein Mermaid, PDF über den Druckertreiber:** Mermaid bräuchte einen
+  Browser bzw. eine JavaScript-Engine (WebView2 nicht unter Windows 7).
+  Diagramme sind Text-Boxdiagramme in Codeblöcken. PDF entsteht über
+  "Microsoft Print to PDF" oder den HTML-Export; ein eigener PDF-Writer
+  wäre unverhältnismäßig.
+- **Mehrsprachigkeit:** Themen-IDs (`{#id}`) sind sprachunabhängig, die
+  Kontexthilfe bezieht sich nur auf sie. Je Sprache eine Ressource; die
+  Auswahl folgt der UI-Sprache mit Rückfall auf Englisch (#24). Bisher gibt
+  es nur Englisch.
+- **Kontexthilfe über einen Nachrichten-Hook:** F1/Shift+F1 fängt ein
+  `WH_GETMESSAGE`-Hook des UI-Threads ab, nicht die Beschleuniger-Tabelle;
+  so wirkt F1 auch in modalen Dialogen (eigene Nachrichtenschleife) und in
+  Steuerelementen, die Tasten selbst verarbeiten. Bei offenem Menü kommt
+  `WM_HELP` bzw. das zuletzt per `WM_MENUSELECT` markierte Element. Das
+  Thema eines Fensters: entlang der Eltern- bzw. Owner-Kette je Fenster
+  erst ein direkt gesetztes Thema (`SetHelpTopic`, Fenstereigenschaft),
+  dann die Fensterklasse; sonst "overview". Menübefehle, Knöpfe und
+  Toolbar-Einträge über ihre Befehls-ID (Tabellen in
+  `HelpContextTable.h`). Der Hilfemodus nimmt die Maus mit einem
+  unsichtbaren Hilfsfenster (Capture) und ermittelt das Element unter dem
+  Klick.
+- **Abdeckung erzwungen:** der Smoke-Test `[HelpContent]` liest die
+  `MENUITEM`-Zeilen aus `AVTail.rc` und prüft, dass jeder Menübefehl, jeder
+  Toolbar-Eintrag, jede Fensterklasse und jedes direkt gesetzte Thema auf
+  ein existierendes Thema zeigt, dass alle internen Links und Bildnamen
+  auflösbar sind und dass die sechs Cheat-Sheets existieren. Ein neuer
+  Befehl ohne Hilfethema lässt den Test scheitern.
+- **Fenster:** beide nicht modal, Owner = Hauptfenster. Die Hilfe hat eine
+  Instanz, die Cheat-Sheets je Sheet eine. Kein `IsDialogMessage`: jedes
+  Steuerelement ist unterklassiert und leitet Tasten an das Fenster
+  (`DLGC_WANTALLKEYS`); `MainWindow::PreTranslateMessage` lässt
+  Nachrichten dieser Fenster durch, damit die Beschleuniger des
+  Hauptfensters dort nicht greifen. Das Cheat-Sheet-Fenster steckt mit in
+  `HelpWindow.cpp` (gemeinsame Basis `HelpFrame`), nicht in einer eigenen
+  Datei.
+- **Position nur für die Sitzung (Abweichung von [23] "Persistenz"):**
+  Position, Größe, Splitter, Zoom und letztes Thema merken sich die Fenster
+  bis zum Programmende, nicht in Registry/TOML. Dauerhaft sind nur die
+  Optionen `HelpZoomPercent`, `CheatSheetsOnTop` und `HelpEscCloses`
+  (General). Kandidat in docs/ToDo.md.
+- **Hilfe-Knopf der Symbolleiste zurückgestellt:** F1, Shift+F1 und das
+  Menü genügen vorerst; Kandidat in docs/ToDo.md.

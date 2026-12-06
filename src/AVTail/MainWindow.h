@@ -157,6 +157,8 @@ private:
     // den zuletzt gewaehlten Ausgangspunkt (F3/Shift+F3 ohne vorherige Suche).
     void ShowFindDialog(FileTab& tab, FileTab::View view, std::optional<FindOrigin> origin = std::nullopt);
     void OnInitMenuPopup(HMENU menu);
+    // [23] Help -> Cheat Sheets aus den Hilfeinhalten fuellen.
+    void UpdateCheatSheetMenu(HMENU menu);
     void ShowOpenDialog();
     // Aus dem Explorer auf das Hauptfenster gezogene Dateien (WM_DROPFILES):
     // jede wie aus dem Oeffnen-Dialog oeffnen; Ordner werden uebergangen

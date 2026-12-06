@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "Strings.h"
+#include "ContextHelp.h"
 #include "resource.h"
 
 namespace avtail {
@@ -310,6 +311,7 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM lPa
     State* state = reinterpret_cast<State*>(GetWindowLongPtrW(dialog, DWLP_USER));
     switch (message) {
         case WM_INITDIALOG:
+            SetHelpTopic(dialog, L"options.transfer");  // [23]
             state = reinterpret_cast<State*>(lParam);
             SetWindowLongPtrW(dialog, DWLP_USER, lParam);
             state->tree = GetDlgItem(dialog, IDC_CX_TREE);

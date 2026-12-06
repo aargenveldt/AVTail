@@ -74,4 +74,9 @@ bool RunFilterEqualitySmokeTest(std::vector<std::wstring>& log);
 // [22] Find Text: Matcher, Suche in Datei und Trefferliste, Treffer-Cache.
 bool RunFindTextSmokeTest(std::vector<std::wstring>& log);
 
+// [23] Hilfe: Parser, Ausgabe (RTF/HTML/Markdown), Suche, Pruefung.
+bool RunHelpDocumentSmokeTest(std::vector<std::wstring>& log);
+// [23] Hilfeinhalte (docs/help/en): Pruefung und Abdeckung der Kontexthilfe.
+bool RunHelpContentSmokeTest(std::vector<std::wstring>& log);
+
 }  // namespace avtail

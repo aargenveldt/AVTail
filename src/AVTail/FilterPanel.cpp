@@ -90,31 +90,6 @@ constexpr UINT_PTR kToolSpool = 4;  // [18].
 constexpr COLORREF kSpoolColor = RGB(200, 0, 0);           // laufender Spool: rot.
 constexpr COLORREF kSpoolStoppedColor = RGB(128, 64, 64);  // von selbst gestoppt.
 
-// Kleines "A" (Automatik) unten rechts.
-void DrawGlyphAutoMark(HDC dc, int size) {
-    LOGFONTW font{};
-    font.lfHeight = -std::max(8, size * 5 / 8);
-    font.lfWeight = FW_BOLD;
-    font.lfQuality = ANTIALIASED_QUALITY;
-    wcscpy_s(font.lfFaceName, L"Segoe UI");
-    HFONT handle = CreateFontIndirectW(&font);
-    HGDIOBJ old = SelectObject(dc, handle);
-    RECT area{size / 2, 0, size + 1, size + 1};
-    DrawTextW(dc, L"A", 1, &area, DT_RIGHT | DT_BOTTOM | DT_SINGLELINE | DT_NOPREFIX);
-    SelectObject(dc, old);
-    DeleteObject(handle);
-}
-
-// Roter Querstrich von links oben nach rechts unten ("nie").
-void DrawGlyphSlash(HDC dc, int size) {
-    HPEN pen = CreatePen(PS_SOLID, std::max(2, size / 8), RGB(0, 0, 0));
-    HGDIOBJ old = SelectObject(dc, pen);
-    MoveToEx(dc, 2, 2, nullptr);
-    LineTo(dc, size - 2, size - 2);
-    SelectObject(dc, old);
-    DeleteObject(pen);
-}
-
 int TextWidth(HWND hwnd, HFONT font, const std::wstring& text) {
     HDC dc = GetDC(hwnd);
     HGDIOBJ old = SelectObject(dc, font);

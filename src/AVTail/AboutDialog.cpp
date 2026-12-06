@@ -14,6 +14,7 @@
 #include "Startup.h"
 #include "TomlFormat.h"
 #include "Strings.h"
+#include "ContextHelp.h"
 #include "resource.h"
 
 namespace avtail {
@@ -195,6 +196,7 @@ INT_PTR CALLBACK AboutDialogProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM lP
     auto* state = reinterpret_cast<AboutState*>(GetWindowLongPtrW(dialog, DWLP_USER));
     switch (msg) {
         case WM_INITDIALOG:
+            SetHelpTopic(dialog, L"about");  // [23]
             SetWindowLongPtrW(dialog, DWLP_USER, lParam);
             InitDialog(dialog, *reinterpret_cast<AboutState*>(lParam));
             return TRUE;

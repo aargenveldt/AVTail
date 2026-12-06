@@ -7,6 +7,7 @@
 #include "FontList.h"
 #include "HighlightRuleList.h"
 #include "Strings.h"
+#include "ContextHelp.h"
 #include "resource.h"
 
 namespace avtail {
@@ -82,6 +83,7 @@ INT_PTR CALLBACK DialogProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM lParam)
     auto* state = reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, DWLP_USER));
     switch (msg) {
         case WM_INITDIALOG: {
+            SetHelpTopic(dialog, L"views.display");  // [23]
             state = reinterpret_cast<DialogState*>(lParam);
             SetWindowLongPtrW(dialog, DWLP_USER, reinterpret_cast<LONG_PTR>(state));
             state->uiFont = reinterpret_cast<HFONT>(SendMessageW(dialog, WM_GETFONT, 0, 0));

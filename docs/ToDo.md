@@ -650,23 +650,23 @@ Grüngelb), `FindMatchBackground` (helles Orange). Weitere Kandidaten (heute fes
 - **Hervorhebung des markierten Texts:** Groß-/Kleinschreibung beachten
   (heute immer), Mindestlänge (heute 1 Zeichen), auch in der anderen Ansicht.
 
-### Hilfe und Cheat-Sheets ([23], noch nicht umgesetzt)
+### Hilfe und Cheat-Sheets ([23], umgesetzt)
 
-Aus requirements/[23] Hilfe und Cheat-Sheets.md:
+Umgesetzt als Optionen (General; docs/Konfigurationsgruppen.md,
+docs/Decisions.md #53): `HelpZoomPercent` (Standard 100 %),
+`CheatSheetsOnTop` (Standard aus; im Fenster je Sheet umschaltbar),
+`HelpEscCloses` (Standard an). Weiterhin Kandidaten:
 
-- **Schriftgröße von Hilfe und Cheat-Sheets:** Standard Systemschrift, 100 %.
-- **Cheat-Sheets "Always on top":** Standard aus, je Sheet merkbar.
-- **ESC schließt Hilfe- bzw. Cheat-Sheet-Fenster:** Standard an.
-- **Hilfe-Knopf in der Symbolleiste:** Standard nicht enthalten, über die
-  Toolbar-Anpassung hinzufügbar.
-- **Sprache der Hilfe:** Standard wie UI; erst relevant, wenn eine Übersetzung
-  existiert.
-
-Weitere Kandidaten:
-
-- **Eigene Tasten für einzelne Cheat-Sheets:** zunächst nur Menüaufruf.
-- **Kompression der Hilfeinhalte in der EXE:** zunächst unkomprimiert (Text
-  deutlich unter 500 KB geschätzt).
+- **Fensterpositionen dauerhaft speichern:** Position, Größe, Splitter, Zoom
+  und letztes Thema von Hilfe und Cheat-Sheets gelten heute nur für die
+  Sitzung (Registry/TOML wie bei den übrigen Fenstern).
+- **"Always on top" je Sheet merken:** heute nur für die Sitzung.
+- **Hilfe-Knopf in der Symbolleiste:** zurückgestellt; Standard wäre "nicht
+  enthalten", über die Toolbar-Anpassung hinzufügbar.
+- **Sprache der Hilfe:** Standard wie UI; erst relevant, wenn eine
+  Übersetzung existiert.
+- **Eigene Tasten für einzelne Cheat-Sheets:** heute nur der Menüaufruf.
+- **Kompression der Hilfeinhalte in der EXE:** heute unkomprimiert.
 - **"Open help on first start":** Hilfe beim ersten Programmstart öffnen.
 
 ### Leistung

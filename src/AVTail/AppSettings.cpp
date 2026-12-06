@@ -81,6 +81,9 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.recentPathMaxChars = static_cast<int>(Number(values, L"RecentPathMaxChars"));
     s.dialogsOptimizedSize = ChoiceIndex(values, L"DialogInitialSize") == 1;
     s.configAutoReload = Flag(values, L"ConfigAutoReload");
+    s.helpZoomPercent = static_cast<int>(Number(values, L"HelpZoomPercent"));
+    s.cheatSheetsOnTop = Flag(values, L"CheatSheetsOnTop");
+    s.helpEscCloses = Flag(values, L"HelpEscCloses");
     s.configReloadToast = ChoiceIndex(values, L"ConfigReloadNotice") == 0;
 
     s.followTailOnOpen = Flag(values, L"FollowTailOnOpen");

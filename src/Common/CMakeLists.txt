@@ -115,6 +115,9 @@ add_library(AVTailCommon STATIC
     FindText.h
     FindText.cpp
     FindTextSmokeTests.cpp
+    HelpDocument.h
+    HelpDocument.cpp
+    HelpDocumentSmokeTests.cpp
 )
 
 target_include_directories(AVTailCommon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
