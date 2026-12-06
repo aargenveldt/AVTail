@@ -46,7 +46,7 @@ Dateiansicht, *Trefferansicht* = Ergebnisliste der Filteransicht unten.
 | Ctrl+Shift+S | File → Start Spooling... bzw. Stop Spooling (Dateiname) ([18] Phase 2, #49): neue Treffer des aktiven Tabs laufend in eine Datei schreiben – derselbe Speichern-Dialog wie bei Ctrl+S, Append vorausgewählt, dazu "Write current results first"; noch einmal gedrückt beendet es den Spool. Auch im Kontextmenü der Trefferansicht. |
 | Ctrl+G | Goto Line... (Abschnitt 6) |
 | Ctrl+F | Edit → Find... ([22], #52): Suchdialog für die Zielansicht – Haupt- oder Trefferansicht (Abschnitt 6). Auch im Kontextmenü beider Ansichten. |
-| F3 / Shift+F3 | Edit → Find Next / Find Previous ([22]): letzte Suche dieser Ansicht vorwärts / rückwärts fortsetzen (bereits gefundene Treffer kommen aus dem Cache); ohne vorherige Suche öffnet sich der Suchdialog. Kein (weiterer) Treffer: Toast mit der Anzahl bisheriger Treffer |
+| F3 / Shift+F3 | Edit → Find Next / Find Previous ([22]): letzte Suche dieser Ansicht vorwärts / rückwärts fortsetzen (bereits gefundene Treffer kommen aus dem Cache); ohne vorherige Suche öffnet sich der Suchdialog. Kein (weiterer) Treffer: Toast mit der Anzahl bisheriger Treffer. In der gefundenen (markierten) Zeile sind die Fundstellen orange hinterlegt (bei einem Treffer der Trefferansicht auch in der Hauptansicht), bis eine andere Zeile aktuell wird oder der Edit-Modus beginnt |
 | Ctrl+T | "Follow Tail" des aktiven Tabs umschalten (an ↔ aus; View → Follow Tail, Haken = folgt); wirkt auch bei Fokus in der Trefferansicht und in Eingabefeldern, die Ctrl+T selbst nicht belegen ([14]) |
 | Alt+Z | Zeilenumbruch der Hauptansicht ein/aus |
 | Ctrl+H | Highlighting-Dialog öffnen bzw. nach vorn holen |

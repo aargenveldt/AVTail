@@ -5847,6 +5847,19 @@ Einbindung in `FileTab`/`MainWindow`.
   werden übersprungen. Ein Treffer führt die Hauptansicht mit (#35).
 - **Anzeige des Treffers:** wie in [22] beschrieben; in der Hauptansicht hält
   ein Treffer "Follow Tail" an.
+- **Fundstellen in der Trefferzeile** (Ergänzung bei der Umsetzung): In der
+  markierten Trefferzeile erhalten alle Fundstellen des Suchausdrucks einen
+  eigenen Hintergrund (Option `FindMatchBackground`, Standard helles Orange
+  `#FFC87A`) mit der normalen Textfarbe – unterscheidbar von der
+  Markierungsfarbe und von der Hervorhebung des markierten Texts. Die
+  Ansicht wendet dazu beim Zeichnen den Suchausdruck noch einmal auf die eine
+  Zeile an (`TextViewBase::SetFindMark`, eigener `FindMatcher` im
+  UI-Thread); die Suche selbst liefert keine Positionen. Bei einem Treffer
+  der Trefferansicht auch in der mitgeführten Zeile der Hauptansicht. Bei
+  "Invert match" gibt es nichts hervorzuheben. Endet, sobald eine andere
+  Zeile die aktuelle wird oder der Edit-Modus beginnt, sowie bei neuer
+  Suche, Abbruch und Neuladen; F3/Shift+F3 setzen sie auf den nächsten
+  Treffer.
 - **Cache:** je Ansicht eine Kette aufeinanderfolgender Treffer (Größe:
   Option `FindCacheSize`, Standard 100, 0 = aus). F3/Shift+F3 von einem
   Glied der Kette zum Nachbarn springen ohne Suche; eine Suche von einer

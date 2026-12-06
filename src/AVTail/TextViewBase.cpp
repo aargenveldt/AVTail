@@ -1439,6 +1439,7 @@ void TextViewBase::SetGutterUiFont(HFONT uiFont) {
 
 void TextViewBase::ClearSelection() {
     ExitEditMode();
+    ClearFindMark();
     if (selection_.Empty()) {
         return;
     }
@@ -1448,8 +1449,30 @@ void TextViewBase::ClearSelection() {
     }
 }
 
+void TextViewBase::SetFindMark(std::int64_t key, FindMarkProvider spans) {
+    findMarkKey_ = key;
+    findMarkSpans_ = std::move(spans);
+    if (hwnd_) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+void TextViewBase::ClearFindMark() {
+    if (!findMarkKey_) {
+        return;
+    }
+    findMarkKey_.reset();
+    findMarkSpans_ = nullptr;
+    if (hwnd_) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
 void TextViewBase::SelectLineByKey(std::int64_t key, bool keepOthers) {
     ExitEditMode();
+    if (findMarkKey_ && (*findMarkKey_ != key || keepOthers)) {
+        ClearFindMark();
+    }
     const LineSelection::Range line{key, key + 1};
     if (keepOthers) {
         selection_.Add(line);
@@ -1461,6 +1484,7 @@ void TextViewBase::SelectLineByKey(std::int64_t key, bool keepOthers) {
 
 void TextViewBase::SelectSpanByKeys(std::int64_t fromKey, std::int64_t toKey, bool keepOthers) {
     ExitEditMode();
+    ClearFindMark();
     selection_.SelectSpan(LineSelection::Range{fromKey, fromKey + 1}, LineSelection::Range{toKey, toKey + 1},
                           keepOthers);
     InvalidateRect(hwnd_, nullptr, FALSE);
@@ -1523,6 +1547,14 @@ void TextViewBase::SetBusy(bool busy) {
 }
 
 void TextViewBase::NotifySelectionChanged() {
+    // Eine andere aktuelle Zeile oder der Edit-Modus beenden die
+    // Hervorhebung der Fundstelle ([22]).
+    if (findMarkKey_) {
+        const auto current = selection_.Current();
+        if (IsEditing() || !current || current->start != *findMarkKey_) {
+            ClearFindMark();
+        }
+    }
     InvalidateRect(hwnd_, nullptr, FALSE);
     if (selectionChangedCallback_) {
         selectionChangedCallback_();
@@ -2534,6 +2566,29 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
                                   : y + (rowHeight - extraLineSpacingPx_ - fontLineHeightPx_) / 2;
         ExtTextOutW(dc, x, baselineY, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str() + start,
                     static_cast<UINT>(end - start), nullptr);
+        if (findMarkKey_ && *findMarkKey_ == line.fileOffset && findMarkSpans_) {
+            // [22] Fundstellen der Suche in der Trefferzeile: normale
+            // Textfarbe auf eigenem Hintergrund, in der Grundschrift.
+            SetBkColor(dc, CurrentSettings().findMatchBackground);
+            SetTextColor(dc, textColor_);
+            for (const MatchSpan& span : findMarkSpans_(line.text)) {
+                const std::size_t from = std::max(span.start, start);
+                const std::size_t to = std::min(span.start + span.length, end);
+                if (from >= to) {
+                    continue;
+                }
+                SIZE before{};
+                SIZE extent{};
+                GetTextExtentPoint32W(dc, line.text.c_str() + start, static_cast<int>(from - start), &before);
+                GetTextExtentPoint32W(dc, line.text.c_str() + from, static_cast<int>(to - from), &extent);
+                const int spanX = x + before.cx;
+                RECT spanRect{std::max<int>(spanX, textLeft), y, std::min<int>(spanX + extent.cx, width), y + rowHeight};
+                if (spanRect.left < spanRect.right) {
+                    ExtTextOutW(dc, spanX, baselineY, ETO_OPAQUE | ETO_CLIPPED, &spanRect, line.text.c_str() + from,
+                                static_cast<UINT>(to - from), nullptr);
+                }
+            }
+        }
         return;
     }
     std::vector<StyledSegment> matched;

@@ -103,6 +103,9 @@ struct AppSettings {
     // [22] Hintergrund der Stellen, die dem im Edit-Modus markierten Text
     // gleichen (helles Gruengelb).
     COLORREF selectionMatchBackground = RGB(0xE2, 0xF5, 0xA3);
+    // [22] Hintergrund der Fundstellen in der Trefferzeile einer Suche
+    // (helles Orange).
+    COLORREF findMatchBackground = RGB(0xFF, 0xC8, 0x7A);
     WordBoundaryConfig wordBoundaries;
 
     // Encoding & Line Endings.

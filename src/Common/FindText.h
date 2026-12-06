@@ -60,6 +60,9 @@ public:
     bool IsValid() const { return matcher_.IsValid(); }
     bool Matches(const wchar_t* text, std::size_t length) const;
     bool Matches(const std::wstring& text) const { return Matches(text.data(), text.size()); }
+    // Alle Fundstellen in einer Trefferzeile (zum Hervorheben); bei
+    // "Invert match" keine - die Zeile trifft gerade ohne Fundstelle.
+    std::vector<MatchSpan> Spans(const std::wstring& text) const;
 
 private:
     CompiledMatcher matcher_;

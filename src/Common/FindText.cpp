@@ -44,6 +44,13 @@ bool FindMatcher::Matches(const wchar_t* text, std::size_t length) const {
     return matcher_.HasMatch(text, length, boundaries_) != invert_;
 }
 
+std::vector<MatchSpan> FindMatcher::Spans(const std::wstring& text) const {
+    if (invert_) {
+        return {};
+    }
+    return matcher_.FindMatches(text, false, boundaries_);
+}
+
 FindResult FindInFile(const FileFindParams& params, const FindMatcher& matcher, FindProgress& progress) {
     FileLineScanner scanner(params.path, params.config, params.blockBytes, params.maxLineBytes);
     const std::int64_t contentStart = static_cast<std::int64_t>(params.config.contentStartOffset);

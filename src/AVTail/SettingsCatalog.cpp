@@ -140,6 +140,8 @@ const std::vector<OptionDef> kCatalog = {
      L"100", 0, 10000, IDS_SETUNIT_ENTRIES, {}},
     {L"SelectionMatchBackground", nullptr, OptionKind::Color, {SettingsGroup::Highlighting}, IDS_OPT_SELECTION_MATCH_BACKGROUND_TITLE, IDS_OPT_SELECTION_MATCH_BACKGROUND_HELP,
      L"#E2F5A3", 0, 0, 0, {}},
+    {L"FindMatchBackground", nullptr, OptionKind::Color, {SettingsGroup::Highlighting}, IDS_OPT_FIND_MATCH_BACKGROUND_TITLE, IDS_OPT_FIND_MATCH_BACKGROUND_HELP,
+     L"#FFC87A", 0, 0, 0, {}},
     {L"WordSeparators", nullptr, OptionKind::Text, {SettingsGroup::Highlighting, SettingsGroup::Filter}, IDS_OPT_WORD_SEPARATORS_TITLE, IDS_OPT_WORD_SEPARATORS_HELP,
      L" !\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", 0, 0, 0, {}},
     {L"SeparatorWhitespace", nullptr, OptionKind::Bool, {SettingsGroup::Highlighting, SettingsGroup::Filter}, IDS_OPT_SEPARATOR_WHITESPACE_TITLE, IDS_OPT_SEPARATOR_WHITESPACE_HELP,

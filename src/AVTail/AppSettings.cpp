@@ -203,6 +203,7 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.referenceTint = Color(values, L"ReferenceTint").value_or(s.referenceTint);
     s.referencedTint = Color(values, L"ReferencedTint").value_or(s.referencedTint);
     s.selectionMatchBackground = Color(values, L"SelectionMatchBackground").value_or(s.selectionMatchBackground);
+    s.findMatchBackground = Color(values, L"FindMatchBackground").value_or(s.findMatchBackground);
     return s;
 }
 

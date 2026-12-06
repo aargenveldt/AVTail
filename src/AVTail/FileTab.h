@@ -409,6 +409,11 @@ private:
     void OnFindDone();
     void StopFindThread();
     void ShowFindHit(View view, const FindHit& hit);
+    // Fundstellen der Suche in der Trefferzeile hervorheben bzw. die
+    // Hervorhebung entfernen (bei der Filteransicht auch in der
+    // mitgefuehrten Hauptansicht).
+    void MarkFindHit(View view, std::int64_t fileOffset);
+    void ClearFindMark(View view);
     void ReportFindMiss(View view, FindDirection direction, bool failed);
     // Datei neu bzw. anders dekodiert, Ergebnisliste neu: laufende Suche
     // abbrechen, Cache verwerfen.
