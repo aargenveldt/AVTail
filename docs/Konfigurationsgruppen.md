@@ -188,7 +188,8 @@ einen ausführlichen Hilfetext (Wirkung, Folgen von Erhöhen/Senken, wann eine
 | Marker: border (`MarkerBorderColor`) | #000000 | – | sofort |
 | Marker: fill (`MarkerFillColor`; [20]: nur Zeilen ohne Treffer in der Hauptansicht) | #D3D3D3 | – | sofort |
 | Gutter: width (`GutterWidthPx`; [20]: Platz für eine Ziffer + 3 px je Seite) | 17 px (bis [20]: 12) | 4–48 | sofort (Neuumbruch) |
-| Gutter: symbol height (`MarkerDiameterPx`; [20]: Höhe aller Symbole) | 11 px (bis [20]: 6) | 2–48, beim Zeichnen höchstens die Gutterbreite | sofort |
+| Gutter: symbol height (`MarkerDiameterPx`; [20]: Höhe der Treffersymbole) | 11 px (bis [20]: 6) | 2–48, beim Zeichnen höchstens die Gutterbreite | sofort |
+| Gutter: line start marker size (`LineMarkerDiameterPx`, [20]: reiner Zeilenanfangskreis der Hauptansicht) | 6 px | 2–48, beim Zeichnen höchstens die Gutterbreite | sofort |
 | Gutter: hit / trigger / terminator symbol (`HitSymbolColor`, `TriggerSymbolColor`, `TerminatorSymbolColor`, [20]) | #4080E0 / #28AA46 / #DC3232 | – | sofort |
 | Space between bar and text (`TextPaddingPx`) | 3 px | 0–20 | sofort (Neuumbruch) |
 | Hit view: notice lines (`HitMarkerColor`) | #808080 | – | nächstes Laden |

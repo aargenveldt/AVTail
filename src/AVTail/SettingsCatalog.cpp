@@ -238,6 +238,8 @@ const std::vector<OptionDef> kCatalog = {
      L"17", 4, 48, IDS_SETUNIT_PX, {}},
     {L"MarkerDiameterPx", nullptr, OptionKind::Int, {SettingsGroup::AdvancedAppearance}, IDS_OPT_MARKER_DIAMETER_PX_TITLE, IDS_OPT_MARKER_DIAMETER_PX_HELP,
      L"11", 2, 48, IDS_SETUNIT_PX, {}},
+    {L"LineMarkerDiameterPx", nullptr, OptionKind::Int, {SettingsGroup::AdvancedAppearance}, IDS_OPT_LINE_MARKER_DIAMETER_PX_TITLE, IDS_OPT_LINE_MARKER_DIAMETER_PX_HELP,
+     L"6", 2, 48, IDS_SETUNIT_PX, {}},
     {L"TextPaddingPx", nullptr, OptionKind::Int, {SettingsGroup::AdvancedAppearance}, IDS_OPT_TEXT_PADDING_PX_TITLE, IDS_OPT_TEXT_PADDING_PX_HELP,
      L"3", 0, 20, IDS_SETUNIT_PX, {}},
     {L"HitMarkerColor", nullptr, OptionKind::Color, {SettingsGroup::AdvancedAppearance}, IDS_OPT_HIT_MARKER_COLOR_TITLE, IDS_OPT_HIT_MARKER_COLOR_HELP,
