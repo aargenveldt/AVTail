@@ -5,6 +5,8 @@
 #include <optional>
 
 #include "AddReferencesDialog.h"
+#include "AppSettings.h"
+#include "FilterGroupDialog.h"
 #include "ConfigSetReferences.h"
 #include "FilterLibraryRegistry.h"
 #include "Matcher.h"
@@ -21,6 +23,7 @@ enum : int {
     kIdList = 100,
     kIdAdd,
     kIdApply,
+    kIdEditGroup,
     kIdDelete,
     kIdClear,
     kIdMoveUp,
@@ -128,8 +131,8 @@ void FavoritesEditor::CreateControls() {
         UpdateButtons();
     });
 
-    const UINT buttonTexts[kButtonCount] = {IDS_HL_ADD,     IDS_HL_APPLY,     IDS_HL_DELETE, IDS_HL_CLEAR,
-                                            IDS_HL_MOVE_UP, IDS_HL_MOVE_DOWN, IDS_REF_ADD_FV};
+    const UINT buttonTexts[kButtonCount] = {IDS_HL_ADD,   IDS_HL_APPLY,   IDS_FV_EDIT_GROUP, IDS_HL_DELETE,
+                                            IDS_HL_CLEAR, IDS_HL_MOVE_UP, IDS_HL_MOVE_DOWN,  IDS_REF_ADD_FV};
     int widest = 0;
     for (int i = 0; i < kButtonCount; ++i) {
         const std::wstring text = LoadStr(buttonTexts[i]);
@@ -341,6 +344,48 @@ void FavoritesEditor::AddReferences() {
         });
 }
 
+void FavoritesEditor::EditGroup() {
+    // Der aktuelle Eintrag mit dem Stand der Eingabe (Name, Beschreibung,
+    // Elemente) - ohne Eintrag die Eingabe als neue Gruppe.
+    FilterGroup group = BuildGroup();
+    if (const FilterGroup* current = list_.CurrentEntry()) {
+        group.id = current->id;
+        group.refSet = current->refSet;
+        if (!input_->ShowsMultiGroup() && current->IsMulti()) {
+            group.entries = current->entries;
+            group.CopySettingsFrom(*current);
+        }
+    }
+    if (group.entries.size() == 1 && group.entries.front().text.empty()) {
+        group.entries.clear();
+    }
+    FilterGroupDialog::Params params;
+    params.instance = instance_;
+    params.owner = GetAncestor(hwnd_, GA_ROOT);
+    params.uiFont = uiFont_;
+    params.inputFont = inputFont_;
+    params.history = history_;
+    params.initial = group;
+    params.defaultMaxLines = std::max(1, CurrentSettings().scopedMaxLines);
+    const std::optional<FilterGroupDialog::Result> result = FilterGroupDialog::Run(params);
+    if (!result || result->group.entries.empty()) {
+        return;
+    }
+    // Ins Eingabefeld, dann wie Update bzw. Add (mit deren Pruefungen und
+    // Rueckfragen) - wirksam mit OK/Apply des umgebenden Dialogs.
+    FilterGroup edited = result->group;
+    edited.refSet.clear();
+    LoadEntry(edited);
+    // [20] Nachtrag: "Save as new" bzw. als neue Gruppe umbenannt - Add.
+    if (list_.Current() >= 0 && !result->asNew) {
+        Apply();
+    } else {
+        Add();
+    }
+    UpdateStatus();
+    UpdateButtons();
+}
+
 void FavoritesEditor::SelectEntry(int index) {
     list_.SetCurrent(index);
     if (const FilterGroup* group = list_.CurrentEntry()) {
@@ -353,9 +398,9 @@ void FavoritesEditor::SelectEntry(int index) {
 
 void FavoritesEditor::UpdateButtons() {
     const bool hasText = !input_->Entry().text.empty();
-    const bool enabled[kButtonCount] = {hasText,          hasText && list_.Current() >= 0, list_.CanDelete(),
-                                        list_.CanClear(), list_.CanMoveUp(),              list_.CanMoveDown(),
-                                        references_.Active()};
+    const bool enabled[kButtonCount] = {hasText,          hasText && list_.Current() >= 0, true,
+                                        list_.CanDelete(), list_.CanClear(),              list_.CanMoveUp(),
+                                        list_.CanMoveDown(), references_.Active()};
     for (int i = 0; i < kButtonCount; ++i) {
         // Ein Button mit Fokus, der deaktiviert wird, liesse den Fokus im
         // Nichts - dann zur Liste.
@@ -413,7 +458,9 @@ std::wstring FavoritesEditor::EditText(HWND edit) const {
 FilterGroup FavoritesEditor::BuildGroup() const {
     FilterGroup group;
     if (input_->ShowsMultiGroup()) {
-        group.entries = input_->CurrentGroup().entries;
+        const FilterGroup shown = input_->CurrentGroup();
+        group.entries = shown.entries;
+        group.CopySettingsFrom(shown);  // [20] Typ, Terminator, Gruppeneinstellungen.
     } else {
         FilterEntry entry = input_->Entry();
         entry.wholeWord = entry.wholeWord && entry.mode == SearchMode::PlainText;
@@ -624,6 +671,7 @@ void FavoritesEditor::OnCommand(int id, int code) {
         case kIdMoveUp: Move(true); return;
         case kIdMoveDown: Move(false); return;
         case kIdAddReferences: AddReferences(); return;
+        case kIdEditGroup: EditGroup(); return;
         case kIdName:
         case kIdDescription:
             if (code == EN_CHANGE) {

@@ -16,6 +16,7 @@
 #include "EncodingChoice.h"
 #include "FileViewManager.h"
 #include "FilterExport.h"
+#include "FilterGroupDialog.h"
 #include "FilterInputModel.h"
 #include "FilterResultView.h"
 #include "FilterSpool.h"
@@ -228,6 +229,9 @@ public:
     // dem UI-Thread, fuer den Hinweis.
     using SpoolStoppedCallback = std::function<void(FileTab& tab, const FilterSpoolStatus& status)>;
     void SetSpoolStoppedCallback(SpoolStoppedCallback callback) { spoolStoppedCallback_ = std::move(callback); }
+    // Hinweis (Toast) des Hauptfensters - [20] Abbrueche einer Scoped group.
+    using ToastCallback = std::function<void(const std::wstring& title, const std::vector<std::wstring>& lines)>;
+    void SetToastCallback(ToastCallback callback) { toastCallback_ = std::move(callback); }
 
     // Die Trefferansicht zeigt Spalten (fuer "Copy Text Only" im Kontextmenue).
     bool FilterViewHasColumns() const { return filterView_ && filterView_->HasVisibleColumns(); }
@@ -254,6 +258,8 @@ public:
     void SetFavoriteAddedCallback(std::function<void(const FilterGroup& group)> callback) {
         favoriteAddedCallback_ = std::move(callback);
     }
+    // [20] Der Gruppendialog hat einen Favoriten des Satzes geaendert.
+    void SetFavoriteUpdatedCallback(std::function<void()> callback) { favoriteUpdatedCallback_ = std::move(callback); }
     // Die Favoriten der FilterLibrary haben sich geaendert (Favoriten-Dialog):
     // die Ausklappliste neu fuellen.
     void RefreshFilterList();
@@ -321,10 +327,15 @@ private:
     // gerade Tail gefiltert wird (ohne Tail: nie folgen).
     void ApplyFollowPolicy(bool tailActive);
     void AddCurrentToFavorites();
+    // [20] Ctrl+E bzw. Stift: Bearbeitungsdialog fuer Filtergruppen.
+    void EditGroup();
+    void OnGroupEdited(const FilterGroupDialog::Result& result);
     void UpdateFilterHeader();
     FilterGroup CurrentInputGroup() const;
     // Fehler im regulaeren Ausdruck der Eingabe (leer = keiner bzw. Text).
     std::optional<std::wstring> ValidateInput(const FilterEntry& entry) const;
+    // [20] CheckFilterProgram() fuer die ganze Gruppe, als Text fuers Statuslabel.
+    std::optional<std::wstring> ValidateGroup(const FilterGroup& group) const;
 
     void OnLineChange(std::unique_ptr<LineChangeEvent> event);
     void OnFilterChange();
@@ -375,6 +386,7 @@ private:
     ViewContextMenuCallback viewContextMenuCallback_;
     std::function<void()> favoritesDialogCallback_;
     std::function<void(const FilterGroup& group)> favoriteAddedCallback_;
+    std::function<void()> favoriteUpdatedCallback_;
     View selectionView_ = View::Main;  // siehe TargetView().
 
     // [18] Spool: Nachricht vom Spool-Thread (hoechstens eine unterwegs).
@@ -383,6 +395,7 @@ private:
     bool spoolStopReported_ = false;
     std::atomic<bool> spoolMessagePosted_{false};
     SpoolStoppedCallback spoolStoppedCallback_;
+    ToastCallback toastCallback_;
 
     // Laufender "Goto Line" der Hauptansicht (siehe GotoLine()).
     std::thread gotoThread_;
@@ -423,6 +436,7 @@ private:
     bool runExists_ = false;
     // [18]: Ausdruecke und Spaltenregeln des aktuellen Laufs (fuer den Export).
     std::vector<FilterExpression> runExpressions_;
+    GroupShape runShape_;  // [20] Rollen der Elemente des Laufs (Gutter).
     FilterGroupScope runGroupScope_ = FilterGroupScope::AllExpressions;
     std::size_t runMaxGroupColumns_ = kDefaultMaxFilterGroupColumns;
     bool runTimeTenths_ = false;
@@ -450,6 +464,8 @@ private:
     // Beide werden vom Worker-Thread der Engine geschrieben.
     std::atomic<bool> filterMessagePosted_{false};
     std::atomic<bool> filterListResetPending_{false};
+    // [20] seit dem letzten OnFilterChange() zwangsweise geschlossene Gruppen.
+    std::atomic<std::size_t> scopedAbortsPending_{0};
 
     // docs/Decisions.md #17 - nur zur Aenderungserkennung, siehe
     // ReportFollowLineLengthStatusIfChanged().

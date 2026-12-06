@@ -5533,3 +5533,148 @@ Momentaufnahme, neue T-Treffer genau einmal, Kürzen der Datei. In der GUI
 current results first", Menütext, neue Treffer, Kürzen, Kriterienwechsel,
 Stopp, keine doppelten Treffer, Ablehnung der eigenen Datei. Release-Build
 mit der Spuren-Prüfung sauber.
+
+## 50. Filtergruppen und Scoped groups ([20])
+
+Anforderung `requirements/[20] Filtergruppen.md`: zwei Arten von
+Filtergruppen – "List of expressions" (wie bisher) und "Scoped group"
+(Trigger, allgemeine Elemente, optionaler Terminator) –, ein
+Bearbeitungsdialog, Symbole je Rolle im Gutter und die Markierung der
+Treffer in der Hauptansicht.
+
+### Datenmodell und Persistenz
+
+- **`FilterProgram`** (`src/Common/FilterProgram.h`) ist das, was die
+  Engine bekommt: Ausdrücke, Typ, Terminator-Kennzeichen, max. Zeilen,
+  "nur eine offene Gruppe", max. offene Gruppen und die Makro-Zeit.
+  `FilterGroup::ToProgram()` erzeugt es; 0 als max. Zeilen heißt
+  "Vorgabe der Programmkonfiguration".
+- **Rolle aus der Position:** erstes Element = Trigger, letztes =
+  Terminator, falls gekennzeichnet (`ScopedRoleOf()`). `FilterHit` bleibt
+  bei 16 Bytes, `filterIndex` bei 8 Bit (höchstens 127 Elemente); die Rolle
+  wird beim Anzeigen aus der Form des Laufs (`GroupShape`) abgeleitet.
+- **Registry/TOML:** neue Werte `Kind`, `Terminator`, `MaxLines`,
+  `SingleOpen` bzw. `kind = "scoped"`, `terminator`, `maxLines`,
+  `singleOpen`; ein Import prüft die Gruppe mit `CheckFilterProgram()` und
+  warnt.
+
+### Auswertung
+
+- **`ScopedGroupEvaluator`** (`src/Common/ScopedGroup.*`): reine Logik,
+  zeilenweise gefüttert. Jede Trigger-Zeile eröffnet eine Gruppe mit ihren
+  eigenen Trigger-Werten; Elemente mit `{x:TRIGGER:...}` bzw. `{x:T:...}`
+  werden je Gruppe kompiliert, die übrigen einmal.
+- **Vorrang:** je Zeile ein Eintrag – allgemeines Element (kleinste Nummer)
+  vor Terminator vor Trigger. Die Terminator-Zeile schließt die Gruppe und
+  wird für sie nicht mehr gegen die allgemeinen Elemente geprüft.
+- **Zurückhalten:** Ein Trigger-Fund ist erst ein Treffer, wenn ein
+  allgemeines Element seiner Gruppe getroffen hat. Bis dahin hält eine
+  Warteschlange ihn und alle späteren Einträge zurück – die Ergebnisliste
+  bleibt nach Offset sortiert und wird nur angehängt (Page-Modell [11]
+  unverändert). Nur Trigger-Einträge sind "offen"; alles dahinter ist
+  entschieden und wartet nur auf die Reihenfolge.
+- **Failsafes:** max. Zeilen je offener Gruppe (Abbruch sobald erreicht)
+  und max. offene Gruppen (die älteste weicht). Abbrüche gehen als
+  `FilterEvent::scopedGroupsAborted` gesammelt an die GUI: ein Toast je
+  Event-Takt (abschaltbar), INFO im Log.
+- **CF+T:** Bei einer Scoped group gibt es keine parallele T-Auswertung.
+  Bis CF das Dateiende erreicht, puffert T die neuen Zeilen (höchstens
+  16 MiB; was darüber hinausgeht, liest CF ohnehin). CF liest bis zum Ende,
+  dann übernimmt T den Evaluator samt offener Gruppen an der Naht
+  (`HandOffScopedToTail()`); zurückgehaltene CF-Einträge vor der Naht
+  bleiben im CF-Bereich. Rollover/Kürzen verwirft alle offenen Gruppen;
+  eine Pause mit verpassten Zeilen startet die Auswertung neu.
+- **Makros** werden einmal beim Filterstart expandiert (`macroTime`); die
+  Anzeige (Spalten, Export, Spool) bekommt mit `DisplayExpressions()`
+  dieselben Werte, Trigger-Bezüge dort als `(?:.*?)` bzw. leer.
+
+### Dialog
+
+- **`FilterGroupDialog`** (modal, eigene Fensterklasse wie
+  `AddReferencesDialog`): Typ per Radiobuttons, Elementliste
+  (`GroupElementListView`, abgeleitet von `CheckListView`), Eingabe wie im
+  Favoriten-Editor, Makrohilfe wie in Fast Open (#44) mit den Gruppen des
+  Triggers über einer Trennlinie. Die Trennlinie ist ein normaler Eintrag,
+  den die Auswahl in Bewegungsrichtung überspringt.
+- **Zielposition der Eingabe:** Zeigt die Eingabe den Text des aktuellen
+  Elements, gilt sie für dieses (Update), sonst für die Stelle, an der Add
+  einfügt. Danach richten sich die Syntaxprüfung (Bezüge nur nach dem
+  Trigger) und die Sperre von "Invert match" (Trigger, Terminator).
+- **Terminator umschalten:** Klick auf das Rollensymbol des letzten
+  Elements, Kontextmenü der Liste oder **Alt+K**. Die Anforderung schlug
+  Alt+M vor; das ist im Dialog bereits die Mnemonic von "Name" (wie im
+  Favoriten-Dialog), deshalb K.
+- **Aufrufwege:** Ctrl+E bzw. Stift der Filteransicht (`FileTab::
+  EditGroup()`: OK übernimmt die Gruppe in Eingabezeile und Verlauf, wie
+  aus der Liste gewählt; optional "Save as favorite" bzw. "Update
+  favorite" bei einem eigenen Favoriten – eine Referenz wird nicht
+  geändert, dann bietet der Dialog "Save as favorite") und "Edit group..."
+  im `FavoritesEditor` (Favoriten-Dialog und Seite Favorites der
+  Konfigurationssätze; OK lädt das Ergebnis in die Eingabe und führt
+  Update bzw. Add aus – mit deren Rückfragen).
+
+### Gutter
+
+- **`GutterSymbols`** zeichnet alle Symbole: Zeilenstartkreis (nur
+  Hauptansicht), Kreis, Nummernkästchen, Dreieck, Quadrat – mit der
+  Umrissfarbe der Marker als Haarlinie, Füllfarben aus den neuen Optionen.
+- **Konstante Breite:** Das Verbreitern nach der Ziffernzahl ([16]) ist
+  entfallen. Standard: Breite 17 px, Symbolhöhe 11 px. Die Nummer ist fett,
+  ihre Ziffernhöhe füllt das Kästchen; zentriert wird nach der Ziffernhöhe
+  (`tmInternalLeading`..`tmAscent`), nicht nach der Zeichenzelle;
+  abgeschnitten am Kästchen.
+- **Hauptansicht:** `TextViewControl::SetHitSymbolProvider()`; `FileTab`
+  fragt `LineFilterEngine::HitFilterIndexAt()` (Binärsuche unter dem Lock
+  der Liste). Verdrängte oder zurückgehaltene Treffer bleiben unmarkiert;
+  jede Änderung der Ergebnisliste zeichnet den Gutter neu.
+
+### Nachtrag: Dialog, Verlauf, Anzeige
+
+- **Nicht modal aus der Filteransicht:** `FilterGroupDialog::Show()` –
+  höchstens ein Dialog (statische Instanz), an seinen Tab gebunden, mit dem
+  Hauptfenster als Owner (bleibt darüber, das Hauptfenster bleibt
+  bedienbar, Text lässt sich dort nachschlagen und kopieren). Der Titel
+  nennt die Datei. Ctrl+E bzw. Stift holt einen offenen Dialog nur nach
+  vorn (auch aus einem anderen Tab); das Schließen des Tabs schließt ihn
+  ohne Übernahme (`CloseFor`). Die Tastatur läuft über
+  `MainWindow::PreTranslateMessage` (`Owns`/`PreTranslateMessage`). Aus
+  dem `FavoritesEditor` bleibt er modal (`Run`), weil der Editor selbst
+  modal mit seinem Ergebnis weiterarbeitet. Der Favorit des Ausgangsstands
+  wird erst bei der Übernahme über seine Id bestimmt – die Favoriten
+  können sich geändert haben, während der Dialog offen war.
+- **Identität im Verlauf:** Gruppen mit gleichem Namen (getrimmt, ohne
+  Groß-/Kleinschreibung) sind derselbe Eintrag; gleicher Inhalt verdrängt
+  nur unbenannte Einträge – ein benannter Eintrag ist über seinen Namen
+  eine eigene Gruppe. OK ersetzt den Ausgangsstand
+  (`FilterHistory::Replace`: benannt über den Namen, unbenannt über den
+  Inhalt) statt einen weiteren Eintrag anzulegen; das Ausprobieren einer
+  Scoped group füllt den Verlauf damit nicht mehr.
+- **Neue Gruppen** entstehen nur über "New" (setzt alles auf die Vorgaben
+  zurück, Typ List; Rückfrage bei Inhalt) und "Save as new" (vergebener
+  Name in Favoriten oder Verlauf erhält still einen Zähler,
+  `UniqueGroupName`: "Jobs (2)", ein vorhandener Zähler wird fortgesetzt).
+- **Umbenennen** einer benannten Gruppe fragt nach der Absicht: "Rename
+  group" oder "Save as new group". Trägt eine andere Gruppe den Namen
+  schon: "Replace" (nur wenn sie kein Favorit ist; sie fällt aus dem
+  Verlauf) oder "Use "Name (n)"" bzw. Cancel.
+- **Zeilenstartmarker der Hauptansicht** mit eigener Größe
+  (`LineMarkerDiameterPx`, Standard 6 px wie vor [20]); `MarkerDiameterPx`
+  gilt nur noch für die Treffersymbole.
+- **Symbol in der Eingabezeile:** Links in der Eingabezeile steht das
+  Symbol der Gruppe (mehrere Ausdrücke bzw. Scoped group), solange die
+  Eingabe für eine solche Gruppe steht – gewählt (Eingabe gesperrt) oder
+  als Vervollständigung. Nach ESC verschwindet es, bis eine
+  Vervollständigung wieder eine solche Gruppe trifft.
+
+**Getestet:** Smoke-Tests `[ScopedGroup]` (Rollen, Makros, Prüfung,
+Evaluator: Vorrang, Zurückhalten, Failsafes, Terminator optional; Engine:
+CF, CF+T mit Naht, T mit Abbrüchen; Gruppentext für die Makrohilfe),
+Export/Import einer Scoped group, Tooltips. In der GUI (x64, eigene
+Konfigurationsdatei, nur Fenstermeldungen): Dialog über den Stift,
+Scoped group mit Bezügen und Terminator (Alt+K), Treffer in Filter- und
+Hauptansicht (unbestätigte Gruppe verworfen), Wechsel zur Liste mit
+Hinweis, Liste mit drei Ausdrücken (Nummern im Gutter). Nachtrag:
+Smoke-Tests zu Namensidentität, `Replace` und `UniqueGroupName`; GUI:
+Hauptfenster bei offenem Dialog bedienbar, nur ein Dialog, OK ersetzt,
+Umbenennen mit Rückfrage, "Save as new" mit Zähler, vergebener Name mit
+Rückfrage "Replace", "New" mit Rückfrage, Cancel ändert nichts.

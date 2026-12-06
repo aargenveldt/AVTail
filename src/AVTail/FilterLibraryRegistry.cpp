@@ -49,6 +49,13 @@ std::optional<FilterGroup> ReadGroup(HKEY key, bool references) {
     }
     group.name = ReadString(key, L"Name");
     group.description = ReadString(key, L"Description");
+    // [20] Typ und Einstellungen - aeltere Daten ohne Wert: List of expressions.
+    if (ReadString(key, L"Kind") == L"Scoped") {
+        group.kind = FilterGroupKind::Scoped;
+        group.hasTerminator = ReadFlag(key, L"Terminator");
+        group.maxLines = std::min<DWORD>(ReadDword(key, L"MaxLines").value_or(0), kMaxScopedMaxLines);
+        group.singleOpen = ReadFlag(key, L"SingleOpen");
+    }
     for (std::size_t i = 0; i < kMaxEntriesPerGroup; ++i) {
         const HKEY entryKey = OpenSub(key, i);
         if (!entryKey) {
@@ -114,6 +121,12 @@ void SaveGroups(const wchar_t* path, const std::vector<FilterGroup>& groups, boo
         }
         WriteString(groupKey, L"Name", group.name);
         WriteString(groupKey, L"Description", group.description);
+        if (group.IsScoped()) {
+            WriteString(groupKey, L"Kind", L"Scoped");
+            WriteFlag(groupKey, L"Terminator", group.hasTerminator);
+            WriteDword(groupKey, L"MaxLines", group.maxLines);
+            WriteFlag(groupKey, L"SingleOpen", group.singleOpen);
+        }
         for (std::size_t e = 0; e < group.entries.size(); ++e) {
             const FilterEntry& entry = group.entries[e];
             const HKEY entryKey = CreateSub(groupKey, std::to_wstring(e));

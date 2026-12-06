@@ -18,7 +18,9 @@
 #include "FilterLineReader.h"
 #include "ConfigStore.h"
 #include "FilterLibraryRegistry.h"
+#include "FilterGroupDialog.h"
 #include "FilterPanel.h"
+#include "FilterProgram.h"
 #include "ShellActions.h"
 #include "Strings.h"
 #include "resource.h"
@@ -325,6 +327,7 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     // [16] Spaltenkopf ueber der Trefferansicht.
     const HFONT headerFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
     filterView_->SetUiFont(headerFont);
+    textView_->SetGutterUiFont(headerFont);  // [20] Nummern im Gutter.
     filterHeader_ = std::make_unique<FilterColumnHeader>(*filterView_);
     filterHeader_->Create(container_, instance, headerFont);
     filterView_->SetColumnsChangedCallback([this]() {
@@ -438,10 +441,25 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
                                                      FilterStoreConfig());
     lineFilter_->SetLogTag(logTag_);
     filterSource_ = std::make_unique<FilterViewSource>(*lineFilter_, *fileViewManager_);
+    // [20] "Hauptansicht": Treffer des Tab-Filters per Binaersuche in der
+    // Ergebnisliste; verdraengte/zurueckgehaltene bleiben unmarkiert.
+    textView_->SetHitSymbolProvider([this](std::int64_t fileOffset) -> std::optional<GutterSymbol> {
+        if (!runExists_ || !lineFilter_) {
+            return std::nullopt;
+        }
+        const std::optional<int> index = lineFilter_->HitFilterIndexAt(fileOffset);
+        if (!index) {
+            return std::nullopt;
+        }
+        return SymbolForElement(runShape_, *index);
+    });
     filterView_->SetSource(filterSource_.get());
     lineFilter_->SetEventCallback([this, target, tag = logTag_](const FilterEvent& event) {
         if (event.listReset) {
             filterListResetPending_ = true;
+        }
+        if (event.scopedGroupsAborted != 0) {
+            scopedAbortsPending_ += event.scopedGroupsAborted;
         }
         if (!filterMessagePosted_.exchange(true)) {
             if (!PostMessageW(target, kFilterChangeMessage, 0, 0)) {
@@ -496,6 +514,7 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
 }
 
 void FileTab::Close() {
+    FilterGroupDialog::CloseFor(this);  // [20] Nachtrag: ohne Uebernahme.
     if (container_) {
         AVTAIL_LOG_DBG(logTag_ + L"View closed");
     }
@@ -737,10 +756,35 @@ FilterGroup FileTab::CurrentInputGroup() const {
 }
 
 std::optional<std::wstring> FileTab::ValidateInput(const FilterEntry& entry) const {
-    if (entry.mode != SearchMode::Regex || entry.text.empty()) {
+    if (entry.text.empty()) {
         return std::nullopt;
     }
-    return ValidateRegex(entry.text, entry.caseInsensitive);
+    // Syntax des Ausdrucks samt Makros ([20]: Makros aus [13]).
+    FilterGroup single;
+    single.entries.push_back(entry);
+    if (const auto problem = CheckFilterProgram(single.ToProgram(1, 1))) {
+        return problem->message;
+    }
+    return std::nullopt;
+}
+
+std::optional<std::wstring> FileTab::ValidateGroup(const FilterGroup& group) const {
+    const AppSettings& settings = CurrentSettings();
+    const FilterProgram program = group.ToProgram(static_cast<std::uint32_t>(std::max(1, settings.scopedMaxLines)),
+                                                  static_cast<std::uint32_t>(std::max(1, settings.scopedMaxOpenGroups)));
+    const auto problem = CheckFilterProgram(program);
+    if (!problem) {
+        return std::nullopt;
+    }
+    if (problem->index >= group.entries.size()) {
+        return FormatStr(IDS_SG_INVALID_GROUP, problem->message);
+    }
+    if (group.entries.size() == 1) {
+        return problem->message;
+    }
+    return FormatStr(IDS_SG_INVALID_GROUP,
+                     L"#" + std::to_wstring(problem->index + 1) + L" " + log::Quote(group.entries[problem->index].text) +
+                         L": " + problem->message);
 }
 
 void FileTab::OnPanelCommand(int command) {
@@ -775,8 +819,7 @@ void FileTab::OnPanelCommand(int command) {
             }
             break;
         case FilterPanel::Command::EditGroup:
-            MessageBoxW(container_, LoadStr(IDS_FP_EDIT_GROUP_LATER).c_str(), LoadStr(IDS_APP_NAME).c_str(),
-                        MB_OK | MB_ICONINFORMATION);
+            EditGroup();
             break;
         case FilterPanel::Command::DropDown:
             panel_->ToggleList();
@@ -802,14 +845,12 @@ void FileTab::StartFilter(std::optional<FilterMode> forcedMode) {
     }
     // Regulaere Ausdruecke vorher pruefen; bei einem Fehler startet nichts
     // und das Statuslabel zeigt ihn ([12]).
-    for (const FilterEntry& entry : group.entries) {
-        expressionError_ = ValidateInput(entry);
-        if (expressionError_) {
-            AVTAIL_LOG_INF(logTag_ + L"Filter not started, invalid expression " + log::Quote(entry.text) + L": " +
-                           *expressionError_);
-            UpdateFilterHeader();
-            return;
-        }
+    // [20]: die ganze Gruppe samt Rollen und Makros.
+    expressionError_ = ValidateGroup(group);
+    if (expressionError_) {
+        AVTAIL_LOG_INF(logTag_ + L"Filter not started: " + *expressionError_);
+        UpdateFilterHeader();
+        return;
     }
     AVTAIL_LOG_DBG(logTag_ + L"Filter requested from the input (config set " + log::Quote(configSetId_) +
                    (forcedMode ? L", mode forced" : L"") + L", filter tail " +
@@ -823,7 +864,14 @@ void FileTab::StartFilter(std::optional<FilterMode> forcedMode) {
     const FilterResultStore::Config storeConfig = FilterStoreConfig();
     lineFilter_->SetConfig(CurrentSettings().wordBoundaries, storeConfig);
     lineFilter_->SetLineCountPass(CurrentSettings().filterLineCountPass);
-    const std::vector<FilterExpression> expressions = group.ToExpressions();
+    // [20]: Makros einmal beim Start - die Anzeige (Spalten, Export, Spool)
+    // sieht dieselben Werte wie die Engine.
+    FilterProgram program =
+        group.ToProgram(static_cast<std::uint32_t>(std::max(1, CurrentSettings().scopedMaxLines)),
+                        static_cast<std::uint32_t>(std::max(1, CurrentSettings().scopedMaxOpenGroups)));
+    GetSystemTimeAsFileTime(&program.macroTime);
+    const std::vector<FilterExpression> expressions = DisplayExpressions(program);
+    const GroupShape shape = ShapeOf(program);
     // [16]: Gruppenspalten, Ausdrucksnummern und Zeitaufloesung gelten fuer
     // diesen Lauf - [18] ein laufender Spool uebernimmt sie mit der
     // Abschnittsmarke, die Start() ausloest.
@@ -834,11 +882,13 @@ void FileTab::StartFilter(std::optional<FilterMode> forcedMode) {
     if (IsSpooling()) {
         spool_->SetNextRun(groupScope, maxGroupColumns, timeTenths);
     }
-    if (lineFilter_->Start(mode, expressions)) {
+    if (lineFilter_->Start(mode, std::move(program))) {
         runExpressions_ = expressions;
         runGroupScope_ = groupScope;
         runMaxGroupColumns_ = maxGroupColumns;
         runTimeTenths_ = timeTenths;
+        runShape_ = shape;
+        filterView_->SetGroupShape(shape);
         filterView_->SetFilterExpressions(expressions, runGroupScope_, runMaxGroupColumns_, runTimeTenths_);
         runGroup_ = group;
         runExists_ = true;
@@ -969,6 +1019,103 @@ void FileTab::RefreshFilterList() {
     if (panel_) {
         panel_->RefreshList();
     }
+}
+
+void FileTab::EditGroup() {
+    // [20] Nachtrag: hoechstens ein Gruppendialog - ist er offen (auch fuer
+    // einen anderen Tab), wird er nur nach vorn geholt.
+    if (FilterGroupDialog::OpenTarget()) {
+        FilterGroupDialog::Activate();
+        return;
+    }
+    // [20] "Aufruf und Uebernahme": die gewaehlte Gruppe bzw. die Eingabe
+    // als Liste mit einem Element.
+    FilterGroup group = CurrentInputGroup();
+    if (group.entries.size() == 1 && group.entries.front().text.empty()) {
+        group.entries.clear();
+    }
+    // Ein Favorit des Satzes (keine Referenz): "Update favorite".
+    int favoriteIndex = -1;
+    if (library_ && !group.id.empty()) {
+        for (std::size_t i = 0; i < library_->favorites.size(); ++i) {
+            if (library_->favorites[i].id == group.id && !library_->favorites[i].IsReference()) {
+                favoriteIndex = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+    const auto option = !library_ ? FilterGroupDialog::FavoriteOption::None
+                        : favoriteIndex >= 0 ? FilterGroupDialog::FavoriteOption::Update
+                                             : FilterGroupDialog::FavoriteOption::Save;
+    FilterGroupDialog::Params params;
+    params.instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(container_, GWLP_HINSTANCE));
+    params.owner = GetAncestor(container_, GA_ROOT);
+    params.uiFont = uiFont_;
+    params.inputFont = inputFont_;
+    params.history = library_;
+    params.initial = group;
+    params.favoriteOption = option;
+    params.defaultMaxLines = std::max(1, CurrentSettings().scopedMaxLines);
+    const std::size_t slash = path_.find_last_of(L"\\/");
+    params.titleSuffix = slash == std::wstring::npos ? path_ : path_.substr(slash + 1);
+    // [20] Nachtrag: nicht modal, an diesen Tab gebunden.
+    FilterGroupDialog::Show(params, this, [this](const FilterGroupDialog::Result& result) { OnGroupEdited(result); });
+}
+
+void FileTab::OnGroupEdited(const FilterGroupDialog::Result& result) {
+    if (result.group.entries.empty()) {
+        return;
+    }
+    // Der Ausgangsstand als Favorit des Satzes (keine Referenz) - erst jetzt
+    // bestimmt: die Favoriten koennen sich geaendert haben, waehrend der
+    // Dialog offen war. "Save as new" legt immer einen neuen an.
+    int favoriteIndex = -1;
+    if (library_ && !result.asNew && !result.origin.id.empty()) {
+        for (std::size_t i = 0; i < library_->favorites.size(); ++i) {
+            if (library_->favorites[i].id == result.origin.id && !library_->favorites[i].IsReference()) {
+                favoriteIndex = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+    FilterGroup edited = result.group;
+    if (result.favorite && library_) {
+        if (favoriteIndex >= 0) {
+            edited.id = result.origin.id;
+            library_->favorites[static_cast<std::size_t>(favoriteIndex)] = edited;
+            ActiveConfigStore().SaveConfigSetFavorites(configSetId_, library_->favorites);
+            if (favoriteUpdatedCallback_) {
+                favoriteUpdatedCallback_();
+            }
+        } else {
+            edited.id.clear();  // ein neuer Favorit.
+            if (AddToFilterFavorites(*library_, configSetId_, edited) && !library_->favorites.empty()) {
+                edited = library_->favorites.back();
+                if (favoriteAddedCallback_) {
+                    favoriteAddedCallback_(edited);
+                }
+            }
+        }
+    } else if (favoriteIndex < 0) {
+        edited.id.clear();  // ad hoc: kein Favorit.
+    }
+    // In die Eingabezeile und den Verlauf - wirksam beim naechsten Start.
+    // [20] Nachtrag: OK ersetzt den Ausgangsstand im Verlauf.
+    if (library_) {
+        if (result.asNew) {
+            UseInFilterHistory(*library_, edited);
+        } else {
+            ReplaceInFilterHistory(*library_, result.origin, edited);
+        }
+    }
+    panel_->RefreshList();
+    panel_->ChooseGroup(edited, !edited.id.empty() && (result.favorite || favoriteIndex >= 0));
+    expressionError_.reset();
+    AVTAIL_LOG_INF(logTag_ + L"Filter group edited: " + std::to_wstring(edited.entries.size()) + L" element(s), " +
+                   (edited.IsScoped() ? L"scoped group" : L"list of expressions") +
+                   (result.asNew ? L", stored as a new group" : L", replaces the edited group") +
+                   (result.favorite ? L", saved as favorite" : L""));
+    UpdateFilterHeader();
 }
 
 void FileTab::AddCurrentToFavorites() {
@@ -2115,8 +2262,16 @@ void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
 void FileTab::OnFilterChange() {
     filterMessagePosted_ = false;
     const bool listReset = filterListResetPending_.exchange(false);
+    // [20] "Failsafes": Abbrueche eines Event-Takts gesammelt melden.
+    if (const std::size_t aborted = scopedAbortsPending_.exchange(0);
+        aborted != 0 && toastCallback_ && CurrentSettings().scopedAbortToast) {
+        toastCallback_(LoadStr(IDS_SG_TOAST_TITLE), {FormatStr(IDS_SG_TOAST_ABORTED, std::to_wstring(aborted)), path_});
+    }
     if (filterView_) {
         filterView_->OnResultsChanged(listReset);
+    }
+    if (textView_) {
+        textView_->RefreshGutter();  // [20] Treffersymbole der Hauptansicht.
     }
     UpdateFilterHeader();
     NotifyChanged();

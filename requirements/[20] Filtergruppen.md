@@ -285,7 +285,7 @@ Der Dialog orientiert sich am Favoriten-Dialog ([12] Phase 11):
 
 * Die allgemeinen Elemente erscheinen in der Liste nach rechts eingerückt.
 
-* Terminator umschalten: Das Rollensymbol des letzten Elements (ab zwei Elementen) ist ein Umschalter zwischen "allgemeines Element" und "Terminator". Gleiche Funktion über das Kontextmenü der Liste und eine Taste (Vorschlag: Alt+M, wird bei der Umsetzung mit den vorhandenen Dialogtasten abgeglichen). Tooltip: "Last element: Terminator / general expression (click to toggle)".
+* Terminator umschalten: Das Rollensymbol des letzten Elements (ab zwei Elementen) ist ein Umschalter zwischen "allgemeines Element" und "Terminator". Gleiche Funktion über das Kontextmenü der Liste und eine Taste (umgesetzt als Alt+K, da Alt+M bereits das Mnemonic von "Name" ist; docs/Decisions.md #50). Tooltip: "Last element: Terminator / general expression (click to toggle)".
 
   Die Kennzeichnung haftet an der Position (siehe "Aufbau und Rollen").
 
@@ -445,3 +445,18 @@ Die Optionen werden in docs/ToDo.md (Konfigurierbare Parameter) geführt.
   * CF+T: nahtloser Übergang, Rollover und Verkürzung verwerfen offene Gruppen.
   * Gruppenspalten mit Platzhalter für Bezüge.
   * Persistenz und Import: neue Werte, ältere Daten ohne Typ, Regelverstöße beim Import.
+
+## Nachtrag nach der Umsetzung
+
+Rückmeldungen aus der Erprobung, umgesetzt (docs/Decisions.md #50, "Nachtrag"):
+
+* Zeilenstartmarker der Hauptansicht: eigene Größe `LineMarkerDiameterPx`, Standard wieder 6 px; die Größe der Treffersymbole bleibt davon getrennt.
+* Bearbeitungsdialog:
+
+  * aus der Filteransicht nicht modal, höchstens einer, an seinen Tab gebunden (Titel mit dem Dateinamen), über dem Hauptfenster; Ctrl+E holt ihn nur nach vorn; das Schließen des Tabs schließt ihn ohne Übernahme. Aus dem Favoriten-Editor bleibt er modal.
+  * OK ersetzt den Ausgangsstand im Verlauf; Gruppen gleichen Namens (ohne Groß-/Kleinschreibung) sind im Verlauf dieselbe Gruppe.
+  * "New" (Ctrl+N): leert Name, Beschreibung und Elemente, setzt alle Einstellungen zurück (Typ List); Rückfrage, wenn der Dialog Inhalt hat.
+  * "Save as new" (Alt+V): legt die Gruppe zusätzlich ab; ein vergebener Name erhält still einen Zähler ("Jobs (2)").
+  * Umbenennen einer benannten Gruppe: Rückfrage "Rename group" / "Save as new group" / Cancel. Ist der neue Name vergeben: "Replace" (nicht bei Favoriten) / "Use "Name (n)"" / Cancel.
+
+* Eingabezeile: Steht sie für eine Gruppe mit mehreren Ausdrücken bzw. eine Scoped group (gewählt oder als Vervollständigung), zeigt sie links deren Symbol; nach ESC verschwindet es, bis eine Vervollständigung wieder eine solche Gruppe trifft.

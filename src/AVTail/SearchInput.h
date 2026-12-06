@@ -94,6 +94,12 @@ public:
     // Gruppe mit mehreren Eintraegen grau und "Nur lesen" wie nach der Wahl
     // aus der Liste, sonst ihr Eintrag editierbar. Neue Editiersitzung.
     void LoadGroup(const FilterGroup& group);
+    // [20] Wie die Wahl von `group` aus der Liste (mit Rueckgaengig-Schritt):
+    // eine Gruppe mit mehreren Eintraegen mit ihrem Namen, "Nur lesen".
+    void ChooseGroup(const FilterGroup& group, bool favorite) { SelectGroup(group, favorite); }
+    // [20] Nachtrag: die Gruppe, deren Symbol links in der Eingabezeile steht
+    // (gewaehlte Gruppe bzw. Treffer der Vervollstaendigung), sonst nullptr.
+    const FilterGroup* MarkedGroup() const;
     // Zeigt die Eingabe gerade eine Gruppe mit mehreren Eintraegen ("Nur
     // lesen")?
     bool ShowsMultiGroup() const { return selectedGroup_ && selectedGroup_->IsMulti(); }
@@ -103,6 +109,9 @@ public:
     // referenziert (2) - pastellfarbener Hintergrund und das Symbol der
     // Spalte "Ref" links (statt des Sterns); 0 = weder noch.
     void SetReferenceMark(int kind);
+    // [20] "Invert match" gesperrt (Trigger, Terminator einer Scoped group):
+    // abgehakt und grau; Entry() liefert invert = false.
+    void SetInvertLocked(bool locked);
 
 private:
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -152,6 +161,10 @@ private:
     HWND star_ = nullptr;          // gelber Stern im Rand der Eingabezeile (Kind des Edit-Controls).
     HICON starIcon_ = nullptr;
     HICON referenceIcons_[2] = {};  // Referenz, referenziert (Phase 14).
+    // [20] Nachtrag: Symbol der Gruppe (mehrere Ausdruecke bzw. Scoped group)
+    // links in der Eingabezeile, solange die Eingabe fuer eine Gruppe steht.
+    HWND groupMark_ = nullptr;
+    HICON groupIcons_[2] = {};  // Liste, Scoped group.
     int referenceMark_ = 0;
     HWND inputButtons_ = nullptr;  // (Stift,) Liste.
     HWND modeBar_ = nullptr;       // Regex|Textsearch.
@@ -161,6 +174,7 @@ private:
 
     bool updating_ = false;       // SetEntry() setzt Steuerelemente - keine Events.
     bool wholeWordKept_ = false;  // "Whole word" bei Regex abgehakt, bei Textsuche wieder an.
+    bool invertLocked_ = false;   // [20] SetInvertLocked().
     int flashCount_ = 0;
     EventCallback callback_;
 

@@ -131,6 +131,8 @@ public:
     FilterGroup CurrentGroup() const;
     // [17] Zeigt `group` als Ausgangsstand der Eingabe (Duplikat eines Tabs).
     void LoadGroup(const FilterGroup& group);
+    // [20] Ergebnis des Gruppendialogs: wie aus der Liste gewaehlt.
+    void ChooseGroup(const FilterGroup& group, bool favorite);
     // Nach einem Filterstart beginnt eine neue Editiersitzung.
     void OnRunStarted();
     // [14] Geaenderte Einstellungen (Beschriftung der Buttons).

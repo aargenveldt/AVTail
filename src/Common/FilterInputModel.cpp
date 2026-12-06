@@ -20,6 +20,15 @@ bool StartsWithCaseless(const std::wstring& text, const std::wstring& prefix) {
     return text.size() >= prefix.size() && Fold(text.substr(0, prefix.size())) == Fold(prefix);
 }
 
+std::wstring Trimmed(const std::wstring& text) {
+    const std::size_t first = text.find_first_not_of(L" \t");
+    if (first == std::wstring::npos) {
+        return {};
+    }
+    const std::size_t last = text.find_last_not_of(L" \t");
+    return text.substr(first, last - first + 1);
+}
+
 }  // namespace
 
 bool FilterEntry::SameAs(const FilterEntry& other) const {
@@ -36,7 +45,11 @@ FilterExpression FilterEntry::ToExpression() const {
 }
 
 bool FilterGroup::SameContent(const FilterGroup& other) const {
-    if (entries.size() != other.entries.size()) {
+    if (entries.size() != other.entries.size() || kind != other.kind) {
+        return false;
+    }
+    if (IsScoped() && (hasTerminator != other.hasTerminator || maxLines != other.maxLines ||
+                       singleOpen != other.singleOpen)) {
         return false;
     }
     for (std::size_t i = 0; i < entries.size(); ++i) {
@@ -61,6 +74,26 @@ std::wstring FilterGroup::AddressText() const {
     return entries.empty() ? std::wstring() : entries.front().text;
 }
 
+void FilterGroup::CopySettingsFrom(const FilterGroup& other) {
+    kind = other.kind;
+    hasTerminator = other.hasTerminator;
+    maxLines = other.maxLines;
+    singleOpen = other.singleOpen;
+}
+
+FilterProgram FilterGroup::ToProgram(std::uint32_t defaultMaxLines, std::uint32_t maxOpenGroups) const {
+    FilterProgram program;
+    program.kind = kind;
+    program.expressions = ToExpressions();
+    if (IsScoped()) {
+        program.hasTerminator = hasTerminator && entries.size() >= 2;
+        program.maxLines = maxLines > 0 ? maxLines : defaultMaxLines;
+        program.singleOpen = singleOpen;
+    }
+    program.maxOpenGroups = maxOpenGroups;
+    return program;
+}
+
 std::vector<FilterExpression> FilterGroup::ToExpressions() const {
     std::vector<FilterExpression> expressions;
     expressions.reserve(entries.size());
@@ -75,13 +108,31 @@ void FilterHistory::Use(const FilterGroup& group) {
         return;
     }
     entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
-                                  [&](const FilterGroup& existing) { return existing.SameContent(group); }),
+                                  [&](const FilterGroup& existing) {
+                                      // [20] Nachtrag: ein benannter Eintrag ist ueber
+                                      // seinen Namen eine eigene Gruppe - gleicher
+                                      // Inhalt verdraengt nur unbenannte Eintraege.
+                                      return SameGroupName(existing.name, group.name) ||
+                                             (Trimmed(existing.name).empty() && existing.SameContent(group));
+                                  }),
                    entries_.end());
     entries_.insert(entries_.begin(), group);
     entries_.front().refSet.clear();  // der Verlauf haelt den Inhalt selbst.
     if (entries_.size() > capacity_) {
         entries_.resize(capacity_);
     }
+}
+
+void FilterHistory::Replace(const FilterGroup& origin, const FilterGroup& group) {
+    if (group.entries.empty()) {
+        return;
+    }
+    if (!origin.entries.empty() || !origin.name.empty()) {
+        entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
+                                      [&](const FilterGroup& existing) { return IsSameGroupAs(existing, origin); }),
+                       entries_.end());
+    }
+    Use(group);
 }
 
 void FilterHistory::SetCapacity(std::size_t capacity) {
@@ -95,6 +146,60 @@ void FilterHistory::SetEntries(std::vector<FilterGroup> entries) {
     entries_ = std::move(entries);
     if (entries_.size() > capacity_) {
         entries_.resize(capacity_);
+    }
+}
+
+bool SameGroupName(const std::wstring& a, const std::wstring& b) {
+    const std::wstring left = Trimmed(a);
+    const std::wstring right = Trimmed(b);
+    return !left.empty() && Fold(left) == Fold(right);
+}
+
+bool IsSameGroupAs(const FilterGroup& entry, const FilterGroup& origin) {
+    if (!Trimmed(origin.name).empty()) {
+        return SameGroupName(entry.name, origin.name);
+    }
+    return Trimmed(entry.name).empty() && entry.SameContent(origin);
+}
+
+std::wstring UniqueGroupName(const std::wstring& name, const std::vector<FilterGroup>& favorites,
+                             const std::vector<FilterGroup>& history) {
+    const std::wstring trimmed = Trimmed(name);
+    if (trimmed.empty()) {
+        return trimmed;
+    }
+    auto taken = [&](const std::wstring& candidate) {
+        for (const auto* list : {&favorites, &history}) {
+            for (const FilterGroup& group : *list) {
+                if (SameGroupName(group.name, candidate)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    if (!taken(trimmed)) {
+        return trimmed;
+    }
+    // "Name (3)" -> Basis "Name", weiter ab 4.
+    std::wstring base = trimmed;
+    int counter = 2;
+    if (trimmed.size() > 4 && trimmed.back() == L')') {
+        const std::size_t open = trimmed.rfind(L" (");
+        if (open != std::wstring::npos && open + 2 < trimmed.size() - 1) {
+            const std::wstring digits = trimmed.substr(open + 2, trimmed.size() - open - 3);
+            if (digits.size() <= 6 && std::all_of(digits.begin(), digits.end(),
+                                                  [](wchar_t ch) { return ch >= L'0' && ch <= L'9'; })) {
+                base = trimmed.substr(0, open);
+                counter = std::max(2, _wtoi(digits.c_str()) + 1);
+            }
+        }
+    }
+    for (;; ++counter) {
+        const std::wstring candidate = base + L" (" + std::to_wstring(counter) + L")";
+        if (!taken(candidate)) {
+            return candidate;
+        }
     }
 }
 

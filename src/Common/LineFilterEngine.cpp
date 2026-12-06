@@ -138,25 +138,50 @@ void LineFilterEngine::SetLogTag(std::wstring tag) {
 }
 
 bool LineFilterEngine::Start(FilterMode mode, std::vector<FilterExpression> filters) {
-    if (filters.empty()) {
+    FilterProgram program;
+    program.expressions = std::move(filters);
+    return Start(mode, std::move(program));
+}
+
+bool LineFilterEngine::Start(FilterMode mode, FilterProgram program) {
+    if (program.expressions.empty()) {
         AVTAIL_LOG_INF(logTag_ + L"Filter not started: empty filter list");
         return false;
     }
-    AVTAIL_LOG_INF(logTag_ + L"Filter started: mode " + ModeText(mode) + L", " + std::to_wstring(filters.size()) +
-                   L" expression(s)" + DescribeFilters(filters));
+    if (program.macroTime.dwHighDateTime == 0 && program.macroTime.dwLowDateTime == 0) {
+        GetSystemTimeAsFileTime(&program.macroTime);  // [20]: Makros einmal beim Start.
+    }
+    const bool scoped = program.IsScoped() && program.expressions.size() >= 2;
+    if (!scoped) {
+        program.kind = FilterGroupKind::List;
+    }
+    std::vector<FilterExpression> filters = DisplayExpressions(program);
+    AVTAIL_LOG_INF(logTag_ + L"Filter started: mode " + ModeText(mode) + L", " +
+                   (scoped ? std::wstring(L"scoped group (terminator ") + log::OnOff(program.hasTerminator) + L", max lines " +
+                                 std::to_wstring(program.maxLines) + L", single open group " +
+                                 log::OnOff(program.singleOpen) + L", max open groups " +
+                                 std::to_wstring(program.maxOpenGroups) + L"), "
+                           : std::wstring()) +
+                   std::to_wstring(filters.size()) + L" expression(s)" + DescribeFilters(filters));
     WordBoundaryConfig boundaries;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         boundaries = wordBoundaries_;
     }
     std::shared_ptr<const CompiledFilterList> tailFilters;
+    std::shared_ptr<ScopedGroupEvaluator> tailScoped;
     if (ModeHasTail(mode)) {
-        tailFilters = std::make_shared<CompiledFilterList>(filters, boundaries);
+        if (scoped) {
+            tailScoped = std::make_shared<ScopedGroupEvaluator>(program, boundaries);
+        } else {
+            tailFilters = std::make_shared<CompiledFilterList>(filters, boundaries);
+        }
     }
     {
         std::lock_guard<std::mutex> lock(mutex_);
         ++generation_;
         mode_ = mode;
+        program_ = std::move(program);
         filters_ = std::move(filters);
         if (hitSink_) {
             hitSink_->OnFilterStarted(filters_);
@@ -171,6 +196,14 @@ bool LineFilterEngine::Start(FilterMode mode, std::vector<FilterExpression> filt
 
         tailState_ = ModeHasTail(mode) ? FilterPhaseState::Running : FilterPhaseState::Inactive;
         tailFilters_ = std::move(tailFilters);
+        tailScoped_ = std::move(tailScoped);
+        tailScopedRestart_ = false;
+        scopedHandoffPending_ = scoped && mode == FilterMode::CurrentFileAndTail;
+        handoffBuffer_.clear();
+        handoffBufferBytes_ = 0;
+        handoffDroppedEnd_ = 0;
+        scopedCurrentFileHeldOpen_ = false;
+        pendingAborts_ = 0;
         seamKnown_ = false;
         seam_ = 0;
         tailNextOffset_ = 0;
@@ -193,6 +226,7 @@ bool LineFilterEngine::Start(FilterMode mode, std::vector<FilterExpression> filt
 
 bool LineFilterEngine::EnableTail() {
     std::vector<FilterExpression> filters;
+    FilterProgram program;
     WordBoundaryConfig boundaries;
     std::uint64_t generation = 0;
     {
@@ -201,11 +235,19 @@ bool LineFilterEngine::EnableTail() {
             return false;
         }
         filters = filters_;
+        program = program_;
         boundaries = runBoundaries_;
         generation = generation_;
     }
     // Kompilieren ausserhalb des Locks.
-    auto tailFilters = std::make_shared<CompiledFilterList>(filters, boundaries);
+    const bool scoped = program.IsScoped();
+    std::shared_ptr<const CompiledFilterList> tailFilters;
+    std::shared_ptr<ScopedGroupEvaluator> tailScoped;
+    if (scoped) {
+        tailScoped = std::make_shared<ScopedGroupEvaluator>(program, boundaries);
+    } else {
+        tailFilters = std::make_shared<CompiledFilterList>(filters, boundaries);
+    }
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (generation != generation_ || tailState_ != FilterPhaseState::Inactive) {
@@ -229,6 +271,13 @@ bool LineFilterEngine::EnableTail() {
         mode_ = FilterMode::CurrentFileAndTail;
         store_.SwitchToTailMode();
         tailFilters_ = std::move(tailFilters);
+        tailScoped_ = std::move(tailScoped);
+        tailScopedRestart_ = false;
+        // [20] Scoped group: laeuft CF (wieder), uebergibt es am Dateiende an T.
+        scopedHandoffPending_ = scoped && IsCurrentFileActive(currentFileState_);
+        handoffBuffer_.clear();
+        handoffBufferBytes_ = 0;
+        handoffDroppedEnd_ = 0;
         // Ein pausierter Lauf bleibt pausiert - "Fortsetzen" nimmt dann
         // beide Teile auf.
         tailState_ = currentFileState_ == FilterPhaseState::Paused ? FilterPhaseState::Paused
@@ -279,6 +328,13 @@ void LineFilterEngine::StopCurrentFile() {
         AVTAIL_LOG_INF(logTag_ + L"Current-file search stopped by the user at offset " +
                        std::to_wstring(currentFilePosition_));
         currentFileState_ = FilterPhaseState::Stopped;
+        if (scopedHandoffPending_) {
+            // [20] Keine Uebergabe mehr: T beginnt mit dem naechsten Event
+            // (eigener, frischer Auswerter); bis dahin fehlen Treffer (Stopp-Marker).
+            scopedHandoffPending_ = false;
+            handoffBuffer_.clear();
+            handoffBufferBytes_ = 0;
+        }
         // Der Marker wird vom Worker gesetzt - nur er kennt die exakte
         // Position (Beginn der ersten nicht mehr ausgewerteten Zeile), und
         // ein gerade laufender Block soll vorher noch eingetragen werden.
@@ -326,6 +382,8 @@ void LineFilterEngine::ResumeTail() {
         AVTAIL_LOG_INF(logTag_ + L"Tail filtering resumed, " + std::to_wstring(tailSkippedLines_) +
                        L" line(s) written during the pause are not evaluated");
         if (tailSkippedLines_ > 0) {
+            // [20] Mit verpassten Zeilen sind die offenen Gruppen ungueltig.
+            tailScopedRestart_ = tailScoped_ != nullptr;
             FilterResultEntry marker;
             marker.fileOffset = tailNextOffset_;
             marker.filterIndex = kFilterMarkerTailGap;
@@ -406,6 +464,22 @@ LineFilterEngine::HitWindow LineFilterEngine::CopyWindow(std::size_t first, std:
 std::size_t LineFilterEngine::LowerBound(std::int64_t fileOffset) const {
     std::lock_guard<std::mutex> lock(mutex_);
     return store_.LowerBound(fileOffset);
+}
+
+std::optional<int> LineFilterEngine::HitFilterIndexAt(std::int64_t fileOffset) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const std::size_t count = store_.Count();
+    // Marker koennen denselben Offset tragen - ein paar Schritte weiter.
+    for (std::size_t index = store_.LowerBound(fileOffset), steps = 0; index < count && steps < 4; ++index, ++steps) {
+        const FilterResultEntry entry = store_.At(index);
+        if (entry.fileOffset != fileOffset) {
+            break;
+        }
+        if (!entry.IsMarker()) {
+            return entry.filterIndex;
+        }
+    }
+    return std::nullopt;
 }
 
 std::wstring LineFilterEngine::DecodeForMatching(const TextLine& line, const DecoderConfig& config) {
@@ -498,6 +572,16 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
             tailNextOffset_ = 0;
             tailSkippedLines_ = 0;
         }
+        // [20] Offene Gruppen gelten nur in der alten Datei. Der T-Auswerter
+        // gehoert diesem Thread; CF baut seinen mit der neuen Generation neu.
+        if (tailScoped_) {
+            tailScoped_->Reset();
+        }
+        tailScopedRestart_ = false;
+        handoffBuffer_.clear();
+        handoffBufferBytes_ = 0;
+        handoffDroppedEnd_ = 0;
+        scopedCurrentFileHeldOpen_ = false;
         wake = true;
     }
 
@@ -505,6 +589,18 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
         for (const TextLine& line : event.newLines) {
             CountTailLine(line);
         }
+        lock.unlock();
+        if (wake) {
+            wakeCv_.notify_all();
+        }
+        return;
+    }
+
+    if (scopedHandoffPending_) {
+        // [20] CF holt noch auf - nur puffern, die Uebergabe wertet aus.
+        FILETIME now{};
+        GetSystemTimeAsFileTime(&now);
+        BufferForHandoff(event.newLines, (std::uint64_t{now.dwHighDateTime} << 32) | now.dwLowDateTime);
         lock.unlock();
         if (wake) {
             wakeCv_.notify_all();
@@ -560,7 +656,40 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
         }
     }
 
-    if (!candidates.empty()) {
+    if (tailScoped_ && tailScopedRestart_) {
+        // [20] Nach einer Pause mit verpassten Zeilen: offene Gruppen verwerfen.
+        tailScopedRestart_ = false;
+        tailScoped_->Reset();
+    }
+    if (!candidates.empty() && tailScoped_) {
+        // [20] Scoped group: in Dateireihenfolge durch den Auswerter.
+        const std::shared_ptr<ScopedGroupEvaluator> evaluator = tailScoped_;
+        const std::uint64_t generation = generation_;
+        const bool wantText = hitSink_ != nullptr;
+        lock.unlock();
+
+        FILETIME now{};
+        GetSystemTimeAsFileTime(&now);
+        const std::uint64_t detectedUtc = (std::uint64_t{now.dwHighDateTime} << 32) | now.dwLowDateTime;
+        std::vector<ScopedGroupEvaluator::Output> outputs;
+        for (const auto& [line, number] : candidates) {
+            const ScopedGroupEvaluator::Line input{line->fileOffset, static_cast<std::uint32_t>(line->bytes.size()),
+                                                   number, detectedUtc};
+            const TextLine* current = line;
+            evaluator->Feed(input, DecodeForMatching(*line, config),
+                            wantText ? std::function<std::wstring()>([&] { return DecodeLineText(*current, config); })
+                                     : std::function<std::wstring()>(),
+                            outputs);
+        }
+        const std::optional<std::int64_t> oldestHeld = evaluator->OldestHeldOffset();
+
+        lock.lock();
+        if (generation == generation_ && evaluator == tailScoped_) {
+            AppendScopedTail(outputs, oldestHeld);
+            CollectAborts(*evaluator);
+            wake = true;
+        }
+    } else if (!candidates.empty()) {
         const std::shared_ptr<const CompiledFilterList> filters = tailFilters_;
         const std::uint64_t generation = generation_;
         lock.unlock();
@@ -626,7 +755,8 @@ void LineFilterEngine::WorkerMain() {
     while (!shutdown_) {
         PlaceStopMarkerIfPending(scan);
         bool worked = false;
-        if (currentFileState_ == FilterPhaseState::Running && (!ModeHasTail(mode_) || seamKnown_)) {
+        if (currentFileState_ == FilterPhaseState::Running &&
+            (!ModeHasTail(mode_) || seamKnown_ || scopedHandoffPending_)) {
             worked = ProcessCurrentFileChunk(lock, scan);
         } else if (LineCountPassWanted()) {
             worked = ProcessLineCountChunk(lock, countScan);
@@ -648,6 +778,17 @@ void LineFilterEngine::PlaceStopMarkerIfPending(CurrentFileScan& scan) {
     }
     stopMarkerPending_ = false;
     const std::int64_t offset = scan.generation == generation_ ? scan.resumeOffset : 0;
+    if (scan.scoped && scan.generation == generation_) {
+        // [20] Entschiedene, noch zurueckgehaltene Treffer vor dem Marker
+        // ausgeben; unbestaetigte Trigger verfallen.
+        std::vector<ScopedGroupEvaluator::Output> outputs;
+        scan.scoped->Finish(outputs);
+        for (const ScopedGroupEvaluator::Output& output : outputs) {
+            if (store_.AppendCurrentFile(output.entry) != FilterResultStore::AppendOutcome::Stored) {
+                break;
+            }
+        }
+    }
     store_.MarkCurrentFileStopped(offset);
 }
 
@@ -756,6 +897,7 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
         // Regex-Kompilierung).
         const std::uint64_t generation = generation_;
         const std::vector<FilterExpression> filters = filters_;
+        const FilterProgram program = program_;
         const WordBoundaryConfig boundaries = runBoundaries_;
         lock.unlock();
 
@@ -768,7 +910,13 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
         scan.lineCount = 0;
         scan.lineCountExact = true;
         scan.leftoverDoneAt = -1;
-        scan.filters = std::make_unique<CompiledFilterList>(filters, boundaries);
+        if (program.IsScoped()) {
+            scan.filters.reset();
+            scan.scoped = std::make_shared<ScopedGroupEvaluator>(program, boundaries);
+        } else {
+            scan.scoped.reset();
+            scan.filters = std::make_unique<CompiledFilterList>(filters, boundaries);
+        }
         scan.position = static_cast<std::int64_t>(scan.config.contentStartOffset);
         scan.resumeOffset = scan.position;
 
@@ -791,11 +939,14 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
     }
 
     const std::uint64_t generation = generation_;
-    const bool hasTail = ModeHasTail(mode_);
+    // [20] Scoped group im Modus CF+T: bis zur Uebergabe liest CF wie im
+    // Modus CF bis zum jeweils aktuellen Dateiende.
+    const bool hasTail = ModeHasTail(mode_) && !scopedHandoffPending_;
     const std::int64_t seam = seam_;
     lock.unlock();
 
     std::vector<FilterResultEntry> hits;
+    std::vector<ScopedGroupEvaluator::Output> scopedOutputs;
     std::int64_t target = 0;
     bool reachedEnd = false;
     bool ioProblem = false;
@@ -829,6 +980,12 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
                 auto evaluate = [&](const TextLine& line) {
                     ++scan.lineCount;
                     lastLineOffset = line.fileOffset;
+                    if (scan.scoped) {
+                        const ScopedGroupEvaluator::Line input{
+                            line.fileOffset, static_cast<std::uint32_t>(line.bytes.size()), scan.lineCount, 0};
+                        scan.scoped->Feed(input, DecodeForMatching(line, scan.config), nullptr, scopedOutputs);
+                        return;
+                    }
                     const int index = scan.filters->FirstMatch(DecodeForMatching(line, scan.config));
                     if (index >= 0) {
                         FilterResultEntry hit;
@@ -863,6 +1020,10 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
         }
     }
 
+    for (ScopedGroupEvaluator::Output& output : scopedOutputs) {
+        hits.push_back(output.entry);
+    }
+
     const DWORD ioError = ioProblem ? GetLastError() : ERROR_SUCCESS;
     lock.lock();
     if (generation != generation_) {
@@ -894,8 +1055,29 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
     currentFileTarget_ = target;
     currentFilePosition_ = scan.position;
     currentFileResumeOffset_ = scan.resumeOffset;
+    if (scan.scoped) {
+        CollectAborts(*scan.scoped);
+    }
     if (reachedEnd) {
+        if (scan.scoped && scopedHandoffPending_ && currentFileState_ == FilterPhaseState::Running) {
+            // [20] CF+T: am Dateiende an T uebergeben - oder weiterlesen, wenn
+            // der Puffer die Stelle nicht lueckenlos abdeckt.
+            if (!HandOffScopedToTail(scan)) {
+                return false;
+            }
+            return true;
+        }
         if (currentFileState_ == FilterPhaseState::Running) {
+            if (scan.scoped) {
+                // [20] Ende: unbestaetigte Trigger verfallen, Entschiedenes kommt.
+                std::vector<ScopedGroupEvaluator::Output> outputs;
+                scan.scoped->Finish(outputs);
+                for (const ScopedGroupEvaluator::Output& output : outputs) {
+                    if (store_.AppendCurrentFile(output.entry) != FilterResultStore::AppendOutcome::Stored) {
+                        break;
+                    }
+                }
+            }
             currentFileState_ = FilterPhaseState::Finished;
             store_.CloseCurrentFile();
         }
@@ -934,6 +1116,133 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
     return true;
 }
 
+void LineFilterEngine::CollectAborts(ScopedGroupEvaluator& evaluator) {
+    for (const ScopedGroupEvaluator::Abort& abort : evaluator.TakeAborts()) {
+        ++pendingAborts_;
+        AVTAIL_LOG_INF(logTag_ + L"Scoped group aborted (" +
+                       (abort.tooManyOpenGroups ? std::wstring(L"max. open groups reached")
+                                                : std::wstring(L"max. lines reached")) +
+                       L"): trigger at offset " + std::to_wstring(abort.triggerOffset) +
+                       (abort.triggerLine > 0 ? L", line " + std::to_wstring(abort.triggerLine) : std::wstring()) +
+                       (abort.confirmed ? L", hits kept" : L", no hits"));
+    }
+}
+
+void LineFilterEngine::AppendScopedTail(std::vector<ScopedGroupEvaluator::Output>& outputs,
+                                        std::optional<std::int64_t> oldestHeld) {
+    std::vector<FilterResultEntry> tailEntries;
+    std::vector<std::wstring> texts;
+    for (ScopedGroupEvaluator::Output& output : outputs) {
+        if (scopedCurrentFileHeldOpen_ && output.entry.fileOffset < seam_) {
+            // Aus der CF-Auswertung zurueckgehalten: gehoert in den CF-Bereich.
+            if (store_.IsCurrentFileOpen()) {
+                FilterResultEntry entry = output.entry;
+                entry.timeUtc = 0;
+                store_.AppendCurrentFile(entry);
+            }
+            continue;
+        }
+        if (store_.AppendTail(output.entry) == FilterResultStore::AppendOutcome::CurrentFileAborted &&
+            IsCurrentFileActive(currentFileState_)) {
+            currentFileState_ = FilterPhaseState::Aborted;
+            stopMarkerPending_ = false;
+        }
+        tailEntries.push_back(output.entry);
+        texts.push_back(std::move(output.payload));
+    }
+    if (hitSink_ && !tailEntries.empty()) {
+        hitSink_->OnTailEntries(tailEntries, texts);
+    }
+    if (scopedCurrentFileHeldOpen_ && (!oldestHeld || *oldestHeld >= seam_ || !store_.IsCurrentFileOpen())) {
+        scopedCurrentFileHeldOpen_ = false;
+        store_.CloseCurrentFile();
+        AVTAIL_LOG_DBG(logTag_ + L"Scoped group: no more held hits before the seam, current-file range closed");
+    }
+}
+
+void LineFilterEngine::BufferForHandoff(const std::vector<TextLine>& lines, std::uint64_t detectedUtc) {
+    // Was CF schon ausgewertet hat, braucht es nicht mehr.
+    while (!handoffBuffer_.empty() && handoffBuffer_.front().line.fileOffset < currentFileResumeOffset_) {
+        handoffBufferBytes_ -= handoffBuffer_.front().line.bytes.size();
+        handoffBuffer_.pop_front();
+    }
+    for (const TextLine& line : lines) {
+        if (line.fileOffset < currentFileResumeOffset_ ||
+            (!handoffBuffer_.empty() && line.fileOffset <= handoffBuffer_.back().line.fileOffset)) {
+            continue;  // schon von CF ausgewertet bzw. erneut geliefert.
+        }
+        handoffBuffer_.push_back(BufferedLine{line, detectedUtc});
+        handoffBufferBytes_ += line.bytes.size();
+    }
+    // Obergrenze: die aeltesten Zeilen verwerfen - CF liest sie ohnehin noch
+    // (sie standen schon in der Datei). Liegt eine davon hinter der spaeteren
+    // Nahtstelle, verschiebt HandOffScopedToTail() die Uebergabe.
+    while (handoffBufferBytes_ > kHandoffBufferBytes && !handoffBuffer_.empty()) {
+        const TextLine& front = handoffBuffer_.front().line;
+        handoffDroppedEnd_ = std::max<std::int64_t>(handoffDroppedEnd_,
+                                                    front.fileOffset + static_cast<std::int64_t>(front.bytes.size()));
+        handoffBufferBytes_ -= front.bytes.size();
+        handoffBuffer_.pop_front();
+    }
+}
+
+bool LineFilterEngine::HandOffScopedToTail(CurrentFileScan& scan) {
+    const std::int64_t seam = scan.resumeOffset;
+    if (handoffDroppedEnd_ > seam) {
+        // Verworfene Pufferzeilen hinter der Nahtstelle: CF liest weiter.
+        AVTAIL_LOG_DBG(logTag_ + L"Scoped group: hand-over postponed, buffered lines were dropped");
+        handoffDroppedEnd_ = 0;
+        return false;
+    }
+    seam_ = seam;
+    seamKnown_ = true;
+    tailNextOffset_ = seam;
+    SetTailOrigin(seam, static_cast<std::int64_t>(scan.config.contentStartOffset));
+    if (!store_.TailLineBase() && scan.lineCountExact) {
+        store_.SetTailLineBase(scan.lineCount);
+    }
+    currentFileTarget_ = seam;
+    currentFileState_ = FilterPhaseState::Finished;
+    scopedHandoffPending_ = false;
+    tailScoped_ = scan.scoped;
+    tailScopedRestart_ = false;
+    scopedCurrentFileHeldOpen_ = true;
+    AVTAIL_LOG_INF(logTag_ + L"Scoped group: current-file search reached the end at offset " +
+                   std::to_wstring(seam) + L", tail filtering continues (" +
+                   std::to_wstring(tailScoped_->OpenGroupCount()) + L" open group(s), " +
+                   std::to_wstring(handoffBuffer_.size()) + L" buffered line(s))");
+
+    // Gepufferte Zeilen ab der Nahtstelle - wie ein Zeilen-Event, aber unter
+    // dem Lock (der Event-Thread wartet so lange).
+    const DecoderConfig& config = scan.config;
+    const bool wantText = hitSink_ != nullptr;
+    std::vector<ScopedGroupEvaluator::Output> outputs;
+    for (const BufferedLine& buffered : handoffBuffer_) {
+        const TextLine& line = buffered.line;
+        if (line.fileOffset < tailNextOffset_) {
+            continue;
+        }
+        tailNextOffset_ = line.fileOffset + 1;
+        const std::uint64_t number = CountTailLine(line);
+        if (tailState_ == FilterPhaseState::Paused) {
+            ++tailSkippedLines_;
+            continue;
+        }
+        const ScopedGroupEvaluator::Line input{line.fileOffset, static_cast<std::uint32_t>(line.bytes.size()), number,
+                                               buffered.detectedUtc};
+        tailScoped_->Feed(input, DecodeForMatching(line, config),
+                          wantText ? std::function<std::wstring()>([&] { return DecodeLineText(line, config); })
+                                   : std::function<std::wstring()>(),
+                          outputs);
+    }
+    handoffBuffer_.clear();
+    handoffBufferBytes_ = 0;
+    handoffDroppedEnd_ = 0;
+    AppendScopedTail(outputs, tailScoped_->OldestHeldOffset());
+    CollectAborts(*tailScoped_);
+    return true;
+}
+
 void LineFilterEngine::MaybeFireEvent(std::unique_lock<std::mutex>& lock, bool force) {
     FilterEvent event;
     event.status = StatusLocked();
@@ -944,6 +1253,7 @@ void LineFilterEngine::MaybeFireEvent(std::unique_lock<std::mutex>& lock, bool f
         currentFileState_ != lastFired_.currentFile || tailState_ != lastFired_.tail;
     event.currentFileFinished = currentFileState_ != lastFired_.currentFile && IsCurrentFileEnded(currentFileState_);
     event.progress = currentFilePosition_ != lastFired_.currentFilePosition;
+    event.scopedGroupsAborted = pendingAborts_;
 
     if (event.currentFileFinished) {
         AVTAIL_LOG_INF(logTag_ + L"Current-file search " + PhaseText(currentFileState_) + L": " +
@@ -958,7 +1268,7 @@ void LineFilterEngine::MaybeFireEvent(std::unique_lock<std::mutex>& lock, bool f
                        std::to_wstring(store_.EvictedHitCount()) + L" so far)");
     }
     const bool edge = event.listReset || event.stateChanged;
-    if (!edge && !event.resultsChanged && !event.evicted && !event.progress) {
+    if (!edge && !event.resultsChanged && !event.evicted && !event.progress && event.scopedGroupsAborted == 0) {
         return;
     }
     const auto now = std::chrono::steady_clock::now();
@@ -975,6 +1285,7 @@ void LineFilterEngine::MaybeFireEvent(std::unique_lock<std::mutex>& lock, bool f
     lastFired_.tail = tailState_;
     lastFired_.currentFilePosition = currentFilePosition_;
     lastFired_.time = now;
+    pendingAborts_ = 0;
 
     if (!eventCallback_) {
         return;

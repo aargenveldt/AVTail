@@ -2,33 +2,25 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include "FileViewManager.h"
+#include "FilterProgram.h"
 #include "FilterResultStore.h"
 #include "Matcher.h"
+#include "ScopedGroup.h"
 
 namespace avtail {
-
-// Ein Filterausdruck: das Suchkriterium plus "Suchergebnis umkehren"
-// ([12] GUI, Phase 9 "Invert match"; [11]). Invertiert trifft der Ausdruck
-// eine Zeile, in der das Suchkriterium NICHT vorkommt. Implizit aus einem
-// SearchPattern konstruierbar (nicht invertiert).
-struct FilterExpression {
-    FilterExpression() = default;
-    FilterExpression(SearchPattern searchPattern, bool invertMatch = false)  // NOLINT: bewusst implizit.
-        : pattern(std::move(searchPattern)), invert(invertMatch) {}
-    SearchPattern pattern;
-    bool invert = false;
-};
 
 // Die Filterausdruecke einer Filteroperation, einmalig kompiliert. [11]
 // "Bewertung der Filterausdruecke": Auswertung in Listenreihenfolge, Abbruch
@@ -94,6 +86,9 @@ struct FilterEvent {
     bool progress = false;              // [11]: CF-Fortschritt.
     bool currentFileFinished = false;   // [11]: "Das Ende einer CF Suche [...] gesondert".
     bool stateChanged = false;          // Start/Pause/Fortsetzen/Stopp/Abbruch.
+    // [20] "Failsafes": seit dem letzten Event zwangsweise geschlossene
+    // offene Gruppen einer Scoped group (fuer einen zusammengefassten Toast).
+    std::size_t scopedGroupsAborted = 0;
 };
 
 // Zeilen-Filterung, Phase 1: die Engine mit Verwaltung der Ergebnisliste
@@ -129,6 +124,16 @@ struct FilterEvent {
 // T meldet neue Treffer nur per Weckruf an den Worker. Events werden
 // gebuendelt: Zustandswechsel sofort, alles andere hoechstens alle
 // kEventInterval.
+//
+// --- Scoped group ([20], docs/Decisions.md #50) ---
+// Der Gruppenzustand entsteht lueckenlos in Dateireihenfolge. Im Modus CF+T
+// gibt es deshalb keine Nahtstelle beim Start: CF liest bis zum jeweils
+// aktuellen Dateiende, T puffert solange nur die neuen Zeilen. Erreicht CF
+// das Ende, wird dort die Nahtstelle gesetzt und der Auswerter samt offener
+// Gruppen an T uebergeben; gepufferte Zeilen ab der Nahtstelle wertet T
+// zuerst aus. Zurueckgehaltene Eintraege vor der Nahtstelle gehen noch in
+// den CF-Bereich (absolute Zeilennummer, ohne Zeit) - er bleibt dafuer
+// offen, bis keiner mehr aussteht.
 //
 // [18] Spool (docs/Decisions.md #49): ein FilterHitSink bekommt die neuen
 // T-Treffer samt dekodiertem Text sowie Start und Rollover - in derselben
@@ -174,6 +179,12 @@ public:
     // Filterliste bedeutet "keine Filterung" ([11]) - dann passiert nichts,
     // Rueckgabe false.
     bool Start(FilterMode mode, std::vector<FilterExpression> filters);
+    // [20] Mit einem Filterprogramm (List of expressions oder Scoped group).
+    // Makros werden einmal beim Start expandiert (program.macroTime, 0 =
+    // jetzt). Bei einer Scoped group laufen CF und T nicht parallel: im
+    // Modus CF+T liest CF bis zum Dateiende und uebergibt dann nahtlos an T
+    // (siehe Klassenkommentar).
+    bool Start(FilterMode mode, FilterProgram program);
     // Wortgrenzen und Speicher der Ergebnisliste fuer die naechsten Starts
     // ([14] Konfigurationsoptionen); eine laufende Filterung bleibt dabei.
     void SetConfig(WordBoundaryConfig wordBoundaries, FilterResultStore::Config storeConfig);
@@ -213,6 +224,10 @@ public:
     FilterStatus Status() const;
     std::vector<FilterResultEntry> CopyHits(std::size_t first, std::size_t count) const;
     std::size_t LowerBound(std::int64_t fileOffset) const;
+    // [20] Hauptansicht: filterIndex des Treffers der Zeile ab `fileOffset`
+    // (Binaersuche in der sortierten Liste) - nullopt, wenn sie keiner ist
+    // bzw. er nicht (mehr) in der Liste steht.
+    std::optional<int> HitFilterIndexAt(std::int64_t fileOffset) const;
 
     // Ein Ausschnitt der Ergebnisliste plus Gesamtzahl und beide Merker -
     // alles aus EINEM konsistenten Stand (ein Lock), damit eine Anzeige
@@ -236,6 +251,8 @@ public:
     // Siehe docs/ToDo.md - Konfigurationskandidaten.
     static constexpr std::size_t kCurrentFileChunkBytes = std::size_t{1} << 20;  // 1 MiB
     static constexpr std::chrono::milliseconds kEventInterval{100};
+    // [20] Obergrenze des Puffers bis zur Uebergabe CF -> T.
+    static constexpr std::size_t kHandoffBufferBytes = std::size_t{16} << 20;
 
 private:
     // Nur fuer den Worker-Thread.
@@ -245,6 +262,8 @@ private:
         StreamingTextDecoder decoder;
         DecoderConfig config;
         std::unique_ptr<CompiledFilterList> filters;
+        // [20] Scoped group statt `filters`; geht bei der Uebergabe an T.
+        std::shared_ptr<ScopedGroupEvaluator> scoped;
         std::int64_t position = 0;        // naechstes zu lesendes Byte.
         std::int64_t resumeOffset = 0;    // Beginn der ersten noch nicht abgeschlossenen Zeile.
         // [16]: abgeschlossene Zeilen vor `resumeOffset` - die Zeilennummer
@@ -291,6 +310,18 @@ private:
     void PlaceStopMarkerIfPending(CurrentFileScan& scan);
     void MaybeFireEvent(std::unique_lock<std::mutex>& lock, bool force);
     FilterStatus StatusLocked() const;
+    // [20] Scoped group: Abbrueche uebernehmen und protokollieren.
+    void CollectAborts(ScopedGroupEvaluator& evaluator);
+    // [20] Ausgaben des T-Auswerters eintragen (unter dem Lock): vor der
+    // Nahtstelle in den noch offenen CF-Bereich, sonst als T-Eintraege.
+    // `oldestHeld`: der aelteste noch zurueckgehaltene Offset danach.
+    void AppendScopedTail(std::vector<ScopedGroupEvaluator::Output>& outputs,
+                          std::optional<std::int64_t> oldestHeld);
+    // [20] CF hat im Modus CF+T das Dateiende erreicht: Uebergabe an T.
+    // false, wenn sie noch nicht moeglich ist (Puffer unvollstaendig).
+    bool HandOffScopedToTail(CurrentFileScan& scan);
+    // [20] Zeilen fuer die Uebergabe puffern, solange CF noch aufholt.
+    void BufferForHandoff(const std::vector<TextLine>& lines, std::uint64_t detectedUtc);
     static std::wstring DecodeForMatching(const TextLine& line, const DecoderConfig& config);
 
     FileViewManager& fileViewManager_;
@@ -308,6 +339,10 @@ private:
     WordBoundaryConfig runBoundaries_;
     FilterResultStore store_;
     FilterMode mode_ = FilterMode::CurrentFile;
+    // [20] Das Programm des Laufs (Makrozeit gesetzt) und die expandierten
+    // Ausdruecke (bei einer Scoped group mit Platzhaltern, nur fuer Anzeige
+    // und Spool).
+    FilterProgram program_;
     std::vector<FilterExpression> filters_;
     // Neu bei jedem Start/Rollover - trennt Ergebnisse alter Durchlaeufe ab.
     std::uint64_t generation_ = 0;
@@ -339,6 +374,27 @@ private:
 
     FilterPhaseState tailState_ = FilterPhaseState::Inactive;
     std::shared_ptr<const CompiledFilterList> tailFilters_;
+    // [20] Scoped group: der Auswerter von T - benutzt (auch ausserhalb des
+    // Locks) nur vom Thread der Zeilen-Events, ausser waehrend der Uebergabe
+    // (dann unter dem Lock vom Worker).
+    std::shared_ptr<ScopedGroupEvaluator> tailScoped_;
+    // T neu aufsetzen (Pause mit verpassten Zeilen) - erledigt der
+    // Event-Thread vor der naechsten Auswertung.
+    bool tailScopedRestart_ = false;
+    // CF holt im Modus CF+T noch auf; T puffert nur.
+    bool scopedHandoffPending_ = false;
+    struct BufferedLine {
+        TextLine line;
+        std::uint64_t detectedUtc = 0;
+    };
+    std::deque<BufferedLine> handoffBuffer_;
+    std::size_t handoffBufferBytes_ = 0;
+    // Ende der wegen der Obergrenze verworfenen gepufferten Zeilen.
+    std::int64_t handoffDroppedEnd_ = 0;
+    // Nach der Uebergabe: der CF-Bereich bleibt offen, solange T noch
+    // Eintraege vor der Nahtstelle zurueckhaelt.
+    bool scopedCurrentFileHeldOpen_ = false;
+    std::size_t pendingAborts_ = 0;
     bool seamKnown_ = false;
     std::int64_t seam_ = 0;
     // Kleinster Offset, den T noch annimmt - schuetzt vor erneut
