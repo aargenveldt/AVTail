@@ -1382,25 +1382,18 @@ void TextViewBase::PaintGutter(HDC dc, int height,
     fill(gutterWidth, gutterWidth + kGutterLinePx, height, settings.gutterLineColor);
     fill(gutterWidth + kGutterLinePx, TextLeftPx(), height, backgroundColor_);
 
-    HPEN pen = CreatePen(PS_SOLID, 1, settings.markerBorderColor);
-    HBRUSH brush = CreateSolidBrush(settings.markerFillColor);
-    HGDIOBJ oldPen = SelectObject(dc, pen);
-    HGDIOBJ oldBrush = SelectObject(dc, brush);
-    const int diameter = std::min(settings.markerDiameterPx, gutterWidth);
-    const int left = (gutterWidth - diameter) / 2;
+    // [20]: konstante Breite und Hoehe; Treffer mit ihrem Symbol.
+    const int symbolHeight = std::max(2, settings.markerDiameterPx);
+    HFONT numberFont = gutterNumberFont_.Get(gutterUiFont_, symbolHeight);
     for (const auto& [centerY, line] : markers) {
-        if (PaintGutterMarker(dc, *line, centerY, gutterWidth)) {
-            SelectObject(dc, pen);
-            SelectObject(dc, brush);
-            continue;
-        }
-        const int top = centerY - diameter / 2;
-        Ellipse(dc, left, top, left + diameter, top + diameter);
+        const GutterSymbol symbol = GutterSymbolOf(*line).value_or(GutterSymbol{});
+        PaintGutterSymbol(dc, symbol, gutterWidth / 2, centerY, gutterWidth, symbolHeight, numberFont);
     }
-    SelectObject(dc, oldBrush);
-    SelectObject(dc, oldPen);
-    DeleteObject(brush);
-    DeleteObject(pen);
+}
+
+void TextViewBase::SetGutterUiFont(HFONT uiFont) {
+    gutterUiFont_ = uiFont;
+    RefreshGutter();
 }
 
 // ---------------------------------------------------------------------------

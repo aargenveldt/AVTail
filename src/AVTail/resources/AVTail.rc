@@ -793,7 +793,7 @@ BEGIN
     IDS_OPT_MARKER_BORDER_COLOR_TITLE "Line start marker: border"
     IDS_OPT_MARKER_BORDER_COLOR_HELP "The bar on the left edge of the main view and of the hit view marks where each line of the file starts: a wrapped line has one marker, its continuation rows have none. This is the color of the circle's border.\r\n\r\nA dark border keeps the markers visible on light and dark bar colors alike.\r\n\r\nTakes effect immediately in all open tabs."
     IDS_OPT_MARKER_FILL_COLOR_TITLE "Line start marker: fill"
-    IDS_OPT_MARKER_FILL_COLOR_HELP "The bar on the left edge of the main view and of the hit view marks where each line of the file starts: a wrapped line has one marker, its continuation rows have none. This is the fill color of the circle.\r\n\r\nIt should differ clearly from the bar's background.\r\n\r\nTakes effect immediately in all open tabs."
+    IDS_OPT_MARKER_FILL_COLOR_HELP "The bar on the left edge of the main view and of the hit view marks where each line of the file starts: a wrapped line has one marker, its continuation rows have none. This is the fill color of the circle. With a filter running, hits carry their own symbols (see the gutter symbol colors); the circle marks the other lines.\r\n\r\nIt should differ clearly from the bar's background.\r\n\r\nTakes effect immediately in all open tabs."
     IDS_OPT_GUTTER_WIDTH_PX_TITLE "Gutter: width"
     IDS_OPT_GUTTER_WIDTH_PX_HELP "The gutter is the bar at the left edge of the main view and of the hit view. It marks where each line of the file starts - a wrapped line has one symbol, its continuation rows have none - and shows which expression of a filter group found a hit. This is the width of the bar without the dividing line.\r\n\r\nThe default leaves room for a one-digit expression number plus 3 pixels on either side. The width stays constant, so the text does not jump sideways; numbers that do not fit are cut off. Two-digit numbers need a larger value.\r\n\r\nThe value is in screen pixels. Takes effect immediately in all open tabs."
     IDS_OPT_MARKER_DIAMETER_PX_TITLE "Gutter: symbol height"
@@ -1323,6 +1323,7 @@ BEGIN
     IDS_FC_TIP_OMITTED "%d more group column(s) not shown: the maximum number of group columns is reached."
     IDS_FC_TIP_TEXT "The text of the hit line."
     IDS_FC_TIP_EXPRESSION "Expression %d: %ls"
+    IDS_FC_TIP_ELEMENT "%ls: %ls"
     IDS_FC_COPY_TEXT_ONLY "Copy &Text Only"
     // [16] options (SettingsCatalog.cpp).
     IDS_OPT_FILTER_COLUMN_LINE_TITLE "Filter view: column ""Line"""

@@ -171,6 +171,8 @@ public:
     // anzeigen - folgt dem Zaehlschritt, mit dem der Ergebnisspeicher dieses
     // Laufs rechnet, nicht der aktuellen Option (sonst zeigte ein Wechsel
     // auf 100 ms waehrend des Laufs nur das Zehntel des Ankers).
+    // [20] Rollen der Elemente (Symbole im Gutter) - vor SetFilterExpressions().
+    void SetGroupShape(const GroupShape& shape) { groupShape_ = shape; }
     void SetFilterExpressions(const std::vector<FilterExpression>& filters, FilterGroupScope scope,
                               std::size_t maxGroupColumns, bool timeTenths);
 
@@ -219,11 +221,10 @@ protected:
     void OnVerticalThumb(int trackPos) override;
     void ForEachLineBuffer(const std::function<void(std::vector<DisplayLine>&)>& visit) override;
     void OnLayoutChanged() override;
-    int GutterWidthPx() const override;
     int LinePrefixPx(const DisplayLine& line) const override;
     void PaintLinePrefix(HDC dc, const DisplayLine& line, int left, int y, int rowHeight, int textY,
                          bool selected) const override;
-    bool PaintGutterMarker(HDC dc, const DisplayLine& line, int centerY, int gutterWidth) const override;
+    std::optional<GutterSymbol> GutterSymbolOf(const DisplayLine& line) const override;
     bool PreviewMessage(UINT msg, WPARAM wParam, LPARAM lParam, LRESULT& result) override;
     void OnHorizontalScrolled() override;
 
@@ -308,9 +309,9 @@ private:
     // --- Spalten ---
     ColumnOptions columnOptions_;
     HFONT uiFont_ = nullptr;
-    HFONT gutterFont_ = nullptr;  // verkleinerte UI-Schrift, eigene.
     std::unique_ptr<FilterGroupExtractor> groups_;
     int expressionCount_ = 0;
+    GroupShape groupShape_;  // [20] Rollen der Elemente des Laufs.
     bool timeTenths_ = false;  // Zaehlschritt des laufenden Filters: 100 ms.
     std::vector<Column> columns_;
     std::vector<std::size_t> visibleColumns_;  // Indizes in columns_.
