@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <string_view>
@@ -60,6 +61,37 @@ Pcre2CodePtr CompilePattern(const std::wstring& pattern, bool caseInsensitive, c
     return Pcre2CodePtr(code);
 }
 
+// [21] Ansatz 3: Schwelle fuer die JIT-Kompilierung (siehe Matcher.h).
+std::atomic<std::uint32_t> g_regexJitThreshold{kDefaultRegexJitThreshold};
+
+// Ein pcre2_match mit Rueckfall: reicht der JIT-Stack (Standard 32 KiB) fuer
+// eine Zeile nicht, wird sie ohne JIT erneut geprueft - mit demselben
+// Ergebnis, das die Suche ohne JIT gehabt haette. Ohne JIT-Code ist
+// PCRE2_NO_JIT wirkungslos und der Fehler kommt nicht vor.
+int MatchRegex(pcre2_code* code, PCRE2_SPTR subject, PCRE2_SIZE length, PCRE2_SIZE startOffset,
+               std::uint32_t options, pcre2_match_data* matchData) {
+    int rc = pcre2_match(code, subject, length, startOffset, options, matchData, nullptr);
+    if (rc == PCRE2_ERROR_JIT_STACKLIMIT) {
+        rc = pcre2_match(code, subject, length, startOffset, options | PCRE2_NO_JIT, matchData, nullptr);
+    }
+    return rc;
+}
+
+void JitCompile(pcre2_code* code) {
+    const int rc = pcre2_jit_compile(code, PCRE2_JIT_COMPLETE);
+    if (rc != 0) {
+        // Z.B. kein ausfuehrbarer Speicher: es bleibt beim Interpreter.
+        // Einmal je Prozess protokolliert, die Ursache ist meist dieselbe.
+        static std::atomic<bool> logged{false};
+        if (!logged.exchange(true)) {
+            PCRE2_UCHAR errorBuffer[256];
+            pcre2_get_error_message(rc, errorBuffer, 256);
+            AVTAIL_LOG_INF(L"Regex JIT unavailable, searching without it: " +
+                           std::wstring(reinterpret_cast<const wchar_t*>(errorBuffer)));
+        }
+    }
+}
+
 Pcre2MatchDataPtr CreateMatchData(const Pcre2CodePtr& code) {
     if (!code) {
         return nullptr;
@@ -85,7 +117,7 @@ std::vector<MatchSpan> RunRegex(pcre2_code* code, pcre2_match_data* matchData, c
     // weitere Startpunkt liegt auf einer Zeichengrenze (siehe unten).
     std::uint32_t matchOptions = 0;
     while (startOffset <= subjectLength) {
-        int rc = pcre2_match(code, subject, subjectLength, startOffset, matchOptions, matchData, nullptr);
+        int rc = MatchRegex(code, subject, subjectLength, startOffset, matchOptions, matchData);
         if (rc < 0) {
             break;  // PCRE2_ERROR_NOMATCH or a genuine error (incl. invalid UTF-16) - nothing more to find.
         }
@@ -294,6 +326,39 @@ CompiledMatcher::CompiledMatcher(SearchPattern pattern, const wchar_t* logContex
 
 CompiledMatcher::~CompiledMatcher() = default;
 
+void SetRegexJitThreshold(std::uint32_t matchCalls) {
+    g_regexJitThreshold.store(matchCalls, std::memory_order_relaxed);
+}
+
+std::uint32_t RegexJitThreshold() {
+    return g_regexJitThreshold.load(std::memory_order_relaxed);
+}
+
+void CompiledMatcher::CountRegexCall() const {
+    if (jitAttempted_ || !code_) {
+        return;
+    }
+    const std::uint32_t threshold = RegexJitThreshold();
+    if (threshold == kRegexJitNever) {
+        return;
+    }
+    if (regexCalls_ < threshold) {
+        ++regexCalls_;
+        return;
+    }
+    jitAttempted_ = true;
+    JitCompile(static_cast<pcre2_code*>(code_.get()));
+}
+
+bool CompiledMatcher::IsJitCompiled() const {
+    if (!code_) {
+        return false;
+    }
+    std::size_t jitSize = 0;
+    return pcre2_pattern_info(static_cast<pcre2_code*>(code_.get()), PCRE2_INFO_JITSIZE, &jitSize) == 0 &&
+           jitSize > 0;
+}
+
 std::optional<std::wstring> ValidateRegex(const std::wstring& pattern, bool caseInsensitive,
                                           std::size_t* errorOffset) {
     std::uint32_t options = kBaseCompileOptions;
@@ -326,9 +391,10 @@ std::vector<std::optional<MatchSpan>> CompiledMatcher::FirstMatchGroups(const st
     if (pattern_.mode != SearchMode::Regex || !code_) {
         return groups;
     }
+    CountRegexCall();
     auto* matchData = static_cast<pcre2_match_data*>(matchData_.get());
-    const int rc = pcre2_match(static_cast<pcre2_code*>(code_.get()), reinterpret_cast<PCRE2_SPTR>(line.data()),
-                               static_cast<PCRE2_SIZE>(line.size()), 0, 0, matchData, nullptr);
+    const int rc = MatchRegex(static_cast<pcre2_code*>(code_.get()), reinterpret_cast<PCRE2_SPTR>(line.data()),
+                              static_cast<PCRE2_SIZE>(line.size()), 0, 0, matchData);
     if (rc < 0) {
         return groups;
     }
@@ -353,6 +419,7 @@ std::vector<MatchSpan> CompiledMatcher::FindMatches(const std::wstring& line, bo
         if (!code_) {
             return {};  // Kompilierfehler - Muster bleibt wirkungslos (siehe Konstruktor).
         }
+        CountRegexCall();
         return RunRegex(static_cast<pcre2_code*>(code_.get()), static_cast<pcre2_match_data*>(matchData_.get()),
                         line, stopAtFirst);
     }
@@ -394,9 +461,10 @@ bool CompiledMatcher::HasMatch(const wchar_t* text, std::size_t length,
             return false;  // Kompilierfehler - Muster bleibt wirkungslos (siehe Konstruktor).
         }
         // Wie der erste Aufruf in RunRegex(): ab 0, mit UTF-Pruefung.
-        const int rc = pcre2_match(static_cast<pcre2_code*>(code_.get()), reinterpret_cast<PCRE2_SPTR>(text),
-                                   static_cast<PCRE2_SIZE>(length), 0, 0,
-                                   static_cast<pcre2_match_data*>(matchData_.get()), nullptr);
+        CountRegexCall();
+        const int rc = MatchRegex(static_cast<pcre2_code*>(code_.get()), reinterpret_cast<PCRE2_SPTR>(text),
+                                  static_cast<PCRE2_SIZE>(length), 0, 0,
+                                  static_cast<pcre2_match_data*>(matchData_.get()));
         return rc >= 0;
     }
 

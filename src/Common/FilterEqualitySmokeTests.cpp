@@ -28,6 +28,11 @@
 #include "Matcher.h"
 #include "TextDecoder.h"
 
+// Nur fuer den JIT-Stack-Test (CheckJit): pruefen, dass das Testmuster den
+// JIT-Stack wirklich reisst.
+#define PCRE2_CODE_UNIT_WIDTH 16
+#include <pcre2.h>
+
 namespace avtail {
 
 namespace {
@@ -501,6 +506,124 @@ bool CheckHasMatch(std::mt19937& rng, std::wstring& failure) {
     return true;
 }
 
+// [21] Ansatz 3: ein JIT-kompilierter Matcher liefert dieselben Ergebnisse
+// wie der Interpreter (HasMatch, alle Fundstellen, Gruppen des ersten
+// Treffers); die Schwelle greift beim richtigen Aufruf; reisst eine Zeile den
+// JIT-Stack, wird sie ohne JIT geprueft.
+bool CheckJit(std::mt19937& rng, std::wstring& failure) {
+    const std::uint32_t savedThreshold = RegexJitThreshold();
+    struct RestoreThreshold {
+        std::uint32_t value;
+        ~RestoreThreshold() { SetRegexJitThreshold(value); }
+    } restore{savedThreshold};
+    const WordBoundaryClassifier boundaries{WordBoundaryConfig{}};
+
+    // Ein Matcher, der vor dem ersten Aufruf JIT-kompiliert wurde.
+    auto makeJitted = [&](const SearchPattern& pattern) {
+        auto matcher = std::make_unique<CompiledMatcher>(pattern, L"Equality test");
+        SetRegexJitThreshold(0);
+        matcher->HasMatch(L"", 0, boundaries);
+        SetRegexJitThreshold(kRegexJitNever);
+        return matcher;
+    };
+    SetRegexJitThreshold(kRegexJitNever);
+
+    const std::wstring eAcute = Ch(0xE9);
+    std::vector<SearchPattern> patterns;
+    for (const bool ic : {false, true}) {
+        for (const std::wstring& regex :
+             {std::wstring(L"ab"), std::wstring(L"a.*b"), std::wstring(L"a.{0,3}b"), std::wstring(L"x\\w+ ?b"),
+              std::wstring(L"ab|ba"), std::wstring(L"\\b\\w{3,}\\b"), std::wstring(L"a*"), std::wstring(L"^b|a$"),
+              std::wstring(L"(a)(?<two>b)?|(x)"), std::wstring(L"(ab)\\1"), std::wstring(L"a(?=b)"),
+              std::wstring(L"(?<!a)b"), eAcute + L"+", std::wstring(L"\\d{2}"), std::wstring(L"[^ ]+")}) {
+            patterns.push_back(SearchPattern{SearchMode::Regex, regex, ic, false});
+        }
+    }
+    const wchar_t kAlphabet[] = {L'a', L'b', L'A', L'B', L' ', L'.', L'x', L'1',
+                                 static_cast<wchar_t>(0xE9), static_cast<wchar_t>(0xC9),
+                                 static_cast<wchar_t>(0xDF), static_cast<wchar_t>(0xC4)};
+    for (const SearchPattern& pattern : patterns) {
+        const CompiledMatcher interpreted(pattern, L"Equality test");
+        const auto jitted = makeJitted(pattern);
+        if (!jitted->IsJitCompiled() || interpreted.IsJitCompiled()) {
+            failure = DescribeSearchPattern(pattern) + L": JIT state not as expected (is JIT built in?)";
+            return false;
+        }
+        for (int round = 0; round < 300; ++round) {
+            std::wstring line(rng() % 24, L' ');
+            for (wchar_t& ch : line) {
+                ch = kAlphabet[rng() % std::size(kAlphabet)];
+            }
+            const auto spans = [](const std::vector<MatchSpan>& v) {
+                std::vector<std::pair<std::size_t, std::size_t>> out;
+                for (const MatchSpan& s : v) out.emplace_back(s.start, s.length);
+                return out;
+            };
+            const auto groups = [](const std::vector<std::optional<MatchSpan>>& v) {
+                std::vector<std::pair<std::size_t, std::size_t>> out;
+                for (const auto& g : v) out.emplace_back(g ? g->start : SIZE_MAX, g ? g->length : SIZE_MAX);
+                return out;
+            };
+            if (interpreted.HasMatch(line, boundaries) != jitted->HasMatch(line, boundaries) ||
+                spans(interpreted.FindMatches(line, false, boundaries)) !=
+                    spans(jitted->FindMatches(line, false, boundaries)) ||
+                groups(interpreted.FirstMatchGroups(line)) != groups(jitted->FirstMatchGroups(line))) {
+                failure = DescribeSearchPattern(pattern) + L", line \"" + line + L"\"";
+                return false;
+            }
+        }
+    }
+
+    // Schwelle 3: drei Aufrufe interpretiert, beim vierten JIT.
+    SetRegexJitThreshold(3);
+    const CompiledMatcher counted(SearchPattern{SearchMode::Regex, L"a.b", false, false}, L"Equality test");
+    for (int call = 1; call <= 4; ++call) {
+        counted.HasMatch(L"axb", 3, boundaries);
+        if (counted.IsJitCompiled() != (call == 4)) {
+            failure = L"threshold 3: JIT state wrong after call " + std::to_wstring(call);
+            return false;
+        }
+    }
+    SetRegexJitThreshold(kRegexJitNever);
+
+    // JIT-Stack: (a|b)*c auf einer langen Zeile braucht mehr als die 32 KiB
+    // des Standard-JIT-Stacks - direkt mit PCRE2 geprueft, damit der Test den
+    // Rueckfall wirklich durchlaeuft. Erwartet: das Ergebnis des Interpreters.
+    const std::wstring deepPattern = L"(a|b)*c";
+    std::wstring deepLine(200000, L'a');
+    deepLine += L'c';
+    {
+        int errorCode = 0;
+        PCRE2_SIZE errorOffset = 0;
+        pcre2_code* code = pcre2_compile(reinterpret_cast<PCRE2_SPTR>(deepPattern.c_str()), deepPattern.size(),
+                                         PCRE2_UTF | PCRE2_UCP | PCRE2_MULTILINE, &errorCode, &errorOffset, nullptr);
+        pcre2_match_data* matchData = code ? pcre2_match_data_create_from_pattern(code, nullptr) : nullptr;
+        const int jitRc = code ? pcre2_jit_compile(code, PCRE2_JIT_COMPLETE) : -1;
+        const int rc = matchData ? pcre2_match(code, reinterpret_cast<PCRE2_SPTR>(deepLine.data()), deepLine.size(),
+                                               0, 0, matchData, nullptr)
+                                 : 0;
+        pcre2_match_data_free(matchData);
+        pcre2_code_free(code);
+        if (jitRc != 0 || rc != PCRE2_ERROR_JIT_STACKLIMIT) {
+            failure = L"(a|b)*c on 200000 characters does not exceed the JIT stack (rc " + std::to_wstring(rc) +
+                      L") - the fallback is not exercised";
+            return false;
+        }
+    }
+    const SearchPattern deep{SearchMode::Regex, deepPattern, false, false};
+    const CompiledMatcher deepInterpreted(deep, L"Equality test");
+    const auto deepJitted = makeJitted(deep);
+    const auto deepExpected = deepInterpreted.FindMatches(deepLine, true, boundaries);
+    const auto deepActual = deepJitted->FindMatches(deepLine, true, boundaries);
+    if (deepExpected.size() != 1 || deepActual.size() != 1 || deepActual[0].start != deepExpected[0].start ||
+        deepActual[0].length != deepExpected[0].length || !deepJitted->HasMatch(deepLine, boundaries) ||
+        !deepJitted->IsJitCompiled()) {
+        failure = L"(a|b)*c on 200000 characters: JIT stack fallback differs from the interpreter";
+        return false;
+    }
+    return true;
+}
+
 // [21] Ansatz 2: BytePrefilter::LineHasCandidate() gegen eine naive Suche je
 // Zeile (Horspool ab drei Bytes, memchr darunter; mit und ohne Ignore case).
 bool CheckPrefilterSearch(std::mt19937& rng, std::wstring& failure) {
@@ -817,6 +940,10 @@ bool RunFilterEqualitySmokeTest(std::vector<std::wstring>& log) {
     failure.clear();
     check(CheckHasMatch(rng, failure),
           L"HasMatch() without copy equals FindMatches() (text, regex, ignore case, whole word)" +
+              (failure.empty() ? std::wstring() : L" - differs: " + failure));
+    failure.clear();
+    check(CheckJit(rng, failure),
+          L"regex with JIT equals the interpreter (matches, groups), threshold, JIT stack fallback" +
               (failure.empty() ? std::wstring() : L" - differs: " + failure));
     failure.clear();
     check(CheckRegexLiterals(failure), L"required literals of regular expressions (conservative)" +
