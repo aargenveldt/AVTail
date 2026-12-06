@@ -402,8 +402,23 @@ std::wstring Escape(const std::wstring& value, Target target) {
     return value;
 }
 
+bool IsReferenceParam(const std::wstring& param) {
+    if (param.empty()) {
+        return false;
+    }
+    const bool number = std::iswdigit(param.front()) != 0;
+    for (const wchar_t ch : param) {
+        const bool digit = ch >= L'0' && ch <= L'9';
+        const bool word = (ch >= L'A' && ch <= L'Z') || (ch >= L'a' && ch <= L'z') || ch == L'_';
+        if (number ? !digit : !(digit || word)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Parst und (wenn `now` gesetzt) expandiert.
-ExpandResult Process(const std::wstring& text, Target target, const FILETIME* now) {
+ExpandResult Process(const std::wstring& text, Target target, const FILETIME* now, const ReferenceResolver* refs) {
     ExpandResult result;
     auto fail = [&](Problem::Kind kind, std::size_t offset, std::wstring detail = {}) {
         result.problem = Problem{kind, offset, std::move(detail)};
@@ -425,6 +440,31 @@ ExpandResult Process(const std::wstring& text, Target target, const FILETIME* no
         const std::wstring name = Upper(text.substr(nameStart, j - nameStart));
         if (j >= text.size()) {
             return fail(Problem::Kind::Unclosed, open);
+        }
+        if (IsReferenceMacroName(name)) {
+            // [20] {x:TRIGGER:param}: Param bis zum "}".
+            if (!refs) {
+                return fail(Problem::Kind::UnknownMacro, open, text.substr(nameStart, j - nameStart));
+            }
+            if (text[j] != L':') {
+                return fail(Problem::Kind::InvalidParam, j);
+            }
+            const std::size_t paramStart = j + 1;
+            const std::size_t close = text.find(L'}', paramStart);
+            if (close == std::wstring::npos) {
+                return fail(Problem::Kind::Unclosed, open);
+            }
+            const std::wstring param = text.substr(paramStart, close - paramStart);
+            if (!IsReferenceParam(param)) {
+                return fail(Problem::Kind::InvalidParam, paramStart, param);
+            }
+            const std::optional<Reference> reference = (*refs)(param, text.substr(open, close - open + 1));
+            if (!reference) {
+                return fail(Problem::Kind::InvalidParam, paramStart, param);
+            }
+            result.text += reference->raw ? reference->value : Escape(reference->value, target);
+            i = close + 1;
+            continue;
         }
         Macro macro;
         if (name == L"DATE") {
@@ -520,6 +560,11 @@ ExpandResult Process(const std::wstring& text, Target target, const FILETIME* no
 
 }  // namespace
 
+bool IsReferenceMacroName(const std::wstring& name) {
+    const std::wstring upper = Upper(name);
+    return upper == L"TRIGGER" || upper == L"T";
+}
+
 bool ContainsMacro(const std::wstring& text) {
     for (std::size_t i = 0; i < text.size(); ++i) {
         if (StartsMacro(text, i)) {
@@ -530,17 +575,25 @@ bool ContainsMacro(const std::wstring& text) {
 }
 
 ExpandResult Expand(const std::wstring& text, Target target, const FILETIME& nowUtc) {
-    return Process(text, target, &nowUtc);
+    return Process(text, target, &nowUtc, nullptr);
+}
+
+ExpandResult Expand(const std::wstring& text, Target target, const FILETIME& nowUtc, const ReferenceResolver& refs) {
+    return Process(text, target, &nowUtc, &refs);
 }
 
 ExpandResult Expand(const std::wstring& text, Target target) {
     FILETIME now{};
     GetSystemTimeAsFileTime(&now);
-    return Process(text, target, &now);
+    return Process(text, target, &now, nullptr);
 }
 
 std::optional<Problem> Validate(const std::wstring& text) {
-    return Process(text, Target::Plain, nullptr).problem;
+    return Process(text, Target::Plain, nullptr, nullptr).problem;
+}
+
+std::optional<Problem> Validate(const std::wstring& text, const ReferenceResolver& refs) {
+    return Process(text, Target::Plain, nullptr, &refs).problem;
 }
 
 std::wstring EscapeRegex(const std::wstring& text) {

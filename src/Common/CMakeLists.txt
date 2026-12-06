@@ -20,6 +20,11 @@ add_library(AVTailCommon STATIC
     Highlighting.h
     FilterResultStore.h
     FilterResultStore.cpp
+    FilterProgram.h
+    FilterProgram.cpp
+    ScopedGroup.h
+    ScopedGroup.cpp
+    ScopedGroupSmokeTests.cpp
     LineFilterEngine.h
     LineFilterEngine.cpp
     FilterLineReader.h

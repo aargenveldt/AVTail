@@ -36,7 +36,11 @@ FilterExpression FilterEntry::ToExpression() const {
 }
 
 bool FilterGroup::SameContent(const FilterGroup& other) const {
-    if (entries.size() != other.entries.size()) {
+    if (entries.size() != other.entries.size() || kind != other.kind) {
+        return false;
+    }
+    if (IsScoped() && (hasTerminator != other.hasTerminator || maxLines != other.maxLines ||
+                       singleOpen != other.singleOpen)) {
         return false;
     }
     for (std::size_t i = 0; i < entries.size(); ++i) {
@@ -59,6 +63,26 @@ std::wstring FilterGroup::AddressText() const {
         return name;
     }
     return entries.empty() ? std::wstring() : entries.front().text;
+}
+
+void FilterGroup::CopySettingsFrom(const FilterGroup& other) {
+    kind = other.kind;
+    hasTerminator = other.hasTerminator;
+    maxLines = other.maxLines;
+    singleOpen = other.singleOpen;
+}
+
+FilterProgram FilterGroup::ToProgram(std::uint32_t defaultMaxLines, std::uint32_t maxOpenGroups) const {
+    FilterProgram program;
+    program.kind = kind;
+    program.expressions = ToExpressions();
+    if (IsScoped()) {
+        program.hasTerminator = hasTerminator && entries.size() >= 2;
+        program.maxLines = maxLines > 0 ? maxLines : defaultMaxLines;
+        program.singleOpen = singleOpen;
+    }
+    program.maxOpenGroups = maxOpenGroups;
+    return program;
 }
 
 std::vector<FilterExpression> FilterGroup::ToExpressions() const {

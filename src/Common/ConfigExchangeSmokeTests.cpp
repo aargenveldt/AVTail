@@ -134,6 +134,22 @@ std::vector<ConfigSet> SampleSets() {
     second.description = L"second";
     favorite.entries = {first, second};
     standard.favorites.push_back(favorite);
+    // [20] Scoped group: Typ und Einstellungen muessen die Runde ueberstehen.
+    FilterGroup scoped;
+    scoped.id = L"F2";
+    scoped.name = L"Request";
+    scoped.kind = FilterGroupKind::Scoped;
+    scoped.hasTerminator = true;
+    scoped.maxLines = 250;
+    scoped.singleOpen = true;
+    FilterEntry trigger;
+    trigger.text = L"begin id=(?<id>\\d+)";
+    FilterEntry general;
+    general.text = L"error id={x:T:id}";
+    FilterEntry terminator;
+    terminator.text = L"end id={x:TRIGGER:1}";
+    scoped.entries = {trigger, general, terminator};
+    standard.favorites.push_back(scoped);
     sets.push_back(standard);
 
     ConfigSet server = Set(L"S1", L"Server logs");
