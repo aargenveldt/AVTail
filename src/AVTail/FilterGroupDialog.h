@@ -10,7 +10,7 @@
 namespace avtail {
 
 // Bearbeitungsdialog fuer Filtergruppen ([20] "Bearbeitungsdialog fuer
-// Filtergruppen", docs/Decisions.md #51). Modal, in der Groesse
+// Filtergruppen", docs/Decisions.md #50). Modal, in der Groesse
 // veraenderbar. Von oben nach unten:
 // - Typauswahl (Radiobuttons "List of expressions" | "Scoped group"),
 // - Name und Beschreibung der Gruppe,

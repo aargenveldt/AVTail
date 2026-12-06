@@ -125,7 +125,7 @@ struct FilterEvent {
 // gebuendelt: Zustandswechsel sofort, alles andere hoechstens alle
 // kEventInterval.
 //
-// --- Scoped group ([20], docs/Decisions.md #51) ---
+// --- Scoped group ([20], docs/Decisions.md #50) ---
 // Der Gruppenzustand entsteht lueckenlos in Dateireihenfolge. Im Modus CF+T
 // gibt es deshalb keine Nahtstelle beim Start: CF liest bis zum jeweils
 // aktuellen Dateiende, T puffert solange nur die neuen Zeilen. Erreicht CF

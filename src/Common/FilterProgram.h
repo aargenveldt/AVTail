@@ -14,7 +14,7 @@
 namespace avtail {
 
 // Was eine Filterung auswertet ([11], [20] Filtergruppen.md,
-// docs/Decisions.md #51): die Ausdruecke einer Filtergruppe samt ihrem Typ.
+// docs/Decisions.md #50): die Ausdruecke einer Filtergruppe samt ihrem Typ.
 
 // Ein Filterausdruck: das Suchkriterium plus "Suchergebnis umkehren"
 // ([12] GUI, Phase 9 "Invert match"; [11]). Invertiert trifft der Ausdruck
