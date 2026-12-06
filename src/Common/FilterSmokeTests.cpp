@@ -1194,16 +1194,34 @@ int RunLineCountBenchmark(const std::wstring& path) {
     EncodingConfig utf8;
     utf8.mode = EncodingConfig::Mode::Static;
     utf8.staticEncoding = Encoding::Utf8;
-    const std::vector<FilterExpression> rare{SearchPattern{SearchMode::PlainText, L"no such text in the file", false, false}};
+    // [21]: dieselben Ausdruecke wie in den Messungen von "[21] Optimierung
+    // Filterengine" - der erste trifft nie (reine Zeilenarbeit).
+    struct Case {
+        const char* label;
+        SearchPattern pattern;
+    };
+    const Case cases[] = {
+        {"text 'no such text'", SearchPattern{SearchMode::PlainText, L"no such text in the file", false, false}},
+        {"regex 'ERROR'      ", SearchPattern{SearchMode::Regex, L"ERROR", false, false}},
+        {"text 'error' (ic)  ", SearchPattern{SearchMode::PlainText, L"error", true, false}},
+        {"regex 'id=' (all)  ", SearchPattern{SearchMode::Regex, L"id=", false, false}},
+        {"regex time+ERROR   ", SearchPattern{SearchMode::Regex, L"\\d{2}:\\d{2}\\.\\d{3}\\s+ERROR", false, false}},
+        {"regex a.{0,40}b    ", SearchPattern{SearchMode::Regex, L"connection.{0,40}socket", false, false}},
+        {"regex a.*b (ic)    ", SearchPattern{SearchMode::Regex, L"error.*session", true, false}},
+        {"regex no literal   ", SearchPattern{SearchMode::Regex, L"\\b\\w{11,}\\b", false, false}},
+    };
     constexpr auto kTimeout = std::chrono::minutes(30);
     for (int round = 0; round < 3; ++round) {
-        for (const FilterMode mode : {FilterMode::Tail, FilterMode::CurrentFile}) {
+        for (int c = -1; c < static_cast<int>(std::size(cases)); ++c) {
+            // c == -1: Zaehldurchlauf (Modus T, Basis der Zeilennummern).
+            const FilterMode mode = c < 0 ? FilterMode::Tail : FilterMode::CurrentFile;
+            const std::vector<FilterExpression> filters{c < 0 ? cases[0].pattern : cases[c].pattern};
             FileViewManager manager(path, utf8, LineEndingMode::CrAndLf, std::chrono::milliseconds(100), 1 << 20);
             LineFilterEngine engine(manager);
             manager.Start();
             std::this_thread::sleep_for(std::chrono::milliseconds(300));
             const auto start = std::chrono::steady_clock::now();
-            engine.Start(mode, rare);
+            engine.Start(mode, filters);
             const bool done = WaitUntil(
                 [&] {
                     const FilterStatus s = engine.Status();
@@ -1213,9 +1231,11 @@ int RunLineCountBenchmark(const std::wstring& path) {
             const auto ms =
                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
             const std::int64_t size = manager.CurrentDisplayWindow().fileSize;
-            std::printf("%s %s: %lld ms, %.1f MiB/s\n", mode == FilterMode::Tail ? "count pass" : "CF filter ",
-                        done ? "done" : "TIMEOUT", static_cast<long long>(ms),
-                        ms > 0 ? (static_cast<double>(size) / (1 << 20)) / (static_cast<double>(ms) / 1000.0) : 0.0);
+            std::printf("%s %s %s: %lld ms, %.1f MiB/s, %zu hit(s)\n", c < 0 ? "count pass" : "CF filter ",
+                        c < 0 ? "                   " : cases[c].label, done ? "done" : "TIMEOUT",
+                        static_cast<long long>(ms),
+                        ms > 0 ? (static_cast<double>(size) / (1 << 20)) / (static_cast<double>(ms) / 1000.0) : 0.0,
+                        engine.Status().hitCount);
             manager.Stop();
         }
     }

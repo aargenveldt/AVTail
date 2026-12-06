@@ -68,5 +68,7 @@ bool RunFilterExportSmokeTest(std::vector<std::wstring>& log);
 bool RunFilterSpoolSmokeTest(std::vector<std::wstring>& log);
 // Filtergruppen ([20]).
 bool RunScopedGroupSmokeTest(std::vector<std::wstring>& log);
+// [21] Optimierung der Filterengine: neuer Weg gleich dem bisherigen.
+bool RunFilterEqualitySmokeTest(std::vector<std::wstring>& log);
 
 }  // namespace avtail

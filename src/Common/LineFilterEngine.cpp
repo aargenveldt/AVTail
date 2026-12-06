@@ -74,10 +74,10 @@ CompiledFilterList::CompiledFilterList(const std::vector<FilterExpression>& filt
     }
 }
 
-int CompiledFilterList::FirstMatch(const std::wstring& line) const {
+int CompiledFilterList::FirstMatch(const wchar_t* text, std::size_t length) const {
     for (std::size_t i = 0; i < matchers_.size(); ++i) {
         // Invertiert: trifft, wenn das Suchkriterium nicht vorkommt.
-        if (matchers_[i].HasMatch(line, boundaries_) != invert_[i]) {
+        if (matchers_[i].HasMatch(text, length, boundaries_) != invert_[i]) {
             return static_cast<int>(i);
         }
     }
@@ -482,17 +482,11 @@ std::optional<int> LineFilterEngine::HitFilterIndexAt(std::int64_t fileOffset) c
     return std::nullopt;
 }
 
-std::wstring LineFilterEngine::DecodeForMatching(const TextLine& line, const DecoderConfig& config) {
+void LineFilterEngine::DecodeForMatching(const TextLine& line, const DecoderConfig& config, std::wstring& out) {
     // DecodeLineText() haengt bei isLeftover/isTruncated eine sichtbare
-    // Markierung an - die darf nicht mitgesucht werden. Kopie nur in diesem
-    // (seltenen) Fall.
-    if (line.isLeftover || line.isTruncated) {
-        TextLine plain = line;
-        plain.isLeftover = false;
-        plain.isTruncated = false;
-        return DecodeLineText(plain, config);
-    }
-    return DecodeLineText(line, config);
+    // Markierung an - die darf nicht mitgesucht werden. DecodeBytesToWide()
+    // dekodiert immer nur die Bytes ([21] Ansatz 1).
+    DecodeBytesToWide(line.bytes.data(), line.bytes.size(), config, out);
 }
 
 // --- T: laeuft auf FileWatchHandlers Hintergrund-Thread ---
@@ -672,11 +666,13 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
         GetSystemTimeAsFileTime(&now);
         const std::uint64_t detectedUtc = (std::uint64_t{now.dwHighDateTime} << 32) | now.dwLowDateTime;
         std::vector<ScopedGroupEvaluator::Output> outputs;
+        std::wstring text;  // fuer alle Zeilen des Events.
         for (const auto& [line, number] : candidates) {
             const ScopedGroupEvaluator::Line input{line->fileOffset, static_cast<std::uint32_t>(line->bytes.size()),
                                                    number, detectedUtc};
             const TextLine* current = line;
-            evaluator->Feed(input, DecodeForMatching(*line, config),
+            DecodeForMatching(*line, config, text);
+            evaluator->Feed(input, text,
                             wantText ? std::function<std::wstring()>([&] { return DecodeLineText(*current, config); })
                                      : std::function<std::wstring()>(),
                             outputs);
@@ -700,8 +696,10 @@ void LineFilterEngine::OnLineChangeEvent(const LineChangeEvent& event) {
         const std::uint64_t detectedUtc = (std::uint64_t{now.dwHighDateTime} << 32) | now.dwLowDateTime;
         std::vector<FilterResultEntry> hits;
         std::vector<const TextLine*> hitLines;  // [18] Spool: Text der Treffer.
+        std::wstring text;                       // fuer alle Zeilen des Events.
         for (const auto& [line, number] : candidates) {
-            const int index = filters->FirstMatch(DecodeForMatching(*line, config));
+            DecodeForMatching(*line, config, text);
+            const int index = filters->FirstMatch(text.data(), text.size());
             if (index >= 0) {
                 hitLines.push_back(line);
                 FilterResultEntry hit;
@@ -857,10 +855,11 @@ bool LineFilterEngine::ProcessLineCountChunk(std::unique_lock<std::mutex>& lock,
             if (!scan.window.SetWindow(scan.position, length) || scan.window.Size() == 0) {
                 ioProblem = true;
             } else {
-                for (const TextLine& line :
-                     scan.decoder.Feed(scan.window.WindowStart(), scan.window.Data(), scan.window.Size())) {
-                    scan.lineCount += line.fileOffset < scan.target ? 1 : 0;
-                }
+                // [21] Ansatz 1: nur zaehlen, ohne TextLine je Zeile.
+                scan.decoder.ScanLines(scan.window.WindowStart(), scan.window.Data(), scan.window.Size(),
+                                       [&](const TextLineView& line) {
+                                           scan.lineCount += line.fileOffset < scan.target ? 1 : 0;
+                                       });
                 scan.position = scan.window.WindowStart() + static_cast<std::int64_t>(scan.window.Size());
                 done = scan.position >= readEnd;
             }
@@ -910,12 +909,16 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
         scan.lineCount = 0;
         scan.lineCountExact = true;
         scan.leftoverDoneAt = -1;
+        scan.prefilterPauseBlocks = 0;
+        scan.prefilterNextPause = 1;
         if (program.IsScoped()) {
             scan.filters.reset();
+            scan.prefilter.reset();  // [21]: Scoped group zunaechst ohne Vorfilter.
             scan.scoped = std::make_shared<ScopedGroupEvaluator>(program, boundaries);
         } else {
             scan.scoped.reset();
             scan.filters = std::make_unique<CompiledFilterList>(filters, boundaries);
+            scan.prefilter = BytePrefilter::Create(filters, scan.config);
         }
         scan.position = static_cast<std::int64_t>(scan.config.contentStartOffset);
         scan.resumeOffset = scan.position;
@@ -928,7 +931,9 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
             return false;
         }
         AVTAIL_LOG_DBG(logTag_ + L"Current-file search set up: from offset " + std::to_wstring(scan.position) +
-                       L", encoding " + DescribeDecoderConfig(scan.config));
+                       L", encoding " + DescribeDecoderConfig(scan.config) +
+                       (scan.prefilter ? L", byte prefilter " + scan.prefilter->Describe()
+                                       : std::wstring(L", no byte prefilter")));
         if (generation == generation_) {
             scan.generation = generation;
             currentFilePosition_ = scan.position;
@@ -975,33 +980,83 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
             if (!scan.window.SetWindow(scan.position, length) || scan.window.Size() == 0) {
                 ioProblem = true;
             } else {
-                const std::vector<TextLine> lines =
-                    scan.decoder.Feed(scan.window.WindowStart(), scan.window.Data(), scan.window.Size());
-                auto evaluate = [&](const TextLine& line) {
+                // [21] Ansatz 1: Zeilen als Ansicht auf den Block, dekodiert in
+                // einen wiederverwendeten Puffer - keine Allokation je Zeile.
+                auto evaluate = [&](std::int64_t fileOffset, const std::byte* bytes, std::size_t length) {
                     ++scan.lineCount;
-                    lastLineOffset = line.fileOffset;
+                    lastLineOffset = fileOffset;
+                    DecodeBytesToWide(bytes, length, scan.config, scan.text);
                     if (scan.scoped) {
-                        const ScopedGroupEvaluator::Line input{
-                            line.fileOffset, static_cast<std::uint32_t>(line.bytes.size()), scan.lineCount, 0};
-                        scan.scoped->Feed(input, DecodeForMatching(line, scan.config), nullptr, scopedOutputs);
+                        const ScopedGroupEvaluator::Line input{fileOffset, static_cast<std::uint32_t>(length),
+                                                               scan.lineCount, 0};
+                        scan.scoped->Feed(input, scan.text, nullptr, scopedOutputs);
                         return;
                     }
-                    const int index = scan.filters->FirstMatch(DecodeForMatching(line, scan.config));
+                    const int index = scan.filters->FirstMatch(scan.text.data(), scan.text.size());
                     if (index >= 0) {
                         FilterResultEntry hit;
-                        hit.fileOffset = line.fileOffset;
-                        hit.lineLength = static_cast<std::uint32_t>(line.bytes.size());
+                        hit.fileOffset = fileOffset;
+                        hit.lineLength = static_cast<std::uint32_t>(length);
                         hit.filterIndex = index;
                         hit.lineNumber = scan.lineCount;
                         hits.push_back(hit);
                     }
                 };
-                for (const TextLine& line : lines) {
-                    if (hasTail && line.fileOffset >= seam) {
-                        break;
-                    }
-                    if (line.fileOffset != scan.leftoverDoneAt) {
-                        evaluate(line);
+                // [21] Ansatz 2: Zeilen ohne Literal im Block sind entschieden,
+                // ohne Dekodierung und Matcher. Zeilen ausserhalb des Blocks
+                // (angefangene Zeile vom letzten Mal, Zerteilung) und alle bei
+                // pausiertem Vorfilter gehen den normalen Weg.
+                const std::byte* const blockBegin = scan.window.Data();
+                const std::byte* const blockEnd = blockBegin + scan.window.Size();
+                BytePrefilter* const prefilter = scan.prefilterPauseBlocks > 0 ? nullptr : scan.prefilter.get();
+                if (scan.prefilterPauseBlocks > 0) {
+                    --scan.prefilterPauseBlocks;
+                }
+                if (prefilter) {
+                    prefilter->SetBlock(blockBegin, scan.window.Size());
+                }
+                std::size_t prefilterLines = 0;
+                std::size_t prefilterCandidates = 0;
+                bool pastSeam = false;  // Zeilen ab der Nahtstelle sind Sache von T.
+                scan.decoder.ScanLines(
+                    scan.window.WindowStart(), scan.window.Data(), scan.window.Size(), [&](const TextLineView& line) {
+                        if (pastSeam || (hasTail && line.fileOffset >= seam)) {
+                            pastSeam = true;
+                            return;
+                        }
+                        if (line.fileOffset == scan.leftoverDoneAt) {
+                            return;
+                        }
+                        if (prefilter && line.data >= blockBegin && line.data + line.length <= blockEnd) {
+                            ++prefilterLines;
+                            const auto start = static_cast<std::size_t>(line.data - blockBegin);
+                            if (!prefilter->LineHasCandidate(start, start + line.length)) {
+                                ++scan.lineCount;
+                                lastLineOffset = line.fileOffset;
+                                const int index = prefilter->NonCandidateResult();
+                                if (index >= 0) {
+                                    FilterResultEntry hit;
+                                    hit.fileOffset = line.fileOffset;
+                                    hit.lineLength = static_cast<std::uint32_t>(line.length);
+                                    hit.filterIndex = index;
+                                    hit.lineNumber = scan.lineCount;
+                                    hits.push_back(hit);
+                                }
+                                return;
+                            }
+                            ++prefilterCandidates;
+                        }
+                        evaluate(line.fileOffset, line.data, line.length);
+                    });
+                // Rueckfallregel: dichte Kandidaten - die naechsten Bloecke ohne
+                // Vorfilter, danach erneut probieren; bleibt es dicht, wird die
+                // Pause laenger (bis kPrefilterMaxPauseBlocks).
+                if (prefilter) {
+                    if (prefilterCandidates * kPrefilterDensity > prefilterLines) {
+                        scan.prefilterPauseBlocks = scan.prefilterNextPause;
+                        scan.prefilterNextPause = std::min(scan.prefilterNextPause * 2, kPrefilterMaxPauseBlocks);
+                    } else {
+                        scan.prefilterNextPause = 1;
                     }
                 }
                 scan.position = scan.window.WindowStart() + static_cast<std::int64_t>(scan.window.Size());
@@ -1013,7 +1068,7 @@ bool LineFilterEngine::ProcessCurrentFileChunk(std::unique_lock<std::mutex>& loc
                     // am Ende im Modus CR/LF, das der Decoder zurueckhaelt, weil
                     // ein LF folgen koennte). T wertet sie nicht aus, also CF.
                     scan.leftoverDoneAt = leftover->fileOffset;
-                    evaluate(*leftover);
+                    evaluate(leftover->fileOffset, leftover->bytes.data(), leftover->bytes.size());
                 }
                 scan.resumeOffset = leftover ? leftover->fileOffset : scan.position;
             }
@@ -1217,6 +1272,7 @@ bool LineFilterEngine::HandOffScopedToTail(CurrentFileScan& scan) {
     const DecoderConfig& config = scan.config;
     const bool wantText = hitSink_ != nullptr;
     std::vector<ScopedGroupEvaluator::Output> outputs;
+    std::wstring text;
     for (const BufferedLine& buffered : handoffBuffer_) {
         const TextLine& line = buffered.line;
         if (line.fileOffset < tailNextOffset_) {
@@ -1230,7 +1286,8 @@ bool LineFilterEngine::HandOffScopedToTail(CurrentFileScan& scan) {
         }
         const ScopedGroupEvaluator::Line input{line.fileOffset, static_cast<std::uint32_t>(line.bytes.size()), number,
                                                buffered.detectedUtc};
-        tailScoped_->Feed(input, DecodeForMatching(line, config),
+        DecodeForMatching(line, config, text);
+        tailScoped_->Feed(input, text,
                           wantText ? std::function<std::wstring()>([&] { return DecodeLineText(line, config); })
                                    : std::function<std::wstring()>(),
                           outputs);

@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -147,6 +148,22 @@ struct TextLine {
 // "...[gekuerzt]" marker if line.isTruncated is set instead (see TextLine).
 std::wstring DecodeLineText(const TextLine& line, const DecoderConfig& config);
 
+// [21] Ansatz 1: dekodiert nur die Bytes (ohne Markierung fuer isLeftover/
+// isTruncated) in den Puffer des Aufrufers - wird er ueber viele Zeilen
+// wiederverwendet, entsteht keine Allokation je Zeile. Dasselbe Ergebnis wie
+// DecodeLineText() fuer eine Zeile ohne diese Flags.
+void DecodeBytesToWide(const std::byte* data, std::size_t length, const DecoderConfig& config, std::wstring& out);
+
+// [21] Ansatz 1: eine Zeile als Ansicht auf Bytes, die dem Aufrufer von
+// StreamingTextDecoder::ScanLines() nicht gehoeren - gueltig nur waehrend des
+// Visitor-Aufrufs.
+struct TextLineView {
+    std::int64_t fileOffset = 0;
+    const std::byte* data = nullptr;
+    std::size_t length = 0;
+    bool isTruncated = false;  // wie TextLine::isTruncated.
+};
+
 // Stateless: splits one standalone raw byte window - e.g.
 // FileWatchHandler::DisplaySnapshot() for a manual/random-access view - into
 // clean, complete lines. A leading fragment (the window did not start at a
@@ -236,6 +253,15 @@ public:
     // Returns every newly recognized complete line, in file order.
     std::vector<TextLine> Feed(std::int64_t fileOffset, const std::byte* data, std::size_t length);
 
+    // [21] Ansatz 1: wie Feed() - dieselben Zeilen in derselben Reihenfolge,
+    // derselbe Zustand danach -, aber ohne TextLine je Zeile: `visitor` bekommt
+    // jede Zeile als Ansicht, in der Regel direkt auf `data`. Zwischengespeichert
+    // wird nur die angefangene Zeile am Ende (wie bei Feed()); die Zeile, die
+    // sie im naechsten Aufruf fortsetzt, wird dafuer bis zu ihrem Ende kopiert.
+    // Fuer Leser, die Zeilen nur einmal ansehen (CF-Suche, Zaehldurchlauf).
+    void ScanLines(std::int64_t fileOffset, const std::byte* data, std::size_t length,
+                   const std::function<void(const TextLineView&)>& visitor);
+
     // The in-progress trailing line (bytes since the last complete line,
     // not yet terminated), if any - see TextLine::isLeftover. Recomputed
     // cheaply from the retained pending bytes on each call, not cached.
@@ -289,6 +315,11 @@ public:
     std::int64_t MaxObservedLineBytes() const { return maxObservedLineBytes_; }
 
 private:
+    // Gemeinsamer Anfang von Feed() und ScanLines(): gleicht `fileOffset` mit
+    // dem bisher Verarbeiteten ab (Luecke bzw. Ueberlappung) - false, wenn
+    // nichts Neues bleibt.
+    bool ReconcileOffset(std::int64_t& fileOffset, const std::byte*& data, std::size_t& length);
+
     DecoderConfig config_;
     std::vector<std::byte> pendingBytes_;
     std::int64_t pendingStartOffset_ = 0;
