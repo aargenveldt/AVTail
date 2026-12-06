@@ -2,10 +2,17 @@
 // Bezuege auf den Trigger und die Auswertung einer Scoped group.
 #include <windows.h>
 
+#include <chrono>
+#include <functional>
+#include <iterator>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <vector>
 
+#include "FileViewManager.h"
 #include "FilterInputModel.h"
+#include "LineFilterEngine.h"
 #include "FilterProgram.h"
 #include "PathMacros.h"
 #include "ScopedGroup.h"
@@ -92,6 +99,217 @@ bool ExpectRun(std::vector<std::wstring>& log, const wchar_t* what, const Filter
     }
     log.push_back(std::wstring(L"  FAIL ") + what + L": got \"" + actual + L"\", expected \"" + expected + L"\"");
     return false;
+}
+
+// --- Engine ---
+
+bool WriteText(const std::wstring& path, std::string_view content, bool append) {
+    HANDLE handle = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                nullptr, append ? OPEN_EXISTING : CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    if (append) {
+        SetFilePointer(handle, 0, nullptr, FILE_END);
+    }
+    DWORD written = 0;
+    const bool ok = content.empty() || (WriteFile(handle, content.data(), static_cast<DWORD>(content.size()),
+                                                  &written, nullptr) != 0 &&
+                                        written == content.size());
+    CloseHandle(handle);
+    return ok;
+}
+
+bool WaitFor(const std::function<bool()>& predicate, std::chrono::milliseconds timeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (!predicate()) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return true;
+}
+
+// Zeilen mit verschraenkten Gruppen: alle 40 Zeilen beginnt eine Gruppe
+// (id = laufende Nummer), jede dritte bekommt einen Fehler, jede Gruppe ein
+// Ende nach 25 Zeilen.
+std::vector<std::string> GroupLines(int first, int count) {
+    std::vector<std::string> lines;
+    for (int n = first; n < first + count; ++n) {
+        std::string line = "line " + std::to_string(n);
+        if (n % 40 == 0) {
+            line += " start id=" + std::to_string(n / 40);
+        } else if (n % 40 == 17 && (n / 40) % 3 == 0) {
+            line += " fail id=" + std::to_string(n / 40);
+        } else if (n % 40 == 25) {
+            line += " stop id=" + std::to_string(n / 40);
+        } else if (n % 7 == 0) {
+            line += " fail id=x";
+        }
+        lines.push_back(line);
+    }
+    return lines;
+}
+
+std::string Join(const std::vector<std::string>& lines) {
+    std::string text;
+    for (const std::string& line : lines) {
+        text += line;
+        text += '\n';
+    }
+    return text;
+}
+
+// Die erwarteten Treffer: der Auswerter direkt ueber die Zeilen ab `from`
+// (Zeilennummern absolut).
+std::vector<FilterResultEntry> Expected(const FilterProgram& program, const std::vector<std::string>& lines,
+                                        std::size_t from, bool finish) {
+    ScopedGroupEvaluator evaluator(program, WordBoundaryConfig{});
+    std::vector<ScopedGroupEvaluator::Output> out;
+    std::int64_t offset = 0;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        if (i >= from) {
+            const std::wstring text(lines[i].begin(), lines[i].end());
+            evaluator.Feed(ScopedGroupEvaluator::Line{offset, static_cast<std::uint32_t>(lines[i].size()), i + 1, 0},
+                           text, nullptr, out);
+        }
+        offset += static_cast<std::int64_t>(lines[i].size()) + 1;
+    }
+    if (finish) {
+        evaluator.Finish(out);
+    }
+    std::vector<FilterResultEntry> result;
+    for (const ScopedGroupEvaluator::Output& output : out) {
+        result.push_back(output.entry);
+    }
+    return result;
+}
+
+std::wstring Compare(const std::vector<FilterResultEntry>& actual, const std::vector<FilterResultEntry>& expected,
+                     bool lineNumbers) {
+    if (actual.size() != expected.size()) {
+        return L"count " + std::to_wstring(actual.size()) + L" != " + std::to_wstring(expected.size());
+    }
+    for (std::size_t i = 0; i < actual.size(); ++i) {
+        if (actual[i].fileOffset != expected[i].fileOffset || actual[i].filterIndex != expected[i].filterIndex ||
+            (lineNumbers && (actual[i].lineNumber != expected[i].lineNumber || actual[i].lineRelative))) {
+            return L"entry " + std::to_wstring(i) + L": offset " + std::to_wstring(actual[i].fileOffset) + L"/" +
+                   std::to_wstring(expected[i].fileOffset) + L", index " + std::to_wstring(actual[i].filterIndex) +
+                   L"/" + std::to_wstring(expected[i].filterIndex) + L", line " +
+                   std::to_wstring(actual[i].lineNumber) + L"/" + std::to_wstring(expected[i].lineNumber) +
+                   (actual[i].lineRelative ? L" (relative)" : L"");
+        }
+    }
+    return {};
+}
+
+bool RunScopedEngineChecks(std::vector<std::wstring>& log) {
+    bool ok = true;
+    wchar_t tempDir[MAX_PATH + 1]{};
+    const DWORD length = GetTempPathW(static_cast<DWORD>(std::size(tempDir)), tempDir);
+    if (length == 0 || length > MAX_PATH) {
+        log.push_back(L"  FAIL no temp directory");
+        return false;
+    }
+    const std::wstring path = std::wstring(tempDir) + L"AVTail_ScopedGroup_SmokeTest.tmp";
+    constexpr auto kPoll = std::chrono::milliseconds(10);
+    constexpr auto kTimeout = std::chrono::milliseconds(15000);
+    EncodingConfig encoding;
+    encoding.mode = EncodingConfig::Mode::Static;
+    encoding.staticEncoding = Encoding::Utf8;
+
+    FilterProgram program = Scoped({Regex(L"start id=(?<id>\\d+)"), Regex(L"fail id={x:T:id}\\b"),
+                                    Regex(L"stop id={x:T:id}\\b")},
+                                   true);
+
+    // CF ueber mehrere Bloecke (> 1 MiB).
+    std::vector<std::string> lines = GroupLines(1, 60000);
+    lines.back() += " start id=999999";  // am Ende offen und unbestaetigt.
+    WriteText(path, Join(lines), false);
+    {
+        FileViewManager manager(path, encoding, LineEndingMode::Lf, kPoll, 4096);
+        LineFilterEngine engine(manager);
+        manager.Start();
+        engine.Start(FilterMode::CurrentFile, program);
+        const bool finished =
+            WaitFor([&] { return engine.Status().currentFile == FilterPhaseState::Finished; }, kTimeout);
+        const std::vector<FilterResultEntry> hits = engine.CopyHits(0, engine.Status().hitCount);
+        const std::wstring diff = Compare(hits, Expected(program, lines, 0, true), true);
+        ok &= Expect(log, L"engine CF: " + diff, finished && diff.empty() && !hits.empty());
+        manager.Stop();
+    }
+
+    // CF+T: CF uebergibt am Ende an T; die offene Gruppe vom Dateiende wird
+    // erst im Tail bestaetigt (ihr Trigger geht noch in den CF-Bereich).
+    WriteText(path, Join(lines), false);
+    {
+        FileViewManager manager(path, encoding, LineEndingMode::Lf, kPoll, 4096);
+        LineFilterEngine engine(manager);
+        std::size_t aborted = 0;
+        engine.SetEventCallback([&](const FilterEvent& event) { aborted += event.scopedGroupsAborted; });
+        manager.Start();
+        engine.Start(FilterMode::CurrentFileAndTail, program);
+        std::vector<std::string> more = GroupLines(60001, 2000);
+        more.front() += " fail id=999999";
+        more[1] += " stop id=999999";
+        // Ein Teil kommt, waehrend CF noch liest.
+        std::vector<std::string> firstPart(more.begin(), more.begin() + 1000);
+        std::vector<std::string> secondPart(more.begin() + 1000, more.end());
+        WriteText(path, Join(firstPart), true);
+        const bool handedOver =
+            WaitFor([&] { return engine.Status().currentFile == FilterPhaseState::Finished; }, kTimeout);
+        WriteText(path, Join(secondPart), true);
+        std::vector<std::string> all = lines;
+        all.insert(all.end(), more.begin(), more.end());
+        const std::vector<FilterResultEntry> expected = Expected(program, all, 0, false);
+        WaitFor([&] { return engine.Status().hitCount >= expected.size(); }, kTimeout);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const FilterStatus status = engine.Status();
+        const std::vector<FilterResultEntry> hits = engine.CopyHits(0, status.hitCount);
+        const std::wstring diff = Compare(hits, expected, true);
+        ok &= Expect(log, L"engine CF+T hand-over: " + diff,
+                     handedOver && diff.empty() && status.tail == FilterPhaseState::Running && status.lineBaseKnown);
+        // CF-Treffer ohne Zeit, danach nur noch T-Treffer mit Zeit (CF liest
+        // auch, was waehrend seines Laufs angehaengt wird).
+        bool timesOk = !hits.empty() && hits.front().timeUtc == 0 && hits.back().timeUtc != 0;
+        bool tailSeen = false;
+        for (const FilterResultEntry& hit : hits) {
+            timesOk &= !(tailSeen && hit.timeUtc == 0);
+            tailSeen = tailSeen || hit.timeUtc != 0;
+        }
+        ok &= Expect(log, L"engine CF+T: CF hits without time, then tail hits with time", timesOk);
+        ok &= Expect(log, L"engine CF+T: no aborts", aborted == 0);
+        manager.Stop();
+    }
+
+    // T: nur neue Zeilen; Failsafe "max. Zeilen" meldet Abbrueche.
+    WriteText(path, Join(lines), false);
+    {
+        FilterProgram shortLived = program;
+        shortLived.maxLines = 10;  // Gruppen enden nach 25 Zeilen - alle werden abgebrochen.
+        FileViewManager manager(path, encoding, LineEndingMode::Lf, kPoll, 4096);
+        LineFilterEngine engine(manager);
+        std::size_t aborted = 0;
+        engine.SetEventCallback([&](const FilterEvent& event) { aborted += event.scopedGroupsAborted; });
+        manager.Start();
+        engine.Start(FilterMode::Tail, shortLived);
+        WaitFor([&] { return engine.Status().tail == FilterPhaseState::Running; }, kTimeout);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const std::vector<std::string> more = GroupLines(60001, 400);
+        WriteText(path, Join(more), true);
+        std::vector<std::string> all = lines;
+        all.insert(all.end(), more.begin(), more.end());
+        const std::vector<FilterResultEntry> expected = Expected(shortLived, all, lines.size(), false);
+        WaitFor([&] { return aborted >= 10; }, kTimeout);
+        const std::vector<FilterResultEntry> hits = engine.CopyHits(0, engine.Status().hitCount);
+        const std::wstring diff = Compare(hits, expected, false);
+        ok &= Expect(log, L"engine T with aborts: " + diff + L", aborted " + std::to_wstring(aborted),
+                     diff.empty() && aborted >= 10);
+        manager.Stop();
+    }
+    DeleteFileW(path.c_str());
+    return ok;
 }
 
 }  // namespace
@@ -278,6 +496,8 @@ bool RunScopedGroupSmokeTest(std::vector<std::wstring>& log) {
         c.maxLines = 0;
         ok &= Expect(log, L"to program default lines", c.ToProgram(1234, 7).maxLines == 1234);
     }
+
+    ok &= RunScopedEngineChecks(log);
 
     log.push_back(ok ? L"  all passed" : L"  FAILED");
     return ok;

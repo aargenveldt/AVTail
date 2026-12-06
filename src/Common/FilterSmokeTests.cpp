@@ -707,7 +707,7 @@ bool RunLineFilterEngineSmokeTest(std::vector<std::wstring>& log) {
         FileViewManager manager(path, encodingConfig, LineEndingMode::Lf, kPollInterval, 4096);
         LineFilterEngine engine(manager);
         manager.Start();
-        const bool started = engine.Start(FilterMode::CurrentFileAndTail, {});
+        const bool started = engine.Start(FilterMode::CurrentFileAndTail, std::vector<FilterExpression>{});
         check(!started && engine.Status().currentFile == FilterPhaseState::Inactive &&
                   engine.Status().tail == FilterPhaseState::Inactive,
               L"an empty filter list does not start any filtering");
