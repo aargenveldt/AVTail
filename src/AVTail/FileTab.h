@@ -257,6 +257,8 @@ public:
     void SetFavoriteAddedCallback(std::function<void(const FilterGroup& group)> callback) {
         favoriteAddedCallback_ = std::move(callback);
     }
+    // [20] Der Gruppendialog hat einen Favoriten des Satzes geaendert.
+    void SetFavoriteUpdatedCallback(std::function<void()> callback) { favoriteUpdatedCallback_ = std::move(callback); }
     // Die Favoriten der FilterLibrary haben sich geaendert (Favoriten-Dialog):
     // die Ausklappliste neu fuellen.
     void RefreshFilterList();
@@ -324,6 +326,8 @@ private:
     // gerade Tail gefiltert wird (ohne Tail: nie folgen).
     void ApplyFollowPolicy(bool tailActive);
     void AddCurrentToFavorites();
+    // [20] Ctrl+E bzw. Stift: Bearbeitungsdialog fuer Filtergruppen.
+    void EditGroup();
     void UpdateFilterHeader();
     FilterGroup CurrentInputGroup() const;
     // Fehler im regulaeren Ausdruck der Eingabe (leer = keiner bzw. Text).
@@ -380,6 +384,7 @@ private:
     ViewContextMenuCallback viewContextMenuCallback_;
     std::function<void()> favoritesDialogCallback_;
     std::function<void(const FilterGroup& group)> favoriteAddedCallback_;
+    std::function<void()> favoriteUpdatedCallback_;
     View selectionView_ = View::Main;  // siehe TargetView().
 
     // [18] Spool: Nachricht vom Spool-Thread (hoechstens eine unterwegs).

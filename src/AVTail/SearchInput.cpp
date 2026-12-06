@@ -328,8 +328,20 @@ FilterEntry SearchInput::Entry() const {
     entry.mode = checked(kCmdText) ? SearchMode::PlainText : SearchMode::Regex;
     entry.caseInsensitive = checked(kCmdIgnoreCase);
     entry.wholeWord = checked(kCmdWholeWord);
-    entry.invert = checked(kCmdInvert);
+    entry.invert = checked(kCmdInvert) && !invertLocked_;
     return entry;
+}
+
+void SearchInput::SetInvertLocked(bool locked) {
+    if (locked == invertLocked_) {
+        return;
+    }
+    invertLocked_ = locked;
+    if (locked) {
+        SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdInvert, MAKELPARAM(FALSE, 0));
+    }
+    const bool groupShown = selectedGroup_ && selectedGroup_->IsMulti();
+    SendMessageW(optionsBar_, TB_ENABLEBUTTON, kCmdInvert, MAKELPARAM(!locked && !groupShown, 0));
 }
 
 void SearchInput::SetEntry(const FilterEntry& entry) {
@@ -339,7 +351,7 @@ void SearchInput::SetEntry(const FilterEntry& entry) {
     SendMessageW(modeBar_, TB_CHECKBUTTON, kCmdText, MAKELPARAM(entry.mode == SearchMode::PlainText, 0));
     SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdIgnoreCase, MAKELPARAM(entry.caseInsensitive, 0));
     SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdWholeWord, MAKELPARAM(entry.wholeWord, 0));
-    SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdInvert, MAKELPARAM(entry.invert, 0));
+    SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdInvert, MAKELPARAM(entry.invert && !invertLocked_, 0));
     wholeWordKept_ = false;
     UpdateOptionStates();
     updating_ = false;
@@ -360,6 +372,9 @@ void SearchInput::UpdateOptionStates() {
         SendMessageW(optionsBar_, TB_CHECKBUTTON, kCmdWholeWord, MAKELPARAM(TRUE, 0));
     }
     SendMessageW(optionsBar_, TB_ENABLEBUTTON, kCmdWholeWord, MAKELPARAM(text, 0));
+    if (invertLocked_) {
+        SendMessageW(optionsBar_, TB_ENABLEBUTTON, kCmdInvert, MAKELPARAM(FALSE, 0));
+    }
 }
 
 void SearchInput::ToggleOption(Option option) {

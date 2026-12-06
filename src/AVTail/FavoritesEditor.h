@@ -114,6 +114,9 @@ private:
     void Clear();
     void Move(bool up);
     void AddReferences();
+    // [20] "Edit group...": der Gruppendialog fuer den aktuellen Eintrag
+    // bzw. die Eingabe; OK uebernimmt das Ergebnis per Update bzw. Add.
+    void EditGroup();
     void ShowReferencePopup(int row, const RECT& cell);
     void UpdateReferenceMark();
 
@@ -127,8 +130,9 @@ private:
     std::function<void()> changed_;
     FavoriteList list_;
 
-    // Add, Update, Delete, Clear, Move up, Move down, Add References.
-    static constexpr int kButtonCount = 7;
+    // Add, Update, Edit group..., Delete, Clear, Move up, Move down, Add
+    // References.
+    static constexpr int kButtonCount = 8;
     FavoritesListView listView_;
     HWND buttons_[kButtonCount] = {};
     ReferenceEditing<FilterGroup, FavoriteList> references_{IDS_FV_TITLE};

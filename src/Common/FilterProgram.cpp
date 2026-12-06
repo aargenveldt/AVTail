@@ -238,4 +238,59 @@ std::vector<FilterExpression> DisplayExpressions(const FilterProgram& program) {
     return result;
 }
 
+std::wstring CaptureGroupText(const std::wstring& regex, int number) {
+    // Zaehlt die oeffnenden Klammern erfassender Gruppen: "(" ohne "?",
+    // "(?<name>", "(?P<name>", "(?'name'" - nicht "(?:", "(?=", "(?<=" usw.
+    // Escapes und Zeichenklassen werden uebersprungen.
+    int count = 0;
+    bool inClass = false;
+    std::size_t start = std::wstring::npos;
+    int depth = 0;
+    for (std::size_t i = 0; i < regex.size(); ++i) {
+        const wchar_t ch = regex[i];
+        if (ch == L'\\') {
+            ++i;
+            continue;
+        }
+        if (inClass) {
+            inClass = ch != L']';
+            continue;
+        }
+        if (ch == L'[') {
+            inClass = true;
+            if (i + 1 < regex.size() && regex[i + 1] == L']') {
+                ++i;  // "[]...]": die erste "]" gehoert zur Klasse.
+            }
+            continue;
+        }
+        if (ch == L'(') {
+            if (start != std::wstring::npos) {
+                ++depth;
+                continue;
+            }
+            bool capturing = true;
+            if (i + 1 < regex.size() && regex[i + 1] == L'?') {
+                const std::wstring rest = regex.substr(i + 2, 2);
+                capturing = (rest.size() >= 1 && rest[0] == L'\'') ||
+                            (rest.size() >= 2 && rest[0] == L'<' && rest[1] != L'=' && rest[1] != L'!') ||
+                            (rest.size() >= 2 && rest[0] == L'P' && rest[1] == L'<');
+            } else if (i + 1 < regex.size() && regex[i + 1] == L'*') {
+                capturing = false;  // "(*VERB)".
+            }
+            if (capturing && ++count == number) {
+                start = i;
+                depth = 0;
+            }
+            continue;
+        }
+        if (ch == L')' && start != std::wstring::npos) {
+            if (depth == 0) {
+                return regex.substr(start, i - start + 1);
+            }
+            --depth;
+        }
+    }
+    return std::wstring();
+}
+
 }  // namespace avtail

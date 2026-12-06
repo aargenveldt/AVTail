@@ -666,6 +666,7 @@ LRESULT CheckListView::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                     }
                 } else {
                     Select(row, true);
+                    OnCellClicked(row, x);
                 }
             }
             return 0;

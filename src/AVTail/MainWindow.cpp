@@ -520,6 +520,11 @@ FileTab* MainWindow::CreateTab(const std::wstring& path, bool followTail, int ta
     tab->SetToastCallback(
         [this](const std::wstring& title, const std::vector<std::wstring>& lines) { ShowToast(title, lines); });
     FileTab* const owner = tab.get();
+    tab->SetFavoriteUpdatedCallback([this, owner]() {
+        // [20] Der Gruppendialog hat einen Favoriten des Satzes geaendert.
+        ConfigSet& set = ConfigSetById(owner->ConfigSetId());
+        set.favorites = filterLibrary_.favorites;
+    });
     tab->SetFavoriteAddedCallback([this, owner](const FilterGroup& group) {
         // Strg+D hat in den Satz des Tabs gespeichert (filterLibrary_ haelt
         // dessen Favoriten samt dem neuen).

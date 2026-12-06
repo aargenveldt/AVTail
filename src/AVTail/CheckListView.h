@@ -103,6 +103,9 @@ protected:
     virtual std::wstring EmptyHint() const { return {}; }
     virtual void OnSplitterDrag(int /*splitter*/, int /*x*/) {}
     virtual void OnSplitterReset(int /*splitter*/) {}
+    // Klick in den Inhalt der Zeile `row` bei `x` (nachdem sie aktuell
+    // wurde) - z.B. ein Symbol, das wie ein Button wirkt ([20]).
+    virtual void OnCellClicked(int /*row*/, int /*x*/) {}
 
     // Neuer Inhalt: Anzahl ueber RowCount(), aktueller Eintrag (-1 = keiner)
     // und Markierungen; haelt den aktuellen Eintrag sichtbar.

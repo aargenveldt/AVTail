@@ -122,8 +122,18 @@ void PaintGutterSymbol(HDC dc, const GutterSymbol& symbol, int centerX, int cent
                 HGDIOBJ oldFont = SelectObject(dc, numberFont);
                 const int oldMode = SetBkMode(dc, TRANSPARENT);
                 const COLORREF oldColor = SetTextColor(dc, TextColorOn(fill));
-                DrawTextW(dc, number.c_str(), static_cast<int>(number.size()), &rect,
-                          DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                // Nach der Ziffernhoehe zentrieren (von der Oberkante der
+                // Ziffern - etwa tmInternalLeading - bis zur Grundlinie), nicht
+                // nach der Zeichenzelle; abgeschnitten am Symbol.
+                TEXTMETRICW metrics{};
+                GetTextMetricsW(dc, &metrics);
+                SIZE extent{};
+                GetTextExtentPoint32W(dc, number.c_str(), static_cast<int>(number.size()), &extent);
+                const int digitsTop = static_cast<int>(metrics.tmInternalLeading);
+                const int digitsBottom = static_cast<int>(metrics.tmAscent);
+                const int x = (rect.left + rect.right - static_cast<int>(extent.cx) + 1) / 2;
+                const int y = (rect.top + rect.bottom) / 2 - (digitsTop + digitsBottom) / 2;
+                ExtTextOutW(dc, x, y, ETO_CLIPPED, &rect, number.c_str(), static_cast<UINT>(number.size()), nullptr);
                 SetTextColor(dc, oldColor);
                 SetBkMode(dc, oldMode);
                 SelectObject(dc, oldFont);
@@ -156,10 +166,12 @@ HFONT GutterNumberFont::Get(HFONT uiFont, int symbolHeight) {
     }
     LOGFONTW font{};
     GetObjectW(uiFont, sizeof(font), &font);
-    // Zellenhoehe = Symbolhoehe ohne die Haarlinien: Ziffern fuellen das
-    // Symbol, ohne es zu sprengen.
-    font.lfHeight = std::max(6, symbolHeight - 2);
+    // Die Ziffern (etwa 70 % der Geviert-Hoehe) fuellen das Symbol ohne die
+    // Haarlinien und einen Pixel Luft; fett fuer die Lesbarkeit.
+    const int inner = std::max(4, symbolHeight - 4);
+    font.lfHeight = -std::max(6, (inner * 10 + 6) / 7);
     font.lfWidth = 0;
+    font.lfWeight = FW_BOLD;
     font_ = CreateFontIndirectW(&font);
     uiFont_ = uiFont;
     height_ = symbolHeight;
