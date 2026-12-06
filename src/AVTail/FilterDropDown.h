@@ -32,6 +32,7 @@ public:
         int regex = -1;
         int text = -1;
         int group = -1;
+        int scopedGroup = -1;  // [20]
         int ignoreCase = -1;
         int wholeWord = -1;
         int invert = -1;

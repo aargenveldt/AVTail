@@ -341,7 +341,7 @@ void FilterDropDown::PaintRow(HDC dc, const RECT& rect, const FilterListRow& row
     const int column = iconSize_ + 4;
     int x = rect.left + 4;
     const int symbols[4] = {
-        group->IsMulti() ? glyphs_.group : first.mode == SearchMode::Regex ? glyphs_.regex : glyphs_.text,
+        group->IsMulti() ? (group->IsScoped() ? glyphs_.scopedGroup : glyphs_.group) : first.mode == SearchMode::Regex ? glyphs_.regex : glyphs_.text,
         !group->IsMulti() && first.caseInsensitive ? glyphs_.ignoreCase : -1,
         !group->IsMulti() && first.mode == SearchMode::PlainText && first.wholeWord ? glyphs_.wholeWord : -1,
         !group->IsMulti() && first.invert ? glyphs_.invert : -1,
