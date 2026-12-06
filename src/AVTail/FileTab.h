@@ -228,6 +228,9 @@ public:
     // dem UI-Thread, fuer den Hinweis.
     using SpoolStoppedCallback = std::function<void(FileTab& tab, const FilterSpoolStatus& status)>;
     void SetSpoolStoppedCallback(SpoolStoppedCallback callback) { spoolStoppedCallback_ = std::move(callback); }
+    // Hinweis (Toast) des Hauptfensters - [20] Abbrueche einer Scoped group.
+    using ToastCallback = std::function<void(const std::wstring& title, const std::vector<std::wstring>& lines)>;
+    void SetToastCallback(ToastCallback callback) { toastCallback_ = std::move(callback); }
 
     // Die Trefferansicht zeigt Spalten (fuer "Copy Text Only" im Kontextmenue).
     bool FilterViewHasColumns() const { return filterView_ && filterView_->HasVisibleColumns(); }
@@ -325,6 +328,8 @@ private:
     FilterGroup CurrentInputGroup() const;
     // Fehler im regulaeren Ausdruck der Eingabe (leer = keiner bzw. Text).
     std::optional<std::wstring> ValidateInput(const FilterEntry& entry) const;
+    // [20] CheckFilterProgram() fuer die ganze Gruppe, als Text fuers Statuslabel.
+    std::optional<std::wstring> ValidateGroup(const FilterGroup& group) const;
 
     void OnLineChange(std::unique_ptr<LineChangeEvent> event);
     void OnFilterChange();
@@ -383,6 +388,7 @@ private:
     bool spoolStopReported_ = false;
     std::atomic<bool> spoolMessagePosted_{false};
     SpoolStoppedCallback spoolStoppedCallback_;
+    ToastCallback toastCallback_;
 
     // Laufender "Goto Line" der Hauptansicht (siehe GotoLine()).
     std::thread gotoThread_;
@@ -450,6 +456,8 @@ private:
     // Beide werden vom Worker-Thread der Engine geschrieben.
     std::atomic<bool> filterMessagePosted_{false};
     std::atomic<bool> filterListResetPending_{false};
+    // [20] seit dem letzten OnFilterChange() zwangsweise geschlossene Gruppen.
+    std::atomic<std::size_t> scopedAbortsPending_{0};
 
     // docs/Decisions.md #17 - nur zur Aenderungserkennung, siehe
     // ReportFollowLineLengthStatusIfChanged().

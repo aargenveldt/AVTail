@@ -128,6 +128,9 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.spoolMaxFileMiB = static_cast<int>(Number(values, L"SpoolMaxFileMiB"));
     s.spoolMaxHours = static_cast<int>(Number(values, L"SpoolMaxHours"));
     s.spoolMinFreeDiskMiB = static_cast<int>(Number(values, L"SpoolMinFreeDiskMiB"));
+    s.scopedMaxLines = static_cast<int>(Number(values, L"ScopedMaxLines"));
+    s.scopedMaxOpenGroups = static_cast<int>(Number(values, L"ScopedMaxOpenGroups"));
+    s.scopedAbortToast = Flag(values, L"ScopedAbortToast");
 
     s.highlightHistorySize = static_cast<int>(Number(values, L"HighlightHistorySize"));
     // Tabulator und Zeilenwechsel trennen immer (sie lassen sich in der
@@ -186,9 +189,12 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.markerBorderColor = Color(values, L"MarkerBorderColor").value_or(s.markerBorderColor);
     s.markerFillColor = Color(values, L"MarkerFillColor").value_or(s.markerFillColor);
     s.gutterWidthPx = static_cast<int>(Number(values, L"GutterWidthPx"));
-    s.markerDiameterPx = std::min(static_cast<int>(Number(values, L"MarkerDiameterPx")), s.gutterWidthPx);
+    s.markerDiameterPx = static_cast<int>(Number(values, L"MarkerDiameterPx"));
     s.textPaddingPx = static_cast<int>(Number(values, L"TextPaddingPx"));
     s.hitMarkerColor = Color(values, L"HitMarkerColor").value_or(s.hitMarkerColor);
+    s.hitSymbolColor = Color(values, L"HitSymbolColor").value_or(s.hitSymbolColor);
+    s.triggerSymbolColor = Color(values, L"TriggerSymbolColor").value_or(s.triggerSymbolColor);
+    s.terminatorSymbolColor = Color(values, L"TerminatorSymbolColor").value_or(s.terminatorSymbolColor);
     s.referenceSymbolColor = Color(values, L"ReferenceSymbolColor").value_or(s.referenceSymbolColor);
     s.referencedSymbolColor = Color(values, L"ReferencedSymbolColor").value_or(s.referencedSymbolColor);
     s.referenceTint = Color(values, L"ReferenceTint").value_or(s.referenceTint);
