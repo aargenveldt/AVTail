@@ -359,9 +359,15 @@ void FavoritesEditor::EditGroup() {
     if (group.entries.size() == 1 && group.entries.front().text.empty()) {
         group.entries.clear();
     }
-    const std::optional<FilterGroupDialog::Result> result =
-        FilterGroupDialog::Run(instance_, GetAncestor(hwnd_, GA_ROOT), uiFont_, inputFont_, history_, group,
-                               FilterGroupDialog::FavoriteOption::None, std::max(1, CurrentSettings().scopedMaxLines));
+    FilterGroupDialog::Params params;
+    params.instance = instance_;
+    params.owner = GetAncestor(hwnd_, GA_ROOT);
+    params.uiFont = uiFont_;
+    params.inputFont = inputFont_;
+    params.history = history_;
+    params.initial = group;
+    params.defaultMaxLines = std::max(1, CurrentSettings().scopedMaxLines);
+    const std::optional<FilterGroupDialog::Result> result = FilterGroupDialog::Run(params);
     if (!result || result->group.entries.empty()) {
         return;
     }
@@ -370,7 +376,8 @@ void FavoritesEditor::EditGroup() {
     FilterGroup edited = result->group;
     edited.refSet.clear();
     LoadEntry(edited);
-    if (list_.Current() >= 0) {
+    // [20] Nachtrag: "Save as new" bzw. als neue Gruppe umbenannt - Add.
+    if (list_.Current() >= 0 && !result->asNew) {
         Apply();
     } else {
         Add();

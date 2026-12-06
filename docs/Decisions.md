@@ -5628,6 +5628,44 @@ Treffer in der Hauptansicht.
   der Liste). Verdrängte oder zurückgehaltene Treffer bleiben unmarkiert;
   jede Änderung der Ergebnisliste zeichnet den Gutter neu.
 
+### Nachtrag: Dialog, Verlauf, Anzeige
+
+- **Nicht modal aus der Filteransicht:** `FilterGroupDialog::Show()` –
+  höchstens ein Dialog (statische Instanz), an seinen Tab gebunden, mit dem
+  Hauptfenster als Owner (bleibt darüber, das Hauptfenster bleibt
+  bedienbar, Text lässt sich dort nachschlagen und kopieren). Der Titel
+  nennt die Datei. Ctrl+E bzw. Stift holt einen offenen Dialog nur nach
+  vorn (auch aus einem anderen Tab); das Schließen des Tabs schließt ihn
+  ohne Übernahme (`CloseFor`). Die Tastatur läuft über
+  `MainWindow::PreTranslateMessage` (`Owns`/`PreTranslateMessage`). Aus
+  dem `FavoritesEditor` bleibt er modal (`Run`), weil der Editor selbst
+  modal mit seinem Ergebnis weiterarbeitet. Der Favorit des Ausgangsstands
+  wird erst bei der Übernahme über seine Id bestimmt – die Favoriten
+  können sich geändert haben, während der Dialog offen war.
+- **Identität im Verlauf:** Gruppen mit gleichem Namen (getrimmt, ohne
+  Groß-/Kleinschreibung) sind derselbe Eintrag; gleicher Inhalt verdrängt
+  nur unbenannte Einträge – ein benannter Eintrag ist über seinen Namen
+  eine eigene Gruppe. OK ersetzt den Ausgangsstand
+  (`FilterHistory::Replace`: benannt über den Namen, unbenannt über den
+  Inhalt) statt einen weiteren Eintrag anzulegen; das Ausprobieren einer
+  Scoped group füllt den Verlauf damit nicht mehr.
+- **Neue Gruppen** entstehen nur über "New" (setzt alles auf die Vorgaben
+  zurück, Typ List; Rückfrage bei Inhalt) und "Save as new" (vergebener
+  Name in Favoriten oder Verlauf erhält still einen Zähler,
+  `UniqueGroupName`: "Jobs (2)", ein vorhandener Zähler wird fortgesetzt).
+- **Umbenennen** einer benannten Gruppe fragt nach der Absicht: "Rename
+  group" oder "Save as new group". Trägt eine andere Gruppe den Namen
+  schon: "Replace" (nur wenn sie kein Favorit ist; sie fällt aus dem
+  Verlauf) oder "Use "Name (n)"" bzw. Cancel.
+- **Zeilenstartmarker der Hauptansicht** mit eigener Größe
+  (`LineMarkerDiameterPx`, Standard 6 px wie vor [20]); `MarkerDiameterPx`
+  gilt nur noch für die Treffersymbole.
+- **Symbol in der Eingabezeile:** Links in der Eingabezeile steht das
+  Symbol der Gruppe (mehrere Ausdrücke bzw. Scoped group), solange die
+  Eingabe für eine solche Gruppe steht – gewählt (Eingabe gesperrt) oder
+  als Vervollständigung. Nach ESC verschwindet es, bis eine
+  Vervollständigung wieder eine solche Gruppe trifft.
+
 **Getestet:** Smoke-Tests `[ScopedGroup]` (Rollen, Makros, Prüfung,
 Evaluator: Vorrang, Zurückhalten, Failsafes, Terminator optional; Engine:
 CF, CF+T mit Naht, T mit Abbrüchen; Gruppentext für die Makrohilfe),
@@ -5635,4 +5673,8 @@ Export/Import einer Scoped group, Tooltips. In der GUI (x64, eigene
 Konfigurationsdatei, nur Fenstermeldungen): Dialog über den Stift,
 Scoped group mit Bezügen und Terminator (Alt+K), Treffer in Filter- und
 Hauptansicht (unbestätigte Gruppe verworfen), Wechsel zur Liste mit
-Hinweis, Liste mit drei Ausdrücken (Nummern im Gutter).
+Hinweis, Liste mit drei Ausdrücken (Nummern im Gutter). Nachtrag:
+Smoke-Tests zu Namensidentität, `Replace` und `UniqueGroupName`; GUI:
+Hauptfenster bei offenem Dialog bedienbar, nur ein Dialog, OK ersetzt,
+Umbenennen mit Rückfrage, "Save as new" mit Zähler, vergebener Name mit
+Rückfrage "Replace", "New" mit Rückfrage, Cancel ändert nichts.

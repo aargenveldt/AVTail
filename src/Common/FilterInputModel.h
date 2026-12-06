@@ -81,7 +81,12 @@ class FilterHistory {
 public:
     explicit FilterHistory(std::size_t capacity = 50) : capacity_(capacity) {}
 
+    // Ein inhaltsgleicher Eintrag - bzw. bei einer benannten Gruppe einer
+    // gleichen Namens ([20] Nachtrag) - wandert an den Kopf.
     void Use(const FilterGroup& group);
+    // [20] Nachtrag "Bearbeiten ersetzt": `origin` (der Ausgangsstand des
+    // Gruppendialogs) wird durch `group` ersetzt - an den Kopf.
+    void Replace(const FilterGroup& origin, const FilterGroup& group);
     const std::vector<FilterGroup>& Entries() const { return entries_; }
     void SetEntries(std::vector<FilterGroup> entries);  // Laden; auf die Kapazitaet gekuerzt.
     std::size_t Capacity() const { return capacity_; }
@@ -92,6 +97,18 @@ private:
     std::size_t capacity_;
     std::vector<FilterGroup> entries_;
 };
+
+// [20] Nachtrag: Namen von Filtergruppen. Gleich = ohne Leerraum am Rand und
+// ohne Beachtung der Gross-/Kleinschreibung; ein leerer Name ist keinem gleich.
+bool SameGroupName(const std::wstring& a, const std::wstring& b);
+// Derselbe Eintrag wie `origin`: bei einem benannten Ausgangsstand der gleiche
+// Name, sonst ein unbenannter, inhaltsgleicher Eintrag.
+bool IsSameGroupAs(const FilterGroup& entry, const FilterGroup& origin);
+// "Save as new": `name`, bzw. "name (2)", "name (3)" ..., so dass kein
+// Favorit und kein Verlaufseintrag so heisst. Ein vorhandener Zaehler am
+// Ende von `name` wird fortgesetzt. Leer bleibt leer.
+std::wstring UniqueGroupName(const std::wstring& name, const std::vector<FilterGroup>& favorites,
+                             const std::vector<FilterGroup>& history);
 
 // Fuegt `group` den Favoriten hinzu, sofern dort kein inhaltsgleicher Eintrag
 // steht ([12]: "nicht nochmals aufgenommen"). true = hinzugefuegt.

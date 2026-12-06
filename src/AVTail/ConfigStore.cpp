@@ -101,6 +101,13 @@ void UseInFilterHistory(FilterLibrary& library, const FilterGroup& group) {
     ActiveConfigStore().SaveFilterHistory(library.history.Entries());
 }
 
+void ReplaceInFilterHistory(FilterLibrary& library, const FilterGroup& origin, const FilterGroup& group) {
+    library.history.SetCapacity(FilterHistoryCapacity());
+    library.history.SetEntries(ActiveConfigStore().LoadFilterHistory());
+    library.history.Replace(origin, group);
+    ActiveConfigStore().SaveFilterHistory(library.history.Entries());
+}
+
 void UseInHighlightHistory(FilterLibrary& library, const FilterGroup& group) {
     library.history.SetCapacity(HighlightHistoryCapacity());
     library.history.SetEntries(ActiveConfigStore().LoadHighlightHistory());

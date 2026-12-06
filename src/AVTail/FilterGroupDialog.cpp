@@ -6,10 +6,12 @@
 
 #include <algorithm>
 #include <cwchar>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "ChoiceDialog.h"
 #include "FilterProgram.h"
 #include "GroupElementListView.h"
 #include "GutterSymbols.h"
@@ -49,6 +51,8 @@ enum : int {
     kIdFavorite,
     kIdStatus,
     kIdToggleTerminator,
+    kIdNew,
+    kIdSaveAsNew,
 };
 constexpr int kButtonCount = 6;  // Add, Update, Delete, Clear, Move up, Move down.
 
@@ -107,23 +111,31 @@ void Place(HWND hwnd, int x, int y, int width, int height) {
 
 class Dialog {
 public:
-    Dialog(HINSTANCE instance, HWND owner, HFONT uiFont, HFONT inputFont, FilterLibrary* history,
-           const FilterGroup& initial, FilterGroupDialog::FavoriteOption favoriteOption, int defaultMaxLines)
-        : instance_(instance),
-          owner_(owner),
-          uiFont_(uiFont),
-          inputFont_(inputFont),
-          history_(history),
-          initial_(initial),
-          favoriteOption_(favoriteOption),
-          defaultMaxLines_(std::clamp(defaultMaxLines, 1, static_cast<int>(kMaxScopedMaxLines))) {}
+    explicit Dialog(const FilterGroupDialog::Params& params)
+        : instance_(params.instance),
+          owner_(params.owner),
+          uiFont_(params.uiFont),
+          inputFont_(params.inputFont),
+          history_(params.history),
+          initial_(params.initial),
+          favoriteOption_(params.favoriteOption),
+          defaultMaxLines_(std::clamp(params.defaultMaxLines, 1, static_cast<int>(kMaxScopedMaxLines))),
+          titleSuffix_(params.titleSuffix) {}
     ~Dialog() {
         if (infoIcon_) {
             DestroyIcon(infoIcon_);
         }
     }
 
+    // Modal: eigene Nachrichtenschleife, der Besitzer ist gesperrt.
     std::optional<FilterGroupDialog::Result> Run();
+    // Nicht modal ([20] Nachtrag): `onResult` bei OK bzw. "Save as new".
+    bool ShowModeless(FilterGroupDialog::ResultCallback onResult);
+    HWND Handle() const { return hwnd_; }
+    bool Owns(HWND hwnd) const;
+    bool PreTranslate(MSG& msg);
+    // Schliessen ohne Uebernahme (wie Cancel).
+    void Cancel() { Finish(std::nullopt); }
 
 private:
     struct MacroItem {
@@ -142,7 +154,10 @@ private:
     void CreateControls();
     int Arrange(int width, int height, bool apply);
     void Layout();
-    bool PreTranslate(MSG& msg);
+    bool Create();
+    // Ende des Dialogs: modal Ergebnis ablegen und die Schleife beenden;
+    // nicht modal Ergebnis melden und das Fenster schliessen.
+    void Finish(std::optional<FilterGroupDialog::Result> result);
 
     GroupShape Shape() const;
     // Position, fuer die die Eingabe gilt: das aktuelle Element, solange sie
@@ -181,7 +196,12 @@ private:
 
     FilterGroup BuildGroup() const;
     bool HasUnappliedInput() const;
-    void OnOk();
+    // [20] Nachtrag: neue, leere Gruppe.
+    void New();
+    // OK bzw. "Save as new" (`saveAsNew`).
+    void OnOk(bool saveAsNew);
+    // Rueckfragen zum Namen; false = abgebrochen. `asNew` kann sich aendern.
+    bool ResolveName(FilterGroup& group, bool& asNew);
 
     std::wstring EditText(HWND edit) const;
 
@@ -193,6 +213,11 @@ private:
     FilterGroup initial_;
     FilterGroupDialog::FavoriteOption favoriteOption_;
     int defaultMaxLines_ = static_cast<int>(kDefaultScopedMaxLines);
+    std::wstring titleSuffix_;
+    bool modeless_ = false;
+    FilterGroupDialog::ResultCallback onResult_;
+    // Nach "New": der Ausgangsstand ist leer, OK legt eine neue Gruppe an.
+    bool startedNew_ = false;
 
     HWND hwnd_ = nullptr;
     bool running_ = false;
@@ -223,6 +248,8 @@ private:
     HWND maxLines_ = nullptr;
     HWND singleOpen_ = nullptr;
     HWND favorite_ = nullptr;
+    HWND new_ = nullptr;
+    HWND saveAsNew_ = nullptr;
     HWND ok_ = nullptr;
     HWND cancel_ = nullptr;
     HWND tip_ = nullptr;
@@ -251,7 +278,7 @@ HWND Dialog::Control(const wchar_t* cls, const std::wstring& text, DWORD style, 
     return hwnd;
 }
 
-std::optional<FilterGroupDialog::Result> Dialog::Run() {
+bool Dialog::Create() {
     static bool registered = false;
     if (!registered) {
         WNDCLASSEXW wc{};
@@ -270,10 +297,10 @@ std::optional<FilterGroupDialog::Result> Dialog::Run() {
         RegisterClassExW(&info);
         registered = true;
     }
-    CreateWindowExW(kExStyle, kClassName, LoadStr(IDS_GD_TITLE).c_str(), kStyle, 0, 0, 100, 100, owner_, nullptr,
-                    instance_, this);
+    const std::wstring title = LoadStr(IDS_GD_TITLE) + (titleSuffix_.empty() ? L"" : L" - " + titleSuffix_);
+    CreateWindowExW(kExStyle, kClassName, title.c_str(), kStyle, 0, 0, 100, 100, owner_, nullptr, instance_, this);
     if (!hwnd_) {
-        return std::nullopt;
+        return false;
     }
     SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, 0);
     CreateControls();
@@ -313,9 +340,56 @@ std::optional<FilterGroupDialog::Result> Dialog::Run() {
                  std::max(0L, (ownerRect.top + ownerRect.bottom - height) / 2), width, height,
                  SWP_NOZORDER | SWP_NOACTIVATE);
     Layout();
-
-    EnableWindow(owner_, FALSE);
     SendMessageW(hwnd_, WM_CHANGEUISTATE, MAKEWPARAM(UIS_INITIALIZE, 0), 0);
+    return true;
+}
+
+bool Dialog::ShowModeless(FilterGroupDialog::ResultCallback onResult) {
+    modeless_ = true;
+    onResult_ = std::move(onResult);
+    if (!Create()) {
+        return false;
+    }
+    ShowWindow(hwnd_, SW_SHOW);
+    input_->Focus();
+    return true;
+}
+
+bool Dialog::Owns(HWND hwnd) const {
+    if (!hwnd) {
+        return false;
+    }
+    return (hwnd_ && (hwnd == hwnd_ || IsChild(hwnd_, hwnd))) ||
+           (infoWindow_ && (hwnd == infoWindow_ || IsChild(infoWindow_, hwnd)));
+}
+
+void Dialog::Finish(std::optional<FilterGroupDialog::Result> result) {
+    if (infoWindow_) {
+        DestroyWindow(infoWindow_);
+    }
+    if (!modeless_) {
+        result_ = std::move(result);
+        running_ = false;
+        return;
+    }
+    if (result && onResult_) {
+        const FilterGroupDialog::ResultCallback callback = onResult_;
+        callback(*result);
+    }
+    const HWND owner = owner_;
+    if (hwnd_) {
+        DestroyWindow(hwnd_);
+    }
+    if (owner && IsWindow(owner)) {
+        SetActiveWindow(owner);
+    }
+}
+
+std::optional<FilterGroupDialog::Result> Dialog::Run() {
+    if (!Create()) {
+        return std::nullopt;
+    }
+    EnableWindow(owner_, FALSE);
     ShowWindow(hwnd_, SW_SHOW);
     input_->Focus();
     running_ = true;
@@ -357,7 +431,7 @@ void Dialog::CreateControls() {
                                             IDS_HL_CLEAR, IDS_HL_MOVE_UP, IDS_HL_MOVE_DOWN};
     int widest = 0;
     for (UINT id : {IDS_HL_ADD, IDS_HL_APPLY, IDS_HL_DELETE, IDS_HL_CLEAR, IDS_HL_MOVE_UP, IDS_HL_MOVE_DOWN, IDS_HL_OK,
-                    IDS_HL_CANCEL, IDS_FO_MACRO_INSERT}) {
+                    IDS_HL_CANCEL, IDS_FO_MACRO_INSERT, IDS_GD_NEW, IDS_GD_SAVE_AS_NEW}) {
         RECT rect{};
         const std::wstring text = LoadStr(id);
         DrawTextW(dc, text.c_str(), -1, &rect, DT_CALCRECT | DT_SINGLELINE);
@@ -372,6 +446,7 @@ void Dialog::CreateControls() {
     // Reihenfolge = Tab-Reihenfolge.
     kindList_ = Control(WC_BUTTONW, LoadStr(IDS_GD_KIND_LIST), WS_TABSTOP | WS_GROUP | BS_AUTORADIOBUTTON, kIdKindList);
     kindScoped_ = Control(WC_BUTTONW, LoadStr(IDS_GD_KIND_SCOPED), BS_AUTORADIOBUTTON, kIdKindScoped);
+    new_ = Control(WC_BUTTONW, LoadStr(IDS_GD_NEW), WS_TABSTOP | WS_GROUP | BS_PUSHBUTTON, kIdNew);
     nameLabel_ = Control(WC_STATICW, LoadStr(IDS_FV_NAME_LABEL), WS_GROUP | SS_LEFT, -1);
     name_ = Control(WC_EDITW, L"", WS_TABSTOP | ES_AUTOHSCROLL, kIdName, WS_EX_CLIENTEDGE);
     descriptionLabel_ = Control(WC_STATICW, LoadStr(IDS_FV_DESCRIPTION_LABEL), SS_LEFT, -1);
@@ -439,6 +514,7 @@ void Dialog::CreateControls() {
                                                                                                  : IDS_GD_SAVE_FAVORITE),
                             WS_TABSTOP | BS_AUTOCHECKBOX, kIdFavorite);
     }
+    saveAsNew_ = Control(WC_BUTTONW, LoadStr(IDS_GD_SAVE_AS_NEW), WS_TABSTOP | BS_PUSHBUTTON, kIdSaveAsNew);
     ok_ = Control(WC_BUTTONW, LoadStr(IDS_HL_OK), WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK);
     cancel_ = Control(WC_BUTTONW, LoadStr(IDS_HL_CANCEL), WS_TABSTOP | BS_PUSHBUTTON, IDCANCEL);
 
@@ -448,7 +524,7 @@ void Dialog::CreateControls() {
     SendMessageW(tip_, TTM_SETMAXTIPWIDTH, 0, Scale(560));
     SendMessageW(tip_, TTM_SETDELAYTIME, TTDT_AUTOPOP, MAKELPARAM(32000, 0));
     for (HWND tool : {status_, macroCombo_, macroInfo_, macroInsert_, maxLines_, singleOpen_, elementDescription_,
-                      kindList_, kindScoped_}) {
+                      kindList_, kindScoped_, new_, saveAsNew_}) {
         TOOLINFOW info{};
         info.cbSize = sizeof(info);
         info.uFlags = TTF_SUBCLASS | TTF_IDISHWND;
@@ -496,6 +572,7 @@ int Dialog::Arrange(int width, int height, bool apply) {
     Place(kindList_, margin, y + (rowHeight - textHeight_) / 2 - 1, listRadio, textHeight_ + 2);
     Place(kindScoped_, margin + listRadio + Scale(16), y + (rowHeight - textHeight_) / 2 - 1,
           textWidth(kindScoped_) + check, textHeight_ + 2);
+    Place(new_, margin + inner - buttonWidth_, y + (rowHeight - buttonHeight_) / 2, buttonWidth_, buttonHeight_);
     y += rowHeight + gap;
 
     // Name und Beschreibung: 1:2.
@@ -561,6 +638,8 @@ int Dialog::Arrange(int width, int height, bool apply) {
     }
     Place(cancel_, margin + inner - buttonWidth_, y, buttonWidth_, buttonHeight_);
     Place(ok_, margin + inner - 2 * buttonWidth_ - gap, y, buttonWidth_, buttonHeight_);
+    const int saveAsNewWidth = std::max(buttonWidth_, textWidth(saveAsNew_) + Scale(24));
+    Place(saveAsNew_, margin + inner - 2 * buttonWidth_ - 2 * gap - saveAsNewWidth, y, saveAsNewWidth, buttonHeight_);
     return fixed;
 }
 
@@ -1163,7 +1242,117 @@ bool Dialog::HasUnappliedInput() const {
     return !entry.SameAs(stored) || entry.description != stored.description;
 }
 
-void Dialog::OnOk() {
+void Dialog::New() {
+    const bool empty = elements_.empty() && EditText(name_).empty() && EditText(description_).empty() &&
+                       input_->Entry().text.empty();
+    if (!empty && MessageBoxW(hwnd_, LoadStr(IDS_GD_NEW_CONFIRM).c_str(), LoadStr(IDS_GD_TITLE).c_str(),
+                              MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) {
+        return;
+    }
+    // Alles auf Vorgabe ([20] Nachtrag); der Ausgangsstand bleibt unberuehrt.
+    updating_ = true;
+    startedNew_ = true;
+    elements_.clear();
+    marked_.clear();
+    current_ = -1;
+    scoped_ = false;
+    hasTerminator_ = false;
+    SetWindowTextW(name_, L"");
+    SetWindowTextW(description_, L"");
+    SetWindowTextW(maxLines_, std::to_wstring(defaultMaxLines_).c_str());
+    Button_SetCheck(singleOpen_, BST_UNCHECKED);
+    Button_SetCheck(kindList_, BST_CHECKED);
+    Button_SetCheck(kindScoped_, BST_UNCHECKED);
+    if (favorite_) {
+        // Eine neue Gruppe ist noch kein Favorit.
+        SetWindowTextW(favorite_, LoadStr(IDS_GD_SAVE_FAVORITE).c_str());
+        Button_SetCheck(favorite_, BST_UNCHECKED);
+    }
+    updating_ = false;
+    LoadInput(FilterEntry{});
+    ShowStatus(L"", false);
+    Refresh();
+    Layout();  // Breite der Checkbox.
+    SetFocus(name_);
+}
+
+bool Dialog::ResolveName(FilterGroup& group, bool& asNew) {
+    auto trimmed = [](const std::wstring& text) {
+        const std::size_t first = text.find_first_not_of(L" \t");
+        if (first == std::wstring::npos) {
+            return std::wstring();
+        }
+        return text.substr(first, text.find_last_not_of(L" \t") - first + 1);
+    };
+    group.name = trimmed(group.name);
+    static const std::vector<FilterGroup> kNone;
+    const std::vector<FilterGroup>& favorites = history_ ? history_->favorites : kNone;
+    const std::vector<FilterGroup>& history = history_ ? history_->history.Entries() : kNone;
+
+    // Umbenannt: Absicht erfragen.
+    const std::wstring originName = trimmed(initial_.name);
+    if (!asNew && !originName.empty() && group.name != originName) {
+        const std::wstring shownName = group.name.empty() ? LoadStr(IDS_GD_NO_NAME) : group.name;
+        enum { kRename = 1001, kAsNew = 1002 };
+        const int choice = ShowChoiceDialog(
+            hwnd_, LoadStr(IDS_GD_TITLE), LoadStr(IDS_GD_RENAME_INSTRUCTION),
+            Printf2(IDS_GD_RENAME_CONTENT, originName, shownName),
+            {{kRename, LoadStr(IDS_GD_RENAME)}, {kAsNew, LoadStr(IDS_GD_RENAME_AS_NEW)}, {IDCANCEL, LoadStr(IDS_HL_CANCEL)}},
+            kRename, IDCANCEL);
+        if (choice == IDCANCEL) {
+            return false;
+        }
+        asNew = choice == kAsNew;
+    }
+    if (group.name.empty()) {
+        return true;
+    }
+    if (asNew) {
+        // Still einen Zaehler anhaengen ("Save as new").
+        group.name = UniqueGroupName(group.name, favorites, history);
+        return true;
+    }
+    // Der Name gehoert schon einer anderen Gruppe?
+    bool takenByFavorite = false;
+    bool taken = false;
+    for (const FilterGroup& favorite : favorites) {
+        if (SameGroupName(favorite.name, group.name) && !IsSameGroupAs(favorite, initial_) &&
+            (initial_.id.empty() || favorite.id != initial_.id)) {
+            taken = takenByFavorite = true;
+        }
+    }
+    for (const FilterGroup& entry : history) {
+        if (SameGroupName(entry.name, group.name) && !IsSameGroupAs(entry, initial_)) {
+            taken = true;
+        }
+    }
+    if (!taken) {
+        return true;
+    }
+    const std::wstring alternative = UniqueGroupName(group.name, favorites, history);
+    enum { kReplace = 1001, kUse = 1002 };
+    std::vector<ChoiceButton> buttons;
+    if (!takenByFavorite) {
+        buttons.push_back({kReplace, LoadStr(IDS_GD_REPLACE)});
+    }
+    buttons.push_back({kUse, FormatStr(IDS_GD_USE_NAME, alternative)});
+    buttons.push_back({IDCANCEL, LoadStr(IDS_HL_CANCEL)});
+    const int choice = ShowChoiceDialog(
+        hwnd_, LoadStr(IDS_GD_TITLE), FormatStr(IDS_GD_NAME_TAKEN, group.name),
+        FormatStr(takenByFavorite ? IDS_GD_NAME_TAKEN_FAVORITE : IDS_GD_NAME_TAKEN_HISTORY, alternative), buttons,
+        takenByFavorite ? kUse : kReplace, IDCANCEL, true);
+    if (choice == IDCANCEL) {
+        return false;
+    }
+    if (choice == kUse) {
+        group.name = alternative;
+        SetWindowTextW(name_, alternative.c_str());
+    }
+    // Ersetzen: der Verlauf haelt Gruppen gleichen Namens nur einmal.
+    return true;
+}
+
+void Dialog::OnOk(bool saveAsNew) {
     if (HasUnappliedInput()) {
         const int answer = MessageBoxW(hwnd_, LoadStr(IDS_GD_UNAPPLIED).c_str(), LoadStr(IDS_GD_TITLE).c_str(),
                                        MB_YESNOCANCEL | MB_ICONQUESTION);
@@ -1171,7 +1360,7 @@ void Dialog::OnOk() {
             return;
         }
     }
-    const FilterGroup group = BuildGroup();
+    FilterGroup group = BuildGroup();
     if (const auto problem = CheckFilterProgram(group.ToProgram(static_cast<std::uint32_t>(defaultMaxLines_)))) {
         if (problem->index < elements_.size()) {
             SelectElement(static_cast<int>(problem->index));
@@ -1183,11 +1372,21 @@ void Dialog::OnOk() {
         MessageBeep(MB_ICONWARNING);
         return;
     }
+    // [20] Nachtrag: OK ersetzt den Ausgangsstand, "Save as new" (bzw. OK
+    // nach "New") legt eine neue Gruppe an.
+    bool asNew = saveAsNew || startedNew_;
+    if (!ResolveName(group, asNew)) {
+        return;
+    }
+    if (asNew) {
+        group.id.clear();
+    }
     FilterGroupDialog::Result result;
     result.group = group;
+    result.origin = startedNew_ ? FilterGroup{} : initial_;
     result.favorite = favorite_ && Button_GetCheck(favorite_) == BST_CHECKED;
-    result_ = std::move(result);
-    running_ = false;
+    result.asNew = asNew;
+    Finish(std::move(result));
 }
 
 bool Dialog::PreTranslate(MSG& msg) {
@@ -1200,6 +1399,12 @@ bool Dialog::PreTranslate(MSG& msg) {
     }
     if (!hwnd_ || (msg.hwnd != hwnd_ && !IsChild(hwnd_, msg.hwnd))) {
         return false;
+    }
+    // [20] Nachtrag: Ctrl+N = New.
+    if (msg.message == WM_KEYDOWN && msg.wParam == 'N' && (GetKeyState(VK_CONTROL) & 0x8000) &&
+        !(GetKeyState(VK_SHIFT) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000)) {
+        New();
+        return true;
     }
     // Enter in den Feldern des Elements: wie in der Eingabezeile.
     if (msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN && msg.hwnd == elementDescription_) {
@@ -1303,16 +1508,15 @@ LRESULT Dialog::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                         UpdateButtons();
                     }
                     return 0;
+                case kIdNew: New(); return 0;
+                case kIdSaveAsNew: OnOk(true); return 0;
                 case IDOK:
                     // Enter in der Eingabezeile meldet SearchInput selbst
                     // (Submit); hier OK des Dialogs.
-                    OnOk();
+                    OnOk(false);
                     return 0;
                 case IDCANCEL:
-                    if (infoWindow_) {
-                        DestroyWindow(infoWindow_);
-                    }
-                    running_ = false;
+                    Finish(std::nullopt);
                     return 0;
                 default:
                     break;
@@ -1344,6 +1548,10 @@ LRESULT Dialog::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
                     tipText_ = LoadStr(IDS_GD_KIND_LIST_TIP);
                 } else if (tool == kindScoped_) {
                     tipText_ = LoadStr(IDS_GD_KIND_SCOPED_TIP);
+                } else if (tool == new_) {
+                    tipText_ = LoadStr(IDS_GD_NEW_TIP);
+                } else if (tool == saveAsNew_) {
+                    tipText_ = LoadStr(IDS_GD_SAVE_AS_NEW_TIP);
                 }
                 info->lpszText = tipText_.data();
                 return 0;
@@ -1359,7 +1567,7 @@ LRESULT Dialog::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
             return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_BTNFACE));
         }
         case WM_CLOSE:
-            running_ = false;
+            Finish(std::nullopt);
             return 0;
         default:
             break;
@@ -1369,12 +1577,83 @@ LRESULT Dialog::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
 
 }  // namespace
 
-std::optional<FilterGroupDialog::Result> FilterGroupDialog::Run(HINSTANCE instance, HWND owner, HFONT uiFont,
-                                                                HFONT inputFont, FilterLibrary* history,
-                                                                const FilterGroup& initial,
-                                                                FavoriteOption favoriteOption, int defaultMaxLines) {
-    Dialog dialog(instance, owner, uiFont, inputFont, history, initial, favoriteOption, defaultMaxLines);
+namespace {
+
+// Der eine nicht modale Dialog ([20] Nachtrag) und sein Ziel. Ein
+// geschlossener Dialog wird erst ausserhalb seiner eigenen Nachrichten
+// freigegeben (naechster Aufruf von hier).
+std::unique_ptr<Dialog>& Modeless() {
+    static std::unique_ptr<Dialog> dialog;
+    return dialog;
+}
+const void*& ModelessTarget() {
+    static const void* target = nullptr;
+    return target;
+}
+void ReleaseClosed() {
+    if (Modeless() && !Modeless()->Handle()) {
+        Modeless().reset();
+        ModelessTarget() = nullptr;
+    }
+}
+
+}  // namespace
+
+std::optional<FilterGroupDialog::Result> FilterGroupDialog::Run(const Params& params) {
+    Dialog dialog(params);
     return dialog.Run();
+}
+
+void FilterGroupDialog::Show(const Params& params, const void* target, ResultCallback onResult) {
+    ReleaseClosed();
+    if (Modeless()) {
+        Activate();
+        return;
+    }
+    auto dialog = std::make_unique<Dialog>(params);
+    if (!dialog->ShowModeless(std::move(onResult))) {
+        return;
+    }
+    Modeless() = std::move(dialog);
+    ModelessTarget() = target;
+}
+
+const void* FilterGroupDialog::OpenTarget() {
+    ReleaseClosed();
+    return Modeless() ? ModelessTarget() : nullptr;
+}
+
+void FilterGroupDialog::Activate() {
+    if (Modeless() && Modeless()->Handle()) {
+        const HWND hwnd = Modeless()->Handle();
+        if (IsIconic(hwnd)) {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+        SetActiveWindow(hwnd);
+        SetForegroundWindow(hwnd);
+    }
+}
+
+void FilterGroupDialog::CloseFor(const void* target) {
+    if (Modeless() && ModelessTarget() == target) {
+        if (Modeless()->Handle()) {
+            Modeless()->Cancel();
+        }
+        Modeless().reset();
+        ModelessTarget() = nullptr;
+    }
+}
+
+bool FilterGroupDialog::Owns(HWND hwnd) {
+    return Modeless() && Modeless()->Handle() && Modeless()->Owns(hwnd);
+}
+
+bool FilterGroupDialog::PreTranslateMessage(MSG& msg) {
+    ReleaseClosed();
+    if (!Modeless() || !Modeless()->Owns(msg.hwnd)) {
+        return false;
+    }
+    return Modeless()->PreTranslate(msg);
 }
 
 }  // namespace avtail

@@ -179,7 +179,7 @@ Diese Hotkeys gelten im aktiven Tab, egal welches Kind-Fenster den Fokus hat.
 | Ctrl+F8 | Clear (F8 allein bewusst nicht belegt) |
 | Ctrl+D | aktuellen Suchtext den Favoriten hinzufügen |
 | Ctrl+Shift+D | Favoriten-Dialog (#41) |
-| Ctrl+E | Gruppe bearbeiten (Stift): Bearbeitungsdialog für Filtergruppen ([20], #50) |
+| Ctrl+E | Gruppe bearbeiten (Stift): Bearbeitungsdialog für Filtergruppen ([20], #50); ist er schon offen (auch für einen anderen Tab), wird er nur nach vorn geholt |
 | Alt+R / Alt+T | Regex / Textsearch – auch während der Eingabe |
 | Alt+C / Alt+W / Alt+I | Ignore Case / Whole word / Invert match |
 | Alt+Cursor runter | Liste ein-/ausklappen (Fokus in der Eingabezeile) |
@@ -295,8 +295,10 @@ Tastatur selbst; die Hotkeys des Hauptfensters gelten dort nicht.
 | Button "Edit group..." (Alt+G) | Bearbeitungsdialog für Filtergruppen mit dem aktuellen Eintrag ([20], #50) |
 
 **Bearbeitungsdialog für Filtergruppen (Ctrl+E bzw. Stift der
-Filteransicht, "Edit group..." im Favoriten-Editor; [20], #50):** modal,
-erhält seine Tastatur selbst.
+Filteransicht, "Edit group..." im Favoriten-Editor; [20], #50):** aus der
+Filteransicht nicht modal (höchstens einer, an seinen Tab gebunden, über dem
+Hauptfenster; das Hauptfenster bleibt bedienbar), aus dem Favoriten-Editor
+modal; erhält seine Tastatur selbst.
 
 | Taste | Funktion |
 |---|---|
@@ -311,6 +313,8 @@ erhält seine Tastatur selbst.
 | Alt+U / Alt+N | Move up / Move down |
 | Alt+X / Alt+Y | "Max. lines per open group" / "Only one open group at a time" (Scoped group) |
 | Alt+F | "Save as favorite" bzw. "Update favorite" (nur aus der Filteransicht) |
+| Ctrl+N | New: leere Gruppe beginnen (mit Rückfrage, wenn der Dialog Inhalt hat) |
+| Alt+V | Save as new: als neue Gruppe ablegen (vergebener Name erhält still einen Zähler) und schließen |
 | Liste: Cursor hoch/runter, Bild auf/ab, Pos1, Ende | Element auswählen |
 | Liste: Leertaste / Ctrl+A | Markierung des aktuellen / aller Elemente umschalten (Delete löscht markierte) |
 | Liste: Kontextmenü-Taste, Shift+F10 | Kontextmenü (Terminator umschalten) |

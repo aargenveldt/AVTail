@@ -514,6 +514,7 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
 }
 
 void FileTab::Close() {
+    FilterGroupDialog::CloseFor(this);  // [20] Nachtrag: ohne Uebernahme.
     if (container_) {
         AVTAIL_LOG_DBG(logTag_ + L"View closed");
     }
@@ -1021,6 +1022,12 @@ void FileTab::RefreshFilterList() {
 }
 
 void FileTab::EditGroup() {
+    // [20] Nachtrag: hoechstens ein Gruppendialog - ist er offen (auch fuer
+    // einen anderen Tab), wird er nur nach vorn geholt.
+    if (FilterGroupDialog::OpenTarget()) {
+        FilterGroupDialog::Activate();
+        return;
+    }
     // [20] "Aufruf und Uebernahme": die gewaehlte Gruppe bzw. die Eingabe
     // als Liste mit einem Element.
     FilterGroup group = CurrentInputGroup();
@@ -1040,16 +1047,41 @@ void FileTab::EditGroup() {
     const auto option = !library_ ? FilterGroupDialog::FavoriteOption::None
                         : favoriteIndex >= 0 ? FilterGroupDialog::FavoriteOption::Update
                                              : FilterGroupDialog::FavoriteOption::Save;
-    const HINSTANCE instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(container_, GWLP_HINSTANCE));
-    const std::optional<FilterGroupDialog::Result> result =
-        FilterGroupDialog::Run(instance, GetAncestor(container_, GA_ROOT), uiFont_, inputFont_, library_, group,
-                               option, std::max(1, CurrentSettings().scopedMaxLines));
-    if (!result || result->group.entries.empty()) {
+    FilterGroupDialog::Params params;
+    params.instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(container_, GWLP_HINSTANCE));
+    params.owner = GetAncestor(container_, GA_ROOT);
+    params.uiFont = uiFont_;
+    params.inputFont = inputFont_;
+    params.history = library_;
+    params.initial = group;
+    params.favoriteOption = option;
+    params.defaultMaxLines = std::max(1, CurrentSettings().scopedMaxLines);
+    const std::size_t slash = path_.find_last_of(L"\\/");
+    params.titleSuffix = slash == std::wstring::npos ? path_ : path_.substr(slash + 1);
+    // [20] Nachtrag: nicht modal, an diesen Tab gebunden.
+    FilterGroupDialog::Show(params, this, [this](const FilterGroupDialog::Result& result) { OnGroupEdited(result); });
+}
+
+void FileTab::OnGroupEdited(const FilterGroupDialog::Result& result) {
+    if (result.group.entries.empty()) {
         return;
     }
-    FilterGroup edited = result->group;
-    if (result->favorite && library_) {
+    // Der Ausgangsstand als Favorit des Satzes (keine Referenz) - erst jetzt
+    // bestimmt: die Favoriten koennen sich geaendert haben, waehrend der
+    // Dialog offen war. "Save as new" legt immer einen neuen an.
+    int favoriteIndex = -1;
+    if (library_ && !result.asNew && !result.origin.id.empty()) {
+        for (std::size_t i = 0; i < library_->favorites.size(); ++i) {
+            if (library_->favorites[i].id == result.origin.id && !library_->favorites[i].IsReference()) {
+                favoriteIndex = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+    FilterGroup edited = result.group;
+    if (result.favorite && library_) {
         if (favoriteIndex >= 0) {
+            edited.id = result.origin.id;
             library_->favorites[static_cast<std::size_t>(favoriteIndex)] = edited;
             ActiveConfigStore().SaveConfigSetFavorites(configSetId_, library_->favorites);
             if (favoriteUpdatedCallback_) {
@@ -1068,15 +1100,21 @@ void FileTab::EditGroup() {
         edited.id.clear();  // ad hoc: kein Favorit.
     }
     // In die Eingabezeile und den Verlauf - wirksam beim naechsten Start.
+    // [20] Nachtrag: OK ersetzt den Ausgangsstand im Verlauf.
     if (library_) {
-        UseInFilterHistory(*library_, edited);
+        if (result.asNew) {
+            UseInFilterHistory(*library_, edited);
+        } else {
+            ReplaceInFilterHistory(*library_, result.origin, edited);
+        }
     }
     panel_->RefreshList();
-    panel_->ChooseGroup(edited, !edited.id.empty() && (result->favorite || favoriteIndex >= 0));
+    panel_->ChooseGroup(edited, !edited.id.empty() && (result.favorite || favoriteIndex >= 0));
     expressionError_.reset();
     AVTAIL_LOG_INF(logTag_ + L"Filter group edited: " + std::to_wstring(edited.entries.size()) + L" element(s), " +
                    (edited.IsScoped() ? L"scoped group" : L"list of expressions") +
-                   (result->favorite ? L", saved as favorite" : L""));
+                   (result.asNew ? L", stored as a new group" : L", replaces the edited group") +
+                   (result.favorite ? L", saved as favorite" : L""));
     UpdateFilterHeader();
 }
 
