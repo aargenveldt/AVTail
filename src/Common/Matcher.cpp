@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <string_view>
 
 #include "Logging.h"
 
@@ -287,6 +288,54 @@ std::vector<MatchSpan> CompiledMatcher::FindMatches(const std::wstring& line, bo
         pos = found + foldedNeedle_.size();
     }
     return matches;
+}
+
+bool CompiledMatcher::HasMatch(const wchar_t* text, std::size_t length,
+                               const WordBoundaryClassifier& boundaries) const {
+    if (pattern_.mode == SearchMode::Regex) {
+        if (!code_) {
+            return false;  // Kompilierfehler - Muster bleibt wirkungslos (siehe Konstruktor).
+        }
+        // Wie der erste Aufruf in RunRegex(): ab 0, mit UTF-Pruefung.
+        const int rc = pcre2_match(static_cast<pcre2_code*>(code_.get()), reinterpret_cast<PCRE2_SPTR>(text),
+                                   static_cast<PCRE2_SIZE>(length), 0, 0,
+                                   static_cast<pcre2_match_data*>(matchData_.get()), nullptr);
+        return rc >= 0;
+    }
+
+    if (foldedNeedle_.empty()) {
+        return false;
+    }
+    std::wstring_view haystack(text, length);
+    if (pattern_.caseInsensitive) {
+        // Dieselbe Faltung wie FoldUpper(), nur ohne neuen String je Zeile.
+        foldBuffer_.assign(text, length);
+        if (!foldBuffer_.empty()) {
+            CharUpperBuffW(foldBuffer_.data(), static_cast<DWORD>(foldBuffer_.size()));
+        }
+        haystack = foldBuffer_;
+    }
+    const std::wstring_view needle(foldedNeedle_);
+    // Dieselbe Folge von Fundstellen wie FindMatches() (nicht ueberlappend) -
+    // bei "ganzes Wort" entscheidet sie, welche Stellen geprueft werden.
+    std::size_t pos = 0;
+    while (pos <= haystack.size()) {
+        const std::size_t found = haystack.find(needle, pos);
+        if (found == std::wstring_view::npos) {
+            return false;
+        }
+        if (!pattern_.wholeWord) {
+            return true;
+        }
+        const bool beforeOk = found == 0 || boundaries.IsSeparatorChar(text[found - 1]);
+        const std::size_t endPos = found + needle.size();
+        const bool afterOk = endPos == length || boundaries.IsSeparatorChar(text[endPos]);
+        if (beforeOk && afterOk) {
+            return true;
+        }
+        pos = found + needle.size();
+    }
+    return false;
 }
 
 }  // namespace avtail

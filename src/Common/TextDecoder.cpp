@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cstring>
 #include <initializer_list>
 
 #include "FileWindow.h"
@@ -121,23 +122,49 @@ bool LooksLikeValidUtf8(const std::byte* data, std::size_t length) {
     return true;
 }
 
-void AppendCodepoint(std::wstring& out, char32_t codepoint) {
+// Writes `codepoint` as one or two UTF-16 units at dst[n] - the caller has
+// reserved room for two.
+void PutCodepoint(wchar_t* dst, std::size_t& n, char32_t codepoint) {
     if (codepoint <= 0xFFFF) {
-        out.push_back(static_cast<wchar_t>(codepoint));
+        dst[n++] = static_cast<wchar_t>(codepoint);
     } else {
         const char32_t value = codepoint - 0x10000;
-        out.push_back(static_cast<wchar_t>(0xD800 + (value >> 10)));
-        out.push_back(static_cast<wchar_t>(0xDC00 + (value & 0x3FF)));
+        dst[n++] = static_cast<wchar_t>(0xD800 + (value >> 10));
+        dst[n++] = static_cast<wchar_t>(0xDC00 + (value & 0x3FF));
     }
 }
 
-std::wstring DecodeUtf8(const std::byte* data, std::size_t length) {
-    std::wstring result;
+// [21] Ansatz 1: alle Dekodierer schreiben in einen Puffer des Aufrufers.
+// `out` wird zuerst auf die hoechstmoegliche Laenge gebracht (resize ohne
+// neue Allokation, solange die Kapazitaet reicht) und am Ende auf die
+// tatsaechliche gekuerzt.
+
+// Never more UTF-16 units than input bytes: ASCII and every invalid byte
+// give one unit, a 2/3-byte sequence one, a 4-byte sequence two.
+void DecodeUtf8(const std::byte* data, std::size_t length, std::wstring& out) {
+    out.resize(length);
+    wchar_t* dst = out.data();
+    std::size_t n = 0;
     std::size_t i = 0;
     while (i < length) {
+        // ASCII-Schnellweg: 8 Bytes ohne gesetztes oberstes Bit am Stueck.
+        while (i + 8 <= length) {
+            std::uint64_t word;
+            std::memcpy(&word, data + i, 8);
+            if ((word & 0x8080808080808080ull) != 0) {
+                break;
+            }
+            for (std::size_t k = 0; k < 8; ++k) {
+                dst[n++] = static_cast<wchar_t>(static_cast<unsigned char>(data[i + k]));
+            }
+            i += 8;
+        }
+        if (i >= length) {
+            break;
+        }
         const unsigned char b = static_cast<unsigned char>(data[i]);
         if (b < 0x80) {
-            result.push_back(static_cast<wchar_t>(b));
+            dst[n++] = static_cast<wchar_t>(b);
             ++i;
             continue;
         }
@@ -165,13 +192,13 @@ std::wstring DecodeUtf8(const std::byte* data, std::size_t length) {
                 maxSecond = 0x8F;
             }
         } else {
-            result.push_back(kReplacementChar);
+            dst[n++] = kReplacementChar;
             ++i;
             continue;
         }
 
         if (i + extra >= length) {
-            result.push_back(kReplacementChar);
+            dst[n++] = kReplacementChar;
             ++i;
             continue;
         }
@@ -188,49 +215,51 @@ std::wstring DecodeUtf8(const std::byte* data, std::size_t length) {
             value = (value << 6) | (cont & 0x3F);
         }
         if (!ok) {
-            result.push_back(kReplacementChar);
+            dst[n++] = kReplacementChar;
             ++i;
             continue;
         }
-        AppendCodepoint(result, value);
+        PutCodepoint(dst, n, value);
         i += extra + 1;
     }
-    return result;
+    out.resize(n);
 }
 
-std::wstring DecodeUtf16(const std::byte* data, std::size_t length, bool bigEndian) {
+void DecodeUtf16(const std::byte* data, std::size_t length, bool bigEndian, std::wstring& out) {
     const std::size_t count = length / 2;
-    std::vector<std::uint16_t> units(count);
-    for (std::size_t i = 0; i < count; ++i) {
+    auto unitAt = [&](std::size_t i) {
         const auto b0 = static_cast<unsigned char>(data[i * 2]);
         const auto b1 = static_cast<unsigned char>(data[i * 2 + 1]);
-        units[i] = bigEndian ? static_cast<std::uint16_t>((b0 << 8) | b1)
-                              : static_cast<std::uint16_t>((b1 << 8) | b0);
-    }
-
-    std::wstring result;
+        return bigEndian ? static_cast<std::uint16_t>((b0 << 8) | b1) : static_cast<std::uint16_t>((b1 << 8) | b0);
+    };
+    out.resize(count);
+    wchar_t* dst = out.data();
+    std::size_t n = 0;
     for (std::size_t i = 0; i < count; ++i) {
-        const std::uint16_t unit = units[i];
+        const std::uint16_t unit = unitAt(i);
         if (unit >= 0xD800 && unit <= 0xDBFF) {
-            if (i + 1 < count && units[i + 1] >= 0xDC00 && units[i + 1] <= 0xDFFF) {
-                result.push_back(static_cast<wchar_t>(unit));
-                result.push_back(static_cast<wchar_t>(units[i + 1]));
+            const std::uint16_t next = i + 1 < count ? unitAt(i + 1) : 0;
+            if (i + 1 < count && next >= 0xDC00 && next <= 0xDFFF) {
+                dst[n++] = static_cast<wchar_t>(unit);
+                dst[n++] = static_cast<wchar_t>(next);
                 ++i;
             } else {
-                result.push_back(kReplacementChar);  // unpaired high surrogate.
+                dst[n++] = kReplacementChar;  // unpaired high surrogate.
             }
         } else if (unit >= 0xDC00 && unit <= 0xDFFF) {
-            result.push_back(kReplacementChar);  // unpaired low surrogate.
+            dst[n++] = kReplacementChar;  // unpaired low surrogate.
         } else {
-            result.push_back(static_cast<wchar_t>(unit));
+            dst[n++] = static_cast<wchar_t>(unit);
         }
     }
-    return result;
+    out.resize(n);
 }
 
-std::wstring DecodeUtf32(const std::byte* data, std::size_t length, bool bigEndian) {
+void DecodeUtf32(const std::byte* data, std::size_t length, bool bigEndian, std::wstring& out) {
     const std::size_t count = length / 4;
-    std::wstring result;
+    out.resize(count * 2);
+    wchar_t* dst = out.data();
+    std::size_t n = 0;
     for (std::size_t i = 0; i < count; ++i) {
         const auto b0 = static_cast<std::uint32_t>(static_cast<unsigned char>(data[i * 4]));
         const auto b1 = static_cast<std::uint32_t>(static_cast<unsigned char>(data[i * 4 + 1]));
@@ -239,47 +268,93 @@ std::wstring DecodeUtf32(const std::byte* data, std::size_t length, bool bigEndi
         const std::uint32_t value =
             bigEndian ? (b0 << 24) | (b1 << 16) | (b2 << 8) | b3 : (b3 << 24) | (b2 << 16) | (b1 << 8) | b0;
         if (value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF)) {
-            result.push_back(kReplacementChar);
+            dst[n++] = kReplacementChar;
         } else {
-            AppendCodepoint(result, static_cast<char32_t>(value));
+            PutCodepoint(dst, n, static_cast<char32_t>(value));
         }
     }
-    return result;
+    out.resize(n);
 }
 
-std::wstring DecodeAnsi(const std::byte* data, std::size_t length, unsigned int codePage) {
+// Bildet die Codepage die Bytes 0x00..0x7F auf genau dieselben UTF-16-Werte
+// ab? Dann ergibt eine reine ASCII-Zeile ohne MultiByteToWideChar dasselbe
+// ([21] Ansatz 1: "nur, wenn sein Ergebnis nachweislich gleich ist"). Je
+// Thread fuer die zuletzt gefragte Codepage gemerkt.
+bool AnsiAsciiIsIdentity(UINT cp) {
+    thread_local UINT cachedCp = 0;
+    thread_local bool cachedValid = false;
+    thread_local bool cachedResult = false;
+    if (cachedValid && cachedCp == cp) {
+        return cachedResult;
+    }
+    char ascii[128];
+    for (int i = 0; i < 128; ++i) {
+        ascii[i] = static_cast<char>(i);
+    }
+    wchar_t wide[256];
+    const int converted = MultiByteToWideChar(cp, 0, ascii, 128, wide, 256);
+    bool identity = converted == 128;
+    for (int i = 0; identity && i < 128; ++i) {
+        identity = wide[i] == static_cast<wchar_t>(i);
+    }
+    cachedCp = cp;
+    cachedValid = true;
+    cachedResult = identity;
+    return identity;
+}
+
+bool AllAscii(const std::byte* data, std::size_t length) {
+    std::size_t i = 0;
+    for (; i + 8 <= length; i += 8) {
+        std::uint64_t word;
+        std::memcpy(&word, data + i, 8);
+        if ((word & 0x8080808080808080ull) != 0) {
+            return false;
+        }
+    }
+    for (; i < length; ++i) {
+        if (static_cast<unsigned char>(data[i]) >= 0x80) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void DecodeAnsi(const std::byte* data, std::size_t length, unsigned int codePage, std::wstring& out) {
     if (length == 0) {
-        return {};
+        out.clear();
+        return;
     }
     const UINT cp = codePage == 0 ? CP_ACP : static_cast<UINT>(codePage);
-    const int needed = MultiByteToWideChar(cp, 0, reinterpret_cast<const char*>(data),
-                                            static_cast<int>(length), nullptr, 0);
+    if (AllAscii(data, length) && AnsiAsciiIsIdentity(cp)) {
+        out.resize(length);
+        wchar_t* dst = out.data();
+        for (std::size_t i = 0; i < length; ++i) {
+            dst[i] = static_cast<wchar_t>(static_cast<unsigned char>(data[i]));
+        }
+        return;
+    }
+    // Ein Durchgang mit Puffer in Bytelaenge (mehr UTF-16-Einheiten als
+    // Bytes liefert keine Codepage); reicht er doch nicht, wie frueher mit
+    // vorheriger Groessenabfrage.
+    out.resize(length);
+    const int written = MultiByteToWideChar(cp, 0, reinterpret_cast<const char*>(data), static_cast<int>(length),
+                                            out.data(), static_cast<int>(length));
+    if (written > 0) {
+        out.resize(static_cast<std::size_t>(written));
+        return;
+    }
+    const int needed = GetLastError() == ERROR_INSUFFICIENT_BUFFER
+                           ? MultiByteToWideChar(cp, 0, reinterpret_cast<const char*>(data),
+                                                 static_cast<int>(length), nullptr, 0)
+                           : 0;
     if (needed <= 0) {
-        return std::wstring(length, kReplacementChar);  // last-resort fallback - should not happen
-                                                          // for a real single-byte code page.
+        out.assign(length, kReplacementChar);  // last-resort fallback - should not happen
+                                               // for a real single-byte code page.
+        return;
     }
-    std::wstring result(static_cast<std::size_t>(needed), L'\0');
-    MultiByteToWideChar(cp, 0, reinterpret_cast<const char*>(data), static_cast<int>(length),
-                         result.data(), needed);
-    return result;
-}
-
-std::wstring DecodeBytesToWide(const std::byte* data, std::size_t length, const DecoderConfig& config) {
-    switch (config.encoding) {
-        case Encoding::Utf8:
-            return DecodeUtf8(data, length);
-        case Encoding::Utf16LE:
-            return DecodeUtf16(data, length, /*bigEndian=*/false);
-        case Encoding::Utf16BE:
-            return DecodeUtf16(data, length, /*bigEndian=*/true);
-        case Encoding::Utf32LE:
-            return DecodeUtf32(data, length, /*bigEndian=*/false);
-        case Encoding::Utf32BE:
-            return DecodeUtf32(data, length, /*bigEndian=*/true);
-        case Encoding::Ansi:
-            return DecodeAnsi(data, length, config.ansiCodePage);
-    }
-    return {};
+    out.resize(static_cast<std::size_t>(needed));
+    MultiByteToWideChar(cp, 0, reinterpret_cast<const char*>(data), static_cast<int>(length), out.data(), needed);
 }
 
 bool IsLineFeedUnit(const std::byte* p, Encoding encoding) {
@@ -326,10 +401,22 @@ struct ScanResult {
     std::size_t remainderStart = 0;  // where the next (not yet terminated) line begins.
 };
 
+// Index of the first `value` byte in data[from, length), `length` if none.
+std::size_t FindByte(const std::byte* data, std::size_t from, std::size_t length, unsigned char value) {
+    if (from >= length) {
+        return length;
+    }
+    const void* hit = std::memchr(data + from, value, length - from);
+    return hit ? static_cast<std::size_t>(static_cast<const std::byte*>(hit) - data) : length;
+}
+
 // Core, encoding/mode-aware line-terminator scan - shared by
-// DecodeWindowedLines() and StreamingTextDecoder::Feed(). `data`/`length`
-// must already be aligned to a code-unit boundary of `encoding` (callers'
-// responsibility - see AlignmentSkip()).
+// DecodeWindowedLines(), FindLineStarts(), StreamingTextDecoder::Feed() and
+// StreamingTextDecoder::ScanLines() ([21] Ansatz 1: dieselbe Grenzfindung).
+// Calls onLine(contentStart, contentEnd) for every complete line, in order,
+// and returns where the next (not yet terminated) line begins. `data`/
+// `length` must already be aligned to a code-unit boundary of `encoding`
+// (callers' responsibility - see AlignmentSkip()).
 //
 // A CR as the very last unit of `data` in CrAndLf mode is ambiguous: the LF
 // of a CRLF may simply not have arrived yet (a writer flushing "\r" and
@@ -337,15 +424,55 @@ struct ScanResult {
 // `endIsLineBoundary`, it is left in the remainder - otherwise the LF in the
 // next chunk would end a second, spurious empty line (found while reading
 // files in blocks for GUI phase 7, docs/Decisions.md #31).
-ScanResult FindLineBoundaries(const std::byte* data, std::size_t length, Encoding encoding,
-                               LineEndingMode mode, bool endIsLineBoundary = false) {
+template <typename OnLine>
+std::size_t ScanLineBoundaries(const std::byte* data, std::size_t length, Encoding encoding, LineEndingMode mode,
+                               bool endIsLineBoundary, OnLine&& onLine) {
     const std::size_t unit = CodeUnitSize(encoding);
     const std::size_t scanLimit = length - (length % unit);
     const bool checkLf = mode != LineEndingMode::Cr;
     const bool checkCr = mode != LineEndingMode::Lf;
 
-    ScanResult result;
     std::size_t lineStart = 0;
+    if (unit == 1) {
+        // [21] Ansatz 1: bei Byte-Kodierungen springt memchr von Zeilenende zu
+        // Zeilenende - dieselben Entscheidungen wie die allgemeine Schleife
+        // unten, nur ohne jedes Byte einzeln anzusehen.
+        std::size_t nextLf = checkLf ? FindByte(data, 0, scanLimit, '\n') : scanLimit;
+        std::size_t nextCr = checkCr ? FindByte(data, 0, scanLimit, '\r') : scanLimit;
+        while (true) {
+            if (checkLf && nextLf < lineStart) {
+                nextLf = FindByte(data, lineStart, scanLimit, '\n');
+            }
+            if (checkCr && nextCr < lineStart) {
+                nextCr = FindByte(data, lineStart, scanLimit, '\r');
+            }
+            const std::size_t pos = std::min(nextLf, nextCr);
+            if (pos >= scanLimit) {
+                break;
+            }
+            if (pos == nextLf) {
+                std::size_t contentEnd = pos;
+                if (contentEnd >= lineStart + 1 && data[contentEnd - 1] == std::byte{'\r'}) {
+                    contentEnd -= 1;
+                }
+                onLine(lineStart, contentEnd);
+                lineStart = pos + 1;
+                continue;
+            }
+            std::size_t afterTerminator = pos + 1;
+            if (mode == LineEndingMode::CrAndLf && afterTerminator >= scanLimit && !endIsLineBoundary) {
+                break;  // possibly the first half of a CRLF - see above.
+            }
+            if (mode == LineEndingMode::CrAndLf && afterTerminator + 1 <= scanLimit &&
+                data[afterTerminator] == std::byte{'\n'}) {
+                afterTerminator += 1;
+            }
+            onLine(lineStart, pos);
+            lineStart = afterTerminator;
+        }
+        return lineStart;
+    }
+
     std::size_t pos = 0;
     while (pos < scanLimit) {
         if (checkLf && IsLineFeedUnit(data + pos, encoding)) {
@@ -355,7 +482,7 @@ ScanResult FindLineBoundaries(const std::byte* data, std::size_t length, Encodin
             if (contentEnd >= lineStart + unit && IsCarriageReturnUnit(data + contentEnd - unit, encoding)) {
                 contentEnd -= unit;
             }
-            result.lines.push_back({lineStart, contentEnd});
+            onLine(lineStart, contentEnd);
             lineStart = pos + unit;
             pos = lineStart;
             continue;
@@ -371,14 +498,22 @@ ScanResult FindLineBoundaries(const std::byte* data, std::size_t length, Encodin
                 IsLineFeedUnit(data + afterTerminator, encoding)) {
                 afterTerminator += unit;
             }
-            result.lines.push_back({lineStart, pos});
+            onLine(lineStart, pos);
             lineStart = afterTerminator;
             pos = lineStart;
             continue;
         }
         pos += unit;
     }
-    result.remainderStart = lineStart;
+    return lineStart;
+}
+
+ScanResult FindLineBoundaries(const std::byte* data, std::size_t length, Encoding encoding,
+                               LineEndingMode mode, bool endIsLineBoundary = false) {
+    ScanResult result;
+    result.remainderStart =
+        ScanLineBoundaries(data, length, encoding, mode, endIsLineBoundary,
+                           [&](std::size_t start, std::size_t end) { result.lines.push_back({start, end}); });
     return result;
 }
 
@@ -487,8 +622,33 @@ DetectedEncoding RedetectEncodingOnRotation(const std::wstring& path, const Enco
     return DetectedEncoding{previousEncoding, 0, L"no BOM: previous encoding kept"};
 }
 
+void DecodeBytesToWide(const std::byte* data, std::size_t length, const DecoderConfig& config, std::wstring& out) {
+    switch (config.encoding) {
+        case Encoding::Utf8:
+            DecodeUtf8(data, length, out);
+            return;
+        case Encoding::Utf16LE:
+            DecodeUtf16(data, length, /*bigEndian=*/false, out);
+            return;
+        case Encoding::Utf16BE:
+            DecodeUtf16(data, length, /*bigEndian=*/true, out);
+            return;
+        case Encoding::Utf32LE:
+            DecodeUtf32(data, length, /*bigEndian=*/false, out);
+            return;
+        case Encoding::Utf32BE:
+            DecodeUtf32(data, length, /*bigEndian=*/true, out);
+            return;
+        case Encoding::Ansi:
+            DecodeAnsi(data, length, config.ansiCodePage, out);
+            return;
+    }
+    out.clear();
+}
+
 std::wstring DecodeLineText(const TextLine& line, const DecoderConfig& config) {
-    std::wstring text = DecodeBytesToWide(line.bytes.data(), line.bytes.size(), config);
+    std::wstring text;
+    DecodeBytesToWide(line.bytes.data(), line.bytes.size(), config, text);
     if (line.isLeftover) {
         text += L"...";
     } else if (line.isTruncated) {
@@ -566,8 +726,7 @@ StreamingTextDecoder::StreamingTextDecoder(DecoderConfig config, std::size_t max
     // comment on why a bound always applies).
     : config_(config), maxLineBytes_(std::max<std::size_t>(maxLineBytes, 1)) {}
 
-std::vector<TextLine> StreamingTextDecoder::Feed(std::int64_t fileOffset, const std::byte* data,
-                                                  std::size_t length) {
+bool StreamingTextDecoder::ReconcileOffset(std::int64_t& fileOffset, const std::byte*& data, std::size_t& length) {
     const std::int64_t nextExpected = pendingStartOffset_ + static_cast<std::int64_t>(pendingBytes_.size());
     if (fileOffset > nextExpected) {
         // A gap - should not happen given FileWatchHandler's gap-free
@@ -588,11 +747,20 @@ std::vector<TextLine> StreamingTextDecoder::Feed(std::int64_t fileOffset, const 
         // #12). Only the genuinely new tail beyond nextExpected matters.
         const std::int64_t skip = nextExpected - fileOffset;
         if (skip >= static_cast<std::int64_t>(length)) {
-            return {};  // entirely within what has already been processed.
+            return false;  // entirely within what has already been processed.
         }
         data += skip;
         length -= static_cast<std::size_t>(skip);
         fileOffset = nextExpected;
+    }
+
+    return true;
+}
+
+std::vector<TextLine> StreamingTextDecoder::Feed(std::int64_t fileOffset, const std::byte* data,
+                                                  std::size_t length) {
+    if (!ReconcileOffset(fileOffset, data, length)) {
+        return {};
     }
 
     if (pendingBytes_.empty()) {
@@ -708,6 +876,129 @@ std::vector<TextLine> StreamingTextDecoder::Feed(std::int64_t fileOffset, const 
     }
 
     return result;
+}
+
+void StreamingTextDecoder::ScanLines(std::int64_t fileOffset, const std::byte* data, std::size_t length,
+                                     const std::function<void(const TextLineView&)>& visitor) {
+    if (!ReconcileOffset(fileOffset, data, length)) {
+        return;
+    }
+    const std::size_t unit = CodeUnitSize(config_.encoding);
+    const bool checkLf = config_.lineEndingMode != LineEndingMode::Cr;
+    const bool checkCr = config_.lineEndingMode != LineEndingMode::Lf;
+
+    // Wie Feed(): die erste gefundene Zeile eines unbestaetigten Anfangs
+    // wird verworfen; "reported" entspricht dort `!result.empty()`.
+    bool reported = false;
+    auto emit = [&](std::int64_t offset, const std::byte* bytes, std::size_t count) {
+        if (discardLeadingFragment_) {
+            discardLeadingFragment_ = false;
+            return;
+        }
+        maxObservedLineBytes_ = std::max<std::int64_t>(maxObservedLineBytes_, static_cast<std::int64_t>(count));
+        reported = true;
+        visitor(TextLineView{offset, bytes, count, false});
+    };
+    // Zerlegt pendingBytes_ wie Feed() und behaelt den Rest.
+    auto scanPending = [&](bool endIsLineBoundary) {
+        const std::size_t remainder = ScanLineBoundaries(
+            pendingBytes_.data(), pendingBytes_.size(), config_.encoding, config_.lineEndingMode, endIsLineBoundary,
+            [&](std::size_t start, std::size_t end) {
+                emit(pendingStartOffset_ + static_cast<std::int64_t>(start), pendingBytes_.data() + start, end - start);
+            });
+        pendingBytes_.erase(pendingBytes_.begin(), pendingBytes_.begin() + static_cast<std::ptrdiff_t>(remainder));
+        pendingStartOffset_ += static_cast<std::int64_t>(remainder);
+    };
+
+    std::size_t consumed = 0;  // Bytes von `data`, die schon verarbeitet sind.
+    if (!aligned_) {
+        // Erster Block nach Reset()/Luecke: wie Feed() komplett ueber
+        // pendingBytes_ (Ausrichtung, BOM) - kommt je Durchlauf einmal vor.
+        if (pendingBytes_.empty()) {
+            pendingStartOffset_ = fileOffset;
+        }
+        pendingBytes_.insert(pendingBytes_.end(), data, data + length);
+        consumed = length;
+        const std::size_t skip = AlignmentSkip(pendingStartOffset_, config_.contentStartOffset, unit);
+        if (skip > pendingBytes_.size()) {
+            return;  // not enough bytes yet even to reach a code-unit boundary (Feed(): kein Kuerzen).
+        }
+        pendingBytes_.erase(pendingBytes_.begin(), pendingBytes_.begin() + static_cast<std::ptrdiff_t>(skip));
+        pendingStartOffset_ += static_cast<std::int64_t>(skip);
+        aligned_ = true;
+        discardLeadingFragment_ = pendingStartOffset_ != static_cast<std::int64_t>(config_.contentStartOffset);
+        scanPending(false);
+    } else if (!pendingBytes_.empty()) {
+        // Die angefangene Zeile vom letzten Mal: nur bis zu ihrem Ende aus
+        // `data` anhaengen. Gesucht wird auf Code-Einheiten, gezaehlt ab dem
+        // Anfang von pendingBytes_ (wie Feed() es ueber den ganzen Puffer tut).
+        std::size_t take = length;
+        bool endIsLineBoundary = false;
+        const std::size_t pendingSize = pendingBytes_.size();
+        for (std::size_t i = (unit - pendingSize % unit) % unit; i + unit <= length; i += unit) {
+            if (checkLf && IsLineFeedUnit(data + i, config_.encoding)) {
+                take = i + unit;
+                break;
+            }
+            if (checkCr && IsCarriageReturnUnit(data + i, config_.encoding)) {
+                if (config_.lineEndingMode != LineEndingMode::CrAndLf) {
+                    take = i + unit;
+                } else if (i + 2 * unit <= length) {
+                    // CR/LF zusammen; ein CR ohne folgendes LF endet die Zeile
+                    // (die naechste Einheit ist bekannt, also kein halbes CR/LF).
+                    if (IsLineFeedUnit(data + i + unit, config_.encoding)) {
+                        take = i + 2 * unit;
+                    } else {
+                        take = i + unit;
+                        endIsLineBoundary = true;
+                    }
+                }
+                // Sonst: CR als letzte Einheit des Blocks - alles nehmen, der
+                // Scan haelt es wie Feed() zurueck.
+                break;
+            }
+        }
+        pendingBytes_.insert(pendingBytes_.end(), data, data + take);
+        consumed = take;
+        scanPending(endIsLineBoundary);
+        if (consumed < length && !pendingBytes_.empty()) {
+            // Sollte nicht vorkommen (die Zeile endete mit `take`) - dann eben
+            // wie Feed(): den Rest anhaengen und weiter ueber pendingBytes_.
+            pendingBytes_.insert(pendingBytes_.end(), data + consumed, data + length);
+            consumed = length;
+            scanPending(false);
+        }
+    }
+
+    if (consumed < length) {
+        // Ab einem Zeilenanfang: Zeilen direkt als Ansicht auf `data`.
+        const std::byte* base = data + consumed;
+        const std::size_t count = length - consumed;
+        const std::int64_t baseOffset = fileOffset + static_cast<std::int64_t>(consumed);
+        const std::size_t remainder =
+            ScanLineBoundaries(base, count, config_.encoding, config_.lineEndingMode, false,
+                               [&](std::size_t start, std::size_t end) {
+                                   emit(baseOffset + static_cast<std::int64_t>(start), base + start, end - start);
+                               });
+        pendingStartOffset_ = baseOffset + static_cast<std::int64_t>(remainder);
+        pendingBytes_.assign(base + remainder, base + count);
+    }
+
+    if (reported) {
+        currentLineTruncated_ = false;  // siehe Feed().
+    }
+    // Wie Feed(): eine zu lange angefangene Zeile zerteilen (docs/Decisions.md #17).
+    while (pendingBytes_.size() > maxLineBytes_) {
+        if (!discardLeadingFragment_) {
+            maxObservedLineBytes_ =
+                std::max<std::int64_t>(maxObservedLineBytes_, static_cast<std::int64_t>(maxLineBytes_));
+            visitor(TextLineView{pendingStartOffset_, pendingBytes_.data(), maxLineBytes_, true});
+            currentLineTruncated_ = true;
+        }
+        pendingBytes_.erase(pendingBytes_.begin(),
+                             pendingBytes_.begin() + static_cast<std::ptrdiff_t>(maxLineBytes_));
+        pendingStartOffset_ += static_cast<std::int64_t>(maxLineBytes_);
+    }
 }
 
 std::optional<TextLine> StreamingTextDecoder::PendingLeftover() const {
