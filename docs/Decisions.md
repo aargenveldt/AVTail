@@ -5780,3 +5780,40 @@ Block mit Rückfallregel) in UTF-8, UTF-16 LE und ANSI 1252.
 Messung (`--bench-line-count`, 350 MiB, warm, x64 Release): kein Treffer
 0,55 s → 0,30 s, Regex `ERROR` 0,94 s → 0,43 s, Text `error` mit Ignore
 case 1,46 s → 0,64 s, Regex `\d{2}:\d{2}\.\d{3}\s+ERROR` 3,0 s → 0,45 s.
+
+### Ansatz 3: PCRE2-JIT
+
+- **Wann:** Ein Regex-`CompiledMatcher` wird JIT-kompiliert
+  (`pcre2_jit_compile(..., PCRE2_JIT_COMPLETE)`), sobald er mehr als 256
+  Suchaufrufe hinter sich hat (`HasMatch`, `FindMatches`,
+  `FirstMatchGroups`; `kDefaultRegexJitThreshold`). Nicht schon beim
+  Kompilieren: viele Matcher sehen nur wenige Zeilen (Scoped groups
+  kompilieren einen je geöffneter Gruppe) oder werden nur nach ihren Gruppen
+  gefragt (Gruppendialog, Spaltenbelegung); die laufen weiter interpretiert
+  und zahlen die JIT-Kompilierung nicht. `pcre2_match` nutzt den JIT-Code
+  danach von selbst, es gibt keinen zweiten Suchweg.
+- **Rückfall:** Schlägt die JIT-Kompilierung fehl (z.B. kein ausführbarer
+  Speicher), bleibt es beim Interpreter; einmal je Prozess als Info
+  protokolliert. Liefert eine Suche `PCRE2_ERROR_JIT_STACKLIMIT` (der
+  Standard-JIT-Stack von 32 KiB reicht für die Zeile nicht), wird dieselbe
+  Suche mit `PCRE2_NO_JIT` wiederholt – Ergebnis wie ohne JIT. Ein eigener,
+  größerer JIT-Stack je Matcher ist damit nicht nötig.
+- **Grenze:** Bei pathologischen Ausdrücken, die das Match-Limit von PCRE2
+  erreichen (`PCRE2_ERROR_MATCHLIMIT`, zählt als "kein Treffer"), zählen
+  JIT und Interpreter verschieden; dort kann das Ergebnis abweichen. Das
+  betrifft nur Ausdrücke mit katastrophalem Backtracking.
+- **Nicht JIT-kompiliert:** die Hilfsmuster von `WordBoundaryClassifier` und
+  der Faltungsprüfung des Vorfilters (einzelne Zeichen).
+- **Windows 7 (x86):** PCRE2 holt den ausführbaren Speicher per
+  `VirtualAlloc`; schlägt das fehl, greift der Rückfall oben.
+
+**Getestet:** Smoke-Test `Filter equality`: 30 Ausdrücke (Wildcards,
+Alternativen, Gruppen, Rückverweis, Lookaround, Ignore case, Nicht-ASCII)
+mit JIT gegen den Interpreter auf Zufallszeilen (`HasMatch`, alle
+Fundstellen, Gruppen des ersten Treffers); Schwelle (JIT erst beim
+richtigen Aufruf); `(a|b)*c` auf 200.000 Zeichen reißt nachweislich den
+JIT-Stack und liefert über den Rückfall das Ergebnis des Interpreters.
+Messung (`--bench-line-count`, 350 MiB, warm, x64 Release, mit Vorfilter):
+`connection.{0,40}socket` 0,65 s → 0,47 s, `error.*session` mit Ignore case
+1,03 s → 0,73 s, `\b\w{11,}\b` 13,1 s → 4,1 s; Ausdrücke aus festen Wörtern
+unverändert. Programmgröße x64 +208 KiB, x86 +160 KiB.

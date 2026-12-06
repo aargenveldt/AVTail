@@ -1206,6 +1206,9 @@ int RunLineCountBenchmark(const std::wstring& path) {
         {"text 'error' (ic)  ", SearchPattern{SearchMode::PlainText, L"error", true, false}},
         {"regex 'id=' (all)  ", SearchPattern{SearchMode::Regex, L"id=", false, false}},
         {"regex time+ERROR   ", SearchPattern{SearchMode::Regex, L"\\d{2}:\\d{2}\\.\\d{3}\\s+ERROR", false, false}},
+        {"regex a.{0,40}b    ", SearchPattern{SearchMode::Regex, L"connection.{0,40}socket", false, false}},
+        {"regex a.*b (ic)    ", SearchPattern{SearchMode::Regex, L"error.*session", true, false}},
+        {"regex no literal   ", SearchPattern{SearchMode::Regex, L"\\b\\w{11,}\\b", false, false}},
     };
     constexpr auto kTimeout = std::chrono::minutes(30);
     for (int round = 0; round < 3; ++round) {

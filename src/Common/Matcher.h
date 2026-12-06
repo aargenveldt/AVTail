@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -114,6 +115,18 @@ std::optional<std::wstring> ValidateRegex(const std::wstring& pattern, bool case
 // lange s U+017F). Einmal je Prozess berechnet (beim ersten Aufruf).
 bool CaseInsensitiveAsciiIsClosed(wchar_t ch, SearchMode mode);
 
+// [21] Ansatz 3 (PCRE2-JIT): ein Regex-Matcher wird JIT-kompiliert, sobald
+// er mehr als RegexJitThreshold() Suchaufrufe (HasMatch, FindMatches,
+// FirstMatchGroups) hinter sich hat - so zahlen Matcher, die nur wenige
+// Zeilen sehen oder nur nach ihren Gruppen gefragt werden, die
+// JIT-Kompilierung nicht. 0 = schon vor dem ersten Aufruf, kRegexJitNever =
+// nie. Gilt fuer Matcher, die danach ihren naechsten Aufruf machen. Schlaegt
+// die JIT-Kompilierung fehl, wird interpretiert wie ohne JIT.
+inline constexpr std::uint32_t kRegexJitNever = 0xFFFFFFFFu;
+inline constexpr std::uint32_t kDefaultRegexJitThreshold = 256;
+void SetRegexJitThreshold(std::uint32_t matchCalls);
+std::uint32_t RegexJitThreshold();
+
 // Ein einmalig kompiliertes SearchPattern. Ein Regex-Muster, das sich nicht
 // kompilieren laesst, fuehrt nicht zum Abbruch, sondern zu einem Matcher,
 // der nie etwas findet (IsValid() == false) - protokolliert per
@@ -167,7 +180,14 @@ public:
     // Gruppen sind nullopt. Leer, wenn kein Treffer oder kein Regex.
     std::vector<std::optional<MatchSpan>> FirstMatchGroups(const std::wstring& line) const;
 
+    // Liegt fuer diesen Regex JIT-Code vor? (Tests und Benchmark.)
+    bool IsJitCompiled() const;
+
 private:
+    // Zaehlt einen Regex-Suchaufruf und kompiliert bei Erreichen der
+    // Schwelle per JIT (siehe RegexJitThreshold()).
+    void CountRegexCall() const;
+
     SearchPattern pattern_;
     std::unique_ptr<void, detail::Pcre2Code16Deleter> code_;
     std::unique_ptr<void, detail::Pcre2MatchData16Deleter> matchData_;
@@ -178,6 +198,8 @@ private:
     // thread-sicher).
     mutable std::wstring foldBuffer_;
     std::vector<CaptureGroup> captureGroups_;
+    mutable std::uint32_t regexCalls_ = 0;
+    mutable bool jitAttempted_ = false;
 };
 
 }  // namespace avtail

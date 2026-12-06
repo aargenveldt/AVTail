@@ -233,6 +233,26 @@ wird die Pause länger (bis 16 Blöcke).
 
 Gleichheit: Smoke-Test `Filter equality` (siehe docs/Decisions.md #51).
 
+Ansatz 3 (PCRE2-JIT), Regex-Ausdrücke, ohne JIT gegen mit JIT (Mittel aus
+zwei Läufen; "mit Vorfilter" ist der Stand nach Ansatz 2, "ohne Vorfilter"
+entspricht Wegen, in denen der Vorfilter nicht greift):
+
+| Ausdruck | Treffer | mit Vorfilter, ohne JIT | mit Vorfilter, mit JIT | ohne Vorfilter, ohne JIT | ohne Vorfilter, mit JIT |
+|---|---|---|---|---|---|
+| `ERROR` | 25.308 | 428 | 438 | 975 | 912 |
+| `ERROR.*session` | 2.467 | 484 | 476 | 1.095 | 930 |
+| `\d{2}:\d{2}\.\d{3}\s+ERROR` | 25.308 | 454 | 440 | 2.880 | 1.096 |
+| `connection.{0,40}socket` | 8.815 | 647 | 474 | 1.648 | 912 |
+| `region \w+ socket` | 1.822 | 640 | 541 | 1.731 | 1.014 |
+| `error.*session` (Ignore case) | 14.505 | 1.030 | 725 | 2.530 | 1.131 |
+| `socket\|session` (kein Literal) | 488.743 | 1.490 | 1.190 | 1.498 | 1.076 |
+| `\b\w{11,}\b` (kein Literal) | 470.760 | 13.130 | 4.080 | 12.940 | 4.130 |
+
+Mit Vorfilter bringt JIT bei Ausdrücken aus festen Wörtern nichts (die
+Suche läuft nur noch auf wenigen Zeilen), bei Wildcards und Ignore case
+1,2- bis 1,4-mal, ohne Literal bis 3,2-mal. Programmgröße: x64 +208 KiB
+(3.426.304 → 3.639.808 Bytes), x86 +160 KiB (3.096.576 → 3.260.928 Bytes).
+
 
 
 ## Konfiguration
