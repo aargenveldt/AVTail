@@ -630,6 +630,9 @@ requirements/[21] Optimierung Filterengine.md):
 - **PCRE2-JIT an/aus:** zur Fehlersuche bzw. bei Problemen mit ausführbarem
   Speicher.
 - **Blockgröße der CF-Suche:** heute fest 1 MiB (`kCurrentFileChunkBytes`).
+- **Rückfallregel des Vorfilters:** heute fest "mehr als jede 2. Zeile eines
+  Blocks ist ein Kandidat" (`kPrefilterDensity`) und höchstens 16 Blöcke
+  Pause (`kPrefilterMaxPauseBlocks`) - gemessen, siehe [21] "Umsetzung".
 
 ### Leistung
 

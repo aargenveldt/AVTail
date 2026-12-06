@@ -17,6 +17,8 @@ add_library(AVTailCommon STATIC
     ManualWindowPlanner.cpp
     Matcher.h
     Matcher.cpp
+    BytePrefilter.h
+    BytePrefilter.cpp
     Highlighting.h
     FilterResultStore.h
     FilterResultStore.cpp

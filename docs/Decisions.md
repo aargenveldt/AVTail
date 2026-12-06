@@ -5733,3 +5733,50 @@ Eintrag für Eintrag (UTF-8, UTF-16 LE, ANSI 1252; CR am Blockende,
 überlange Zeile über eine Blockgrenze, angefangene letzte Zeile).
 Messung (`--bench-line-count`, 350 MiB, warm, x64 Release): CF-Suche
 3,5 s → 0,53 s, Zähldurchlauf 1,27 s → 0,22 s.
+
+### Ansatz 2: Byte-Vorfilter
+
+- **Prinzip:** Ein Literal, das jeder Treffer eines Ausdrucks enthalten muss,
+  wird in den Bytes des Blocks gesucht (`BytePrefilter`). Eine Zeile ohne
+  eines der Literale trifft sicher nicht; sie wird nur gezählt, nicht
+  dekodiert und nicht geprüft. Bei "Invert match" trifft sie sicher: Ergebnis
+  ist der erste invertierte Ausdruck. Alle anderen Zeilen entscheidet der
+  Matcher wie bisher. Zeilengrenzen und -nummern kommen unverändert aus
+  `ScanLines()`.
+- **Nur wo sicher:** CF-Suche einer List of expressions (keine Scoped group,
+  kein T), Kodierung UTF-8 oder ANSI mit Ein-Byte-Codepage. Jeder Ausdruck
+  braucht ein Literal; ein ungültiger oder leerer Ausdruck schaltet den
+  Vorfilter ab. UTF-8: beliebige Zeichen außer U+FFFD und Ersatzhälften
+  (unser Dekodierer liefert jedes andere Zeichen nur aus seiner kanonischen
+  Folge). ANSI: nur ASCII-Zeichen, die in der Codepage ausschließlich aus
+  ihrem eigenen Byte entstehen (Tabelle über `MultiByteToWideChar`).
+- **Literal:** Text – der Suchtext (auch bei "ganzes Wort"). Regex – das
+  längste Stück der obersten Verkettung, das jeder Treffer enthält;
+  konservativ: `|` auf oberster Ebene, Inline-Optionen (`(?i)`), `\Q`,
+  Kommentare, Verben und unbekannte Escapes ergeben kein Literal, Gruppen,
+  Klassen und Anker beenden ein Stück, `?`, `*` und `{` nehmen das Zeichen
+  davor heraus.
+- **Ignore case:** nur ASCII-Zeichen, bei denen die Faltung der Suche kein
+  anderes Zeichen mit ihnen zusammenfallen lässt
+  (`CaseInsensitiveAsciiIsClosed`, zur Laufzeit je Zeichen geprüft: Text über
+  `CharUpperBuffW`, Regex über `PCRE2_CASELESS`). So bekommt z.B. ein Regex
+  mit "k" oder "s" und Ignore case keinen Vorfilter (Kelvin-Zeichen, langes
+  s); die Prüfung folgt auch dem Gebietsschema des Systems.
+- **Suche:** Horspool ab drei Bytes, darunter `memchr` auf das erste Byte
+  (bei Ignore case auf beide Schreibweisen); die nächste Fundstelle je
+  Literal wird gemerkt, je Zeile bleibt ein Vergleich.
+- **Rückfallregel:** Ist in einem Block mehr als jede zweite Zeile ein
+  Kandidat, laufen die nächsten Blöcke ohne Vorfilter (1, 2, 4 … höchstens
+  16, solange es dicht bleibt; ein dünner Block setzt das zurück). Gemessen:
+  bis 47 % Kandidaten ist der Vorfilter schneller, bei 75 % und 100 %
+  langsamer.
+
+**Getestet:** Smoke-Test `Filter equality` erweitert: Literale der
+Regex-Analyse, Byte-Suche gegen eine naive Suche je Zeile (mit und ohne
+Ignore case, Literale von 1 bis 5 Bytes), Faltungsprüfung (k/s im Regex),
+CF-Suche der Engine gegen den bisherigen Weg für sieben Ausdruckslisten
+(mit und ohne Vorfilter, invertiert, Ignore case, Nicht-ASCII, dichter
+Block mit Rückfallregel) in UTF-8, UTF-16 LE und ANSI 1252.
+Messung (`--bench-line-count`, 350 MiB, warm, x64 Release): kein Treffer
+0,55 s → 0,30 s, Regex `ERROR` 0,94 s → 0,43 s, Text `error` mit Ignore
+case 1,46 s → 0,64 s, Regex `\d{2}:\d{2}\.\d{3}\s+ERROR` 3,0 s → 0,45 s.
