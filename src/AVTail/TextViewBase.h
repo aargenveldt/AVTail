@@ -218,6 +218,15 @@ public:
     // `toKey` (je inkl.) markieren - `keepOthers`: zur bisherigen Markierung
     // hinzu (Ctrl). Die aktuelle Zeile ist danach `toKey`.
     void SelectLineByKey(std::int64_t key, bool keepOthers);
+
+    // [22] Fundstellen einer Suche in der markierten Trefferzeile `key`
+    // hervorheben: `spans` liefert sie fuer den angezeigten Text (leer =
+    // keine). Bleibt, bis eine andere Zeile markiert wird, der Edit-Modus
+    // beginnt oder ClearFindMark() - gezeichnet nur, solange die Zeile
+    // markiert ist.
+    using FindMarkProvider = std::function<std::vector<MatchSpan>(const std::wstring&)>;
+    void SetFindMark(std::int64_t key, FindMarkProvider spans);
+    void ClearFindMark();
     void SelectSpanByKeys(std::int64_t fromKey, std::int64_t toKey, bool keepOthers);
     // [18] "Select All" im Edit-Modus: alle Zeichen der Zeile (wie Ctrl+A
     // dort). false ausserhalb des Edit-Modus - dann markiert der Aufrufer
@@ -647,6 +656,8 @@ private:
     std::optional<std::int64_t> editKey_;
     CharSelection charSelection_;
     std::wstring selectionMatch_;  // siehe SelectionMatchText().
+    std::optional<std::int64_t> findMarkKey_;  // siehe SetFindMark().
+    FindMarkProvider findMarkSpans_;
     int editDesiredX_ = -1;      // fuer Cursor hoch/runter; -1 = aus dem Caret.
     bool editCaretAtRowEnd_ = false;  // siehe EditCaretRow().
     bool editDragging_ = false;

@@ -1840,6 +1840,7 @@ void FileTab::StartFind(View view, const FilterEntry& entry, FindOrigin origin) 
     state.origin = origin;
     state.cache.Clear();
     state.found.clear();
+    ClearFindMark(view);
     // Derselbe Verlauf wie die Filter-Eingabe ([22]).
     if (library_) {
         FilterGroup group;
@@ -2005,6 +2006,7 @@ void FileTab::InvalidateFind(View view) {
     FindState& state = FindStateOf(view);
     state.cache.Clear();
     state.found.clear();
+    ClearFindMark(view);
 }
 
 void FileTab::OnFindDone() {
@@ -2026,8 +2028,9 @@ void FileTab::OnFindDone() {
     FindState& state = FindStateOf(findView_);
     switch (findResult_.status) {
         case FindResult::Status::Cancelled:
-            // Ein Abbruch verwirft den Cache ([22]).
+            // Ein Abbruch verwirft den Cache ([22]) und die Hervorhebung.
             state.cache.Clear();
+            ClearFindMark(findView_);
             AVTAIL_LOG_INF(logTag_ + L"Find cancelled");
             break;
         case FindResult::Status::Failed:
@@ -2070,7 +2073,36 @@ void FileTab::ShowFindHit(View view, const FindHit& hit) {
         filterView_->ShowHitAtTop(filterSource_->LowerBound(hit.fileOffset));
         SyncMainViewToFilterLine();
     }
+    MarkFindHit(view, hit.fileOffset);
     NotifyChanged();
+}
+
+void FileTab::MarkFindHit(View view, std::int64_t fileOffset) {
+    const FindState& state = FindStateOf(view);
+    if (!state.entry || !textView_ || !filterView_) {
+        return;
+    }
+    // Eigener Matcher fuer das Zeichnen (der Such-Thread hat seinen eigenen);
+    // die Ansichten zeichnen im UI-Thread.
+    auto matcher = std::make_shared<FindMatcher>(*state.entry, CurrentSettings().wordBoundaries);
+    if (!matcher->IsValid()) {
+        return;
+    }
+    auto spans = [matcher](const std::wstring& text) { return matcher->Spans(text); };
+    if (view == View::Filter) {
+        filterView_->SetFindMark(fileOffset, spans);
+    }
+    textView_->SetFindMark(fileOffset, spans);
+}
+
+void FileTab::ClearFindMark(View view) {
+    if (!textView_ || !filterView_) {
+        return;
+    }
+    if (view == View::Filter) {
+        filterView_->ClearFindMark();
+    }
+    textView_->ClearFindMark();
 }
 
 void FileTab::ReportFindMiss(View view, FindDirection direction, bool failed) {

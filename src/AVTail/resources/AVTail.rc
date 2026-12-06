@@ -1444,6 +1444,8 @@ BEGIN
     IDS_OPT_FIND_CACHE_SIZE_HELP "Find (Ctrl+F) remembers up to this many consecutive matches per view and file. F3 and Shift+F3 then go to a remembered match directly, without searching again. A new search and canceling a search with ESC discard the cache. 0 turns the cache off."
     IDS_OPT_SELECTION_MATCH_BACKGROUND_TITLE "Background of matches of the marked text"
     IDS_OPT_SELECTION_MATCH_BACKGROUND_HELP "When characters are marked in a line in edit mode (F2 or double-click), every other place in the view with exactly the same text (case-sensitive) gets this background color - also while scrolling. Marks that consist only of spaces and tabs are not highlighted."
+    IDS_OPT_FIND_MATCH_BACKGROUND_TITLE "Background of the match in a found line"
+    IDS_OPT_FIND_MATCH_BACKGROUND_HELP "Find (Ctrl+F, F3, Shift+F3) marks the line it finds. The places in that line that match the search get this background color, with the normal text color. The highlight stays until another line is marked, edit mode starts or a new search begins. With ""Invert match"" there is nothing to highlight."
     IDS_OPT_FILTER_VIEW_KEY_F4_TITLE "F4 also shows or hides the filter view"
     IDS_OPT_FILTER_VIEW_KEY_F4_HELP "F8 shows or hides the filter view. On: F4 does the same in addition (F4 was the key for this until 2026-12)."
     IDS_FD_TITLE_MAIN "Find in Main View"

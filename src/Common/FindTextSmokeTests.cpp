@@ -64,6 +64,18 @@ bool RunFindTextSmokeTest(std::vector<std::wstring>& log) {
         ok &= Expect(log, L"regex", regex.Matches(L"id=42") ? L"1" : L"0", L"1");
         FindMatcher broken(Entry(L"(", SearchMode::Regex), boundaries);
         ok &= Expect(log, L"invalid regex", broken.IsValid() ? L"1" : L"0", L"0");
+        // Fundstellen zum Hervorheben der Trefferzeile.
+        auto describe = [](const std::vector<MatchSpan>& spans) {
+            std::wstring out;
+            for (const MatchSpan& span : spans) {
+                out += std::to_wstring(span.start) + L"+" + std::to_wstring(span.length) + L";";
+            }
+            return out;
+        };
+        ok &= Expect(log, L"spans", describe(text.Spans(L"error, no error")), L"0+5;10+5;");
+        ok &= Expect(log, L"spans invert", describe(invert.Spans(L"all fine")), L"");
+        FindMatcher digits(Entry(L"\\d+", SearchMode::Regex), boundaries);
+        ok &= Expect(log, L"spans regex", describe(digits.Spans(L"a12b3")), L"1+2;4+1;");
     }
 
     // --- Suche in der Datei ---

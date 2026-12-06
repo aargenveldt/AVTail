@@ -26,6 +26,8 @@ Die Aktivitätsanzeige hat einen Button, um den Suchvorgang abzubrechen. Betäti
 
 Liefert die Suche einen Treffer, dann wird die gefundene Zeile zur aktuellen Zeile (mit entsprechender Hervorhebung). 
 
+Ergänzung bei der Umsetzung: In der gefundenen Zeile werden zusätzlich die Fundstellen hervorgehoben (Hintergrundfarbe als Konfigurationsoption, Standard helles Orange), bis eine andere Zeile zur aktuellen wird oder der Edit-Modus beginnt.
+
 Für die Hauptansicht: Befindet sie sich bereits in der Anzeige, dann wird die Anzeige nicht gerollt. Befindet sie sich außerhalb der Anzeige, dann erfolgt die Anzeige so wie mit der Option "Context lines when the main view follows a hit" festgelegt. - Aber auf jeden Fall so, dass die neue aktuelle Zeile sichtbar wird, falls der vertikale Platz für den Offset nicht ausreichend ist.
 
 Für die Filteransicht: Befindet sie sich bereits in der Anzeige, dann wird die Anzeige nicht gerollt. Befindet sie sich außerhalb der Anzeige, dann ist die neue aktuelle Zeile die erste Zeile in der Ansicht.
