@@ -5817,3 +5817,66 @@ Messung (`--bench-line-count`, 350 MiB, warm, x64 Release, mit Vorfilter):
 `connection.{0,40}socket` 0,65 s → 0,47 s, `error.*session` mit Ignore case
 1,03 s → 0,73 s, `\b\w{11,}\b` 13,1 s → 4,1 s; Ausdrücke aus festen Wörtern
 unverändert. Programmgröße x64 +208 KiB, x86 +160 KiB.
+
+## 52. Find Text ([22])
+
+Vorgabe: requirements/[22] Find Text.md. Code: `src/Common/FindText.*`
+(Suche, Cache), `FindDialog`, `FindActivity` (Aktivitätsanzeige),
+Einbindung in `FileTab`/`MainWindow`.
+
+- **Ein Ausdruck, wie ein Filter:** Der Dialog nutzt die Eingabezeile der
+  Filteransicht (`SearchInput`) samt Optionen und Makros; die Prüfung ist
+  dieselbe wie beim Filter (`CheckFilterProgram`). Die Liste bietet aus
+  Favoriten und Verlauf nur Einträge mit genau einem Ausdruck an – auch
+  Favoriten, nicht nur den Verlauf. Eine Suche landet im gemeinsamen
+  Filterverlauf.
+- **Zielansicht:** wie bei Copy/Goto Line die Ansicht mit dem Fokus bzw. die
+  zuletzt fokussierte. Jede Ansicht eines Tabs
+  hat ihre eigene letzte Suche und ihren eigenen Cache; F3/Shift+F3 ohne
+  vorherige Suche in dieser Ansicht öffnen den Dialog, vorbelegt mit der
+  zuletzt im Programm verwendeten Suche und der Richtung der Taste.
+- **Hauptansicht = die Datei:** gesucht wird in der Datei selbst (Thread,
+  `FileLineScanner`), nicht im geladenen Fenster. Vorwärts bis zur Dateigröße
+  beim Start der Suche; rückwärts in Abschnitten von 4096 Zeilen
+  (`SeekLines` zurück, dann vorwärts lesen, letzter Treffer des Abschnitts).
+  Die Zeilennummer ist bekannt, wenn die Suche am Dateianfang oder an einer
+  Zeile mit bekannter Nummer beginnt (Cache, Treffer der Filterengine);
+  sonst zeigt die Aktivitätsanzeige eine relative Zahl (+x / -x).
+- **Filteransicht = die Ergebnisliste:** gesucht wird in den Treffern der
+  Filterengine (in Stücken von 512 unter deren Sperre kopiert); Marker
+  werden übersprungen. Ein Treffer führt die Hauptansicht mit (#35).
+- **Anzeige des Treffers:** wie in [22] beschrieben; in der Hauptansicht hält
+  ein Treffer "Follow Tail" an.
+- **Cache:** je Ansicht eine Kette aufeinanderfolgender Treffer (Größe:
+  Option `FindCacheSize`, Standard 100, 0 = aus). F3/Shift+F3 von einem
+  Glied der Kette zum Nachbarn springen ohne Suche; eine Suche von einer
+  Stelle außerhalb der Kette beginnt eine neue. Verworfen bei neuer Suche,
+  ESC/Cancel sowie bei Neuladen, Rotation, Kürzen oder Löschen der Datei;
+  der Cache der Filteransicht auch bei einem neuen Filterlauf.
+- **Aktivitätsanzeige:** kleines Kindfenster oben rechts über der
+  durchsuchten Ansicht (Spinner, Text alle 300 ms, "Cancel"), erst nach
+  200 ms sichtbar, damit kurze Suchen nicht flackern. Es nimmt nie den
+  Fokus; ESC bricht über das Hauptfenster ab. Die Ansichten haben dafür
+  `WS_CLIPSIBLINGS`.
+- **Tasten:** Ctrl+F / F3 / Shift+F3 sind Windows-Standard. Dafür wanderten
+  die Tasten der Filteransicht: F8 (bisher F4), Shift+F8 (bisher F3),
+  Ctrl+Shift+F9 (bisher Ctrl+F8); F4 zusätzlich per Option
+  `FilterViewKeyF4` (Standard aus). Begründung in [22], Abschnitt
+  "Tastenbelegung".
+
+### Hervorhebung des markierten Texts
+
+Im Edit-Modus (#32) erhalten alle anderen Stellen der Ansicht mit genau dem
+markierten Text einen eigenen Hintergrund (Option
+`SelectionMatchBackground`, Standard helles Grüngelb `#E2F5A3`).
+
+- **Bewertung:** günstig. Jede Änderung der Zeichenmarkierung und das Ende
+  des Edit-Modus zeichnen die Ansicht ohnehin ganz neu; die Hervorhebung ist
+  nur eine Überlagerung beim Zeichnen (`TextViewBase::SelectionMatchSegments`):
+  Suche der Fundstellen in den sichtbaren Zeilen, Läufe des Highlightings an
+  den Grenzen geteilt, Schrift und Vordergrund bleiben. Kein Cache, keine
+  Änderung an Zeilenhöhen oder Umbruch (nur der Hintergrund).
+- **Regeln:** nur bei genau einem markierten Bereich, nicht bei reinem
+  Leerraum (Leerzeichen/Tabs); Groß-/Kleinschreibung zählt; Fundstellen
+  überlappen nicht. Markierte Zeilen (Systemfarben) bleiben ohne. Nur in der
+  Ansicht mit dem Edit-Modus, nicht in der anderen.

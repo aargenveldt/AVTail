@@ -71,4 +71,7 @@ bool RunScopedGroupSmokeTest(std::vector<std::wstring>& log);
 // [21] Optimierung der Filterengine: neuer Weg gleich dem bisherigen.
 bool RunFilterEqualitySmokeTest(std::vector<std::wstring>& log);
 
+// [22] Find Text: Matcher, Suche in Datei und Trefferliste, Treffer-Cache.
+bool RunFindTextSmokeTest(std::vector<std::wstring>& log);
+
 }  // namespace avtail

@@ -110,6 +110,7 @@ AppSettings ToAppSettings(const SettingsValues& values) {
 
     s.filterHistorySize = static_cast<int>(Number(values, L"FilterHistorySize"));
     s.filterSyncContextLines = static_cast<int>(Number(values, L"FilterSyncContext"));
+    s.filterViewKeyF4 = Flag(values, L"FilterViewKeyF4");
     s.collapsedKeepsHeader = Flag(values, L"CollapsedKeepsHeader");
     s.pausedChangeHighlightsRestart = Flag(values, L"PausedChangeHighlightsRestart");
     s.filterMaxResultsMiB = static_cast<int>(Number(values, L"FilterMaxResultsMiB"));
@@ -133,6 +134,7 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.scopedAbortToast = Flag(values, L"ScopedAbortToast");
 
     s.highlightHistorySize = static_cast<int>(Number(values, L"HighlightHistorySize"));
+    s.findCacheSize = static_cast<int>(Number(values, L"FindCacheSize"));
     // Tabulator und Zeilenwechsel trennen immer (sie lassen sich in der
     // Textbox nicht eingeben) - wie im bisherigen Standard.
     s.wordBoundaries.separatorChars = Value(values, L"WordSeparators") + L"\t\n\r\f\v";
@@ -200,6 +202,7 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.referencedSymbolColor = Color(values, L"ReferencedSymbolColor").value_or(s.referencedSymbolColor);
     s.referenceTint = Color(values, L"ReferenceTint").value_or(s.referenceTint);
     s.referencedTint = Color(values, L"ReferencedTint").value_or(s.referencedTint);
+    s.selectionMatchBackground = Color(values, L"SelectionMatchBackground").value_or(s.selectionMatchBackground);
     return s;
 }
 

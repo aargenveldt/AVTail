@@ -4,8 +4,6 @@ Dieses Dokument beschreibt das Feature "Find Text" (Suchen in Haupt- und Filtera
 
 Bezug: [12] GUI (Phase 9 Filteransicht), [16] Filteransicht, [17] Zweite Ansicht
 
-**Hinweis:** Die Umbelegung der Funktionstasten (Abschnitt "Tastenbelegung") wird zusammen mit dem Find-Feature umgesetzt. Bis dahin bleibt docs/Tastenbelegung.md unverändert.
-
 
 
 ## Beschreibung
@@ -96,6 +94,6 @@ F4 ist danach frei und bleibt unbelegt.
 
 ## Hervorhebung von markierten Text an anderen Stellen in der Anzeige
 
-Zur Diskussion bzgl. der Realisierbarkeit und Umsetzung:
-
 Aktiviert der Benutzer den Edit-Modus für eine Zeile (z.B. per F2) und markiert dort Text, dann soll der markierte Text an anderen Fundstellen in der Anzeige hervorgehoben werden (die Hintergrundfarbe ist eine Konfigurationsoption; Standardwert ist ein helles Grüngelb). Die Hervorhebung soll auch erfolgen, wenn die Anzeige gerollt wird ohne den Edit-Modus und die Markierung zu beenden.
+
+Umgesetzt (Details in docs/Decisions.md #52): nur bei genau einem markierten Bereich, der nicht nur aus Leerzeichen/Tabs besteht; Groß-/Kleinschreibung zählt; nur in der Ansicht mit dem Edit-Modus.
