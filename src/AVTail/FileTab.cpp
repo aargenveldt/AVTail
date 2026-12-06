@@ -21,6 +21,7 @@
 #include "FilterGroupDialog.h"
 #include "FilterPanel.h"
 #include "FilterProgram.h"
+#include "FindActivity.h"
 #include "ShellActions.h"
 #include "Strings.h"
 #include "resource.h"
@@ -47,6 +48,12 @@ constexpr UINT kGotoDoneMessage = WM_APP + 3;
 // [18] Spool: neuer Stand (geschrieben, gestoppt) - vom Spool-Thread
 // gepostet, siehe spoolMessagePosted_.
 constexpr UINT kSpoolChangeMessage = WM_APP + 4;
+
+// [22] Find Text: der Such-Thread ist fertig (Ergebnis in findResult_).
+constexpr UINT kFindDoneMessage = WM_APP + 5;
+// Die Aktivitaetsanzeige erscheint erst nach dieser Zeit - eine kurze Suche
+// soll nicht flackern.
+constexpr DWORD kFindActivityDelayMs = 200;
 
 constexpr int kSplitterPx = 6;
 constexpr int kMinPanePx = 60;
@@ -318,6 +325,9 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
         SetFollowing(true, L"notice bar click");
         Focus();
     });
+    findActivity_ = std::make_unique<FindActivity>();
+    findActivity_->Create(container_, instance,
+                          uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT)));
 
     // Trefferansicht (docs/Decisions.md #23): gleiche Highlighting-Regeln,
     // anfangs eingeklappt (Phase 9).
@@ -519,6 +529,8 @@ void FileTab::Close() {
         AVTAIL_LOG_DBG(logTag_ + L"View closed");
     }
     StopGotoThread();
+    StopFindThread();  // [22] liest aus Datei und Engine.
+    findActivity_.reset();
     // [18] Spool vor der Engine beenden - er ist bei ihr als Sink angemeldet.
     if (spool_) {
         spool_->Stop(FilterSpoolStop::TabClosed);
@@ -679,20 +691,28 @@ bool FileTab::HandleFilterHotkey(const MSG& msg) {
         return false;
     }
     switch (msg.wParam) {
-        case VK_F4:
-            if (ctrl || shift) {
+        case VK_F8:
+            // [22] Umbelegung (bis 2026-12 F4 / F3 / Ctrl+F8): F8 klappt die
+            // Filteransicht ein/aus, Shift+F8 aktiviert die Eingabezeile
+            // (klappt bei Bedarf aus). Ctrl+F8 bleibt frei - eine loeschende
+            // Aktion laege sonst neben dem Umschalten der Ansicht.
+            if (ctrl) {
                 return false;
+            }
+            if (shift) {
+                SetFilterViewVisible(true);
+                panel_->FocusInput();
+                return true;
             }
             SetFilterViewVisible(!filterViewVisible_);
             return true;
-        case VK_F3:
-            // Eingabezeile aktivieren, die Filteransicht ggf. ausklappen
-            // (bis 2026-11 F6 - F6 wechselt jetzt die Ansicht, #36).
-            if (ctrl || shift) {
+        case VK_F4:
+            // Optional ([22] Konfigurationsoption): F4 wie F8. Alt+F4 und
+            // Ctrl+F4 bleiben Windows-Standard.
+            if (ctrl || shift || !CurrentSettings().filterViewKeyF4) {
                 return false;
             }
-            SetFilterViewVisible(true);
-            panel_->FocusInput();
+            SetFilterViewVisible(!filterViewVisible_);
             return true;
         case VK_F6:
             // Zwischen Haupt- und Trefferansicht wechseln (#36); Shift+F6
@@ -703,7 +723,11 @@ bool FileTab::HandleFilterHotkey(const MSG& msg) {
             SwitchViewFocus();
             return true;
         case VK_F9:
-            if (ctrl) {
+            if (ctrl && shift) {
+                // [22] Clear (bis 2026-12 Ctrl+F8): zur Laufsteuerung auf F9,
+                // mit zwei Modifiern schwer versehentlich zu treffen.
+                lineFilter_->ClearResults();
+            } else if (ctrl) {
                 PauseResumeFilter();
             } else if (shift) {
                 StopFilter();
@@ -723,13 +747,6 @@ bool FileTab::HandleFilterHotkey(const MSG& msg) {
             }
             panel_->SetTailChecked(!panel_->IsTailChecked());
             ToggleTail();
-            return true;
-        case VK_F8:
-            // Clear bewusst nur mit Ctrl ("F8 allein zu gefaehrlich").
-            if (!ctrl) {
-                return false;
-            }
-            lineFilter_->ClearResults();
             return true;
         case 'D':
             if (!ctrl) {
@@ -1287,6 +1304,9 @@ LRESULT FileTab::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
         case kGotoDoneMessage:
             OnGotoDone(wParam != 0);
             return 0;
+        case kFindDoneMessage:
+            OnFindDone();
+            return 0;
         case kSpoolChangeMessage:
             OnSpoolChange();
             return 0;
@@ -1301,6 +1321,11 @@ LRESULT FileTab::WndProc(UINT msg, WPARAM wParam, LPARAM lParam) {
 }
 
 void FileTab::LayoutChildren() {
+    LayoutViews();
+    RepositionFindActivity();  // [22]
+}
+
+void FileTab::LayoutViews() {
     if (!container_ || !textView_ || !textView_->Handle()) {
         return;
     }
@@ -1765,6 +1790,309 @@ void FileTab::StopGotoThread() {
     }
 }
 
+// --- [22] Find Text ---
+
+std::optional<std::int64_t> FileTab::CurrentLineOffset(View view) const {
+    if (!textView_ || !filterView_) {
+        return std::nullopt;
+    }
+    const auto current = ViewOf(view).Selection().Current();
+    return current ? std::optional<std::int64_t>(current->start) : std::nullopt;
+}
+
+bool FileTab::HasCurrentLine(View view) const {
+    return CurrentLineOffset(view).has_value();
+}
+
+std::optional<FilterEntry> FileTab::LastFindEntry(View view) const {
+    return FindStateOf(view).entry;
+}
+
+FindOrigin FileTab::LastFindOrigin(View view) const {
+    return FindStateOf(view).origin;
+}
+
+std::uint64_t FileTab::KnownLineNumber(View view, std::int64_t offset) const {
+    if (const std::optional<FindHit> hit = FindStateOf(view).cache.At(offset); hit && hit->lineNumber != 0) {
+        return hit->lineNumber;
+    }
+    // Ein Treffer der Filteransicht kennt seine Zeilennummer ([16]).
+    if (lineFilter_) {
+        const LineFilterEngine::HitWindow window = lineFilter_->CopyWindow(lineFilter_->LowerBound(offset), 1);
+        if (!window.hits.empty()) {
+            const FilterResultEntry& entry = window.hits.front();
+            if (entry.fileOffset == offset && !entry.IsMarker() && !entry.lineRelative && !entry.lineOverflow) {
+                return entry.lineNumber;
+            }
+        }
+    }
+    return 0;
+}
+
+void FileTab::StartFind(View view, const FilterEntry& entry, FindOrigin origin) {
+    if (!textView_ || !filterView_ || entry.text.empty()) {
+        return;
+    }
+    StopFindThread();
+    // Eine neue Suche verwirft den Cache ([22]).
+    FindState& state = FindStateOf(view);
+    state.entry = entry;
+    state.origin = origin;
+    state.cache.Clear();
+    state.found.clear();
+    // Derselbe Verlauf wie die Filter-Eingabe ([22]).
+    if (library_) {
+        FilterGroup group;
+        group.entries.push_back(entry);
+        UseInFilterHistory(*library_, group);
+    }
+    std::optional<std::int64_t> from;
+    if (StartsAtCurrent(origin)) {
+        from = CurrentLineOffset(view);  // ohne aktuelle Zeile: ab Anfang bzw. Ende.
+    }
+    AVTAIL_LOG_INF(logTag_ + L"Find in the " + (view == View::Main ? L"main view" : L"filter view") + L": " +
+                   DescribeSearchPattern(entry.ToExpression().pattern) + (entry.invert ? L", invert match" : L""));
+    RunFind(view, DirectionOf(origin), from);
+}
+
+bool FileTab::FindAgain(View view, FindDirection direction) {
+    FindState& state = FindStateOf(view);
+    if (!state.entry) {
+        return false;
+    }
+    if (IsFindRunning() || !textView_ || !filterView_) {
+        return true;  // laeuft noch - die Taste hat nichts weiter zu tun.
+    }
+    state.cache.SetCapacity(static_cast<std::size_t>(std::max(0, CurrentSettings().findCacheSize)));
+    const std::optional<std::int64_t> from = CurrentLineOffset(view);
+    if (from) {
+        if (const std::optional<FindHit> hit = state.cache.Next(*from, direction)) {
+            // Sicher bekannt: direkt dorthin, ohne erneut zu suchen ([22]).
+            textView_->ExitEditMode();
+            filterView_->ExitEditMode();
+            AVTAIL_LOG_DBG(logTag_ + L"Find: match at offset " + std::to_wstring(hit->fileOffset) + L" from the cache");
+            state.found.insert(hit->fileOffset);
+            ShowFindHit(view, *hit);
+            return true;
+        }
+    }
+    RunFind(view, direction, from);
+    return true;
+}
+
+void FileTab::RunFind(View view, FindDirection direction, std::optional<std::int64_t> from) {
+    StopFindThread();
+    // Wie "Goto Line": die Suche beendet den Edit-Modus.
+    textView_->ExitEditMode();
+    filterView_->ExitEditMode();
+    FindState& state = FindStateOf(view);
+    state.cache.SetCapacity(static_cast<std::size_t>(std::max(0, CurrentSettings().findCacheSize)));
+    findView_ = view;
+    findDirection_ = direction;
+    findFrom_ = from;
+    findProgress_.cancel = false;
+    findProgress_.scanned = 0;
+    findProgress_.lineNumber = 0;
+    findResult_ = FindResult{};
+
+    const FilterEntry entry = *state.entry;
+    const WordBoundaryConfig boundaries = CurrentSettings().wordBoundaries;
+    const HWND container = container_;
+    const DecoderConfig config = fileViewManager_->CurrentDecoderConfig();
+    if (view == View::Main) {
+        FileFindParams params;
+        params.path = path_;
+        params.config = config;
+        params.maxLineBytes = fileViewManager_->MaxLineBytes();
+        params.direction = direction;
+        params.from = from;
+        params.fromLineNumber = from ? KnownLineNumber(View::Main, *from) : 0;
+        params.endOffset = fileSize_;
+        findThread_ = std::thread([this, params, entry, boundaries, container]() {
+            const FindMatcher matcher(entry, boundaries);
+            findResult_ = FindInFile(params, matcher, findProgress_);
+            PostMessageW(container, kFindDoneMessage, 0, 0);
+        });
+    } else {
+        LineFilterEngine* engine = lineFilter_.get();
+        const std::wstring path = path_;
+        findThread_ = std::thread([this, engine, path, config, direction, from, entry, boundaries, container]() {
+            const FindMatcher matcher(entry, boundaries);
+            FilterLineReader reader(path);
+            std::wstring text;
+            HitListAccess access;
+            access.lowerBound = [engine](std::int64_t offset) { return engine->LowerBound(offset); };
+            access.copy = [engine](std::size_t first, std::size_t count, std::size_t& total) {
+                LineFilterEngine::HitWindow window = engine->CopyWindow(first, count);
+                total = window.totalCount;
+                return std::move(window.hits);
+            };
+            access.loadTexts = [&reader, &text, config](const std::vector<FilterResultEntry>& entries) {
+                FilterLineReader::Result raw = reader.Read(entries);
+                std::vector<std::wstring> texts;
+                texts.reserve(entries.size());
+                for (std::size_t i = 0; i < entries.size(); ++i) {
+                    if (i < raw.lines.size()) {
+                        DecodeBytesToWide(raw.lines[i].data(), raw.lines[i].size(), config, text);
+                        texts.push_back(text);
+                    } else {
+                        texts.emplace_back();
+                    }
+                }
+                return texts;
+            };
+            findResult_ = FindInHitList(access, direction, from, matcher, findProgress_);
+            PostMessageW(container, kFindDoneMessage, 0, 0);
+        });
+    }
+    if (findActivity_) {
+        findActivity_->Start(
+            ViewRectInContainer(view), kFindActivityDelayMs, [this]() { return FindActivityText(); },
+            [this]() { CancelFind(); });
+    }
+}
+
+std::wstring FileTab::FindActivityText() const {
+    bool absolute = false;
+    const std::wstring position =
+        FormatFindPosition(findProgress_.lineNumber.load(), findProgress_.scanned.load(), findDirection_, absolute);
+    if (absolute) {
+        return FormatStr(IDS_FIND_PROGRESS_LINE, position);
+    }
+    return FormatStr(findView_ == View::Filter ? IDS_FIND_PROGRESS_RELATIVE_HITS : IDS_FIND_PROGRESS_RELATIVE, position);
+}
+
+RECT FileTab::ViewRectInContainer(View view) const {
+    RECT rect{};
+    const HWND handle = ViewHandle(view);
+    if (handle && container_) {
+        GetWindowRect(handle, &rect);
+        MapWindowPoints(nullptr, container_, reinterpret_cast<POINT*>(&rect), 2);
+    }
+    return rect;
+}
+
+void FileTab::RepositionFindActivity() {
+    if (findActivity_ && findActivity_->IsActive()) {
+        findActivity_->Reposition(ViewRectInContainer(findView_));
+    }
+}
+
+void FileTab::CancelFind() {
+    if (IsFindRunning()) {
+        findProgress_.cancel = true;
+    }
+}
+
+void FileTab::StopFindThread() {
+    if (findThread_.joinable()) {
+        findProgress_.cancel = true;
+        findThread_.join();
+        // Die Fertig-Meldung des abgebrochenen Laufs nicht mehr auswerten.
+        MSG msg{};
+        while (container_ && PeekMessageW(&msg, container_, kFindDoneMessage, kFindDoneMessage, PM_REMOVE)) {
+        }
+    }
+    if (findActivity_) {
+        findActivity_->Stop();
+    }
+}
+
+void FileTab::InvalidateFind(View view) {
+    if (IsFindRunning() && findView_ == view) {
+        StopFindThread();
+    }
+    FindState& state = FindStateOf(view);
+    state.cache.Clear();
+    state.found.clear();
+}
+
+void FileTab::OnFindDone() {
+    if (!findThread_.joinable()) {
+        return;  // veraltete Meldung.
+    }
+    findThread_.join();
+    const bool activityHadFocus =
+        findActivity_ && findActivity_->Handle() && IsChild(findActivity_->Handle(), GetFocus());
+    if (findActivity_) {
+        findActivity_->Stop();
+    }
+    if (activityHadFocus) {
+        SetFocus(ViewHandle(findView_));
+    }
+    if (!textView_ || !filterView_) {
+        return;
+    }
+    FindState& state = FindStateOf(findView_);
+    switch (findResult_.status) {
+        case FindResult::Status::Cancelled:
+            // Ein Abbruch verwirft den Cache ([22]).
+            state.cache.Clear();
+            AVTAIL_LOG_INF(logTag_ + L"Find cancelled");
+            break;
+        case FindResult::Status::Failed:
+            AVTAIL_LOG_WRN(logTag_ + L"Find failed: the file could not be read");
+            ReportFindMiss(findView_, findDirection_, true);
+            break;
+        case FindResult::Status::NotFound:
+            AVTAIL_LOG_DBG(logTag_ + L"Find: no match after " + std::to_wstring(findProgress_.scanned.load()) +
+                           L" lines/hits");
+            ReportFindMiss(findView_, findDirection_, false);
+            break;
+        case FindResult::Status::Found: {
+            const FindHit hit{findResult_.fileOffset, findResult_.lineNumber};
+            AVTAIL_LOG_DBG(logTag_ + L"Find: match at offset " + std::to_wstring(hit.fileOffset) +
+                           (hit.lineNumber != 0 ? L", line " + std::to_wstring(hit.lineNumber) : L"") + L", after " +
+                           std::to_wstring(findProgress_.scanned.load()) + L" lines/hits");
+            state.cache.Record(findFrom_, findDirection_, hit);
+            state.found.insert(hit.fileOffset);
+            ShowFindHit(findView_, hit);
+            break;
+        }
+    }
+}
+
+void FileTab::ShowFindHit(View view, const FindHit& hit) {
+    if (view == View::Main) {
+        // Wie ein Klick: markieren haelt das Folgen an; die Zeile wird nur
+        // bewegt, wenn ihr Anfang nicht sichtbar ist - dann mit den
+        // Kontextzeilen der Option "Context lines when the main view follows
+        // a hit" ([22]).
+        textView_->SetAutoScroll(false);
+        textView_->SelectLineByKey(hit.fileOffset, false);
+        selectionView_ = View::Main;
+        textView_->ShowLineWithContext(hit.fileOffset, CurrentSettings().filterSyncContextLines);
+    } else {
+        // Filteransicht: ausserhalb der Anzeige wird der Treffer die oberste
+        // Zeile ([22]); die Hauptansicht folgt wie bei einem Klick (#35).
+        filterView_->SelectLineByKey(hit.fileOffset, false);
+        selectionView_ = View::Filter;
+        filterView_->ShowHitAtTop(filterSource_->LowerBound(hit.fileOffset));
+        SyncMainViewToFilterLine();
+    }
+    NotifyChanged();
+}
+
+void FileTab::ReportFindMiss(View view, FindDirection direction, bool failed) {
+    if (!toastCallback_) {
+        return;
+    }
+    const FindState& state = FindStateOf(view);
+    std::vector<std::wstring> lines;
+    if (failed) {
+        lines.push_back(LoadStr(IDS_FIND_FAILED));
+    } else {
+        const std::wstring pattern = L"\"" + (state.entry ? state.entry->text : std::wstring()) + L"\"";
+        UINT text = IDS_FIND_NONE;
+        if (findFrom_) {
+            text = direction == FindDirection::Forward ? IDS_FIND_NO_MORE_FORWARD : IDS_FIND_NO_MORE_BACKWARD;
+        }
+        lines.push_back(FormatStr(text, pattern));
+        lines.push_back(FormatStr(IDS_FIND_COUNT, GroupDigits(state.found.size())));
+    }
+    toastCallback_(LoadStr(IDS_FIND_TOAST_TITLE), lines);
+}
+
 void FileTab::SyncMainViewToFilterLine() {
     // Die aktuelle Zeile der Trefferansicht (angeklickt bzw. per Shift+Cursor/
     // Seite bewegt) wird auch in der Hauptansicht die aktuelle - und einzige
@@ -2158,6 +2486,13 @@ void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
         }
         rolledOver_ = true;
     }
+    if (event->kind == FileChangeKind::Loaded || event->kind == FileChangeKind::Rotated ||
+        event->kind == FileChangeKind::TruncatedInPlace || event->kind == FileChangeKind::Deleted) {
+        // [22] Anderer Inhalt bzw. neu dekodiert (Kodierungswechsel): die
+        // gecachten Treffer gelten nicht mehr.
+        InvalidateFind(View::Main);
+        InvalidateFind(View::Filter);
+    }
     switch (event->kind) {
         case FileChangeKind::Loaded:
         case FileChangeKind::Rotated:
@@ -2262,6 +2597,9 @@ void FileTab::OnLineChange(std::unique_ptr<LineChangeEvent> event) {
 void FileTab::OnFilterChange() {
     filterMessagePosted_ = false;
     const bool listReset = filterListResetPending_.exchange(false);
+    if (listReset) {
+        InvalidateFind(View::Filter);  // [22] eine andere Ergebnisliste.
+    }
     // [20] "Failsafes": Abbrueche eines Event-Takts gesammelt melden.
     if (const std::size_t aborted = scopedAbortsPending_.exchange(0);
         aborted != 0 && toastCallback_ && CurrentSettings().scopedAbortToast) {
@@ -2358,6 +2696,8 @@ void FileTab::DiscardPendingMessages() {
     while (PeekMessageW(&msg, container_, kGotoDoneMessage, kGotoDoneMessage, PM_REMOVE)) {
     }
     while (PeekMessageW(&msg, container_, kSpoolChangeMessage, kSpoolChangeMessage, PM_REMOVE)) {
+    }
+    while (PeekMessageW(&msg, container_, kFindDoneMessage, kFindDoneMessage, PM_REMOVE)) {
     }
 }
 

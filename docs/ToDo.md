@@ -636,6 +636,20 @@ requirements/[21] Optimierung Filterengine.md):
   Blocks ist ein Kandidat" (`kPrefilterDensity`) und höchstens 16 Blöcke
   Pause (`kPrefilterMaxPauseBlocks`) - gemessen, siehe [21] "Umsetzung".
 
+### Find Text ([22], umgesetzt)
+
+Umgesetzt als Optionen: `FindCacheSize` (Standard 100 Einträge),
+`FilterViewKeyF4` (Standard aus), `SelectionMatchBackground` (helles
+Grüngelb). Weitere Kandidaten (heute fest, docs/Decisions.md #52):
+
+- **Verzögerung der Aktivitätsanzeige:** 200 ms (`kFindActivityDelayMs`).
+- **Takt des Fortschrittstexts:** 300 ms (`FindActivity::kTextRefreshMs`).
+- **Abschnittsgröße der Rückwärtssuche:** 4096 Zeilen
+  (`FileFindParams::backwardChunkLines`).
+- **Stückgröße der Suche in der Ergebnisliste:** 512 Treffer (`kHitListChunk`).
+- **Hervorhebung des markierten Texts:** Groß-/Kleinschreibung beachten
+  (heute immer), Mindestlänge (heute 1 Zeichen), auch in der anderen Ansicht.
+
 ### Leistung
 
 - **Highlighting sehr langer Zeilen – umgesetzt, siehe Abschnitt 30:** zwei

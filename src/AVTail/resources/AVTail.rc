@@ -124,22 +124,22 @@ BEGIN
     IDS_FP_STOP "Stop"
     IDS_FP_STOP_TIP "Stop - end the running filter; the results are kept (Shift+F9)"
     IDS_FP_CLEAR "Clear"
-    IDS_FP_CLEAR_TIP "Clear - discard all filter results; running filters continue (Ctrl+F8)"
+    IDS_FP_CLEAR_TIP "Clear - discard all filter results; running filters continue (Ctrl+Shift+F9)"
     IDS_FP_TAIL "Filter Tail"
     IDS_FP_TAIL_TIP "Filter Tail - also filter the lines appended to the file (F7)"
     IDS_FP_FOLLOW "Follow"
     IDS_FP_FOLLOW_TIP_AUTO "Follow Filter Tail - automatic: follows the newest hits once scrolled to the end, and when Filter Tail is switched on (click or Shift+F7: always)"
     IDS_FP_FOLLOW_TIP_ALWAYS "Follow Filter Tail - always: jumps to the newest hits and follows them while Filter Tail is on (click or Shift+F7: never)"
     IDS_FP_FOLLOW_TIP_NEVER "Follow Filter Tail - never: the hit view does not follow, even at the end (click or Shift+F7: automatic)"
-    IDS_FP_COLLAPSE_TIP "Collapse - hide the filter results (F4)"
-    IDS_FP_EXPAND_TIP "Expand - show the filter results (F4)"
+    IDS_FP_COLLAPSE_TIP "Collapse - hide the filter results (F8)"
+    IDS_FP_EXPAND_TIP "Expand - show the filter results (F8)"
     IDS_FP_STATE_TIP "Filter state - green: running, magenta: whole file without tail, gray: paused or idle"
     IDS_FP_ACTIVITY_TIP "Filter activity - matching lines per second during the last 3 s"
     IDS_FP_FAVORITES "Favorites..."
     IDS_FP_FAVORITES_TIP "Favorites... - manage the favorite filters (Ctrl+Shift+D)"
     IDS_FP_ADD "Add"
     IDS_FP_ADD_TIP "Add - add the current input to the favorites (Ctrl+D)"
-    IDS_FP_INPUT_TIP "Filter input - search text or regular expression; Enter starts the filter (F3)"
+    IDS_FP_INPUT_TIP "Filter input - search text or regular expression; Enter starts the filter (Shift+F8)"
     IDS_FP_EDIT_GROUP_TIP "Edit group - edit the filter group (Ctrl+E)"
     IDS_FP_DROPDOWN_TIP "Filter list - favorites and recently used filters (Alt+Down)"
     IDS_FP_REGEX "Regex"
@@ -937,6 +937,10 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "&Goto Line...\tCtrl+G", ID_EDIT_GOTO_LINE
         MENUITEM SEPARATOR
+        MENUITEM "&Find...\tCtrl+F", ID_EDIT_FIND
+        MENUITEM "Find &Next\tF3", ID_EDIT_FIND_NEXT
+        MENUITEM "Find Pre&vious\tShift+F3", ID_EDIT_FIND_PREVIOUS
+        MENUITEM SEPARATOR
         MENUITEM "Copy Full &Path", ID_EDIT_COPY_PATH
     END
     // [12] GUI, Phase 5: position of the tab bar (user setting, saved).
@@ -962,7 +966,7 @@ BEGIN
         MENUITEM "&Follow Tail\tCtrl+T", ID_VIEW_FOLLOW_TAIL
         MENUITEM "&Word Wrap\tAlt+Z", ID_VIEW_WORD_WRAP
         MENUITEM "Word Wrap in &Filter Results", ID_VIEW_FILTER_WORD_WRAP
-        MENUITEM "Filter &Results View\tF4", ID_VIEW_FILTER_VIEW
+        MENUITEM "Filter &Results View\tF8", ID_VIEW_FILTER_VIEW
         MENUITEM SEPARATOR
         // Counterparts of the toolbar (encoding, font, line spacing, reset):
         // the toolbar is configurable, the menu stays complete.
@@ -1031,6 +1035,10 @@ BEGIN
         MENUITEM "Select &All\tCtrl+A", ID_EDIT_SELECT_ALL
         MENUITEM SEPARATOR
         MENUITEM "&Goto Line...\tCtrl+G", ID_EDIT_GOTO_LINE
+        MENUITEM SEPARATOR
+        MENUITEM "&Find...\tCtrl+F", ID_EDIT_FIND
+        MENUITEM "Find &Next\tF3", ID_EDIT_FIND_NEXT
+        MENUITEM "Find Pre&vious\tShift+F3", ID_EDIT_FIND_PREVIOUS
     END
 END
 
@@ -1257,7 +1265,7 @@ BEGIN
     IDS_TOAST_CF_RELOADED "Configuration reloaded"
     IDS_TB_TIP_OPEN "Open a file (Ctrl+O)"
     IDS_TB_TIP_CLOSE "Close the active tab (Ctrl+W)"
-    IDS_TB_TIP_FILTER "Show or hide the filter view (F4)"
+    IDS_TB_TIP_FILTER "Show or hide the filter view (F8)"
     IDS_TB_TIP_WORD_WRAP "Word wrap in the main view (Alt+Z)"
     IDS_TB_TIP_HIGHLIGHTING "Highlighting rules (Ctrl+H)"
     IDS_TB_TIP_CONFIG_SET "Configuration set of the active tab"
@@ -1429,6 +1437,37 @@ BEGIN
     PUSHBUTTON "Cancel", IDCANCEL, 233, 239, 50, 14
 END
 
+// [22] Find Text.
+STRINGTABLE
+BEGIN
+    IDS_OPT_FIND_CACHE_SIZE_TITLE "Size of the find cache"
+    IDS_OPT_FIND_CACHE_SIZE_HELP "Find (Ctrl+F) remembers up to this many consecutive matches per view and file. F3 and Shift+F3 then go to a remembered match directly, without searching again. A new search and canceling a search with ESC discard the cache. 0 turns the cache off."
+    IDS_OPT_SELECTION_MATCH_BACKGROUND_TITLE "Background of matches of the marked text"
+    IDS_OPT_SELECTION_MATCH_BACKGROUND_HELP "When characters are marked in a line in edit mode (F2 or double-click), every other place in the view with exactly the same text (case-sensitive) gets this background color - also while scrolling. Marks that consist only of spaces and tabs are not highlighted."
+    IDS_OPT_FILTER_VIEW_KEY_F4_TITLE "F4 also shows or hides the filter view"
+    IDS_OPT_FILTER_VIEW_KEY_F4_HELP "F8 shows or hides the filter view. On: F4 does the same in addition (F4 was the key for this until 2026-12)."
+    IDS_FD_TITLE_MAIN "Find in Main View"
+    IDS_FD_TITLE_FILTER "Find in Filter Results"
+    IDS_FD_INPUT_TIP "Search text or regular expression - Enter starts the search. The list (Alt+Down) offers favorites and recently used filters with a single expression."
+    IDS_FD_FORWARD_CURRENT "&Forward from the current line"
+    IDS_FD_BACKWARD_CURRENT "&Backward from the current line"
+    IDS_FD_FORWARD_START "Forward from the st&art"
+    IDS_FD_BACKWARD_END "Backward from the &end"
+    IDS_FD_FIND "Find"
+    IDS_FD_NO_CURRENT "There is no current line in this view - the search starts at the beginning or at the end."
+    IDS_FIND_PROGRESS_LINE "Searching... line %ls"
+    IDS_FIND_PROGRESS_RELATIVE "Searching... %ls lines"
+    IDS_FIND_PROGRESS_RELATIVE_HITS "Searching... %ls hits"
+    IDS_FIND_CANCEL_TIP "Cancel the search (ESC)"
+    IDS_FIND_TOAST_TITLE "Find"
+    IDS_FIND_NONE "No match for %ls"
+    IDS_FIND_NO_MORE_FORWARD "No further match for %ls towards the end"
+    IDS_FIND_NO_MORE_BACKWARD "No further match for %ls towards the start"
+    IDS_FIND_COUNT "Matches found so far: %ls"
+    IDS_FIND_FAILED "The file could not be read."
+    IDS_FD_EMPTY "Enter a search text or expression."
+END
+
 IDR_ACCELERATORS ACCELERATORS
 BEGIN
     "O", ID_FILE_OPEN, VIRTKEY, CONTROL
@@ -1445,6 +1484,9 @@ BEGIN
     "S", ID_FILE_SAVE_FILTER_RESULTS, VIRTKEY, CONTROL
     "S", ID_FILE_SPOOL, VIRTKEY, CONTROL, SHIFT
     "G", ID_EDIT_GOTO_LINE, VIRTKEY, CONTROL
+    "F", ID_EDIT_FIND, VIRTKEY, CONTROL
+    VK_F3, ID_EDIT_FIND_NEXT, VIRTKEY
+    VK_F3, ID_EDIT_FIND_PREVIOUS, VIRTKEY, SHIFT
     "H", ID_VIEW_HIGHLIGHTING, VIRTKEY, CONTROL
     "D", ID_VIEW_FILTER_FAVORITES, VIRTKEY, CONTROL, SHIFT
     "K", ID_VIEW_CONFIG_SETS, VIRTKEY, CONTROL, SHIFT

@@ -153,6 +153,9 @@ private:
     // Befehle des Edit-Menues fuer eine Ansicht.
     void ShowViewContextMenu(FileTab& tab, FileTab::View view, POINT screen);
     void ExecuteEditCommand(int id, FileTab& tab, FileTab::View view);
+    // [22] Suchdialog fuer die Ansicht `view` des Tabs; `origin` ueberschreibt
+    // den zuletzt gewaehlten Ausgangspunkt (F3/Shift+F3 ohne vorherige Suche).
+    void ShowFindDialog(FileTab& tab, FileTab::View view, std::optional<FindOrigin> origin = std::nullopt);
     void OnInitMenuPopup(HMENU menu);
     void ShowOpenDialog();
     // Aus dem Explorer auf das Hauptfenster gezogene Dateien (WM_DROPFILES):
@@ -199,6 +202,9 @@ private:
     HACCEL accelerators_ = nullptr;
     // Letzte Eingabe im "Goto Line"-Dialog ([12] Phase 7).
     GotoLineMemory gotoMemory_;
+    // [22] Der zuletzt gesuchte Ausdruck (Vorbelegung, wenn die Ansicht noch
+    // keinen eigenen hat).
+    std::optional<FilterEntry> lastFindEntry_;
     // [18] Speichern-Dialog des Textexports: letzte Wahl dieser Sitzung.
     FilterExportMemory filterExportMemory_;
     // [18] Phase 2: Dialog "Start Spooling..." - eigene Wahl, Append als Vorgabe.
