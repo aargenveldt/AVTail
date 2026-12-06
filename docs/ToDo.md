@@ -650,6 +650,25 @@ Grüngelb), `FindMatchBackground` (helles Orange). Weitere Kandidaten (heute fes
 - **Hervorhebung des markierten Texts:** Groß-/Kleinschreibung beachten
   (heute immer), Mindestlänge (heute 1 Zeichen), auch in der anderen Ansicht.
 
+### Hilfe und Cheat-Sheets ([23], noch nicht umgesetzt)
+
+Aus requirements/[23] Hilfe und Cheat-Sheets.md:
+
+- **Schriftgröße von Hilfe und Cheat-Sheets:** Standard Systemschrift, 100 %.
+- **Cheat-Sheets "Always on top":** Standard aus, je Sheet merkbar.
+- **ESC schließt Hilfe- bzw. Cheat-Sheet-Fenster:** Standard an.
+- **Hilfe-Knopf in der Symbolleiste:** Standard nicht enthalten, über die
+  Toolbar-Anpassung hinzufügbar.
+- **Sprache der Hilfe:** Standard wie UI; erst relevant, wenn eine Übersetzung
+  existiert.
+
+Weitere Kandidaten:
+
+- **Eigene Tasten für einzelne Cheat-Sheets:** zunächst nur Menüaufruf.
+- **Kompression der Hilfeinhalte in der EXE:** zunächst unkomprimiert (Text
+  deutlich unter 500 KB geschätzt).
+- **"Open help on first start":** Hilfe beim ersten Programmstart öffnen.
+
 ### Leistung
 
 - **Highlighting sehr langer Zeilen – umgesetzt, siehe Abschnitt 30:** zwei
