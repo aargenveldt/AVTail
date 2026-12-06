@@ -543,6 +543,49 @@ bool RunFilterInputModelSmokeTest(std::vector<std::wstring>& log) {
     }
     expect(L"history order and capacity", order, L"dac");
 
+    // [20] Nachtrag: benannte Gruppen sind im Verlauf ueber den Namen gleich;
+    // der Gruppendialog ersetzt seinen Ausgangsstand.
+    {
+        auto named = [&](const std::wstring& text, const std::wstring& name) {
+            FilterGroup g = group(text.c_str());
+            g.name = name;
+            return g;
+        };
+        auto listOf = [](const FilterHistory& h) {
+            std::wstring text;
+            for (const FilterGroup& g : h.Entries()) {
+                text += (text.empty() ? L"" : L",") + g.entries.front().text + (g.name.empty() ? L"" : L"=" + g.name);
+            }
+            return text;
+        };
+        FilterHistory named5(5);
+        named5.Use(named(L"a", L"Jobs"));
+        named5.Use(group(L"x"));
+        named5.Use(named(L"b", L" jobs "));
+        expect(L"history: same name replaces", listOf(named5), L"b= jobs ,x");
+        named5.Use(group(L"y"));
+        named5.Replace(group(L"y"), group(L"y2"));
+        expect(L"history: replace unnamed origin", listOf(named5), L"y2,b= jobs ,x");
+        named5.Replace(named(L"b", L"Jobs"), named(L"c", L"Batch"));
+        expect(L"history: replace renamed origin", listOf(named5), L"c=Batch,y2,x");
+        named5.Replace(FilterGroup{}, group(L"z"));
+        expect(L"history: replace without origin", listOf(named5), L"z,c=Batch,y2,x");
+        named5.Use(named(L"c", L"Batch (2)"));
+        expect(L"history: same content, other name stays", listOf(named5), L"c=Batch (2),z,c=Batch,y2,x");
+        named5.Use(named(L"z", L"Zed"));
+        expect(L"history: named replaces unnamed same content", listOf(named5), L"z=Zed,c=Batch (2),c=Batch,y2,x");
+
+        expect(L"same name caseless/trimmed", SameGroupName(L" Jobs", L"jobs ") ? L"same" : L"different", L"same");
+        expect(L"empty names differ", SameGroupName(L"", L"") ? L"same" : L"different", L"different");
+        const std::vector<FilterGroup> favs = {named(L"f", L"Jobs"), named(L"g", L"Jobs (2)")};
+        const std::vector<FilterGroup> hist = {named(L"h", L"jobs (3)"), named(L"i", L"Other")};
+        expect(L"unique name: free", UniqueGroupName(L"Fresh", favs, hist), L"Fresh");
+        expect(L"unique name: counter", UniqueGroupName(L"Jobs", favs, hist), L"Jobs (4)");
+        expect(L"unique name: continue counter", UniqueGroupName(L"Other", favs, hist), L"Other (2)");
+        expect(L"unique name: from (2)", UniqueGroupName(L"Jobs (2)", favs, hist), L"Jobs (4)");
+        expect(L"unique name: empty", UniqueGroupName(L"  ", favs, hist), L"");
+    }
+
     // Favoriten ohne Duplikate.
     std::vector<FilterGroup> favorites;
     expect(L"add favorite", AddFavorite(favorites, group(L"ERROR")) ? L"added" : L"not added", L"added");
@@ -982,7 +1025,17 @@ bool RunFavoriteListSmokeTest(std::vector<std::wstring>& log) {
     FilterGroup multi = favorite(L"X", L"a", L"Pair");
     multi.entries.push_back(multi.entries[0]);
     multi.entries[1].text = L"b";
-    expect(L"tip group", FilterListTipText(multi, true), L"Pair\na\nb");
+    expect(L"tip group", FilterListTipText(multi, true), L"Pair\nList of expressions:\n1 (regex): a\n2 (regex): b");
+    // [20] Scoped group: Rollen statt Nummern.
+    FilterGroup scoped = multi;
+    scoped.kind = FilterGroupKind::Scoped;
+    scoped.entries.push_back(multi.entries[0]);
+    scoped.entries[2].text = L"c";
+    scoped.entries[2].mode = SearchMode::PlainText;
+    scoped.entries[2].caseInsensitive = true;
+    scoped.hasTerminator = true;
+    expect(L"tip scoped group", FilterListTipText(scoped, false),
+           L"Scoped group:\nTrigger (regex): a\n    Expression (regex): b\nTerminator (text, ignore case): c");
 
     log.push_back(ok ? L"  FavoriteList OK" : L"  FavoriteList FAILED");
     return ok;

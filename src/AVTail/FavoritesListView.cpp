@@ -18,6 +18,7 @@ enum : int {
     kImgIgnoreCase,
     kImgWholeWord,
     kImgInvert,
+    kImgScopedGroup,  // [20]
 };
 constexpr int kSymbolSlots = 4;  // Modus bzw. Gruppe, Ignore Case, Whole word, Invert.
 
@@ -74,6 +75,7 @@ void FavoritesListView::OnCreated() {
     add(RenderGlyph(iconSize_, glyph, [](HDC d, int size) { DrawGlyphText(d, size, L"Ab"); }));
     add(RenderGlyph(iconSize_, glyph, [](HDC d, int size) { DrawGlyphWholeWord(d, size); }));
     add(RenderGlyph(iconSize_, glyph, [](HDC d, int size) { DrawGlyphText(d, size, L"!"); }));
+    add(RenderGlyph(iconSize_, glyph, [](HDC d, int size) { DrawGlyphText(d, size, L"{\x2699"); }));
     standardRowHeight_ = std::max({iconSize_, FontHeight(hwnd_, uiFont_), FontHeight(hwnd_, patternFont_)}) + 6;
     minColumn_ = Scale(30);
     minPattern_ = Scale(60);
@@ -152,7 +154,7 @@ void FavoritesListView::PaintRow(HDC dc, const RECT& rect, int row, bool selecte
     const FilterEntry& first = group.entries.front();
     const bool multi = group.IsMulti();
     const int symbols[kSymbolSlots] = {
-        multi ? kImgGroup : first.mode == SearchMode::Regex ? kImgRegex : kImgText,
+        multi ? (group.IsScoped() ? kImgScopedGroup : kImgGroup) : first.mode == SearchMode::Regex ? kImgRegex : kImgText,
         !multi && first.caseInsensitive ? kImgIgnoreCase : -1,
         !multi && first.mode == SearchMode::PlainText && first.wholeWord ? kImgWholeWord : -1,
         !multi && first.invert ? kImgInvert : -1,
@@ -187,7 +189,8 @@ std::wstring FavoritesListView::CellTip(int row, int x, int top, int bottom, REC
                 return {};
             }
             wchar_t text[128]{};
-            swprintf_s(text, LoadStr(IDS_FV_TIP_GROUP).c_str(), static_cast<int>(group.entries.size()));
+            swprintf_s(text, LoadStr(group.IsScoped() ? IDS_FV_TIP_SCOPED : IDS_FV_TIP_GROUP).c_str(),
+                       static_cast<int>(group.entries.size()));
             return text;
         }
         const bool regex = first.mode == SearchMode::Regex;

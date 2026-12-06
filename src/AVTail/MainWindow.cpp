@@ -13,6 +13,7 @@
 #include "ChoiceDialog.h"
 #include "CrashHandler.h"
 #include "DisplayText.h"
+#include "FilterGroupDialog.h"
 #include "LogText.h"
 #include "Logging.h"
 #include "LongPath.h"
@@ -517,7 +518,14 @@ FileTab* MainWindow::CreateTab(const std::wstring& path, bool followTail, int ta
     tab->SetFavoritesDialogCallback([this]() { ShowFavoritesDialog(); });
     tab->SetSpoolStoppedCallback(
         [this](FileTab& stopped, const FilterSpoolStatus& status) { OnSpoolStopped(stopped, status); });
+    tab->SetToastCallback(
+        [this](const std::wstring& title, const std::vector<std::wstring>& lines) { ShowToast(title, lines); });
     FileTab* const owner = tab.get();
+    tab->SetFavoriteUpdatedCallback([this, owner]() {
+        // [20] Der Gruppendialog hat einen Favoriten des Satzes geaendert.
+        ConfigSet& set = ConfigSetById(owner->ConfigSetId());
+        set.favorites = filterLibrary_.favorites;
+    });
     tab->SetFavoriteAddedCallback([this, owner](const FilterGroup& group) {
         // Strg+D hat in den Satz des Tabs gespeichert (filterLibrary_ haelt
         // dessen Favoriten samt dem neuen).
@@ -714,6 +722,10 @@ bool MainWindow::PreTranslateMessage(MSG& msg) {
     if (favoritesDialog_.IsOpen() &&
         (msg.hwnd == favoritesDialog_.Handle() || IsChild(favoritesDialog_.Handle(), msg.hwnd))) {
         return favoritesDialog_.PreTranslateMessage(msg);
+    }
+    // [20] Nachtrag: der nicht modale Gruppendialog ebenso.
+    if (FilterGroupDialog::Owns(msg.hwnd)) {
+        return FilterGroupDialog::PreTranslateMessage(msg);
     }
     // Strg+C/Strg+Einfg in einem Eingabefeld (Comboboxen, Pfadfeld der
     // Symbolleiste, Suchfeld der Filteransicht) kopieren dessen Text - nicht

@@ -226,7 +226,15 @@ public:
         return followLines_.empty() ? std::nullopt : std::optional<std::int64_t>(followLines_.back().fileOffset);
     }
 
+    // [20] Hauptansicht: Symbol eines Filtertreffers fuer die Zeile ab
+    // `fileOffset` (nullopt = Zeilenstartkreis).
+    using HitSymbolProvider = std::function<std::optional<GutterSymbol>(std::int64_t fileOffset)>;
+    void SetHitSymbolProvider(HitSymbolProvider provider) { hitSymbolProvider_ = std::move(provider); }
+
 protected:
+    std::optional<GutterSymbol> GutterSymbolOf(const DisplayLine& line) const override {
+        return hitSymbolProvider_ ? hitSymbolProvider_(line.fileOffset) : std::nullopt;
+    }
     // TextViewBase hooks - see there.
     // Bis das erste Manual-Fenster einer Manual-Sitzung eintrifft, bleibt
     // der Folge-Puffer sichtbar (statt eines leeren Bildes) - topLineIndex_
@@ -261,6 +269,7 @@ protected:
     bool DeferEditMode(std::int64_t lineStart) override;
 
 private:
+    HitSymbolProvider hitSymbolProvider_;
     // A JUMP to an arbitrary file offset, as opposed to an incremental
     // move - used for Ctrl+Home (offset 0), and for a scrollbar-thumb drag
     // (SB_THUMBTRACK/SB_THUMBPOSITION), which can land anywhere in the file

@@ -60,18 +60,7 @@ int TextWidth(HDC dc, const std::wstring& text) {
 
 void FilterResultView::SetUiFont(HFONT uiFont) {
     uiFont_ = uiFont;
-    if (gutterFont_) {
-        DeleteObject(gutterFont_);
-        gutterFont_ = nullptr;
-    }
-    if (uiFont_) {
-        LOGFONTW font{};
-        GetObjectW(uiFont_, sizeof(font), &font);
-        // "passend verkleinerte UI-Schrift" ([16]): vier Fuenftel.
-        font.lfHeight = font.lfHeight < 0 ? std::min(-6L, font.lfHeight * 4 / 5) : std::max(6L, font.lfHeight * 4 / 5);
-        gutterFont_ = CreateFontIndirectW(&font);
-    }
-    RefreshGutter();
+    SetGutterUiFont(uiFont_);  // [20] Nummern im Gutter: verkleinerte UI-Schrift.
 }
 
 void FilterResultView::SetColumnOptions(const ColumnOptions& options) {
@@ -96,7 +85,7 @@ void FilterResultView::SetFilterExpressions(const std::vector<FilterExpression>&
     ResetCellCache();
     RebuildColumns();
     ApplyInitialWidths();
-    RefreshGutter();  // Breite der Randspalte nach der Ziffernzahl.
+    RefreshGutter();
     ColumnsChanged(/*prefixChanged=*/true);
 }
 
@@ -403,57 +392,14 @@ std::vector<FilterResultView::HeaderItem> FilterResultView::HeaderItems() const 
 // Zeichnen
 // ---------------------------------------------------------------------------
 
-int FilterResultView::GutterWidthPx() const {
-    const int standard = TextViewBase::GutterWidthPx();
-    if (expressionCount_ <= 1 || !gutterFont_ || !hwnd_) {
-        return standard;
-    }
-    // Konstante Breite nach der Ziffernzahl der hoechsten Nummer.
-    HDC dc = GetDC(hwnd_);
-    HGDIOBJ old = SelectObject(dc, gutterFont_);
-    const int digits = static_cast<int>(std::to_wstring(expressionCount_).size());
-    const int box = TextWidth(dc, std::wstring(static_cast<std::size_t>(digits), L'0')) + 6;
-    SelectObject(dc, old);
-    ReleaseDC(hwnd_, dc);
-    return std::max(standard, box + 4);
-}
-
-bool FilterResultView::PaintGutterMarker(HDC dc, const DisplayLine& line, int centerY, int gutterWidth) const {
-    if (expressionCount_ <= 1 || !gutterFont_) {
-        return false;  // ein Ausdruck: es bleibt beim Kreis.
-    }
+std::optional<GutterSymbol> FilterResultView::GutterSymbolOf(const DisplayLine& line) const {
     const FilterResultEntry* entry = EntryOf(line);
-    if (!entry) {
-        return false;
+    if (!entry || entry->IsMarker()) {
+        return std::nullopt;
     }
-    const AppSettings& settings = CurrentSettings();
-    HGDIOBJ oldFont = SelectObject(dc, gutterFont_);
-    TEXTMETRICW metrics{};
-    GetTextMetricsW(dc, &metrics);
-    const int digits = static_cast<int>(std::to_wstring(expressionCount_).size());
-    const int boxWidth = TextWidth(dc, std::wstring(static_cast<std::size_t>(digits), L'0')) + 6;
-    const int boxHeight = static_cast<int>(metrics.tmHeight) + 2;
-    const int left = (gutterWidth - boxWidth) / 2;
-    const int top = centerY - boxHeight / 2;
-    HPEN pen = CreatePen(PS_SOLID, 1, settings.markerBorderColor);
-    HBRUSH brush = CreateSolidBrush(settings.markerFillColor);
-    HGDIOBJ oldPen = SelectObject(dc, pen);
-    HGDIOBJ oldBrush = SelectObject(dc, brush);
-    RoundRect(dc, left, top, left + boxWidth, top + boxHeight, 5, 5);
-    SelectObject(dc, oldBrush);
-    SelectObject(dc, oldPen);
-    DeleteObject(brush);
-    DeleteObject(pen);
-    const std::wstring number = std::to_wstring(entry->filterIndex + 1);
-    RECT rect{left, top, left + boxWidth, top + boxHeight};
-    const int oldMode = SetBkMode(dc, TRANSPARENT);
-    const COLORREF oldColor = SetTextColor(dc, settings.markerBorderColor);
-    DrawTextW(dc, number.c_str(), static_cast<int>(number.size()), &rect,
-              DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    SetTextColor(dc, oldColor);
-    SetBkMode(dc, oldMode);
-    SelectObject(dc, oldFont);
-    return true;
+    // [20]: Symbol je Rolle - konstante Breite, kein Verbreitern nach der
+    // Ziffernzahl mehr.
+    return SymbolForElement(groupShape_, entry->filterIndex);
 }
 
 int FilterResultView::LinePrefixPx(const DisplayLine& line) const {
@@ -561,11 +507,12 @@ std::wstring FilterResultView::TooltipAt(int x, int y, RECT& rect) const {
     }
     const int gutter = GutterWidthPx();
     if (x < gutter) {
-        if (expressionCount_ <= 1 || !groups_) {
+        if (!groups_ || entry->IsMarker()) {
             return {};
         }
         rect = RECT{0, top, gutter, bottom};
-        return Format(IDS_FC_TIP_EXPRESSION, entry->filterIndex + 1,
+        // [20]: Rolle und vollstaendiger Ausdruck des Elements.
+        return Format(IDS_FC_TIP_ELEMENT, RoleLabel(groupShape_, entry->filterIndex).c_str(),
                       groups_->ExpressionPattern(entry->filterIndex).c_str());
     }
     const int textLeft = TextLeftPx();
