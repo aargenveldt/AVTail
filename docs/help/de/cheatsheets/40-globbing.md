@@ -49,7 +49,7 @@ Wildcards in Dateinamen auf der Kommandozeile, im Öffnen-Dialog, in
 | `{x:DATE}` | `2026-12-06` |
 | `{x:DATE:-1}` | gestern |
 | `{x:DATE::yyyyMMdd}` | `20261206` |
-| `{x:DATE::dd.MM.yyyy}` | `06.12.2026` (mit dem Datumstrenner des Systems) |
+| `{x:DATE::dd.MM.yyyy}` | `06.12.2026` (mit dem Datumstrenner des Systems, z.B. `/` bei US-Einstellungen; `dd\.MM\.yyyy` schreibt immer Punkte) |
 | `{x:TIMESTAMP::yyyyMMdd-HH}` | `20261206-14` |
 | `{x:TIMESTAMPUTC:-01:00:00}` | UTC vor einer Stunde |
 

@@ -611,10 +611,12 @@ std::wstring EscapeRegex(const std::wstring& text) {
 const std::vector<MacroInfo>& Catalog() {
     // Beispiele ohne ":" und "/" im Ergebnis - sie sollen als Dateiname
     // taugen.
+    // "." im DATE-Format ist der Datumstrenner des Systems (z.B. "/" bei
+    // en-US) - im Beispiel daher als "\." woertlich.
     static const std::vector<MacroInfo> catalog = {
         {L"DATE",
          L"{x:DATE}",
-         {L"{x:DATE}", L"{x:DATE:-1}", L"{x:DATE::yyyyMMdd}", L"{x:DATE:-1:dd.MM.yyyy}", L"{x:DATE:+7:yy-MMM-dd}",
+         {L"{x:DATE}", L"{x:DATE:-1}", L"{x:DATE::yyyyMMdd}", L"{x:DATE:-1:dd\\.MM\\.yyyy}", L"{x:DATE:+7:yy-MMM-dd}",
           L"{x:DATE::MMMM yyyy}"}},
         {L"TIMESTAMP",
          L"{x:TIMESTAMP}",
