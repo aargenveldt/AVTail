@@ -66,6 +66,11 @@ COLORREF ReferencedTint();
 // Funktion; bei geaenderter Farbe neu erzeugt.
 HBRUSH ReferenceTintBrush(bool referenced);
 
+// "Follow Filter Tail": kleines "A" (Automatik) unten rechts bzw. Querstrich
+// von links oben nach rechts unten ("nie").
+void DrawGlyphAutoMark(HDC dc, int size);
+void DrawGlyphSlash(HDC dc, int size);
+
 // Farbe des Follow-Symbols.
 constexpr COLORREF kFollowGlyphColor = RGB(30, 110, 220);
 

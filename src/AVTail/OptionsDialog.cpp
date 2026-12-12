@@ -12,6 +12,7 @@
 #include "ChoiceDialog.h"
 #include "ColorChooser.h"
 #include "ConfigStore.h"
+#include "ContextHelp.h"
 #include "EncodingChoice.h"
 #include "FontList.h"
 #include "Strings.h"
@@ -585,6 +586,16 @@ void OptionsDialog::ShowGroup(int group) {
     group_ = std::clamp(group, 0, kSettingsGroupCount - 1);
     SendMessageW(groups_, LB_SETCURSEL, static_cast<WPARAM>(group_), 0);
     SetWindowTextW(title_, GroupTitle(group_).c_str());
+    // [23] Kontexthilfe: das Thema der angezeigten Seite.
+    {
+        static const wchar_t* const kPageTopics[] = {
+            L"options.general", L"options.opening",      L"options.display",  L"options.follow-tail",
+            L"options.toolbar", L"options.filter",       L"options.highlighting", L"options.encoding",
+            L"options.copy",    L"options.logging",      L"options.advanced", L"options.advanced",
+            L"options.advanced"};
+        static_assert(std::size(kPageTopics) == kSettingsGroupCount);
+        SetHelpTopic(hwnd_, kPageTopics[group_]);
+    }
     const bool advanced = IsAdvancedGroup(static_cast<SettingsGroup>(group_));
     if ((IsWindowVisible(warning_) != FALSE) != advanced) {
         ShowWindow(warning_, advanced ? SW_SHOWNA : SW_HIDE);

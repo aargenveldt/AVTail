@@ -4,6 +4,7 @@
 #include <cwctype>
 #include <limits>
 
+#include "ContextHelp.h"
 #include "resource.h"
 
 namespace avtail {
@@ -25,6 +26,7 @@ std::wstring EditText(HWND edit) {
 INT_PTR CALLBACK GotoLineDialogProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_INITDIALOG: {
+            SetHelpTopic(dialog, L"views.goto");  // [23]
             auto* state = reinterpret_cast<DialogState*>(lParam);
             SetWindowLongPtrW(dialog, DWLP_USER, reinterpret_cast<LONG_PTR>(state));
             // Ueber der Ansicht zentrieren, auf der Arbeitsflaeche ihres

@@ -11,6 +11,7 @@
 
 #include "AppSettings.h"
 #include "ClipboardHtml.h"
+#include "ContextHelp.h"
 #include "DisplayText.h"
 #include "FileLineScanner.h"
 #include "FilterColumnHeader.h"
@@ -334,6 +335,8 @@ bool FileTab::Open(HWND parent, HINSTANCE instance) {
     filterView_ = std::make_unique<FilterResultView>();
     filterView_->Create(container_, instance, /*id=*/2, 0, 0, 0, 0);
     ShowWindow(filterView_->Handle(), SW_HIDE);
+    // [23] Kontexthilfe: gleiche Fensterklasse wie die Hauptansicht.
+    SetHelpTopic(filterView_->Handle(), L"filter.results");
     // [16] Spaltenkopf ueber der Trefferansicht.
     const HFONT headerFont = uiFont_ ? uiFont_ : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
     filterView_->SetUiFont(headerFont);
