@@ -35,6 +35,11 @@ struct AppSettings {
     // automatisch uebernehmen; Hinweis als Toast (sonst nur im Log).
     bool configAutoReload = true;
     bool configReloadToast = true;
+    // [23] Hilfe und Cheat-Sheets: Schriftgroesse (Zoom in %), Cheat-Sheets
+    // immer im Vordergrund, ESC schliesst die Fenster.
+    int helpZoomPercent = 100;
+    bool cheatSheetsOnTop = false;
+    bool helpEscCloses = true;
 
     // Opening Files.
     bool followTailOnOpen = true;

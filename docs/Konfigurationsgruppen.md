@@ -40,6 +40,9 @@ nächsten Programmstart.
 | Anzahl gemerkter Dateien (Recent) | Up/Down | 15 | 0–50 | A | sofort |
 | Pfadlänge im Recent-Menü, ab der gekürzt wird | Up/Down | 50 | 20–260 | A | sofort |
 | Anfangsgröße der Dialoge (Highlighting, Favoriten, Sätze) | Combobox | Minimal | Minimal/Optimiert | A | nächstes Öffnen |
+| Schriftgröße von Hilfe und Cheat-Sheets (`HelpZoomPercent`, [23]; Ctrl+0 im Fenster) | Up/Down | 100 % | 50–300 % | A | nächstes Öffnen |
+| Cheat-Sheets "Always on top" (`CheatSheetsOnTop`, [23]; je Fenster umschaltbar) | Checkbox | aus | – | A | nächstes Öffnen |
+| ESC schließt Hilfe- und Cheat-Sheet-Fenster (`HelpEscCloses`, [23]) | Checkbox | an | – | A | sofort |
 
 ## 2. Opening Files
 

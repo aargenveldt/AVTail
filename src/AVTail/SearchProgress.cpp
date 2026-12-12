@@ -4,6 +4,7 @@
 #include <thread>
 
 #include "Strings.h"
+#include "ContextHelp.h"
 #include "resource.h"
 
 namespace avtail {
@@ -13,6 +14,7 @@ namespace {
 INT_PTR CALLBACK ProgressDialogProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_INITDIALOG:
+            SetHelpTopic(dialog, L"files.open");  // [23]
             SetWindowLongPtrW(dialog, DWLP_USER, lParam);
             return TRUE;
         case WM_COMMAND:

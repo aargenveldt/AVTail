@@ -650,6 +650,25 @@ Grüngelb), `FindMatchBackground` (helles Orange). Weitere Kandidaten (heute fes
 - **Hervorhebung des markierten Texts:** Groß-/Kleinschreibung beachten
   (heute immer), Mindestlänge (heute 1 Zeichen), auch in der anderen Ansicht.
 
+### Hilfe und Cheat-Sheets ([23], umgesetzt)
+
+Umgesetzt als Optionen (General; docs/Konfigurationsgruppen.md,
+docs/Decisions.md #53): `HelpZoomPercent` (Standard 100 %),
+`CheatSheetsOnTop` (Standard aus; im Fenster je Sheet umschaltbar),
+`HelpEscCloses` (Standard an). Weiterhin Kandidaten:
+
+- **Fensterpositionen dauerhaft speichern:** Position, Größe, Splitter, Zoom
+  und letztes Thema von Hilfe und Cheat-Sheets gelten heute nur für die
+  Sitzung (Registry/TOML wie bei den übrigen Fenstern).
+- **"Always on top" je Sheet merken:** heute nur für die Sitzung.
+- **Hilfe-Knopf in der Symbolleiste:** zurückgestellt; Standard wäre "nicht
+  enthalten", über die Toolbar-Anpassung hinzufügbar.
+- **Sprache der Hilfe:** Standard wie UI; erst relevant, wenn eine
+  Übersetzung existiert.
+- **Eigene Tasten für einzelne Cheat-Sheets:** heute nur der Menüaufruf.
+- **Kompression der Hilfeinhalte in der EXE:** heute unkomprimiert.
+- **"Open help on first start":** Hilfe beim ersten Programmstart öffnen.
+
 ### Leistung
 
 - **Highlighting sehr langer Zeilen – umgesetzt, siehe Abschnitt 30:** zwei

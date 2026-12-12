@@ -178,6 +178,10 @@ std::string WrapCfHtml(const std::wstring& fragment) {
 
 }  // namespace
 
+std::string BuildClipboardHtmlFragment(const std::wstring& fragment) {
+    return WrapCfHtml(fragment);
+}
+
 std::string BuildClipboardHtml(const std::vector<HtmlLine>& lines, const std::wstring& fontFace, int fontPointSize) {
     std::wstring fragment = L"<div style=\"font-family:'" + fontFace + L"',monospace;font-size:" +
                             Points(static_cast<float>(fontPointSize)) + L";\">";
