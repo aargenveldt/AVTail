@@ -87,7 +87,7 @@ Tasten des Hilfefensters und der Cheat-Sheets in `HelpWindow.cpp`
 | Help → Contents (Alt+H, C) / Search the Help... (Alt+H, S) | Hilfefenster (nicht modal) mit dem zuletzt gezeigten Thema bzw. mit dem Fokus im Suchfeld |
 | Help → Cheat Sheets (Alt+H, T) | Untermenü aus den Hilfeinhalten (Kommandozeile, Tastatur, Regex, Globbing, Filtersymbole, Scoped Groups); öffnet das Cheat-Sheet nicht modal, ein schon offenes kommt nach vorn |
 | Help → Write Diagnostic State to Log (Alt+H, D) | schreibt den aktuellen Zustand (Fenster, alle Tabs, Konfigurationssätze, Einstellungen, Speicher/Handles) ins Diagnose-Log, unabhängig vom Level; ausgegraut, solange kein Log offen ist ([08]) |
-| Help → Third-Party Licenses... (Alt+H, L) | zeigt die Lizenztexte der enthaltenen Fremdkomponenten (PCRE2, toml++, Fugue Icons) in einem kopierbaren Textfenster; auch über den Button "Licenses..." im About-Dialog (Alt+L dort) |
+| Help → Licenses... (Alt+H, L) | zeigt die Lizenz von AVTail (MIT, `LICENSE`) und die Lizenztexte der enthaltenen Fremdkomponenten (PCRE2, toml++, Fugue Icons) in einem kopierbaren Textfenster; auch über den Button "Licenses..." im About-Dialog (Alt+L dort) |
 
 | Maus | Funktion |
 |---|---|

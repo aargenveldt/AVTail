@@ -859,7 +859,7 @@ gebaut mit denselben Presets, MSVC 14.52:
 - **Offizielle Code-Signatur** (Stand 2026-11-29, recherchiert – nichts
   beantragt). Bis dahin signiert `tools/Sign-Release.ps1` selbst (SSH-signierte
   Prüfsummen, optional selbst ausgestelltes Authenticode-Zertifikat, siehe
-  README "Release signieren"). Ergebnis der Recherche:
+  lokale Anleitung "Sign Release.md", nicht versioniert). Ergebnis der Recherche:
   - **Rahmen:** Seit 2023 liegt der private Schlüssel eines öffentlichen
     Code-Signing-Zertifikats nur noch auf Hardware-Token/HSM bzw. in der
     Cloud der CA (keine `.pfx` mehr). Seit 2026-03-01 höchstens 460 Tage
@@ -882,10 +882,10 @@ gebaut mit denselben Presets, MSVC 14.52:
       Code) – im Antrag kurz bei SignPath bestätigen lassen, dass
       CC-BY-Grafiken zulässig sind. Die Pflichten sind erfüllt: About-Dialog,
       README, eingebettete und mitgelieferte `THIRD-PARTY-NOTICES.txt`
-      (Help → Third-Party Licenses).
-    - **AVTail selbst hat noch keine Lizenz** (keine `LICENSE` im Repo) –
-      vor der Veröffentlichung eine OSI-Lizenz wählen (z.B. MIT oder
-      Apache-2.0) und in `THIRD-PARTY-NOTICES.txt`/About aufnehmen.
+      (Help → Licenses).
+    - ~~**AVTail selbst hat noch keine Lizenz**~~ – erledigt 2026-12-12:
+      MIT (`LICENSE`, Copyright-Zeile mit Repo-URL), eingebettet und im
+      About-Dialog/Help → Licenses gezeigt, jedem Release beigelegt.
     - Öffentliches Repository; Build in einer CI (GitHub Actions,
       Windows-Runner, Presets `release`/`x86-win7-release`, vcpkg-Binärcache).
       Signiert wird nur, was die CI gebaut hat.

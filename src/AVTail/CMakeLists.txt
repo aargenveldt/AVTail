@@ -178,6 +178,12 @@ add_custom_command(
     VERBATIM
 )
 add_custom_target(AVTailThirdPartyNotices DEPENDS "${AVTAIL_NOTICES}")
+
+# AVTail's own licence (LICENSE, MIT) - embedded via AVTail.rc (RCDATA) and shown
+# before the third-party notices (Help -> Licenses). configure_file re-runs the
+# configure step when LICENSE changes.
+set(AVTAIL_LICENSE_COPY "${CMAKE_CURRENT_BINARY_DIR}/generated/LICENSE.txt")
+configure_file("${PROJECT_SOURCE_DIR}/LICENSE" "${AVTAIL_LICENSE_COPY}" COPYONLY)
 add_dependencies(AVTail AVTailThirdPartyNotices)
 # [23] Help content: docs/help/en/*.md (+ cheatsheets/) joined into one
 # UTF-8 file, embedded via AVTail.rc (RCDATA IDR_HELP_CONTENT).
@@ -208,7 +214,7 @@ target_include_directories(AVTail PRIVATE
 # something else forces a from-scratch rebuild.
 file(GLOB AVTAIL_TOOLBAR_ICONS "${CMAKE_CURRENT_SOURCE_DIR}/resources/toolbar/*.ico")
 set_source_files_properties(resources/AVTail.rc PROPERTIES
-    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest;${CMAKE_CURRENT_SOURCE_DIR}/resources/AVTail.ico;${CMAKE_CURRENT_SOURCE_DIR}/resources/resource.h;${CMAKE_CURRENT_BINARY_DIR}/generated/AVTailVersion.h;${AVTAIL_NOTICES};${AVTAIL_HELP_CONTENT};${AVTAIL_TOOLBAR_ICONS}"
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest;${CMAKE_CURRENT_SOURCE_DIR}/resources/AVTail.ico;${CMAKE_CURRENT_SOURCE_DIR}/resources/resource.h;${CMAKE_CURRENT_BINARY_DIR}/generated/AVTailVersion.h;${AVTAIL_NOTICES};${AVTAIL_LICENSE_COPY};${AVTAIL_HELP_CONTENT};${AVTAIL_TOOLBAR_ICONS}"
 )
 
 # The manifest is embedded via resources/AVTail.rc instead of letting the

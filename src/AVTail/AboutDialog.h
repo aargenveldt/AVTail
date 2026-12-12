@@ -13,9 +13,9 @@ namespace avtail {
 // weiter die Nachrichten der Tabs - die Anzeige aktualisiert sich weiter.
 void ShowAboutDialog(HINSTANCE instance, HWND owner);
 
-// Help -> Third-Party Licenses (auch Button im About-Dialog): die in die EXE
-// eingebettete THIRD-PARTY-NOTICES.txt (cmake/GenerateThirdPartyNotices.cmake)
-// im Textfenster von ShowTextPanel().
+// Help -> Licenses (auch Button im About-Dialog): die eingebettete Lizenz von
+// AVTail (LICENSE, MIT) und danach THIRD-PARTY-NOTICES.txt
+// (cmake/GenerateThirdPartyNotices.cmake) im Textfenster von ShowTextPanel().
 void ShowThirdPartyNotices(HINSTANCE instance, HWND owner);
 
 }  // namespace avtail

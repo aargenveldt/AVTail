@@ -216,6 +216,12 @@ INT_PTR CALLBACK AboutDialogProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM lP
             return TRUE;
         case WM_NOTIFY: {
             auto* header = reinterpret_cast<NMHDR*>(lParam);
+            // Link auf die Projektseite (SysLink): Klick oder Enter oeffnet sie im Browser.
+            if (header->idFrom == IDC_ABOUT_REPO && (header->code == NM_CLICK || header->code == NM_RETURN)) {
+                const auto* link = reinterpret_cast<NMLINK*>(lParam);
+                ShellExecuteW(dialog, L"open", link->item.szUrl, nullptr, nullptr, SW_SHOWNORMAL);
+                return TRUE;
+            }
             if (header->idFrom != IDC_ABOUT_MODULES || !state) {
                 return FALSE;
             }
@@ -242,10 +248,12 @@ INT_PTR CALLBACK AboutDialogProc(HWND dialog, UINT msg, WPARAM wParam, LPARAM lP
 
 }  // namespace
 
-void ShowThirdPartyNotices(HINSTANCE instance, HWND owner) {
-    // RCDATA, UTF-8 mit LF (Erzeugung beim Build).
+namespace {
+
+// RCDATA-Ressource (UTF-8) als Text mit CRLF; leer, wenn sie fehlt.
+std::wstring LoadTextResource(HINSTANCE instance, int id) {
     std::wstring text;
-    if (HRSRC resource = FindResourceW(instance, MAKEINTRESOURCEW(IDR_THIRD_PARTY_NOTICES), RT_RCDATA)) {
+    if (HRSRC resource = FindResourceW(instance, MAKEINTRESOURCEW(id), RT_RCDATA)) {
         const DWORD size = SizeofResource(instance, resource);
         HGLOBAL loaded = LoadResource(instance, resource);
         const char* data = loaded ? static_cast<const char*>(LockResource(loaded)) : nullptr;
@@ -266,8 +274,22 @@ void ShowThirdPartyNotices(HINSTANCE instance, HWND owner) {
             }
         }
     }
-    if (text.empty()) {
-        text = LoadStr(IDS_LICENSES_MISSING);
+    return text;
+}
+
+}  // namespace
+
+void ShowThirdPartyNotices(HINSTANCE instance, HWND owner) {
+    // Erst die Lizenz von AVTail selbst (LICENSE), dann die Fremdkomponenten.
+    const std::wstring license = LoadTextResource(instance, IDR_AVTAIL_LICENSE);
+    const std::wstring notices = LoadTextResource(instance, IDR_THIRD_PARTY_NOTICES);
+    std::wstring text;
+    if (!license.empty()) {
+        text = L"AVTail - License\r\n================\r\n\r\n" + license + L"\r\n\r\n";
+    }
+    text += notices;
+    if (license.empty() || notices.empty()) {
+        text += (text.empty() ? L"" : L"\r\n") + LoadStr(IDS_LICENSES_MISSING);
     }
     ShowTextPanel(owner, LoadStr(IDS_LICENSES_TITLE), text);
 }

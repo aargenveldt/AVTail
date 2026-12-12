@@ -27,6 +27,10 @@ IDI_APP ICON "AVTail.ico"
 // cmake/GenerateThirdPartyNotices.cmake; UTF-8).
 IDR_THIRD_PARTY_NOTICES RCDATA "THIRD-PARTY-NOTICES.txt"
 
+// AVTail's own licence (MIT): a copy of LICENSE in the build folder (UTF-8),
+// shown before the third-party notices.
+IDR_AVTAIL_LICENSE RCDATA "LICENSE.txt"
+
 // [23] Help content (English, generated at build time from docs/help/en by
 // cmake/GenerateHelpContent.cmake; UTF-8). LANG_NEUTRAL = the fallback for
 // every UI language - a translation adds its own LANGUAGE block with the
@@ -1034,7 +1038,7 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "Write &Diagnostic State to Log", ID_HELP_DIAGNOSTIC_STATE
         MENUITEM SEPARATOR
-        MENUITEM "Third-Party &Licenses...", ID_HELP_LICENSES
+        MENUITEM "&Licenses...", ID_HELP_LICENSES
         MENUITEM "&About", ID_HELP_ABOUT
     END
 END
@@ -1103,7 +1107,7 @@ END
 
 // [12] GUI, Phase 1 "Help -> About". Version and component list are filled
 // in at runtime (AboutDialog.cpp).
-IDD_ABOUT DIALOGEX 0, 0, 440, 230
+IDD_ABOUT DIALOGEX 0, 0, 440, 242
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "About AVTail"
 FONT 9, "Segoe UI", 400, 0, 1
@@ -1111,16 +1115,18 @@ BEGIN
     ICON IDI_APP, IDC_ABOUT_ICON, 10, 10, 21, 20
     LTEXT "AVTail", IDC_ABOUT_NAME, 42, 7, 388, 16
     LTEXT "", IDC_ABOUT_VERSION, 42, 25, 388, 10
-    LTEXT "by Aargenveldt 2026", IDC_ABOUT_AUTHOR, 42, 37, 388, 10
+    LTEXT "by Aargenveldt 2026 - free software under the MIT License", IDC_ABOUT_AUTHOR, 42, 37, 388, 10
     LTEXT "Developed with the assistance of Claude, an AI model by Anthropic.", IDC_ABOUT_CREDIT, 42, 49, 388, 10
-    LTEXT "Components and libraries:", IDC_ABOUT_MODULES_LABEL, 10, 68, 420, 10
+    CONTROL "Project page: <a href=""https://github.com/aargenveldt/AVTail"">github.com/aargenveldt/AVTail</a>",
+            IDC_ABOUT_REPO, "SysLink", WS_TABSTOP, 42, 61, 388, 10
+    LTEXT "Components and libraries:", IDC_ABOUT_MODULES_LABEL, 10, 80, 420, 10
     CONTROL "", IDC_ABOUT_MODULES, "SysListView32",
             LVS_REPORT | LVS_SINGLESEL | LVS_NOSORTHEADER | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP,
-            10, 80, 420, 98
-    LTEXT "", IDC_ABOUT_CONFIG, 10, 183, 420, 10, SS_PATHELLIPSIS | SS_NOPREFIX
-    LTEXT "", IDC_ABOUT_STATE, 10, 194, 420, 10, SS_PATHELLIPSIS | SS_NOPREFIX
-    PUSHBUTTON "&Licenses...", IDC_ABOUT_LICENSES, 10, 209, 60, 14
-    DEFPUSHBUTTON "OK", IDOK, 195, 209, 50, 14
+            10, 92, 420, 98
+    LTEXT "", IDC_ABOUT_CONFIG, 10, 195, 420, 10, SS_PATHELLIPSIS | SS_NOPREFIX
+    LTEXT "", IDC_ABOUT_STATE, 10, 206, 420, 10, SS_PATHELLIPSIS | SS_NOPREFIX
+    PUSHBUTTON "&Licenses...", IDC_ABOUT_LICENSES, 10, 221, 60, 14
+    DEFPUSHBUTTON "OK", IDOK, 195, 221, 50, 14
 END
 
 // [19] --help-panel: the command-line overview, resizable, copyable.
@@ -1322,7 +1328,7 @@ BEGIN
     IDS_CF_READ_ONLY_NOTE "Read-only: changes apply to this session only."
     IDS_ABOUT_CONFIG "Configuration: %ls"
     IDS_ABOUT_READ_ONLY "%ls (read-only)"
-    IDS_LICENSES_TITLE "AVTail - Third-Party Licenses"
+    IDS_LICENSES_TITLE "AVTail - Licenses"
     IDS_LICENSES_MISSING "The licence texts are not available in this build."
     IDS_OPT_HIT_SYMBOL_COLOR_TITLE "Gutter: hit symbol"
     IDS_OPT_HIT_SYMBOL_COLOR_HELP "Fill color of the gutter symbol of a hit: the circle of a single expression, the numbered box of a list of expressions and of the general expressions of a scoped group.\r\n\r\nTakes effect immediately in all open tabs."
