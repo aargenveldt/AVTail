@@ -48,6 +48,8 @@ Get-FileHash -Algorithm SHA256 AVTail-x64.exe   # mit der Zeile in SHA256SUMS.tx
 
 In einem Klon des Repositorys erledigt `.\tools\Verify-Release.ps1 -Path <Release-Ordner>` alle Prüfungen auf einmal (Signatur, jede Prüfsumme und, wo vorhanden, die Authenticode-Signatur der EXEs). Unter Linux/macOS: `ssh-keygen -Y verify …` wie oben und `sha256sum -c SHA256SUMS.txt`.
 
+Die EXEs baut der GitHub-Workflow dieses Repositorys, der dazu eine Build-Attestation (Herkunftsnachweis) erstellt. Mit der [GitHub CLI](https://cli.github.com/) bestätigt `gh attestation verify AVTail-x64.exe -R aargenveldt/AVTail`, dass eine heruntergeladene EXE dort aus dem getaggten Quellstand gebaut wurde.
+
 ---
 
 ## AVTail starten
@@ -350,7 +352,8 @@ Version 1.0.0 ist die erste vollständige Version (V1).
 - `python tools/make_icon.py` erzeugt das Anwendungs-Icon `src/AVTail/resources/AVTail.ico` neu (reines Python ohne Zusatzpakete).
 - `python tools/make_toolbar_icons.py` erzeugt `src/AVTail/resources/toolbar/*.ico` aus den Fugue Icons in `third_party/fugue-icons/`.
 - `THIRD-PARTY-NOTICES.txt` erzeugt der Build (`cmake/GenerateThirdPartyNotices.cmake`) aus `third_party/licenses/` und `third_party/fugue-icons/LICENSE-ICONS.md`. Die Texte in `third_party/licenses/` stammen aus den Quellarchiven der eingesetzten Versionen (PCRE2 10.47, toml++) – bei einem Update der vcpkg-Baseline mit aktualisieren.
-- `tools/Sign-Release.ps1` sammelt beide Release-EXEs, `LICENSE` und `THIRD-PARTY-NOTICES.txt` in `dist\AVTail-<Version>\`, schreibt und signiert `SHA256SUMS.txt`; `tools/Verify-Release.ps1` prüft einen Release-Ordner (siehe [Download und Voraussetzungen](#download-und-voraussetzungen)).
+- `.github/workflows/release.yml` baut beide Release-EXEs auf GitHub, sobald ein Tag `vX.Y.Z` gepusht wird, führt die Smoke-Tests aus, erstellt eine Build-Attestation und legt einen Release-Entwurf an; `tools/Publish-GitHubRelease.ps1` prüft den Entwurf danach, signiert `SHA256SUMS.txt` lokal und veröffentlicht ihn. Eine heruntergeladene EXE prüft man mit `gh attestation verify AVTail-x64.exe -R aargenveldt/AVTail`.
+- `tools/Sign-Release.ps1` (Alternative für lokale Builds) sammelt beide Release-EXEs, `LICENSE` und `THIRD-PARTY-NOTICES.txt` in `dist\AVTail-<Version>\`, schreibt und signiert `SHA256SUMS.txt`; `tools/Verify-Release.ps1` prüft einen Release-Ordner (siehe [Download und Voraussetzungen](#download-und-voraussetzungen)).
 
 ### Fehlerbehebung beim Build
 
