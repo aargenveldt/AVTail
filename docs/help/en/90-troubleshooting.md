@@ -45,16 +45,24 @@ Overview of the dialogs and where they are described:
 | Options | Tools › Options... | [Options](#options) |
 | Export / Import Configuration | Tools menu | [Export and import](#options.transfer) |
 | Help, Cheat sheets | <kbd>F1</kbd>, Help menu | [Help window](#help.window) |
-| About, Third-Party Licenses | Help menu | [About](#about) |
+| About, Licenses | Help menu | [About](#about) |
 
 In every dialog, <kbd>F1</kbd> shows its topic.
 
 # About AVTail {#about}
 
-**Help › About** shows the version of AVTail (with the build number) and the
-versions of the components it contains. **Help › Third-Party Licenses...**
-(also the button Licenses... in the About dialog) shows the license texts of
-the included components:
+**Help › About** shows the version of AVTail (with the build number), a link
+to the project page on GitHub and the versions of the components it
+contains. **Help › Licenses...** (also the
+button Licenses... in the About dialog) shows the license of AVTail and the
+license texts of the included components.
+
+AVTail is free software under the MIT License: it may be used, copied,
+changed and passed on, also in modified versions, as long as the copyright
+notice and the license text are kept
+(`Copyright (c) 2026 aargenveldt (https://github.com/aargenveldt/AVTail)`).
+
+Included components:
 
 - PCRE2 - the engine for regular expressions,
 - toml++ - reading of configuration files,

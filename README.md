@@ -1,500 +1,365 @@
 # AVTail
 
-**AVTail** ("Aargenveldt's Visual Tail") ist ein ressourcenschonender Windows-Desktop-Viewer zum Verfolgen ("tailen") und Durchsuchen von Textdateien, insbesondere Log-Dateien – mit Automatik-/Manuell-Modus, Text-Highlighting über Suchtexte und reguläre Ausdrücke sowie einer Zeilen-Filterung mit eigener Trefferansicht.
+**English** | [Deutsch](README.de.md)
 
-Technische Eckdaten: C++20 mit rohem Win32-API (kein GUI-Framework), PCRE2 (16 Bit/UTF-16) für reguläre Ausdrücke, CMake + vcpkg, statisch gelinkt – das Ergebnis ist eine einzelne EXE ohne zu installierende Laufzeitumgebung. Zielplattformen: x64 (aktuelle Windows-Baseline) und x86 mit Windows 7 SP1 als Mindest-Zielsystem.
+**AVTail** ("Aargenveldt's Visual Tail") is a lightweight Windows desktop viewer for following ("tailing") and searching text files, especially log files. It shows the end of a file live, scrolls through files of any size without loading them completely, highlights lines and words by rules, and filters matching lines into a separate hit view.
 
----
+- **Follow Tail** – new lines appear as soon as they are written; rollover, truncation and deleted files are handled.
+- **Large files** – only the visible part is read; the scroll bar represents the file size, so jumping into a multi-gigabyte file is instant.
+- **Highlighting** – rules with colors, fonts and priorities, for whole lines or single matches (plain text or PCRE2 regular expressions).
+- **Filter** – search the whole file and/or the lines arriving later; lists of expressions and *scoped groups* (trigger → elements → terminator); columns for line number, time and regex groups; save or spool the results to a file.
+- **Find**, **edit mode** (select and copy parts of a line), **copy with highlighting** (HTML for Word, Outlook, Teams).
+- **Configuration sets** – highlighting rules, filter favorites and display settings, chosen automatically by file name.
+- **Fast Open** – open a named group of files (wildcards, date macros) with one command.
+- **Two views** side by side, each with its own tabs.
+- **Built-in help** (<kbd>F1</kbd>, context help) and cheat sheets.
 
-## Inhalt
-
-1. [Dokumente und ihre Rollen](#dokumente-und-ihre-rollen)
-2. [Verzeichnisstruktur](#verzeichnisstruktur)
-3. [Entwicklungsumgebung einrichten](#entwicklungsumgebung-einrichten)
-4. [Nach dem Auschecken](#nach-dem-auschecken)
-5. [Build auf der Konsole](#build-auf-der-konsole)
-6. [Build in Visual Studio](#build-in-visual-studio)
-7. [Tests](#tests)
-8. [Anwendung starten](#anwendung-starten)
-9. [Release signieren](#release-signieren)
-10. [Fehlerbehebung](#fehlerbehebung)
+AVTail is a single EXE without installation and without a runtime to install. It runs on Windows 7 SP1 and later (x86) and on current Windows versions (x64).
 
 ---
 
-## Dokumente und ihre Rollen
+## Contents
 
-| Dokument | Rolle | Verbindlichkeit |
-|---|---|---|
-| `README.md` (dieses Dokument) | Einstieg: Überblick über die Dokumente, Einrichten der Entwicklungsumgebung, Build | gepflegt |
-| `requirements/[00] Prämissen.md` | Globale Vorgaben für alle Komponenten: Auslieferung als einzelne EXE, Zielplattformen, Ressourcenverbrauch, Umgang mit überwachten Dateien, Phaseneinteilung v1/v2, Konfigurierbarkeit | **verbindlich**, wird von allen anderen Anforderungsdokumenten vorausgesetzt |
-| `requirements/[01]` … `[11]` | Anforderungsdokumente je Projektbestandteil (siehe Tabelle unten) | **verbindlich** für das *Was* |
-| `docs/Decisions.md` | Architektur- und Technologieentscheidungen mit Begründung (*Warum* und *warum so und nicht anders*), verworfene Alternativen, Stolpersteine, Umsetzungsstand und "Noch offen" je Thema. Nummerierte Abschnitte, wird bei einer Revidierung aktualisiert, nicht nur ergänzt | **verbindlich** für das *Wie/Warum* |
-| `docs/Tastenbelegung.md` | Durchgängige Übersicht aller Tasten, Hotkeys, Shortcuts und Mausaktionen der Oberfläche | **wird kontinuierlich aktuell gehalten** – jede Änderung an einer Taste/Mausaktion ergänzt es im selben Commit |
-| `docs/ToDo.md` | Zurückgestellte Arbeiten und die vollständige Liste der Konfigurationskandidaten (mit Fundstelle; die mit [14] umgesetzten sind markiert) | gepflegt |
-| `docs/help/<Sprache>/` | Benutzerhilfe und Cheat-Sheets (Englisch, Markdown-Teilmenge, [23]); beim Build zusammengefügt und in die EXE eingebettet (Help → Contents, F1) | **wird mit jeder Funktion gepflegt** – ein neuer Befehl, Dialog oder Toolbar-Eintrag braucht ein Hilfethema und seine Zuordnung in `src/AVTail/HelpContextTable.h`; der Smoke-Test `[HelpContent]` prüft das |
-| `requirements/_summaries/` | Zusammenfassungen früherer Arbeitssitzungen, jeweils zum Sitzungsende eingefroren | **historisch**, nicht verbindlich (siehe `requirements/_summaries/README.md`) |
-| Quelltext-Kommentare | Das *Was* einer Klasse/Methode und lokale Begründungen; verweisen auf die Abschnitte in `docs/Decisions.md` | gepflegt |
+1. [Download and requirements](#download-and-requirements)
+2. [Starting AVTail](#starting-avtail)
+3. [Using AVTail](#using-avtail)
+4. [Configuration and diagnostic logging](#configuration-and-diagnostic-logging)
+5. [License](#license)
+6. [For developers](#for-developers)
 
-Die Anforderungsdokumente im Einzelnen:
+---
 
-| Datei | Inhalt |
+## Download and requirements
+
+| Build | Runs on |
 |---|---|
-| `[00] Prämissen.md` | Globale Rahmenbedingungen (siehe oben) |
-| `[01] AVTail - Beschreibung.md` | Funktionale Gesamtbeschreibung des Projekts (Zielbild) |
-| `[02] Datei-Zugriff und Änderungsüberwachung.md` | Gleitendes Dateifenster, Erkennung von Wachstum/Kürzung/Rotation, Hintergrund-Polling |
-| `[03] Text-Dekodierung.md` | Kodierungserkennung, Zeilenende-Modi, Rohbytes zu Textzeilen |
-| `[04] FileView-Managementebene.md` | Schnittstelle zwischen Dateiüberwachung/Dekodierung und Anzeige, Ereignismodell |
-| `[05] Textanzeige-Steuerelement.md` | Das eigene Anzeige-Control (Rendering, Bedienung, Automatik-/Manuell-Modus) |
-| `[06] Manuelle Navigation und dateigrößenorientierter Rollbalken.md` | Eigener Navigationspuffer, Rollbalken bezogen auf die Dateigröße |
-| `[07] Robustheit bei Extremfällen und Ressourcengrenzen.md` | Extrem lange Zeilen, harte Speichergrenzen, Statuswerte |
-| `[08] Diagnose-Logging.md` | Diagnose-Logdatei |
-| `[09] Testdatengenerator.md` | Kommandozeilenwerkzeug `TestDataGenerator` zum Erzeugen von Testdateien |
-| `[10] AVTail - Text Highlighting.md` | Highlighting-Regelwerk, Prioritäten, Stil-Layering, Darstellungsoptionen |
-| `[11] AVTail - Zeilen Filterung.md` | Filtermodi (Current File / Tail / beides), Ergebnisliste, Steuerung, Trefferansicht |
+| `AVTail-x64.exe` | 64-bit Windows 10 / 11 |
+| `AVTail-x86.exe` | Windows 7 SP1 and later (32 and 64 bit) |
+
+Download the EXE from the [releases page](https://github.com/aargenveldt/AVTail/releases) and start it – there is no installer. Settings are stored in the registry under `HKEY_CURRENT_USER\Software\Aargenveldt\AVTail` or, if you prefer, in a TOML file next to the EXE (see [Configuration](#configuration-and-diagnostic-logging)).
+
+The releases are not signed by a certification authority, so Windows SmartScreen shows "Unknown publisher". Each release instead comes with `SHA256SUMS.txt` and an SSH signature `SHA256SUMS.txt.sig`, with which you can check that the files are unchanged:
+
+```powershell
+# in the folder with the downloaded files; allowed_signers is in tools/release-signing/ of this repository
+cmd /c "ssh-keygen -Y verify -f allowed_signers -I aargenveldt -n avtail-release -s SHA256SUMS.txt.sig < SHA256SUMS.txt"
+Get-FileHash -Algorithm SHA256 AVTail-x64.exe   # compare with the line in SHA256SUMS.txt
+```
+
+In a clone of the repository, `.\tools\Verify-Release.ps1 -Path <release folder>` does all checks at once (signature, every checksum and, where present, the Authenticode signature of the EXEs). On Linux/macOS: `ssh-keygen -Y verify …` as above and `sha256sum -c SHA256SUMS.txt`.
 
 ---
 
-## Verzeichnisstruktur
+## Starting AVTail
+
+```bat
+AVTail.exe [options] [files or patterns ...]
+```
+
+- Every file opens in its own tab. Wildcards are expanded by AVTail: `*`, `?`, `[abc]`, `[!a]` and `**` across folders (`D:\logs\**\error*.log`).
+- `2:C:\logs\*.log` opens the files in the second view.
+- `--fast-open=<group>` opens the files of a Fast Open group.
+- `--log`, `--log-level=Dbg` switch on the diagnostic log for this run.
+- `--config-file=<file>` uses a TOML configuration file instead of the registry.
+- Parameters may also start with `/` (`/log-level:Dbg`).
+
+`AVTail --help` writes the complete overview to the console, `AVTail --help-panel` shows it in a window. Without arguments AVTail starts with an empty window; files can then be opened with **File › Open...**, **File › Open Recent Files**, **File › Fast Open** or by drag and drop from the Explorer.
+
+---
+
+## Using AVTail
+
+The complete user documentation is the built-in help: **Help › Contents** or <kbd>F1</kbd> (context help for the focused area; <kbd>Shift+F1</kbd> and a click on any element shows its topic). The same text is in this repository as Markdown:
+
+| Chapter | English | Deutsch |
+|---|---|---|
+| Overview, getting started, window layout | [10-overview](docs/help/en/10-overview.md) | [10-overview](docs/help/de/10-overview.md) |
+| Opening files, Fast Open, command line | [20-files](docs/help/en/20-files.md) | [20-files](docs/help/de/20-files.md) |
+| Views, navigation, Follow Tail, find, copy | [30-views](docs/help/en/30-views.md) | [30-views](docs/help/de/30-views.md) |
+| Highlighting | [40-highlighting](docs/help/en/40-highlighting.md) | [40-highlighting](docs/help/de/40-highlighting.md) |
+| Filter and search, groups, scoped groups | [50-filter](docs/help/en/50-filter.md) | [50-filter](docs/help/de/50-filter.md) |
+| Favorites | [60-favorites](docs/help/en/60-favorites.md) | [60-favorites](docs/help/de/60-favorites.md) |
+| Configuration sets | [70-config-sets](docs/help/en/70-config-sets.md) | [70-config-sets](docs/help/de/70-config-sets.md) |
+| Options, export/import, where the configuration is stored | [80-options](docs/help/en/80-options.md) | [80-options](docs/help/de/80-options.md) |
+| Using the help | [85-help](docs/help/en/85-help.md) | [85-help](docs/help/de/85-help.md) |
+| Troubleshooting, dialogs, about | [90-troubleshooting](docs/help/en/90-troubleshooting.md) | [90-troubleshooting](docs/help/de/90-troubleshooting.md) |
+
+Cheat sheets (in AVTail: **Help › Cheat Sheets**):
+
+| Cheat sheet | English | Deutsch |
+|---|---|---|
+| Command line | [10-command-line](docs/help/en/cheatsheets/10-command-line.md) | [10-command-line](docs/help/de/cheatsheets/10-command-line.md) |
+| Keyboard and mouse | [20-keyboard](docs/help/en/cheatsheets/20-keyboard.md) | [20-keyboard](docs/help/de/cheatsheets/20-keyboard.md) |
+| Regular expressions | [30-regex](docs/help/en/cheatsheets/30-regex.md) | [30-regex](docs/help/de/cheatsheets/30-regex.md) |
+| Globbing | [40-globbing](docs/help/en/cheatsheets/40-globbing.md) | [40-globbing](docs/help/de/cheatsheets/40-globbing.md) |
+| Filter area symbols | [50-filter-symbols](docs/help/en/cheatsheets/50-filter-symbols.md) | [50-filter-symbols](docs/help/de/cheatsheets/50-filter-symbols.md) |
+| Scoped groups | [60-scoped-groups](docs/help/en/cheatsheets/60-scoped-groups.md) | [60-scoped-groups](docs/help/de/cheatsheets/60-scoped-groups.md) |
+
+> **Note:** The files are written for AVTail's help window. On GitHub and in other Markdown viewers the text reads fine, but a few things only work inside AVTail: links between topics (`#topic.id`), the topic IDs shown in headings (`{#…}`), the symbols drawn by AVTail (`avtail:…`) and the generated command-line table of the cheat sheet. The German version is not yet built into AVTail; the program shows the English help.
+
+### Quick start
+
+1. Open a file: **File › Open...** (<kbd>Ctrl+O</kbd>), drag it onto the window, or pass it on the command line. With **Follow Tail** on, the view stays at the end of the file and shows new lines.
+2. Scroll up or click a line to look at older content – following pauses (amber mark on the tab). <kbd>Ctrl+End</kbd> resumes it.
+3. Filter: <kbd>Shift+F8</kbd> puts the cursor into the filter input; type a text or a regular expression (<kbd>Alt+R</kbd> / <kbd>Alt+T</kbd> switch between regex and plain text) and press <kbd>Enter</kbd>. The hits appear in the hit view below; <kbd>F7</kbd> also filters the lines arriving later.
+4. Highlight: <kbd>Ctrl+H</kbd> opens the highlighting rules, e.g. red background for lines containing `ERROR`.
+5. Find a single occurrence: <kbd>Ctrl+F</kbd>, then <kbd>F3</kbd> / <kbd>Shift+F3</kbd>.
+6. Settings: **Tools › Options...**; highlighting rules, favorites and display per kind of file: **View › Configuration Sets...** (<kbd>Ctrl+Shift+K</kbd>).
+
+### The most important keys
+
+| Key | Function |
+|---|---|
+| <kbd>Ctrl+O</kbd>, <kbd>Ctrl+W</kbd> | open file, close tab |
+| <kbd>Ctrl+Tab</kbd> / <kbd>Ctrl+Shift+Tab</kbd> | next / previous tab |
+| <kbd>Ctrl+T</kbd> | Follow Tail on / off |
+| <kbd>Ctrl+Home</kbd> / <kbd>Ctrl+End</kbd> | start / end of the file (end resumes following) |
+| <kbd>Alt+Z</kbd> | word wrap |
+| <kbd>Ctrl+C</kbd> / <kbd>Ctrl+Shift+C</kbd> | copy the selected lines / with highlighting as HTML |
+| <kbd>F2</kbd>, double click | edit mode: select and copy parts of a line |
+| <kbd>Ctrl+F</kbd>, <kbd>F3</kbd>, <kbd>Ctrl+G</kbd> | find, find next, goto line |
+| <kbd>F8</kbd> / <kbd>Shift+F8</kbd> | show / hide the filter area, filter input |
+| <kbd>F9</kbd>, <kbd>Ctrl+F9</kbd>, <kbd>Shift+F9</kbd> | start, pause/resume, stop the filter |
+| <kbd>F7</kbd> | Filter Tail (also filter new lines) |
+| <kbd>F6</kbd> | switch between main view and hit view |
+| <kbd>Ctrl+E</kbd>, <kbd>Ctrl+D</kbd> | edit the filter input as a group, add it to the favorites |
+| <kbd>Ctrl+H</kbd>, <kbd>Ctrl+Shift+D</kbd>, <kbd>Ctrl+Shift+K</kbd> | highlighting rules, favorites, configuration sets |
+| <kbd>F1</kbd> / <kbd>Shift+F1</kbd> | context help / help mode |
+
+All keys: [keyboard cheat sheet](docs/help/en/cheatsheets/20-keyboard.md).
+
+---
+
+## Configuration and diagnostic logging
+
+- **Options:** **Tools › Options...** – searchable, with a description and a reset for every option.
+- **Storage:** registry (`HKCU\Software\Aargenveldt\AVTail`) by default; **Tools › Configuration from File...** or `--config-file=<file>` uses a TOML file instead (e.g. for a portable setup). **Tools › Export / Import Configuration...** transfers all or parts of the configuration.
+- **Diagnostic log:** for problems that are hard to reproduce, start AVTail with `--log-level=Dbg` (or switch it on in the options, page Diagnostic Logging) and reproduce the problem. Default file: `%LOCALAPPDATA%\Aargenveldt\AVTail\AVTail.log`. The log never contains the content of the displayed files; a crash dump written after a crash may, however, contain fragments of it – keep this in mind before passing it on.
+
+Details: [Options](docs/help/en/80-options.md), [Troubleshooting](docs/help/en/90-troubleshooting.md).
+
+---
+
+## License
+
+AVTail is free software under the [MIT License](LICENSE): anyone may use, copy, change and pass it on – also in forks and modified versions – as long as the copyright notice and the license text are kept. The copyright notice names the author and links to this repository:
+
+```
+Copyright (c) 2026 aargenveldt (https://github.com/aargenveldt/AVTail)
+```
+
+AVTail contains third-party components under their own licenses: [PCRE2](https://github.com/PCRE2Project/pcre2) (regular expressions, BSD-3-Clause with PCRE2 exception), [toml++](https://github.com/marzer/tomlplusplus) (configuration files, MIT) and toolbar symbols from the [Fugue Icons](https://p.yusukekamiyamane.com/) by Yusuke Kamiyamane (CC BY 3.0). AVTail's license and the third-party license texts are embedded in the EXE (**Help › Licenses...**, button Licenses... in the About dialog); every release contains `LICENSE` and `THIRD-PARTY-NOTICES.txt`.
+
+---
+
+## For developers
+
+The development documents (requirements, decisions, to-dos) are written in **German**.
+
+### Documents and their roles
+
+| Document | Role | Status |
+|---|---|---|
+| `README.md`, `README.de.md` | Entry point for users and developers | maintained |
+| [`LICENSE`](LICENSE) | AVTail's license (MIT); embedded in the EXE and shipped with every release | fixed |
+| [`docs/help/<language>/`](docs/help/en/) | User help and cheat sheets (Markdown subset, [23]); `en` is joined at build time and embedded in the EXE, `de` is not built in yet | **maintained with every feature** – a new command, dialog or toolbar item needs a help topic and its entry in `src/AVTail/HelpContextTable.h`; the smoke test `[HelpContent]` checks this (for `en`) |
+| [`requirements/[00] Prämissen.md`](requirements/) | Global requirements: single EXE, target platforms, resource usage, handling of monitored files, configurability | **binding**, presupposed by all other requirement documents |
+| `requirements/[01]` … `[23]`, `[A1]` | Requirement documents per component or feature (see below) | **binding** for the *what* |
+| [`docs/Decisions.md`](docs/Decisions.md) | Architecture and technology decisions with reasons, rejected alternatives, pitfalls, implementation status and open points; numbered sections, updated (not only extended) when a decision is revised | **binding** for the *how/why* |
+| [`docs/Tastenbelegung.md`](docs/Tastenbelegung.md) | Complete list of all keys, shortcuts and mouse actions | **kept current** – every change to a key or mouse action updates it in the same commit |
+| [`docs/ToDo.md`](docs/ToDo.md) | Deferred work and the full list of configuration candidates | maintained |
+| `docs/GUI-Baseline.md`, `docs/Konfigurationsgruppen.md` | Inventory of the main window before the GUI phases; groups of the options dialog ([14]) | historical / reference |
+| [`requirements/_summaries/`](requirements/_summaries/) | Summaries of earlier work sessions, frozen at the end of each session | **historical**, not binding |
+| Source comments | The *what* of a class/method and local reasons; refer to the sections of `docs/Decisions.md` | maintained |
+
+The requirement documents:
+
+| File | Content |
+|---|---|
+| `[00] Prämissen` | Global constraints (see above) |
+| `[01] AVTail - Beschreibung` | Functional overall description (target picture) |
+| `[02] Datei-Zugriff und Änderungsüberwachung` | Sliding file window, detection of growth/truncation/rotation, background polling |
+| `[03] Text-Dekodierung` | Encoding detection, line-ending modes, raw bytes to text lines |
+| `[04] FileView-Managementebene` | Layer between file monitoring/decoding and display, event model |
+| `[05] Textanzeige-Steuerelement` | The custom display control (rendering, operation, automatic/manual mode) |
+| `[06] Manuelle Navigation und dateigrößenorientierter Rollbalken` | Navigation buffer, scroll bar based on the file size |
+| `[07] Robustheit bei Extremfällen und Ressourcengrenzen` | Extremely long lines, hard memory limits, status values |
+| `[08] Diagnose-Logging` | Diagnostic log file |
+| `[09] Testdatengenerator` | Command-line tool `TestDataGenerator` for test files |
+| `[10] AVTail - Text Highlighting` | Highlighting rules, priorities, style layering |
+| `[11] AVTail - Zeilen Filterung` | Filter modes (Current File / Tail / both), result list, hit view |
+| `[12] GUI (in Phasen)` | The GUI, built in phases (tabs, menus, toolbar, dialogs) |
+| `[13] Fast Open, Wildcard und Logging Argumente` | Fast Open groups, wildcards, macros, logging parameters |
+| `[14] Konfigurationsmöglichkeiten und Konfigurationsdialog` | Options dialog and configurable values |
+| `[15] Export und Import von Konfigurationen` | TOML export/import, configuration file |
+| `[16] Filteransicht - Spalten, …` | Columns of the hit view: line number, time, regex groups |
+| `[17] Zweite Ansicht` | Second view side by side |
+| `[18] Textexport der Filteransicht` | Save and spool the filter results |
+| `[19] Intermezzo` | Smaller items (e.g. `--help`, `--help-panel`) |
+| `[20] Filtergruppen` | Lists of expressions and scoped groups, group editing dialog |
+| `[21] Optimierung Filterengine` | Measurements and optimization of the filter engine |
+| `[22] Find Text` | Find in the main view and the hit view |
+| `[23] Hilfe und Cheat-Sheets` | Help window, context help, cheat sheets |
+| `[A1] Konfigurationen für angezeigte Dateien` | Configuration sets for displayed files |
+
+### Directory layout
 
 ```
 AVTail/
-├─ CMakeLists.txt          Wurzel-Build (C++20, statische CRT, Ausgabe nach build/<preset>/bin)
-├─ CMakePresets.json       Konfigurations-/Build-Presets (siehe unten)
-├─ vcpkg.json              Abhängigkeiten (pcre2) im vcpkg-Manifest-Modus, inkl. builtin-baseline
-├─ docs/                   Decisions.md, ToDo.md, help/ (Benutzerhilfe, [23])
-├─ requirements/           Anforderungsdokumente, _summaries/ (Sitzungsprotokolle)
-├─ cmake/                  CMake-Skripte (Prüfung der Release-EXE auf lokale Spuren, Zusammenfügen der Hilfe)
-├─ tools/                  Sign-Release.ps1, Verify-Release.ps1, release-signing/ (öffentliche Schlüssel)
+├─ CMakeLists.txt          Root build (C++20, static CRT, output to build/<preset>/bin, version)
+├─ LICENSE                AVTail's license (MIT)
+├─ CMakePresets.json       Configure/build presets (see below)
+├─ vcpkg.json              Dependencies (pcre2, tomlplusplus) in vcpkg manifest mode, with builtin-baseline
+├─ docs/                   Decisions.md, Tastenbelegung.md, ToDo.md, help/<language>/ (user help, [23])
+├─ requirements/           Requirement documents, _summaries/ (session summaries)
+├─ cmake/                  Build scripts: local-trace check of the release EXE, joining the help,
+│                          THIRD-PARTY-NOTICES.txt
+├─ third_party/            licenses/ (license texts of the components), fugue-icons/ (toolbar symbol sources)
+├─ tools/                  Sign-Release.ps1, Verify-Release.ps1, release-signing/ (public keys),
+│                          make_icon.py, make_toolbar_icons.py
 └─ src/
-   ├─ Common/              Gemeinsame, HWND-unabhängige Logik: Dateifenster, Dateiüberwachung,
-   │                       Dekodierung, Management-Ebene, Highlighting, Filter-Engine, Smoke-Tests
-   ├─ AVTail/              Die Windows-Anwendung: main.cpp, Anzeige-Controls,
-   │                       resources/ (Manifest, .rc)
-   ├─ AVTailSmokeTests/    Konsolen-Testläufer für die Smoke-Tests aus src/Common
-   └─ TestDataGenerator/   Eigenständiges Werkzeug zum Erzeugen von Testdateien
+   ├─ Common/              Shared logic without HWND: file window, file monitoring, decoding,
+   │                       management layer, highlighting, filter engine, help document, smoke tests
+   ├─ AVTail/              The Windows application: main window, display controls, dialogs,
+   │                       resources/ (manifest, .rc, icons, version template)
+   ├─ AVTailSmokeTests/    Console test runner for the smoke tests
+   └─ TestDataGenerator/   Stand-alone tool for generating test files
 ```
 
-Nicht versioniert (siehe `.gitignore`): `build/`, `out/`, `.vs/`, `vcpkg_installed/`, `dist/`, `CMakeUserPresets.json`.
+Not versioned (see `.gitignore`): `build/`, `out/`, `.vs/`, `vcpkg_installed/`, `dist/`, `CMakeUserPresets.json`.
 
----
+### Setting up the development environment
 
-## Entwicklungsumgebung einrichten
+Required: **Visual Studio 2022 (17.6 or later) or Visual Studio 2026** (Community is enough). CMake, Ninja and vcpkg come with Visual Studio; no separate download is needed.
 
-Benötigt wird **Visual Studio 2022 (ab 17.6) oder Visual Studio 2026** (Community genügt) mit folgendem Umfang. Alles Weitere – CMake, Ninja und vcpkg – bringt Visual Studio selbst mit; ein separater Download ist nicht nötig.
+1. Workload **"Desktop development with C++"** in the Visual Studio Installer.
+2. In the individual components of this workload make sure these are selected:
+   - **MSVC build tools for x64/x86** (current version) – contains both target architectures.
+   - **Windows SDK** (Windows 11 SDK, current version).
+   - **C++ CMake tools for Windows** – provides CMake (≥ 3.23 required) and Ninja.
+   - **vcpkg package manager** – the vcpkg instance bundled with Visual Studio.
+3. **Git for Windows** – for cloning; vcpkg also fetches its package definitions via Git on the first configure.
+4. **Internet access on the first configure:** vcpkg downloads and builds the dependencies once; afterwards they are taken from the vcpkg binary cache (`%LOCALAPPDATA%\vcpkg\archives`), and further configure runs – also in new clones – take seconds.
 
-1. **Workload "Desktopentwicklung mit C++"** im Visual Studio Installer auswählen.
-2. In den Einzelkomponenten dieses Workloads sicherstellen, dass ausgewählt sind:
-   - **MSVC-Buildtools für x64/x86** (aktuelle Version) – enthält beide Zielarchitekturen.
-   - **Windows SDK** (Windows 11 SDK, aktuelle Version).
-   - **C++-CMake-Tools für Windows** – liefert CMake (≥ 3.23 erforderlich) und Ninja.
-   - **vcpkg-Paket-Manager** – die mit Visual Studio gebündelte vcpkg-Instanz.
-3. **Git für Windows** – zum Auschecken; außerdem lädt vcpkg beim ersten Konfigurieren seine Paketdefinitionen per Git (Komponente "Git für Windows" im Installer oder separat installiert).
-4. **Internetzugang beim ersten Konfigurieren:** vcpkg lädt die PCRE2-Quellen und baut sie einmalig; danach liegt das Ergebnis im vcpkg-Binärcache (`%LOCALAPPDATA%\vcpkg\archives`) und weitere Konfigurationsläufe – auch in neuen Klonen – dauern nur Sekunden.
+Python is **not** needed for the build (only for regenerating icons, see [Tools](#tools)).
 
-Python wird für den Build **nicht** benötigt.
+**How do the presets find vcpkg?** `CMakePresets.json` sets the toolchain to `$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake`, so `VCPKG_ROOT` must be set when configuring:
 
-**Woher kennen die Presets vcpkg?** `CMakePresets.json` setzt die CMake-Toolchain auf `$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake`. Die Umgebungsvariable `VCPKG_ROOT` muss daher beim Konfigurieren gesetzt sein:
+- **In Visual Studio** it is set automatically.
+- **On the console**, the "Developer Command Prompt"/"Developer PowerShell" or `VsDevCmd.bat` sets it (to `<VS install dir>\VC\vcpkg`). It is **not** set in a normal command prompt.
+- To use a separately installed vcpkg instance, set `VCPKG_ROOT` permanently to its folder (see `docs/Decisions.md` §4 for why the bundled instance is the default).
 
-- **In Visual Studio** ist sie automatisch gesetzt.
-- **Auf der Konsole** setzt sie die "Developer Command Prompt"/"Developer PowerShell" bzw. `VsDevCmd.bat` (zeigt dann auf `<VS-Installationsverzeichnis>\VC\vcpkg`). In einer normalen Eingabeaufforderung ist sie **nicht** gesetzt.
-- Wer eine eigene, separat installierte vcpkg-Instanz verwenden möchte, setzt `VCPKG_ROOT` dauerhaft auf deren Verzeichnis; das funktioniert ebenso (siehe `docs/Decisions.md` §4 zu den Gründen für die gebündelte Instanz).
-
----
-
-## Nach dem Auschecken
+### After cloning
 
 ```bash
 git clone https://github.com/aargenveldt/AVTail.git
 ```
 
-Danach ist **kein weiterer manueller Schritt** nötig:
+No further manual step is needed:
 
-- Es gibt keine eingecheckten Build-Verzeichnisse, Projektmappen (`.sln`/`.vcxproj`) oder Abhängigkeiten – alles entsteht beim ersten Konfigurieren unter `build/<preset>/`.
-- vcpkg installiert PCRE2 im Manifest-Modus automatisch während `cmake --preset …` bzw. beim Öffnen in Visual Studio (nach `build/<preset>/vcpkg_installed`).
-- Die `builtin-baseline` in `vcpkg.json` legt die PCRE2-Version reproduzierbar fest. Sie stammt aus der mit Visual Studio gebündelten vcpkg-Instanz (Feld `embeddedsha` in `VC\vcpkg\vcpkg-bundle.json`, da diese Instanz kein Git-Repository ist – siehe `docs/Decisions.md` §4). Nur wenn die Baseline bewusst aktualisiert werden soll, ist sie dort neu auszulesen.
+- There are no checked-in build folders, solutions (`.sln`/`.vcxproj`) or dependencies – everything is created under `build/<preset>/` on the first configure.
+- vcpkg installs the dependencies in manifest mode automatically during `cmake --preset …` or when the folder is opened in Visual Studio.
+- The `builtin-baseline` in `vcpkg.json` pins the dependency versions. It comes from the vcpkg instance bundled with Visual Studio (field `embeddedsha` in `VC\vcpkg\vcpkg-bundle.json`, because that instance is not a Git repository – see `docs/Decisions.md` §4). Only read it again there when the baseline is to be updated deliberately.
 
-Optional: Persönliche Zusatz-Presets (z.B. abweichende Build-Verzeichnisse) gehören in eine eigene `CMakeUserPresets.json` – diese Datei ist von Git ausgenommen.
+Optional: personal additional presets belong into your own `CMakeUserPresets.json` – that file is excluded from Git.
 
----
+### Building on the console
 
-## Build auf der Konsole
-
-### Presets
-
-| Configure-/Build-Preset | Architektur | Konfiguration | Windows-Mindestversion | Build-Verzeichnis |
+| Configure/build preset | Architecture | Configuration | Minimum Windows | Build folder |
 |---|---|---|---|---|
-| `default` | x64 | Debug | aktuelle Baseline (`0x0A00`) | `build/default` |
-| `release` | x64 | Release | aktuelle Baseline | `build/release` |
+| `default` | x64 | Debug | current baseline (`0x0A00`) | `build/default` |
+| `release` | x64 | Release | current baseline | `build/release` |
 | `x86-win7` | x86 | Debug | Windows 7 (`0x0601`) | `build/x86-win7` |
 | `x86-win7-release` | x86 | Release | Windows 7 | `build/x86-win7-release` |
 
-Alle Presets verwenden den Generator **Ninja** und statisch gelinkte Bibliotheken (vcpkg-Triplets `x64-windows-static` bzw. `x86-windows-static`). Alle Programme landen in `build/<preset>/bin/`: `AVTail.exe`, `AVTailSmokeTests.exe`, `TestDataGenerator.exe`.
+All presets use the **Ninja** generator and static libraries (vcpkg triplets `x64-windows-static` / `x86-windows-static`). All programs end up in `build/<preset>/bin/`: `AVTail.exe`, `AVTailSmokeTests.exe`, `TestDataGenerator.exe`.
 
-### Ablauf
-
-Die Presets verwenden `"strategy": "external"` für die Architektur – **die Compiler-Umgebung der passenden Zielarchitektur muss deshalb vorher geladen sein**. Am einfachsten über `VsDevCmd.bat` (oder für x64 direkt die "x64 Native Tools Command Prompt"):
+The presets use `"strategy": "external"` for the architecture – **the compiler environment of the matching target architecture must be loaded first**, most easily with `VsDevCmd.bat` (or the "x64 Native Tools Command Prompt"):
 
 ```bat
-rem x64-Build (Debug); für Visual Studio 2022 "18" durch "2022" ersetzen
+rem x64 build (Debug); for Visual Studio 2022 replace "18" with "2022"
 call "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
-cd /d D:\dev\AVTail
+cd /d <path to AVTail>
 cmake --preset default
 cmake --build --preset default
 ctest --test-dir build\default --output-on-failure
 ```
 
-Für das **Windows-7-Ziel (x86)** in einer **neuen** Konsole die x86-Umgebung laden (eine Konsole kann nicht zwischen x64- und x86-Umgebung wechseln):
+For the **Windows 7 target (x86)** load the x86 environment in a **new** console (a console cannot switch between the x64 and x86 environment):
 
 ```bat
 call "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\VsDevCmd.bat" -arch=x86 -host_arch=x64
-cd /d D:\dev\AVTail
+cd /d <path to AVTail>
 cmake --preset x86-win7
 cmake --build --preset x86-win7
 ctest --test-dir build\x86-win7 --output-on-failure
 ```
 
-Release-Builds analog mit `release` bzw. `x86-win7-release`.
+Release builds likewise with `release` or `x86-win7-release`.
 
-- `cmake --preset …` (Konfigurieren) ist nur beim ersten Mal und nach Änderungen an `CMakePresets.json` nötig; Änderungen an `CMakeLists.txt` oder an Quelldateien erkennt `cmake --build` selbst.
-- Einzelnes Ziel bauen: `cmake --build --preset default --target AVTail` (bzw. `AVTailSmokeTests`, `TestDataGenerator`).
-- Kompletter Neuaufbau: `build/<preset>` löschen und neu konfigurieren.
+- `cmake --preset …` (configure) is only needed the first time and after changes to `CMakePresets.json`; `cmake --build` notices changes to `CMakeLists.txt` and sources itself.
+- Build a single target: `cmake --build --preset default --target AVTail` (or `AVTailSmokeTests`, `TestDataGenerator`).
+- Full rebuild: delete `build/<preset>` and configure again.
 
-Dieser Ablauf ist für alle Presets an einem frischen Klon verifiziert (Visual Studio 2026, CMake 4.3, MSVC 19.51).
+**Release builds check for local traces:** after linking, `cmake/CheckNoLocalTraces.cmake` fails the build if `AVTail.exe` contains the source or build folder, the user profile or `\Users\<user name>\`. Additional private terms can be set on the build machine only, in the environment variable `AVTAIL_PRIVATE_TRACES` (separated by `;`, case-insensitive) – never in the repository. The EXE contains only the file name of the PDB (`/PDBALTPATH:%_PDB%`), and release builds have no time stamps (`/Brepro`).
 
----
+### Building in Visual Studio
 
-## Build in Visual Studio
+AVTail is a pure CMake project – there is no `.sln`. Visual Studio opens it with its native CMake support (`docs/Decisions.md` §3):
 
-AVTail ist ein reines CMake-Projekt – es gibt keine `.sln`. Visual Studio öffnet es über seine native CMake-Unterstützung (`docs/Decisions.md` §3):
-
-1. **Datei → Öffnen → Ordner…** und das Projektverzeichnis (`AVTail`, mit `CMakeLists.txt`) wählen.
-2. Visual Studio erkennt `CMakePresets.json` und konfiguriert automatisch; vcpkg installiert dabei PCRE2 (Fortschritt im Ausgabefenster unter "CMake"). Beim allerersten Mal dauert das einige Minuten.
-3. In der Symbolleiste das **Konfigurationspreset** auswählen: "x64 (Debug)", "x64 (Release)", "x86 (Windows 7 target, Debug)" oder "x86 (Windows 7 target, Release)". Die passende Compiler-Umgebung lädt Visual Studio dabei selbst.
-4. **Erstellen → Alle erstellen** (Strg+Umschalt+B).
-5. Als **Startelement** in der Symbolleiste `AVTail.exe` wählen. Die Projektstruktur erscheint im Projektmappen-Explorer über die Ansicht "CMake-Ziele" wie eine Projektmappe mit mehreren Projekten (AVTail, AVTailCommon, AVTailSmokeTests, TestDataGenerator).
-6. **Startargument festlegen (optional):** Dateien lassen sich über **File → Open…** öffnen; zum Testen kann es bequemer sein, einen oder mehrere Pfade als Kommandozeilenargumente mitzugeben (je ein Tab). Dazu im Menü **Debuggen → Debug- und Starteinstellungen für AVTail** wählen; Visual Studio legt `.vs/launch.vs.json` an (lokal, nicht versioniert). Dort beim Eintrag für `AVTail.exe` ergänzen:
+1. **File → Open → Folder…** and choose the project folder (with `CMakeLists.txt`).
+2. Visual Studio detects `CMakePresets.json` and configures automatically; vcpkg installs the dependencies (progress in the output window under "CMake"). The very first time this takes a few minutes.
+3. Choose the **configure preset** in the toolbar: "x64 (Debug)", "x64 (Release)", "x86 (Windows 7 target, Debug)" or "x86 (Windows 7 target, Release)". Visual Studio loads the matching compiler environment itself.
+4. **Build → Build All** (<kbd>Ctrl+Shift+B</kbd>).
+5. Choose `AVTail.exe` as the **startup item**. In Solution Explorer, the view "CMake Targets" shows the targets like projects of a solution (AVTail, AVTailCommon, AVTailSmokeTests, TestDataGenerator).
+6. **Start arguments (optional):** via **Debug → Debug and Launch Settings for AVTail** Visual Studio creates `.vs/launch.vs.json` (local, not versioned); add to the entry for `AVTail.exe`:
 
    ```json
-   "args": [ "D:\\Pfad\\zur\\datei.log" ]
+   "args": [ "D:\\path\\to\\file.log" ]
    ```
 
-7. Starten mit F5 (Debugger) bzw. Strg+F5. Diagnose-Ausgaben gibt es nur im Diagnose-Log (z.B. Startargument `--log-level=Vbs`, siehe [Kommandozeile](#kommandozeile)); `OutputDebugStringW` wird nicht verwendet. Die Smoke-Tests laufen nicht beim Start von AVTail, sondern nur über `AVTailSmokeTests.exe` (siehe [Tests](#tests)).
+7. Start with <kbd>F5</kbd> (debugger) or <kbd>Ctrl+F5</kbd>. Diagnostic output only goes to the diagnostic log (e.g. start argument `--log-level=Vbs`); `OutputDebugStringW` is not used.
 
-Die Smoke-Tests lassen sich in Visual Studio über den **Test-Explorer** (CTest-Integration) oder durch Starten von `AVTailSmokeTests.exe` als Startelement ausführen.
+The smoke tests can be run in Visual Studio via the **Test Explorer** (CTest integration) or by starting `AVTailSmokeTests.exe` as the startup item.
 
----
+### Tests
 
-## Tests
-
-`AVTailSmokeTests.exe` führt alle Smoke-Tests der gemeinsamen Logikschicht aus (Dateifenster inkl. Offsets > 4 GiB, Dateiüberwachung, Dekodierung, Management-Ebene, Truncate-/Rewrite-Rennen, manuelle Navigation, Highlighting, Filter-Ergebnisliste, Filter-Engine, Filter-Zeilenleser, Logging, GUI-Hilfsfunktionen wie Größenformat/Pfadkürzung, Recent-Liste, Aktivitätsanzeige, Eingabe der Filteransicht und Bearbeitungsmodelle der Highlighting-Regeln und Konfigurationssätze samt Namensmuster, Kommandozeile, Log-Konfiguration und gemeinsame Logdatei mehrerer Instanzen, Glob, Makros, Fast-Open-Gruppen) und meldet je Prüfung `PASS`/`FAIL`, am Ende `ALL SMOKE TESTS PASSED` bzw. `SMOKE TESTS FAILED` mit entsprechendem Exit-Code:
+`AVTailSmokeTests.exe` runs all smoke tests of the shared logic layer – file window (including offsets > 4 GiB), file monitoring, decoding, management layer, truncate/rewrite races, manual navigation, highlighting, filter engine and result list, filter groups and scoped groups, find, logging, command line, glob, macros, configuration (registry, TOML, export/import), help content and context-help coverage, and more. It reports `PASS`/`FAIL` per check and finally `ALL SMOKE TESTS PASSED` or `SMOKE TESTS FAILED` with the matching exit code:
 
 ```bat
 build\default\bin\AVTailSmokeTests.exe
 ```
 
-Das ist der einzige Ort, an dem die Smoke-Tests laufen – `AVTail.exe` führt sie (seit GUI-Phase 1) nicht mehr beim Start aus, weil sie das Erscheinen des Hauptfensters um rund 3 s verzögert haben (`docs/Decisions.md` §24).
+`ctest --test-dir build\<preset>` calls the same runner (one CTest entry) but only shows the overall result; use `--output-on-failure` or the runner directly for the individual messages. `AVTail.exe` does not run the smoke tests at start-up (`docs/Decisions.md` §24). The display controls themselves (`src/AVTail`) have no automated tests – they are checked in the running application (see the verification sections in `docs/Decisions.md`).
 
-`ctest --test-dir build\<preset>` ruft denselben Testläufer auf (ein CTest-Eintrag), zeigt aber nur das Gesamtergebnis; für die Einzelmeldungen `--output-on-failure` oder den Testläufer direkt verwenden. Die Anzeige-Controls selbst (`src/AVTail`) haben keine automatisierten Tests – sie werden in der laufenden Anwendung geprüft (siehe Verifikationsabschnitte in `docs/Decisions.md`).
+### Versioning
 
----
+The version has the form **major.minor.patch** and is defined only in `project(AVTail VERSION …)` of the root `CMakeLists.txt`. From there it flows into the generated `AVTailVersion.h`, the VERSIONINFO resource and the About dialog, together with the Git state: the build number is the commit count, the product version shows the short commit hash and a trailing `+` for uncommitted changes (e.g. `1.0.0.2c3dcb+`).
 
-## Anwendung starten
-
-```bat
-build\default\bin\AVTail.exe [Optionen] [Dateien oder Muster ...]
-```
-
-### Kommandozeile
-
-Parameter beginnen mit `--` oder `/` (Wert dann mit `=` bzw. `:`, z.B. `--log-level=Dbg` oder `/log-level:Dbg`); alles andere wird geöffnet. `AVTail --help` (oder `/?`) schreibt die Übersicht nach StdOut (umgeleitet als UTF-8; ohne Konsole, z.B. aus dem Explorer, erscheint das Fenster), `AVTail --help-panel` zeigt sie in einem Fenster zum Markieren und Kopieren. Da AVTail ein GUI-Programm ist, wartet die Konsole nicht: Die Hilfe erscheint hinter dem Prompt (danach Enter); mit `AVTail --help | more` wartet sie.
-
-| Parameter | Wirkung |
+| Part | Raised when |
 |---|---|
-| `datei …` | Jede Datei in einem eigenen Tab. Wildcards `*`, `?`, `[abc]`/`[a-z]`/`[!a]` und `**` (über Ordner hinweg) werden aufgelöst; ein wörtliches `[` schreibt man `[[]` |
-| `--no-glob` | Argumente unverändert öffnen, ohne Wildcards aufzulösen |
-| `--fast-open=<Gruppe>` | Dateien einer Fast-Open-Gruppe öffnen (wiederholbar; Name ohne Groß-/Kleinschreibung) |
-| `--` | Alle folgenden Argumente sind Dateinamen |
-| `--log` | Diagnose-Logging einschalten (Level Inf, Standarddatei) |
-| `--log-level=<Level>` | `Err`, `Wrn`, `Inf`, `Dbg`, `Trc` oder `Vbs` (auch `Error` … `Verbose`) |
-| `--log-file=<Pfad>` | Standard: `%LOCALAPPDATA%\Aargenveldt\AVTail\AVTail.log` |
-| `--log-maxsize=<Größe>` | z.B. `10MB`, `1.5MB`, `500KB`; Standard 10MB |
-| `--log-generations=<n>` | Aufbewahrte rotierte Dateien, 0..100 (0 = Datei neu beginnen); Standard 3 |
-| `--log-overwrite` | Mit leerer Logdatei beginnen (nur, wenn keine andere Instanz hineinschreibt) |
-| `--no-log` | Kein Logging für diesen Lauf, auch wenn es in der Registry eingeschaltet ist |
+| **Major** | set manually |
+| **Minor** | a feature is added, or a revised feature changes its behavior |
+| **Patch** | a bug fix, an optimization or any other code change that adds no feature and does not fundamentally change the behavior of an existing one |
 
-Muster ohne Treffer und nicht gefundene Dateien meldet ein Toast unten rechts im Fenster; bei vielen Treffern (ab 50) fragt AVTail vorher nach. Jede `--log-…`-Angabe schaltet das Logging ein. Alle Instanzen schreiben in dieselbe Datei (jede Zeile mit Prozess-Id). Werte der Kommandozeile haben Vorrang vor der Registry; ungültige Angaben meldet ein Hinweis, die übrigen Argumente werden trotzdem verarbeitet. Details: `docs/Decisions.md` §10 und §44.
+Version 1.0.0 is the first complete version (V1).
 
-Die Meldungen sind englisch und nach Level gestaffelt (Fehler/Warnungen; INF je Benutzeraktion mit den wirksamen Werten; DBG die Entscheidungsgrundlagen; VBS Massendaten); Inhalte der angezeigten Dateien stehen nie im Log. Für eine Fehlermeldung am besten mit `--log-level=Dbg` starten und den Fehler nachstellen. **Help → Write Diagnostic State to Log** schreibt zusätzlich den aktuellen Zustand aller Tabs ins Log. Stürzt AVTail bei aktivem Logging ab, steht eine ERR-Zeile im Log und daneben ein Minidump `AVTail-<PID>-<Zeit>.dmp` (Stacks können Bruchstücke der angezeigten Dateien enthalten – vor der Weitergabe bedenken).
+### Tools
 
-Logging dauerhaft einschalten (`.reg`-Datei, alle Werte optional):
+- `TestDataGenerator.exe` creates test files (see `requirements/[09] Testdatengenerator.md` or `TestDataGenerator.exe --help`).
+- `python tools/make_icon.py` regenerates the application icon `src/AVTail/resources/AVTail.ico` (plain Python, no extra packages).
+- `python tools/make_toolbar_icons.py` creates `src/AVTail/resources/toolbar/*.ico` from the Fugue Icons in `third_party/fugue-icons/`.
+- `THIRD-PARTY-NOTICES.txt` is generated by the build (`cmake/GenerateThirdPartyNotices.cmake`) from `third_party/licenses/` and `third_party/fugue-icons/LICENSE-ICONS.md`. The texts in `third_party/licenses/` come from the source archives of the versions in use (PCRE2 10.47, toml++) – update them together with the vcpkg baseline.
+- `tools/Sign-Release.ps1` collects both release EXEs, `LICENSE` and `THIRD-PARTY-NOTICES.txt` into `dist\AVTail-<version>\`, writes and signs `SHA256SUMS.txt`; `tools/Verify-Release.ps1` checks a release folder (see [Download and requirements](#download-and-requirements)).
 
-```reg
-Windows Registry Editor Version 5.00
+### Troubleshooting the build
 
-[HKEY_CURRENT_USER\Software\Aargenveldt\AVTail\Logging]
-"Enabled"=dword:00000001
-"Level"="Dbg"
-"File"="D:\\Logs\\AVTail.log"
-"MaxSize"="20MB"
-"Generations"=dword:00000005
-"Overwrite"=dword:00000000
-"OpenErrorNotice"="Dialog"
-```
-
-`OpenErrorNotice` legt fest, wie AVTail meldet, dass die Logdatei nicht geöffnet werden kann: `Dialog` (Standard) oder `Toast`.
-
-### Fast Open
-
-Eine **Fast-Open-Gruppe** öffnet mehrere Dateien auf einmal: über **File → Fast Open → <Gruppe>** (nur aktive Gruppen; Tooltip mit der Beschreibung) oder `--fast-open=<Gruppe>`. Schon offene Dateien werden nicht erneut geöffnet. Gruppen pflegt man im Dialog **File → Fast Open Groups...**:
-
-- Links die Liste der Gruppen mit New, Copy, Delete und Clear.
-- Rechts Name, Beschreibung, aktiv und Basisordner.
-- Unten die Einträge der Gruppe:
-  - Glob-Muster, relativ zum Basisordner oder absolut.
-  - Regulärer Ausdruck auf den Dateinamen, mit Ordner und optional mit Unterordnern.
-- Ein Testpfad zeigt, ob ein Eintrag auf eine Datei passt. **Preview** listet die Dateien, die jetzt geöffnet würden.
-
-Pfade und Muster dürfen Umgebungsvariablen (`%TEMP%`) und Makros für Datum und Uhrzeit enthalten, etwa `{x:DATE}` (heute, `yyyy-MM-dd`), `{x:DATE:-1:yyyyMMdd}` (gestern), `{x:TIMESTAMP:-01:00:00:yyyyMMdd-HH}` (vor einer Stunde) oder `{x:TIMESTAMPUTC::HH}` (Format wie bei .NET). Im Dialog fügt „Insert macro“ ein Makro an der Cursorposition ein; der Info-Button (i) zeigt Parameter, Formatelemente und Beispiele mit ihrem aktuellen Wert. Ein relativer Basisordner bezieht sich auf das Startverzeichnis von AVTail. Gespeichert wird unter `HKCU\Software\Aargenveldt\AVTail\FastOpen` (Details: `docs/Decisions.md` §44, Tasten: `docs/Tastenbelegung.md`).
-
-### Bedienung
-
-Die vollständige Tastenbelegung steht in [`docs/Tastenbelegung.md`](docs/Tastenbelegung.md); die Tabelle unten zeigt nur das Wichtigste.
-
-Jeder Pfad auf der Kommandozeile wird in einem eigenen Tab im Tail-Modus geöffnet; ohne Argument startet ein leeres Fenster. Weitere Dateien über **File → Open…** (Mehrfachauswahl, Option "Follow Tail"), **File → Open Recent Files** oder per Drag & Drop aus dem Explorer auf das Hauptfenster (wie aus dem Öffnen-Dialog, Follow Tail an); die Recent-Liste liegt unter `HKCU\Software\Aargenveldt\AVTail\RecentFiles`. Der Reiter zeigt rechts ein Filtersymbol und eine Aktivitätsanzeige (Details: `docs/Decisions.md` §24).
-
-| Eingabe | Wirkung |
+| Symptom | Cause / remedy |
 |---|---|
-| Strg+O | Datei öffnen |
-| Strg+W / Strg+F4, Mittelklick auf Reiter | Tab schließen (weitere Close-Varianten im File-Menü) |
-| Maus über einem Reiter | Vollständiger Pfad als Tooltip |
-| Dateien aus dem Explorer auf das Fenster ziehen | Öffnen wie über File → Open… (jede in einem eigenen Tab; Ordner werden übergangen; `docs/Decisions.md` §39) |
-| Symbolleiste | Standard: Open, Close, Follow Tail (grün "Following" / bernstein "Paused", Strg+T), Filter (Trefferansicht ein/aus), Word Wrap (Umbruch der Hauptansicht an/aus), Highlighting, Konfigurationssatz, Kodierung (auch Codepage-Nummer), Schrift ±, Zeilenabstand ±, Reset (Standards des Konfigurationssatzes); rechts Pfad und Größe der Datei – alles bezogen auf den aktiven Tab. Inhalt und Reihenfolge (auch Schrift- und Größenauswahl) unter Tools → Options, Seite Toolbar (`docs/Decisions.md` §27, §45) |
-| ◀ / ● / ▶ am Ende der Reiterleiste (▲ / ● / ▼ bei Position links/rechts; nur bei vielen Tabs) | Reiter zurück rollen / aktiven Tab mittig zeigen / vorwärts rollen (`docs/Decisions.md` §26, §28) |
-| Reiter mit der Maus ziehen | Tab-Reihenfolge ändern; Einfügemarke zeigt das Ziel, Escape bricht ab (`docs/Decisions.md` §28) |
-| Alt+Z, View → Word Wrap / Word Wrap in Filter Results | Zeilenumbruch am rechten Rand für Haupt- bzw. Trefferansicht des aktiven Tabs ein/aus; Folgezeilen eingerückt. Die Leiste links markiert jeden Zeilenanfang (`docs/Decisions.md` §29) |
-| View → Tab Position | Reiterleiste oben, unten, links oder rechts; gespeichert unter `HKCU\Software\Aargenveldt\AVTail\Settings` (`docs/Decisions.md` §28) |
-| Rechtsklick auf einen Reiter | Kontextmenü für diesen Tab: Close-Varianten, Dateiname/Ordner/Pfad in die Zwischenablage, Explorer, Konsole, Windows Terminal (`docs/Decisions.md` §25) |
-| Klick, Umschalt+Klick, Strg+Klick, Ziehen; Umschalt+Pfeil/Bild | Zeilen markieren – in Haupt- und Trefferansicht; Strg+Klick fügt hinzu bzw. wählt ab, Ziehen über den Rand rollt (`docs/Decisions.md` §31) |
-| 2× Esc | Markierung der Ansicht verwerfen |
-| Doppelklick (auch langsam: zweiter Klick auf die markierte Zeile), F2 | Edit-Modus für eine Zeile: Caret, Pfeile (Strg wortweise), Pos1/Ende (bei Umbruch der dargestellten Zeile; Strg+Pos1/Ende der ganzen Zeile), Umschalt markiert Zeichen, Strg+A die Zeile, Strg+Ziehen weitere Bereiche; Copy kopiert die markierten Zeichen; Esc beendet ihn (`docs/Decisions.md` §32) |
-| Strg+C / Strg+Einfg, Edit → Copy | Markierte Zeilen als Text in die Zwischenablage (Dateireihenfolge, aktuelle Kodierung) |
-| Strg+H, View → Highlighting Rules..., Symbolleiste "Highlighting" | Dialog für die Highlighting-Regeln (siehe unten) |
-| Strg+Umschalt+K, View → Configuration Sets..., letzter Eintrag der Satz-Auswahl | Dialog der Konfigurationssätze (siehe unten) |
-| Satz-Auswahl der Symbolleiste, View → Configuration Set | Konfigurationssatz des aktiven Tabs wechseln |
-| Strg+Umschalt+C, Edit → Copy with Highlighting | Zusätzlich als HTML mit dem Highlighting – für Word, Outlook, Teams, Browser |
-| Strg+G, Edit → Goto Line | Relativ zur aktuellen Zeile springen (±N Zeilen); "Select range" markiert den Bereich, Strg+Enter erweitert die Auswahl |
-| Strg+F, Edit → Find | Text oder regulären Ausdruck in der Haupt- bzw. Trefferansicht suchen – ab der aktuellen Zeile vorwärts/rückwärts oder vom Anfang/Ende; Esc bricht eine laufende Suche ab (`docs/Decisions.md` §52) |
-| F3 / Umschalt+F3 | Weitersuchen / Rückwärtssuchen |
-| F1 / Umschalt+F1, Help → Contents / Context Help | Hilfe zum Bereich mit dem Fokus (bei offenem Menü: zum markierten Befehl) / Hilfemodus: nächster Klick zeigt das Thema des Elements; Help → Cheat Sheets öffnet Spickzettel (Kommandozeile, Tasten, Regex, Globbing, Filtersymbole, Scoped Groups) in eigenen Fenstern (`docs/Decisions.md` §53) |
-| Strg+Tab / Strg+Umschalt+Tab | Nächster / vorheriger Tab |
-| Pfeil↑/↓, Bild↑/↓ | Aktuelle Zeile bewegen (einzige markierte); in der Trefferansicht führt sie die Hauptansicht mit (`docs/Decisions.md` §35) |
-| Strg+Pfeil↑/↓, Strg+Bild↑/↓, Mausrad, Rollbalken | Scrollen; nach oben verlässt den Automatik-Modus (Folgen), Erreichen des Endes nimmt ihn wieder auf |
-| Strg+Pos1 / Strg+Ende | Dateianfang / Dateiende (Folgen) |
-| Pos1 / Ende, ←/→ | Horizontal scrollen |
-| F8, Symbolleiste "Filter" | Filteransicht ein-/ausklappen (eingeklappt bleibt ihre Kopfzeile unten sichtbar); F4 zusätzlich per Option |
-| Umschalt+F8 | Eingabezeile der Filteransicht aktivieren (klappt sie bei Bedarf aus) |
-| F6 | Zwischen Haupt- und Trefferansicht wechseln (`docs/Decisions.md` §36) |
-| F9 / Enter in der Eingabezeile | Filterung starten bzw. neu starten – über die ganze Datei, mit gedrücktem "Filter Tail" zusätzlich das Tail |
-| Strg+F9 / Umschalt+F9 | Pausieren bzw. fortsetzen / stoppen |
-| F7 | "Filter Tail" umschalten |
-| Umschalt+F7, Button "Follow" | "Follow Filter Tail" durchschalten: Automatik ("A", Standard, folgt ab Erreichen des Endes) / immer (gedrückt, springt ans Ende und folgt) / nie (Querstrich) |
-| Strg+Umschalt+F9 | Ergebnisliste leeren (Clear) |
-| Alt+R / Alt+T / Alt+C / Alt+W / Alt+I | Regex / Textsuche / Ignore Case / Whole word / Invert match – auch während der Eingabe |
-| Alt+↓ | Liste der Favoriten und zuletzt verwendeten Ausdrücke ein-/ausklappen (Strg+Leertaste: Favoritenbereich ein/aus); bei leerer Eingabe filtert Tippen die Liste |
-| Strg+D | Aktuellen Suchtext/-ausdruck den Favoriten hinzufügen |
-| Strg+Z, 3× Esc, Strg+A | In der Eingabezeile: rückgängig / Stand vom Beginn der Eingabe / alles markieren |
-
-F5 ist für eine spätere manuelle Aktualisierung der Ansicht reserviert. Der Gruppen-Dialog (Stift, Strg+E) folgt in einer späteren Phase. In der ausgeklappten Liste zeigt ein Tooltip den vollständigen Ausdruck, bei Favoriten mit Name/Beschreibung darüber "Name: Beschreibung". Verlauf (die letzten 50 Ausdrücke, global) und Favoriten liegen unter `HKCU\Software\Aargenveldt\AVTail\FilterHistory` bzw. je Konfigurationssatz unter `…\ConfigSets\<Id>\FilterFavorites` (Details: `docs/Decisions.md` §33, §42).
-
-Highlighting-Regeln werden im Dialog **Highlighting Rules** bearbeitet (Symbolleiste "Highlighting", View → Highlighting Rules..., Strg+H): oben die Liste der Regeln mit festem Kopf (Spalten Options, Searchtext/-expression, Demo; Symbole für die Optionen, Ausdruck, Demotext im Stil der Regel – die Reihenfolge ist die Priorität), darunter Add / Update / Delete / Clear / Move up / Move down (Delete und Move wirken auf die per Checkbox markierten Regeln, ohne Markierung auf die gewählte) und der Bearbeitungsbereich (Vorder-/Hintergrundfarbe mit Farbdialog, Suchtext/-ausdruck mit Verlauf wie in der Filteransicht, match only / whole line (ein Umschalt-Button), Always, Bold, Italic, Schrift, Größe – auch eingetippt: 4–99 Punkt oder ±10/20/30 % –, Schriftoptionen). Tooltips zeigen den Zustand der Symbole, den vollen Ausdruck und die aktuelle Farbe. Jede Änderung der Liste wirkt sofort in allen Tabs; OK speichert, Apply speichert und lässt den Dialog offen, Cancel verwirft (ab zwei geänderten Regeln mit Rückfrage). Die Regeln gehören zum Konfigurationssatz des aktiven Tabs und liegen unter `HKCU\Software\Aargenveldt\AVTail\ConfigSets\<Id>\HighlightRules` (Details: `docs/Decisions.md` §34, §42). Ohne gespeicherte Regeln gibt es kein Highlighting.
-
-| Taste im Highlighting-Dialog | Funktion |
-|---|---|
-| Enter in der Eingabezeile | Update der gewählten Regel (ohne Auswahl: Add) |
-| Alt+R / T / C / W / I | Regex / Textsuche / Ignore Case / Whole word / Invert match |
-| Alt+M / Alt+H / Alt+Y | match only / whole line / Always |
-| Alt+↓ | Verlauf der Suchtexte/-ausdrücke; in der Regelliste: Klappfeld der Referenz |
-| Alt+S | Add References... |
-| Leertaste / Strg+A in der Regelliste | Markierung der gewählten Regel / aller Regeln umschalten |
-| Alt + unterstrichener Buchstabe | Buttons und Checkboxen (Add, Update, Delete, Clear, Move up/down, Bold, Italic, Font, Size, Font options) |
-
-Favoriten werden im Dialog **Filter Favorites** verwaltet (Button "Favorites..." der Filteransicht, View → Filter Favorites..., Strg+Umschalt+D – auch ohne offene Datei): oben die Liste mit festem Kopf (Symbole, Name, Suchtext/-ausdruck, Beschreibung; die Breiten von Name und Beschreibung lassen sich mit den Trennern im Kopf ändern, Doppelklick stellt die Standardbreite her – gilt nur bis zum Schließen), darunter Add / Update / Delete / Clear / Move up / Move down und der Bearbeitungsbereich: Suchtext/-ausdruck mit dem Verlauf der Filter-Eingabe, eine Statuszeile mit laufender Syntaxprüfung, Name und Beschreibung. Gruppen mit mehreren Ausdrücken erscheinen als "[n] erster Ausdruck"; ihr Name und ihre Beschreibung sind änderbar, die Ausdrücke bleiben. Ein doppelter Favorit wird nicht übernommen, der vorhandene wird gewählt. OK speichert, Apply speichert und lässt den Dialog offen, Cancel verwirft (schon ab einer Änderung mit Rückfrage). Die Favoriten gehören zum Konfigurationssatz des aktiven Tabs. Details: `docs/Decisions.md` §41.
-
-| Taste im Favoriten-Dialog | Funktion |
-|---|---|
-| Enter in Eingabezeile, Name oder Beschreibung | Update des gewählten Favoriten (ohne Auswahl: Add) |
-| Alt+S / Alt+M / Alt+O | Eingabezeile / Name / Beschreibung |
-| Alt+R / T / C / W / I, Alt+↓ | Optionen wie in der Filteransicht, Verlauf; Alt+↓ in der Liste: Klappfeld der Referenz |
-| Alt+F | Add References... |
-| Leertaste / Strg+A in der Liste | Markierung des gewählten / aller Favoriten umschalten |
-
-**Referenzen** (Phase 14): Ein Konfigurationssatz kann Highlighting-Regeln und Favoriten eines anderen als Referenz einbinden ("Add References..." in beiden Dialogen und auf den Seiten des Dialogs der Konfigurationssätze: Quellsatz wählen, Einträge abhaken). Eine Änderung am Original wirkt dann in allen referenzierenden Sätzen. Die Spalte "Ref" zeigt einen blauen Pfeil nach rechts oben für eine Referenz (Zeile hellblau) und magentafarbene, auffächernde Pfeile für einen Eintrag, den andere Sätze referenzieren (Zeile hellmagenta). Ein Klick auf das Symbol oder Alt+↓ klappt die Namen der Sätze aus, mit "Break Reference(s)" für lokale Kopien. Update, Delete und Clear fragen nach, wenn Referenzen betroffen sind; das Löschen einer Referenz entfernt nur die Referenz. Änderungen an anderen Sätzen gelten erst mit OK/Apply. In der Registry steht für eine Referenz nur `Id` und `RefSet` (Details: `docs/Decisions.md` §43).
-
-**Konfigurationssätze** bündeln Highlighting-Regeln, Such-Favoriten und optionale Standards der Anzeige (Schrift, Größe, Auszeichnung, Farben, Kodierung). Jeder Tab hat seinen Satz: Beim Öffnen wird der erste Satz gewählt, dessen Namensmuster auf die Datei passt (Glob – ohne `\` nur der Dateiname, `*` innerhalb eines Ordners, `**` auch über Ordner hinweg – oder regulärer Ausdruck auf den Pfad, jeweils ohne Groß-/Kleinschreibung), sonst "[default]"; von Hand wechselt man ihn über die Auswahl in der Symbolleiste oder View → Configuration Set. Der Dialog **Configuration Sets** (Strg+Umschalt+K) ist modal: links die Sätze in der Reihenfolge der Musterprüfung ([default] mit Schloss immer oben; Auge = in den Auswahllisten, Blatt mit Stern = Muster wirkt beim Öffnen – Tooltips erklären die Symbole; in Klammern = nicht in den Auswahllisten, * = ungespeichert) mit New, Copy, Delete (bei [default]: Reset) und Move up/down; rechts die Seiten General (Name, Beschreibung, Sichtbarkeit, Namensmuster mit Testpfad), Highlighting, Favorites und Display. Änderungen an Regeln und Anzeige wirken sofort in den Tabs des Satzes; OK/Apply speichern alle Sätze, Cancel verwirft sie. Gespeichert unter `HKCU\Software\Aargenveldt\AVTail\ConfigSets`; die Schlüssel von vor Phase 13 werden beim ersten Start übernommen (Details: `docs/Decisions.md` §42).
-
-| Taste im Dialog der Konfigurationssätze | Funktion |
-|---|---|
-| Strg+Tab / Strg+Umschalt+Tab | Nächste / vorige Seite |
-| Alt+W / Alt+Y | New / Copy |
-| Alt + unterstrichener Buchstabe | Felder der Seiten General und Display |
-
-**Einstellungen** stehen im Dialog **Tools → Options…** (Alt+O, O): links die Gruppen (General, Opening Files, Display, Follow Tail, Toolbar, Filter, Highlighting & Search, Encoding & Line Endings, Copy, Diagnostic Logging, dazu drei Seiten "Advanced: …" mit technischen Werten – Puffer, Takte, Aktivitätsanzeigen, Farben und Maße der linken Leiste – mit einem hervorgehobenen Warnhinweis), rechts die Optionen der Gruppe mit Bereich, "Info" (Beschreibung in eigenem Fenster) und "Reset" (Standardwert). Das Suchfeld (Strg+F) findet Optionen über alle Gruppen; die Gruppenliste zeigt die Trefferzahl. Ungültige Werte erscheinen rot und verhindern OK/Apply; Reset/Undo gibt es je Seite und für alles. Auf der Seite Toolbar wird die Symbolleiste zusammengestellt (Buttons, Trenner, Anzeigeart Symbol/Text/beides, Breite des Pfadfelds). Die meisten Optionen wirken sofort; Schrift, Farben, Kodierung und Zeilenumbruch gelten als Programmstandard für neu geöffnete Dateien (soweit der Konfigurationssatz nichts anderes vorgibt). Gespeichert unter `HKCU\Software\Aargenveldt\AVTail\Settings` (das Logging weiter unter `…\Logging`, das Öffnen mit Wildcards unter `…\Open`); ein Wert gleich dem Standard wird nicht gespeichert (Details: `docs/Decisions.md` §45).
-
-Das Anwendungs-Icon wird von `tools/make_icon.py` erzeugt (reines Python ohne Zusatzpakete): `python tools/make_icon.py` schreibt `src/AVTail/resources/AVTail.ico` neu. Die Symbole der Symbolleiste stammen aus den [Fugue Icons](https://p.yusukekamiyamane.com/) von Yusuke Kamiyamane (CC BY 3.0, Quellen und Lizenz in `third_party/fugue-icons/`); `python tools/make_toolbar_icons.py` erzeugt daraus `src/AVTail/resources/toolbar/*.ico`.
-
-Die Lizenztexte aller Fremdkomponenten fasst der Build in `THIRD-PARTY-NOTICES.txt` zusammen (`cmake/GenerateThirdPartyNotices.cmake`, Quellen: `third_party/licenses/` und `third_party/fugue-icons/LICENSE-ICONS.md`). Die Datei ist in die EXE eingebettet (Help → Third-Party Licenses, Button "Licenses..." im About-Dialog) und liegt jedem Release bei (`tools/Sign-Release.ps1`). Die Texte in `third_party/licenses/` stammen aus den Quellarchiven der eingesetzten Versionen (PCRE2 10.47, toml++) – bei einem Update der vcpkg-Baseline mit aktualisieren.
-
-Testdateien lassen sich mit `TestDataGenerator.exe` erzeugen (Bedienung siehe `requirements/[09] Testdatengenerator.md` bzw. `TestDataGenerator.exe --help`).
-
----
-
-## Release signieren
-
-Veröffentlichte Builds werden signiert, damit sich jederzeit nachprüfen lässt, ob eine EXE seit der Veröffentlichung verändert wurde. Das ist **keine** offizielle Signatur einer Zertifizierungsstelle – Windows/SmartScreen zeigt weiterhin "Unbekannter Herausgeber". Die spätere offizielle Signatur (SignPath Foundation) ist in `docs/ToDo.md` unter "Offizielle Code-Signatur" vorgemerkt.
-
-Zwei Ebenen:
-
-| Ebene | Was | Pflicht |
-|---|---|---|
-| **Signierte Prüfsummen** | `SHA256SUMS.txt` (SHA-256 aller Dateien des Releases) plus `SHA256SUMS.txt.sig`, signiert mit einem SSH-Schlüssel (`ssh-keygen -Y sign`, Namensraum `avtail-release`) | ja |
-| **Authenticode** | Signatur direkt in der EXE mit einem selbst ausgestellten Zertifikat; `Get-AuthenticodeSignature` meldet `HashMismatch`, sobald die EXE verändert wurde | optional |
-
-Die **privaten** Schlüssel kommen nie ins Repo; ins Repo gehören nur die öffentlichen Teile unter `tools/release-signing/`. Alle Namen und Kommentare verwenden das Pseudonym – keine Benutzer- oder Rechnernamen (siehe [Lokale Spuren](#lokale-spuren-im-build)).
-
-### Einmalige Vorbereitung: SSH-Signaturschlüssel
-
-Voraussetzung: Windows-Feature "OpenSSH-Client" (ab Windows 10 vorinstalliert; prüfen mit `ssh -V`, nötig ist OpenSSH 8.1 oder neuer).
-
-1. **Schlüssel erzeugen** (PowerShell). Der Kommentar `-C` ist Pflicht – ohne ihn schreibt `ssh-keygen` `Benutzer@Rechner` in den öffentlichen Schlüssel:
-
-   ```powershell
-   ssh-keygen -t ed25519 -C "aargenveldt AVTail release" -f "$env:USERPROFILE\.ssh\avtail_release_ed25519"
-   ```
-
-   Nach einer **Passphrase** wird gefragt – unbedingt eine setzen. Es entstehen `avtail_release_ed25519` (privat) und `avtail_release_ed25519.pub` (öffentlich).
-
-2. **Privaten Schlüssel sichern:** die Datei `avtail_release_ed25519` plus Passphrase offline aufbewahren (z.B. verschlüsselter USB-Stick und Passwortmanager). Geht sie verloren, kann kein Release mehr mit demselben Schlüssel signiert werden; wird sie kopiert, kann jemand anderes Releases fälschen.
-
-3. **Öffentlichen Schlüssel ins Repo legen** – als `allowed_signers`-Datei, gegen die `Verify-Release.ps1` prüft:
-
-   ```powershell
-   New-Item -ItemType Directory -Force tools\release-signing
-   $pub = (Get-Content "$env:USERPROFILE\.ssh\avtail_release_ed25519.pub").Trim()
-   [IO.File]::WriteAllText("$PWD\tools\release-signing\allowed_signers", "aargenveldt namespaces=`"avtail-release`" $pub`n")
-   ```
-
-4. **Fingerabdruck notieren und veröffentlichen** (README der Release-Seite, Release-Notes) – so fällt auf, wenn jemand den öffentlichen Schlüssel austauscht:
-
-   ```powershell
-   ssh-keygen -l -f "$env:USERPROFILE\.ssh\avtail_release_ed25519.pub"
-   ```
-
-5. **Pfad hinterlegen** (dauerhaft für den Benutzer, damit `-KeyFile` entfallen kann):
-
-   ```powershell
-   [Environment]::SetEnvironmentVariable('AVTAIL_SIGNING_KEY', "$env:USERPROFILE\.ssh\avtail_release_ed25519", 'User')
-   ```
-
-   Danach eine neue Konsole öffnen.
-
-6. `tools/release-signing/allowed_signers` committen.
-
-### Optionale Vorbereitung: Authenticode-Zertifikat (selbst ausgestellt)
-
-1. **Zertifikat erzeugen** – im Zertifikatspeicher des Benutzers (`Cert:\CurrentUser\My`), 5 Jahre gültig:
-
-   ```powershell
-   $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Aargenveldt (AVTail, self-signed)' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(5)
-   ```
-
-2. **Öffentlichen Teil ins Repo legen** – `Verify-Release.ps1` prüft damit, dass die EXE mit genau diesem Zertifikat signiert wurde:
-
-   ```powershell
-   Export-Certificate -Cert $cert -FilePath tools\release-signing\AVTail-codesign.cer
-   ```
-
-3. **Sicherung mit privatem Schlüssel** (PFX, passwortgeschützt) – nur auf ein Offline-Medium, nie ins Repo. Das Laufwerk `E:` steht hier für den Sicherungsdatenträger:
-
-   ```powershell
-   Export-PfxCertificate -Cert $cert -FilePath E:\AVTail-codesign.pfx -Password (Read-Host -AsSecureString 'PFX-Passwort')
-   ```
-
-4. **Fingerabdruck hinterlegen:**
-
-   ```powershell
-   [Environment]::SetEnvironmentVariable('AVTAIL_CODESIGN_THUMBPRINT', $cert.Thumbprint, 'User')
-   ```
-
-5. `tools/release-signing/AVTail-codesign.cer` committen.
-
-Das Zertifikat **nicht** unter "Vertrauenswürdige Stammzertifizierungsstellen" eintragen – das bringt für die Prüfung nichts und würde dem Rechner erlauben, allem zu vertrauen, was mit diesem Schlüssel signiert ist. Auf einem neuen Rechner wird es aus der PFX-Sicherung importiert (`Import-PfxCertificate -CertStoreLocation Cert:\CurrentUser\My`). Benötigt wird außerdem `signtool.exe` aus dem Windows SDK (wird mit den Visual-Studio-C++-Komponenten installiert; das Skript sucht es selbst).
-
-### Release erstellen
-
-1. Alles committen – das Skript lehnt Builds aus einem Arbeitsstand mit offenen Änderungen ab (Version endet auf `+`).
-2. Beide Release-Builds bauen (siehe [Build auf der Konsole](#build-auf-der-konsole)), je in der passenden Konsole:
-
-   ```bat
-   cmake --build --preset release
-   cmake --build --preset x86-win7-release
-   ```
-
-   Beide Builds prüfen die EXE dabei auf lokale Spuren und brechen sonst ab.
-3. Im Repo-Verzeichnis signieren:
-
-   ```powershell
-   .\tools\Sign-Release.ps1
-   ```
-
-   bzw. mit Authenticode:
-
-   ```powershell
-   .\tools\Sign-Release.ps1 -Authenticode
-   ```
-
-   `ssh-keygen` fragt nach der Passphrase. Das Skript kopiert die EXEs als `AVTail-x64.exe` und `AVTail-x86.exe` sowie `THIRD-PARTY-NOTICES.txt` nach `dist\AVTail-<Version>\`, signiert sie optional per Authenticode, schreibt und signiert `SHA256SUMS.txt` und prüft das Ergebnis am Schluss selbst mit `Verify-Release.ps1`.
-4. Den **ganzen Ordner** veröffentlichen (EXEs, `THIRD-PARTY-NOTICES.txt`, `SHA256SUMS.txt`, `SHA256SUMS.txt.sig`).
-
-Parameter von `Sign-Release.ps1`:
-
-| Parameter | Bedeutung | Vorgabe |
-|---|---|---|
-| `-KeyFile <Pfad>` | privater SSH-Schlüssel | `AVTAIL_SIGNING_KEY` |
-| `-Authenticode` | EXEs zusätzlich per Authenticode signieren | aus |
-| `-CertThumbprint <Hex>` | Zertifikat in `Cert:\CurrentUser\My` | `AVTAIL_CODESIGN_THUMBPRINT` |
-| `-TimestampUrl <URL>` | RFC-3161-Zeitstempeldienst für Authenticode, z.B. `http://timestamp.digicert.com` – übertragen wird nur der Hash. Bei einem selbst ausgestellten Zertifikat ohne praktischen Nutzen | kein Zeitstempel |
-| `-OutputRoot <Pfad>` | übergeordneter Ordner des Release-Ordners | `dist\` im Repo |
-| `-AllowDirty` | auch Builds mit offenen Änderungen annehmen (nur zum Ausprobieren) | aus |
-| `-Force` | vorhandenen Release-Ordner ersetzen | aus |
-
-### Release prüfen
-
-```powershell
-.\tools\Verify-Release.ps1 -Path .\dist\AVTail-<Version>
-```
-
-Geprüft werden die Signatur von `SHA256SUMS.txt` gegen `tools/release-signing/allowed_signers`, die Prüfsumme jeder aufgeführten Datei und – wo vorhanden – die Authenticode-Signatur der EXEs gegen `AVTail-codesign.cer`. Jede Zeile meldet `OK`/`FAIL`, am Ende steht `RESULT: OK` bzw. `RESULT: FAILED` (Exit-Code 1). Eine heruntergeladene einzelne EXE lässt sich auch ohne Skript prüfen: `Get-FileHash -Algorithm SHA256 AVTail-x64.exe` mit der Zeile in der (signaturgeprüften) `SHA256SUMS.txt` vergleichen. Auf Linux/macOS: `ssh-keygen -Y verify -f allowed_signers -I aargenveldt -n avtail-release -s SHA256SUMS.txt.sig < SHA256SUMS.txt` und `sha256sum -c SHA256SUMS.txt`.
-
-### Lokale Spuren im Build
-
-Release-Builds (`release`, `x86-win7-release`) prüfen `AVTail.exe` nach dem Linken (`cmake/CheckNoLocalTraces.cmake`) und schlagen fehl, wenn die EXE das Quell- oder Build-Verzeichnis, das Benutzerprofil oder `\Users\<Benutzername>\` enthält. Zusätzliche private Begriffe (z.B. Namen) stehen nur auf dem Build-Rechner in der Umgebungsvariablen `AVTAIL_PRIVATE_TRACES` (durch `;` getrennt, Groß-/Kleinschreibung egal), nie im Repo:
-
-```powershell
-[Environment]::SetEnvironmentVariable('AVTAIL_PRIVATE_TRACES', 'begriff1;begriff2', 'User')
-```
-
-Außerdem enthält die EXE nur den Dateinamen der PDB statt des vollen Pfads (`/PDBALTPATH:%_PDB%`), und Release-Builds verzichten auf Zeitstempel (`/Brepro`).
-
----
-
-## Fehlerbehebung
-
-| Symptom | Ursache / Abhilfe |
-|---|---|
-| `cmake --preset` meldet `Could not find toolchain file: "/scripts/buildsystems/vcpkg.cmake"` | `VCPKG_ROOT` ist nicht gesetzt – Konsole über `VsDevCmd.bat`/Developer Command Prompt öffnen (siehe oben) oder `VCPKG_ROOT` dauerhaft setzen. |
-| `cmake` oder `ninja` wird nicht gefunden | Developer-Umgebung nicht geladen, oder die Komponente "C++-CMake-Tools für Windows" fehlt. |
-| `VsDevCmd.bat` meldet `Der Befehl "vswhere.exe" ist entweder falsch geschrieben …` | Harmlos, wenn danach die Umgebung steht (`cmake --version` funktioniert, `VCPKG_ROOT` ist gesetzt) – tritt auf, wenn der Visual-Studio-Installer-Ordner nicht im `PATH` liegt. |
-| Compiler/Linker für die falsche Architektur, Linkfehler mit `x86`/`x64`-Mischung | Konsole mit falscher `-arch` geöffnet – für `x86-win7*` eine Konsole mit `-arch=x86`, für `default`/`release` mit `-arch=x64` verwenden. |
-| vcpkg bricht mit fehlendem/ungültigem Baseline-Commit ab | Keine Internet-/Git-Verbindung beim ersten Konfigurieren, oder die `builtin-baseline` passt nicht zur vcpkg-Instanz – siehe `docs/Decisions.md` §4. |
-| `LNK1168: "bin\AVTail.exe" kann nicht zum Schreiben geöffnet werden` | AVTail läuft noch (z.B. eine Testinstanz) – beenden und erneut bauen. |
-| Sonderzeichen erscheinen in der Anzeige als `â` o.ä. | Nicht-ASCII-Zeichen direkt im Quelltext: MSVC liest Quelldateien ohne BOM als Windows-1252. Im Code Unicode-Zeichen als Zahlenwert schreiben (z.B. `static_cast<wchar_t>(0x2191)`), siehe `docs/Decisions.md` §23. |
+| `cmake --preset` reports `Could not find toolchain file: "/scripts/buildsystems/vcpkg.cmake"` | `VCPKG_ROOT` is not set – open the console via `VsDevCmd.bat`/Developer Command Prompt or set `VCPKG_ROOT` permanently. |
+| `cmake` or `ninja` not found | Developer environment not loaded, or the component "C++ CMake tools for Windows" is missing. |
+| `VsDevCmd.bat` reports that `vswhere.exe` is not recognized | Harmless if the environment works afterwards (`cmake --version` works, `VCPKG_ROOT` is set) – happens when the Visual Studio Installer folder is not in `PATH`. |
+| Compiler/linker for the wrong architecture, link errors mixing `x86`/`x64` | Console opened with the wrong `-arch` – use `-arch=x86` for `x86-win7*`, `-arch=x64` for `default`/`release`. |
+| vcpkg aborts with a missing/invalid baseline commit | No internet/Git connection on the first configure, or the `builtin-baseline` does not match the vcpkg instance – see `docs/Decisions.md` §4. |
+| `LNK1168: cannot open bin\AVTail.exe for writing` | AVTail is still running (e.g. a test instance) – close it and build again. |
+| Special characters appear as `â` or similar | Non-ASCII characters directly in the source: MSVC reads source files without BOM as Windows-1252. Write Unicode characters as numbers in code (e.g. `static_cast<wchar_t>(0x2191)`), see `docs/Decisions.md` §23. |

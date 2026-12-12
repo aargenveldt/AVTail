@@ -451,7 +451,7 @@ bool MainWindow::Create(HINSTANCE instance, int showCommand) {
 
     INITCOMMONCONTROLSEX icc{};
     icc.dwSize = sizeof(icc);
-    icc.dwICC = ICC_BAR_CLASSES | ICC_TAB_CLASSES | ICC_STANDARD_CLASSES;
+    icc.dwICC = ICC_BAR_CLASSES | ICC_TAB_CLASSES | ICC_STANDARD_CLASSES | ICC_LINK_CLASS;  // SysLink: About
     InitCommonControlsEx(&icc);
 
     WNDCLASSEXW wc{};
