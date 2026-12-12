@@ -47,7 +47,7 @@ Wildcards in file names on the command line, in the open dialog, in
 | `{x:DATE}` | `2026-12-06` |
 | `{x:DATE:-1}` | yesterday |
 | `{x:DATE::yyyyMMdd}` | `20261206` |
-| `{x:DATE::dd.MM.yyyy}` | `06.12.2026` (with the date separator of the system) |
+| `{x:DATE::dd.MM.yyyy}` | `06.12.2026` (with the date separator of the system, e.g. `/` with US settings; `dd\.MM\.yyyy` always writes dots) |
 | `{x:TIMESTAMP::yyyyMMdd-HH}` | `20261206-14` |
 | `{x:TIMESTAMPUTC:-01:00:00}` | UTC one hour ago |
 
