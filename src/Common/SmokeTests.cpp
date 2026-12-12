@@ -784,14 +784,25 @@ bool RunFileWatchHandlerSmokeTest(std::vector<std::wstring>& log) {
                L"FileWatchHandler: rapid growth is reported as a gap-free, in-order chunk sequence");
         allPassed &= rapidOk;
 
-        const auto followAfterRapid = handler.FollowSnapshot();
+        // The handler publishes the display-sized tail window only AFTER it
+        // fired the last chunk event (no event of its own) - so wait for it
+        // instead of reading once: on a slow machine (CI runner) this thread
+        // can wake up and read before the handler thread got there.
         const std::int64_t sizeAfterRapidGrowth =
             sizeBeforeRapidGrowth + static_cast<std::int64_t>(rapidContent.size());
-        const bool finalWindowOk =
-            followAfterRapid != nullptr && followAfterRapid->data.size() == kFollowWindowSize &&
-            BytesEqual(followAfterRapid->data.data(), followAfterRapid->data.size(),
-                       std::string_view(rapidContent)
-                           .substr(rapidContent.size() - kFollowWindowSize, kFollowWindowSize));
+        const auto isFinalWindow = [&](const std::shared_ptr<const FileWindowSnapshot>& snapshot) {
+            return snapshot != nullptr && snapshot->data.size() == kFollowWindowSize &&
+                   BytesEqual(snapshot->data.data(), snapshot->data.size(),
+                              std::string_view(rapidContent)
+                                  .substr(rapidContent.size() - kFollowWindowSize, kFollowWindowSize));
+        };
+        auto followAfterRapid = handler.FollowSnapshot();
+        const auto finalWindowDeadline = std::chrono::steady_clock::now() + kEventTimeout;
+        while (!isFinalWindow(followAfterRapid) && std::chrono::steady_clock::now() < finalWindowDeadline) {
+            Sleep(10);
+            followAfterRapid = handler.FollowSnapshot();
+        }
+        const bool finalWindowOk = isFinalWindow(followAfterRapid);
         Report(log, finalWindowOk,
                L"FileWatchHandler: after rapid growth, FollowSnapshot() is a proper display-sized "
                L"tail window, not just the last catch-up chunk");

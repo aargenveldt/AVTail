@@ -85,6 +85,71 @@ int wmain(int argc, wchar_t** argv) {
     for (const std::wstring& line : log) {
         std::fwprintf(stdout, L"%ls\n", line.c_str());
     }
+    // Am Ende noch einmal die fehlgeschlagenen Gruppen - die Einzelmeldungen
+    // stehen weiter oben und sind in einem langen CI-Log leicht zu uebersehen.
+    struct Result {
+        const wchar_t* name;
+        bool ok;
+    };
+    const Result results[] = {
+        {L"LongPath", longPathOk},
+        {L"FileWindow", fileWindowOk},
+        {L"FileWindowRefresh", fileWindowRefreshOk},
+        {L"FileWatchHandler", fileWatchHandlerOk},
+        {L"TextDecoder", textDecoderOk},
+        {L"FileViewManager", fileViewManagerOk},
+        {L"TruncateRewriteRace", truncateRewriteRaceOk},
+        {L"ManualWindowPlanner", manualWindowPlannerOk},
+        {L"Highlighting", highlightingOk},
+        {L"FilterResultStore", filterResultStoreOk},
+        {L"LineFilterEngine", lineFilterEngineOk},
+        {L"FilterLineReader", filterLineReaderOk},
+        {L"FilterLineNumber", filterLineNumberOk},
+        {L"FilterGroupColumns", filterGroupColumnsOk},
+        {L"Logging", loggingOk},
+        {L"DisplayText", displayTextOk},
+        {L"RecentFileList", recentFileListOk},
+        {L"ActivityMeter", activityMeterOk},
+        {L"EncodingChoice", encodingChoiceOk},
+        {L"TabStripModel", tabStripModelOk},
+        {L"TextWrap", textWrapOk},
+        {L"LineSelection", lineSelectionOk},
+        {L"FileLineScanner", fileLineScannerOk},
+        {L"ClipboardHtml", clipboardHtmlOk},
+        {L"LineCaret", lineCaretOk},
+        {L"FilterInputModel", filterInputModelOk},
+        {L"HighlightRuleList", highlightRuleListOk},
+        {L"FavoriteList", favoriteListOk},
+        {L"ConfigSet", configSetOk},
+        {L"ConfigSetReference", configSetReferenceOk},
+        {L"CommandLine", commandLineOk},
+        {L"LogConfig", logConfigOk},
+        {L"SharedLog", sharedLogOk},
+        {L"Glob", globOk},
+        {L"FileCollector", fileCollectorOk},
+        {L"PathMacros", pathMacrosOk},
+        {L"FastOpen", fastOpenOk},
+        {L"SettingsModel", settingsModelOk},
+        {L"ConfigTree", configTreeOk},
+        {L"ConfigExchange", configExchangeOk},
+        {L"ConfigMerge", configMergeOk},
+        {L"FilterExport", filterExportOk},
+        {L"FilterSpool", filterSpoolOk},
+        {L"ScopedGroup", scopedGroupOk},
+        {L"FilterEquality", filterEqualityOk},
+        {L"FindText", findTextOk},
+        {L"HelpDocument", helpDocumentOk},
+        {L"HelpContent", helpContentOk},
+    };
+    std::wstring failed;
+    for (const Result& result : results) {
+        if (!result.ok) {
+            failed += (failed.empty() ? L"" : L", ") + std::wstring(result.name);
+        }
+    }
+    if (!failed.empty()) {
+        std::fwprintf(stdout, L"Failed: %ls\n", failed.c_str());
+    }
     std::fwprintf(stdout, L"%ls\n",
                   allPassed ? L"ALL SMOKE TESTS PASSED" : L"SMOKE TESTS FAILED");
 
