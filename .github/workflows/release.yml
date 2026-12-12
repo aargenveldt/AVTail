@@ -1,0 +1,177 @@
+# Builds the AVTail release EXEs (x64 and x86/Windows 7), runs the smoke tests,
+# attests the build provenance and creates a DRAFT GitHub release.
+#
+# Signing stays offline: the CI never sees the private SSH key. After the run,
+# tools/Publish-GitHubRelease.ps1 downloads the draft, checks it, signs
+# SHA256SUMS.txt locally, uploads the signature and (with -Publish) publishes
+# the release.
+#
+# Trigger: pushing a tag vMAJOR.MINOR.PATCH whose version matches
+# project(AVTail VERSION ...) in CMakeLists.txt. "Run workflow" (manual) builds
+# and tests only - it never creates a release.
+
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.arch }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: x64
+            preset: release
+            msvc: amd64
+            triplet: x64-windows-static
+          - arch: x86
+            preset: x86-win7-release
+            msvc: amd64_x86
+            triplet: x86-windows-static
+    env:
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
+    steps:
+      - name: Check out (full history - the build number is the commit count)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check tag against the project version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $line = Select-String -Path CMakeLists.txt -Pattern 'project\(AVTail VERSION ([0-9.]+)' | Select-Object -First 1
+          if (-not $line) { throw 'project(AVTail VERSION ...) not found in CMakeLists.txt' }
+          $version = $line.Matches[0].Groups[1].Value
+          if ("v$version" -ne '${{ github.ref_name }}') {
+            throw "Tag ${{ github.ref_name }} does not match the project version $version"
+          }
+
+      - name: Set up vcpkg (runner instance)
+        shell: pwsh
+        run: |
+          $root = $env:VCPKG_INSTALLATION_ROOT
+          "VCPKG_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          # builtin-baseline comes from the vcpkg bundled with Visual Studio;
+          # make sure the runner's clone knows that commit.
+          $baseline = (Get-Content vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
+          git -C $root cat-file -e "$baseline^{commit}" 2>$null
+          if ($LASTEXITCODE -ne 0) { git -C $root fetch --quiet origin }
+
+      - name: Cache vcpkg binaries
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-${{ matrix.triplet }}-
+
+      - name: Load the MSVC environment (${{ matrix.arch }})
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.msvc }}
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Smoke tests
+        run: build\${{ matrix.preset }}\bin\AVTailSmokeTests.exe
+
+      - name: Collect
+        shell: pwsh
+        run: |
+          $exe = "build\${{ matrix.preset }}\bin\AVTail.exe"
+          $version = (Get-Item $exe).VersionInfo.ProductVersion
+          if ($version.EndsWith('+')) { throw "Build $version has uncommitted changes." }
+          Write-Host "AVTail $version (${{ matrix.arch }})"
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item $exe out\AVTail-${{ matrix.arch }}.exe
+          Copy-Item "build\${{ matrix.preset }}\src\AVTail\generated\THIRD-PARTY-NOTICES.txt" out\
+          $version | Out-File -FilePath out\VERSION-${{ matrix.arch }}.txt -NoNewline -Encoding ascii
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: avtail-${{ matrix.arch }}
+          path: out\
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write       # create the draft release
+      id-token: write       # build provenance (Sigstore)
+      attestations: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Download builds
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Assemble release folder
+        shell: pwsh
+        run: |
+          $x64 = Get-Content artifacts\avtail-x64\VERSION-x64.txt -Raw
+          $x86 = Get-Content artifacts\avtail-x86\VERSION-x86.txt -Raw
+          if ($x64 -ne $x86) { throw "Version mismatch: $x64 vs. $x86" }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item artifacts\avtail-x64\AVTail-x64.exe dist\
+          Copy-Item artifacts\avtail-x86\AVTail-x86.exe dist\
+          Copy-Item artifacts\avtail-x64\THIRD-PARTY-NOTICES.txt dist\
+          Copy-Item LICENSE dist\
+          # Same format as tools/Sign-Release.ps1: sha256sum style, LF, no BOM.
+          $lines = Get-ChildItem -Path dist -File | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()) *$($_.Name)"
+          }
+          [System.IO.File]::WriteAllText("$PWD\dist\SHA256SUMS.txt", (($lines -join "`n") + "`n"),
+            (New-Object System.Text.UTF8Encoding($false)))
+          Get-Content dist\SHA256SUMS.txt
+          "AVTAIL_VERSION=$x64" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/AVTail-x64.exe
+            dist/AVTail-x86.exe
+
+      - name: Create draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $notes = @"
+          AVTail $env:AVTAIL_VERSION
+
+          | File | Runs on |
+          |---|---|
+          | ``AVTail-x64.exe`` | Windows 10 / 11, 64 bit |
+          | ``AVTail-x86.exe`` | Windows 7 SP1 and later |
+
+          Verify a download: see the README, section "Download and requirements".
+          Build provenance: ``gh attestation verify AVTail-x64.exe -R ${{ github.repository }}``
+          "@
+          gh release create $tag (Get-ChildItem dist -File).FullName `
+            --draft --verify-tag --title "AVTail $($tag.TrimStart('v'))" --notes $notes
