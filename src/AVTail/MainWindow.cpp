@@ -1866,6 +1866,24 @@ void MainWindow::ShowViewContextMenu(FileTab& tab, FileTab::View view, POINT scr
         InsertMenuW(menu, 2, MF_BYPOSITION | MF_STRING | (tab.HasSelection(view) ? MF_ENABLED : MF_GRAYED),
                     ID_EDIT_COPY_TEXT_ONLY, LoadStr(IDS_FC_COPY_TEXT_ONLY).c_str());
     }
+    // Rechtsklick auf eine Spalte (Line, Time, Gruppe): deren Inhalt in
+    // dieser Zeile kopieren - unabhaengig von der Markierung.
+    std::wstring cellValue;
+    if (view == FileTab::View::Filter) {
+        if (const std::optional<FilterResultView::CellHit> cell = tab.FilterCellAt(screen)) {
+            cellValue = cell->value;
+            std::wstring title;  // '&' im Spaltentitel nicht als Zugriffstaste.
+            for (wchar_t c : cell->title) {
+                title += c;
+                if (c == L'&') {
+                    title += L'&';
+                }
+            }
+            const int position = tab.FilterViewHasColumns() ? 3 : 2;
+            InsertMenuW(menu, position, MF_BYPOSITION | MF_STRING | (cellValue.empty() ? MF_GRAYED : MF_ENABLED),
+                        ID_EDIT_COPY_CELL, FormatStr(IDS_FC_COPY_CELL, title).c_str());
+        }
+    }
     // [18]: in der Trefferansicht zusaetzlich "Save Filter Results...".
     if (view == FileTab::View::Filter) {
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -1879,6 +1897,13 @@ void MainWindow::ShowViewContextMenu(FileTab& tab, FileTab::View view, POINT scr
     DestroyMenu(menuBar);
     // Der Tab kann waehrend des Menues geschlossen worden sein (z.B. per
     // Tastenkuerzel) - nur ausfuehren, wenn er noch existiert.
+    if (command == ID_EDIT_COPY_CELL) {
+        // Der Wert stammt von vor dem Menue - auch wenn der Tab inzwischen zu ist.
+        if (!CopyTextToClipboard(hwnd_, cellValue)) {
+            MessageBoxW(hwnd_, LoadStr(IDS_COPY_FAILED).c_str(), LoadStr(IDS_APP_NAME).c_str(), MB_OK | MB_ICONERROR);
+        }
+        return;
+    }
     for (FileTab* existing : AllTabs()) {
         if (existing == &tab && command != 0) {
             ExecuteEditCommand(command, tab, view);

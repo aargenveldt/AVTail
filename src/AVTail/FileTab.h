@@ -238,6 +238,15 @@ public:
 
     // Die Trefferansicht zeigt Spalten (fuer "Copy Text Only" im Kontextmenue).
     bool FilterViewHasColumns() const { return filterView_ && filterView_->HasVisibleColumns(); }
+    // Zelle der Trefferansicht unter dem Bildschirmpunkt `screen` (fuer
+    // "Copy Cell" im Kontextmenue).
+    std::optional<FilterResultView::CellHit> FilterCellAt(POINT screen) const {
+        if (!filterView_ || !filterView_->Handle()) {
+            return std::nullopt;
+        }
+        ScreenToClient(filterView_->Handle(), &screen);
+        return filterView_->CellAt(screen);
+    }
 
     // "Goto Line" ([12] Phase 7) in der Ansicht `view`, relativ zu ihrer
     // aktuellen Zeile (der zuletzt bewegten markierten, sonst der letzten).

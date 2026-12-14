@@ -119,7 +119,9 @@ regulären Ausdruck.
 
 In der Trefferansicht mit Spalten stellt das Kopieren die sichtbaren Spalten
 vor den Zeilentext, getrennt durch Tabulatoren; **Copy Text Only** kopiert
-nur die Zeilen. Bei sehr großen Markierungen fragt AVTail vor dem Kopieren
+nur die Zeilen. Ein Rechtsklick auf eine Zelle (Zeilennummer, Zeit oder
+eine Gruppe) bietet **Copy Cell** an: es kopiert nur den Inhalt dieser
+Zelle, unabhängig von der Markierung. Bei sehr großen Markierungen fragt AVTail vor dem Kopieren
 nach (siehe [Copy](#options.copy)).
 
 ## Darstellung {#views.display}

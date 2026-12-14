@@ -1401,6 +1401,7 @@ BEGIN
     IDS_GD_USE_NAME "&Use ""%ls"""
     IDS_FV_TIP_SCOPED "Scoped group of %d search texts/expressions: trigger, general expressions, optional terminator - the options apply per entry"
     IDS_FC_COPY_TEXT_ONLY "Copy &Text Only"
+    IDS_FC_COPY_CELL "Copy C&ell ""%ls"""
     // [16] options (SettingsCatalog.cpp).
     IDS_OPT_FILTER_COLUMN_LINE_TITLE "Filter view: column ""Line"""
     IDS_OPT_FILTER_COLUMN_LINE_HELP "Shows the line number of each hit in the file. Initial state of a new tab; the column header menu changes it for the tab."

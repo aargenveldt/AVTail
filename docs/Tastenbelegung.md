@@ -226,6 +226,7 @@ Diese Hotkeys gelten im aktiven Tab, egal welches Kind-Fenster den Fokus hat.
 | Rechtsklick auf den Spaltenkopf | Kontextmenü: Spalten Line/Time/Groups ein/aus, Text Only (Ctrl+L), optimale Breite bzw. minimieren (Spalte unter der Maus), alle Spalten optimal, alle minimiert |
 | Maus auf dem Spaltenkopf / einer abgeschnittenen Zelle / der Nummer im Gutter | Tooltip: Erläuterung bzw. Ausdruck und Gruppe; voller Zellinhalt; der vollständige Ausdruck |
 | Kontextmenü der Trefferansicht → Copy Text Only | nur den Zeilentext kopieren (erscheint, wenn Spalten angezeigt werden) |
+| Rechtsklick auf eine Zelle (Line, Time, Gruppe) → Copy Cell "‹Spalte›" | nur den Inhalt dieser Zelle kopieren, unabhängig von der Markierung (bei leerer Zelle ausgegraut) |
 | Ctrl+C / Ctrl+Shift+C in der Trefferansicht | mit Spalten: sichtbare Spalten TAB-getrennt vor dem Zeilentext; mit Highlighting zusätzlich als HTML-Tabelle |
 
 | Maus | Funktion |
