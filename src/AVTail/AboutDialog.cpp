@@ -33,6 +33,19 @@ struct Component {
 
 enum Column { kColumnName, kColumnVersion, kColumnLicense, kColumnWebsite, kColumnCount };
 
+// Zielarchitektur dieses Builds (zur Uebersetzungszeit festgelegt).
+constexpr const wchar_t* BuildArchitecture() {
+#if defined(_M_ARM64)
+    return L"ARM64";
+#elif defined(_M_X64)
+    return L"x64";
+#elif defined(_M_IX86)
+    return L"x86";
+#else
+    return L"unknown architecture";
+#endif
+}
+
 std::wstring Pcre2Version() {
     return std::to_wstring(PCRE2_MAJOR) + L"." + std::to_wstring(PCRE2_MINOR);
 }
@@ -119,9 +132,10 @@ void InitDialog(HWND dialog, AboutState& state) {
     state.linkFont = CreateFontIndirectW(&link);
 
     // [19]: Produktversion (Hash) und in Klammern die Dateiversion
-    // (Commit-Nummer), z.B. "1.0.0.abcdef+ (1.0.0.220)".
-    const std::wstring version =
-        std::wstring(AVTAIL_VERSION_WSTRING) + L" (" + AVTAIL_FILE_VERSION_WSTRING + L")";
+    // (Commit-Nummer), dahinter die Architektur des Builds, z.B.
+    // "1.0.0.abcdef+ (1.0.0.220), x64".
+    const std::wstring version = std::wstring(AVTAIL_VERSION_WSTRING) + L" (" + AVTAIL_FILE_VERSION_WSTRING +
+                                 L"), " + BuildArchitecture();
     SetDlgItemTextW(dialog, IDC_ABOUT_VERSION, FormatStr(IDS_ABOUT_VERSION, version).c_str());
     // [15] Phase 2: woher die Konfiguration stammt.
     const ConfigStoreInfo config = ActiveConfigStore().Info();
