@@ -51,7 +51,8 @@ In every dialog, <kbd>F1</kbd> shows its topic.
 
 # About AVTail {#about}
 
-**Help › About** shows the version of AVTail (with the build number), a link
+**Help › About** shows the version of AVTail (with the build number and the
+architecture of the build, x64 or x86), a link
 to the project page on GitHub and the versions of the components it
 contains. **Help › Licenses...** (also the
 button Licenses... in the About dialog) shows the license of AVTail and the
