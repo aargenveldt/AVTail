@@ -174,7 +174,9 @@ LRESULT CALLBACK GetMessageHook(int code, WPARAM wParam, LPARAM lParam) {
                 }
                 msg->message = WM_NULL;
             }
-        } else if ((msg->message == WM_KEYUP || msg->message == WM_CHAR) && msg->wParam == VK_F1) {
+        } else if (msg->message == WM_KEYUP && msg->wParam == VK_F1) {
+            // Nur WM_KEYUP: bei WM_CHAR ist wParam ein Zeichencode, kein
+            // virtueller Tastencode - VK_F1 (0x70) ist dort 'p'.
             msg->message = WM_NULL;
         }
     }
