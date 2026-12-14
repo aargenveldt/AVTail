@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -208,6 +209,15 @@ public:
     // Spaltenkopf neu zeichnen (Breite, Rollen, Spalten geaendert).
     using ColumnsChangedCallback = std::function<void()>;
     void SetColumnsChangedCallback(ColumnsChangedCallback callback) { columnsChangedCallback_ = std::move(callback); }
+
+    // Zelle (Spalte Line/Time/Gruppe) unter dem Punkt `client` (Client-
+    // Koordinaten): Spaltentitel und Inhalt wie angezeigt (Inhalt ggf. leer).
+    // nullopt ausserhalb der Spalten (Gutter, Fundtext, Marker, leer).
+    struct CellHit {
+        std::wstring title;
+        std::wstring value;
+    };
+    std::optional<CellHit> CellAt(POINT client) const;
 
     // Fuer das Kopieren ([16] "Kopieren"): Ueberschriften und Zelltexte der
     // sichtbaren Spalten (ohne Fundtext), wie angezeigt.

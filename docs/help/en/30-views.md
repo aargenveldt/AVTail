@@ -110,6 +110,8 @@ view (the title of the dialog names it) for a text or regular expression.
 
 In the hit view with columns, copying puts the visible columns before the
 line text, separated by tabs; **Copy Text Only** copies just the lines.
+Right-clicking a cell (line number, time or a group) offers **Copy Cell**,
+which copies just the content of that cell, whatever is selected.
 For very large selections AVTail asks before copying (see
 [Copy](#options.copy)).
 

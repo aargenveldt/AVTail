@@ -547,6 +547,34 @@ std::wstring FilterResultView::TooltipAt(int x, int y, RECT& rect) const {
     return {};
 }
 
+std::optional<FilterResultView::CellHit> FilterResultView::CellAt(POINT client) const {
+    const int index = LineIndexAtY(client.y);
+    if (index < 0 || index >= static_cast<int>(lines_.size()) || visibleColumns_.empty()) {
+        return std::nullopt;
+    }
+    const DisplayLine& line = lines_[static_cast<std::size_t>(index)];
+    const int top = LineTopY(index);
+    const int bottom = index + 1 < static_cast<int>(lines_.size()) ? LineTopY(index + 1) : ClientHeightPx();
+    // Links vom Textbereich liegt der Gutter (gerollte Spalten verschwinden
+    // darunter).
+    if (client.y < top || client.y >= bottom || client.x < TextLeftPx()) {
+        return std::nullopt;
+    }
+    const std::vector<std::wstring>* cells = CachedCells(line);
+    if (!cells) {
+        return std::nullopt;  // Marker oder kein Treffer.
+    }
+    int left = TextLeftPx() - HorizontalScrollPx();
+    for (std::size_t column : visibleColumns_) {
+        const int width = WidthOf(columns_[column]);
+        if (client.x >= left && client.x < left + width) {
+            return CellHit{TitleOf(columns_[column]), column < cells->size() ? (*cells)[column] : std::wstring()};
+        }
+        left += width;
+    }
+    return std::nullopt;  // im Fundtext.
+}
+
 void FilterResultView::UpdateTip(int x, int y) {
     EnsureTip();
     if (!tip_) {

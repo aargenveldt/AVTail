@@ -36,6 +36,7 @@ inline constexpr CommandTopic kCommandTopics[] = {
     {ID_EDIT_COPY, ID_EDIT_COPY, L"views.copy"},
     {ID_EDIT_COPY_HIGHLIGHTING, ID_EDIT_COPY_HIGHLIGHTING, L"views.copy"},
     {ID_EDIT_COPY_TEXT_ONLY, ID_EDIT_COPY_TEXT_ONLY, L"views.copy"},
+    {ID_EDIT_COPY_CELL, ID_EDIT_COPY_CELL, L"views.copy"},
     {ID_EDIT_SELECT_ALL, ID_EDIT_SELECT_ALL, L"views.copy"},
     {ID_EDIT_COPY_PATH, ID_EDIT_COPY_PATH, L"views.copy"},
     {ID_EDIT_GOTO_LINE, ID_EDIT_GOTO_LINE, L"views.goto"},
