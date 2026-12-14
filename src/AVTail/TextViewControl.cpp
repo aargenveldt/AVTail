@@ -164,10 +164,17 @@ void TextViewControl::AppendFollowLines(std::vector<DisplayLine> newLines, std::
         maxLineWidthPx_ = newMaxWidth;
     }
     UpdateHorizontalScrollBar();
-    // Auto-scroll follows the new tail; ScrollVerticalTo()'s own bottom-
-    // reached check is what keeps autoScroll_ true here (it already was) -
-    // see its comment.
-    ScrollVerticalTo(MaxTopPos());
+    // Auto-scroll follows the new tail: pin directly to the new bottom, as
+    // OnLayoutChanged() does - NOT through ScrollVerticalTo(). The trim
+    // above erases lines at the FRONT of followLines_, which shifts every
+    // index while topLineIndex_ keeps its old value; when a fast-growing
+    // log trimmed more lines than this cycle appended (or a pending line
+    // vanished), the new bottom position is numerically BELOW the stale
+    // top index. ScrollVerticalTo() took that for "scrolled up by the
+    // user" and ended following on its own.
+    SetTopPos(MaxTopPos());
+    UpdateVerticalScrollBar();
+    InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void TextViewControl::SetKnownFileSize(std::int64_t fileSize) {
@@ -185,15 +192,23 @@ void TextViewControl::TrimFollowLinesToBudget() {
     // ever called from SetFollowLines()/AppendFollowLines(), and whenever
     // followLines_ IS the active, rendered buffer (autoScroll_ == true),
     // rendering is always pinned to its LAST VisibleLineCount() lines
-    // (ScrollVerticalTo(MaxTopPos()), called right after every trim) -
+    // (SetTopPos(MaxTopPos()) in AppendFollowLines(), right after the trim) -
     // trimming from the front never reaches that far. While autoScroll_ is
     // false, followLines_ is not rendered at all (see ActiveLines()), so
     // trimming it cannot move anything visible either way.
     // (Never removes the last entry - so a pending last line, see
     // followHasPendingLine_, always survives.)
-    while (followLines_.size() > 1 &&
-           followLines_.back().fileOffset - followLines_.front().fileOffset > followLinesBudgetBytes_) {
-        followLines_.erase(followLines_.begin());
+    // Count first, erase once: erasing line by line from the front moved
+    // the whole rest of the buffer for every single line - quadratic, and
+    // with a fast-growing log (tens of thousands of short lines trimmed per
+    // cycle out of a few hundred thousand) it froze the UI.
+    std::size_t drop = 0;
+    while (drop + 1 < followLines_.size() &&
+           followLines_.back().fileOffset - followLines_[drop].fileOffset > followLinesBudgetBytes_) {
+        ++drop;
+    }
+    if (drop > 0) {
+        followLines_.erase(followLines_.begin(), followLines_.begin() + static_cast<std::ptrdiff_t>(drop));
     }
 }
 
