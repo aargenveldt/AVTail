@@ -672,6 +672,27 @@ std::wstring DecodeLineText(const TextLine& line, const DecoderConfig& config) {
     return text;
 }
 
+LineEnd DetectLineEnd(const std::byte* data, std::size_t length, const DecoderConfig& config) {
+    const std::size_t unit = CodeUnitSize(config.encoding);
+    if (length < unit) {
+        return LineEnd::None;
+    }
+    const LineEndingMode mode = config.lineEndingMode;
+    if (mode != LineEndingMode::Cr && IsLineFeedUnit(data, config.encoding)) {
+        return LineEnd::Lf;
+    }
+    if (!IsCarriageReturnUnit(data, config.encoding)) {
+        return LineEnd::None;
+    }
+    // Lf-Modus: ein CR zaehlt nur vor einem LF; Cr-Modus: ein LF danach
+    // gehoert schon zur naechsten Zeile.
+    const bool lfFollows = length >= 2 * unit && IsLineFeedUnit(data + unit, config.encoding);
+    if (lfFollows && mode != LineEndingMode::Cr) {
+        return LineEnd::CrLf;
+    }
+    return mode == LineEndingMode::Lf ? LineEnd::None : LineEnd::Cr;
+}
+
 std::vector<TextLine> DecodeWindowedLines(std::int64_t windowStartOffset, const std::byte* data,
                                            std::size_t length, const DecoderConfig& config,
                                            bool endIsLineBoundary) {

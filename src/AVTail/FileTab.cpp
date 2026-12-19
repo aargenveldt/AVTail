@@ -233,13 +233,23 @@ public:
 
     std::size_t LowerBound(std::int64_t fileOffset) override { return engine_.LowerBound(fileOffset); }
 
-    std::vector<std::wstring> LoadTexts(const std::vector<FilterResultEntry>& hits) override {
-        FilterLineReader::Result raw = reader_.Read(hits);
+    std::vector<std::wstring> LoadTexts(const std::vector<FilterResultEntry>& hits,
+                                        std::vector<LineEnd>* lineEnds = nullptr) override {
+        // [24] Phase 4: zwei Code-Einheiten hinter der Zeile genuegen fuer
+        // jedes Zeilenende (CR LF in UTF-32).
+        constexpr std::size_t kTailBytes = 8;
+        FilterLineReader::Result raw = reader_.Read(hits, lineEnds ? kTailBytes : 0);
         const DecoderConfig config = fileViewManager_.CurrentDecoderConfig();
         std::vector<std::wstring> texts;
         texts.reserve(hits.size());
+        if (lineEnds) {
+            lineEnds->assign(hits.size(), LineEnd::None);
+            for (std::size_t i = 0; i < hits.size(); ++i) {
+                (*lineEnds)[i] = DetectLineEnd(raw.tails[i].data(), raw.tails[i].size(), config);
+            }
+        }
         for (std::size_t i = 0; i < hits.size(); ++i) {
-            if (raw.lines[i].empty()) {
+            if (raw.lines[i].empty() && hits[i].lineLength > 0) {
                 // Datei inzwischen kuerzer/nicht lesbar (z.B. kurz vor einem
                 // Rollover, der die Liste gleich verwirft).
                 texts.push_back(L"[Zeile nicht lesbar]");

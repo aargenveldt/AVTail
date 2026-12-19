@@ -184,6 +184,12 @@ struct TextLineView {
 // trailing CR terminates the last line even in LineEndingMode::CrAndLf;
 // otherwise it might be the first half of a CRLF and the line counts as an
 // unterminated remainder (docs/Decisions.md #31).
+// [24] Phase 4: Art des Zeilenendes aus den Bytes direkt hinter dem Inhalt
+// einer Zeile (`data`, hoechstens zwei Code-Einheiten noetig) - dieselben
+// Regeln wie der Zeilenscanner. None, wenn dort kein Zeilenende beginnt
+// (Datei zu Ende, abgeschnittene Zeile).
+LineEnd DetectLineEnd(const std::byte* data, std::size_t length, const DecoderConfig& config);
+
 std::vector<TextLine> DecodeWindowedLines(std::int64_t windowStartOffset, const std::byte* data,
                                            std::size_t length, const DecoderConfig& config,
                                            bool endIsLineBoundary = false);

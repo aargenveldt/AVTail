@@ -167,8 +167,9 @@ zeichnet einen Pfeil darüber.
 
 **Line Ends** zeigt hinter jeder Zeile, wie sie in der Datei endete: `CR`
 `LF`, `LF` oder `CR`, immer als Kästchen. Eine Zeile ohne Ende (die letzte,
-solange sie noch geschrieben wird) hat keinen Marker. Die Marker lassen sich
-weder markieren noch kopieren.
+solange sie noch geschrieben wird) hat keinen Marker. Die Marker erscheinen
+in der Haupt- und in der Filteransicht; sie lassen sich weder markieren noch
+kopieren.
 
 Nur die Anzeige ändert sich: Markieren, Kopieren, Suchen, Filtern und die
 Highlighting-Regeln sehen weiterhin die Originalzeichen (eine Regel wie
