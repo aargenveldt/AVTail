@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "BuildInfo.h"
 #include "SmokeTests.h"
 
 int wmain(int argc, wchar_t** argv) {
@@ -16,6 +17,12 @@ int wmain(int argc, wchar_t** argv) {
     }
     if (argc >= 3 && std::wstring(argv[1]) == L"--bench-line-count") {
         return avtail::RunLineCountBenchmark(argv[2]);
+    }
+    // Build-Informationen als Markdown fuer die Release-Notes
+    // (.github/workflows/release.yml) - dieselben Werte wie im About-Dialog.
+    if (argc >= 2 && std::wstring(argv[1]) == L"--build-info") {
+        std::fwprintf(stdout, L"%ls", avtail::FormatBuildInfoMarkdown(avtail::CompiledBuildInfo()).c_str());
+        return 0;
     }
 
     std::vector<std::wstring> log;
@@ -69,6 +76,7 @@ int wmain(int argc, wchar_t** argv) {
     const bool helpDocumentOk = avtail::RunHelpDocumentSmokeTest(log);
     const bool helpContentOk = avtail::RunHelpContentSmokeTest(log);
     const bool specialCharsOk = avtail::RunSpecialCharsSmokeTest(log);
+    const bool buildInfoOk = avtail::RunBuildInfoSmokeTest(log);
     const bool allPassed = longPathOk && fileWindowOk && fileWindowRefreshOk && fileWatchHandlerOk &&
                             textDecoderOk && fileViewManagerOk && truncateRewriteRaceOk &&
                             manualWindowPlannerOk && highlightingOk && filterResultStoreOk &&
@@ -81,7 +89,8 @@ int wmain(int argc, wchar_t** argv) {
                             sharedLogOk && globOk && fileCollectorOk && pathMacrosOk &&
                             fastOpenOk && settingsModelOk && configTreeOk &&
                             configExchangeOk && configMergeOk && filterExportOk && filterSpoolOk && scopedGroupOk &&
-                            filterEqualityOk && findTextOk && helpDocumentOk && helpContentOk && specialCharsOk;
+                            filterEqualityOk && findTextOk && helpDocumentOk && helpContentOk && specialCharsOk &&
+                            buildInfoOk;
 
     for (const std::wstring& line : log) {
         std::fwprintf(stdout, L"%ls\n", line.c_str());
@@ -142,6 +151,7 @@ int wmain(int argc, wchar_t** argv) {
         {L"SpecialChars", specialCharsOk},
         {L"HelpDocument", helpDocumentOk},
         {L"HelpContent", helpContentOk},
+        {L"BuildInfo", buildInfoOk},
     };
     std::wstring failed;
     for (const Result& result : results) {
