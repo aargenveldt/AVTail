@@ -46,8 +46,11 @@ Standards für alle Tabs, deren Konfigurationssatz sie nicht festlegt: Schrift
 (Cascadia Mono, Consolas oder Courier New), Größe, zusätzlicher
 Zeilenabstand, Text- und Hintergrundfarbe. Außerdem: Zeilenumbruch in der
 Hauptansicht und in den Filterergebnissen für neue Tabs, Einzug umbrochener
-Zeilen, Breite eines Tab-Zeichens (so viele Leerzeichen seiner Schrift,
-0–24, Standard 4; 0 blendet Tabs aus), die Darstellung von
+Zeilen, Tabs (**Tabs**: bis zum nächsten Tabstopp, Standard, oder feste
+Breite; **Tab width**: Abstand der Tabstopps bzw. feste Breite in
+Leerzeichen, 0–24, Standard 4; 0 blendet Tabs aus – Tabstopps zählen ab
+Anfang des Zeilentexts, auch über umbrochene Teilzeilen hinweg, so werden
+tabgetrennte Spalten bündig), die Darstellung von
 [Sonderzeichen](#views.special-chars) (Modus, Ersatzzeichen, unsichtbare
 Unicode-Zeichen, Tab-Pfeile, Zeilenenden), Highlighting ganzer Zeilen bis zum
 rechten Rand und die Ausrichtung gemischter Schriftgrößen (gemeinsame

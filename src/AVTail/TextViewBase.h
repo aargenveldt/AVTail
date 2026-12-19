@@ -96,6 +96,10 @@ public:
         // Breite, Schrift oder Highlighting zaehlt jenes hoch, statt alle
         // Puffer zu durchlaufen.
         mutable std::vector<std::size_t> wrapBreaks;
+        // [24] Phase 6: x (ab Anfang des Zeilentexts, ohne Einzug) des
+        // ersten Zeichens jeder Folge-Teilzeile - fuer Tabstopps; gleich
+        // lang wie wrapBreaks, zusammen mit ihnen berechnet.
+        mutable std::vector<int> wrapOrigins;
         mutable int wrapGeneration = -1;
 
         // Markierbar ([12] GUI, Phase 7) - false nur fuer die Marker-Zeilen
@@ -205,6 +209,10 @@ public:
     // (TabWidth, 0-24, Standard 4; 0 = Tabs unsichtbar). Feste Breite, keine
     // Tabstopps - der Zeilentext selbst behaelt das Tab-Zeichen.
     void SetTabWidthChars(int chars);
+    // [24] Phase 6: Tabs bis zum naechsten Tabstopp (Raster TabWidth x
+    // Leerzeichenbreite der Grundschrift, ab Anfang des Zeilentexts) statt
+    // fester Breite.
+    void SetTabStops(bool enabled);
 
     // [24] Anzeige von Steuerzeichen: wie Steuerzeichen und unsichtbare
     // Unicode-Zeichen gezeichnet werden, Tab-Pfeil und Zeilenende-Marker.
@@ -304,9 +312,11 @@ protected:
 
     // [24] Text mit Sonderzeichen messen bzw. zeichnen (siehe die privaten
     // Helfer weiter unten); auch fuer die Spaltenzellen der Filteransicht.
-    int PieceWidth(HDC dc, const wchar_t* text, std::size_t count) const;
+    // `originX`: wo `text` innerhalb des Zeilentexts beginnt (Pixel) - fuer
+    // die Tabstopps ([24] Phase 6).
+    int PieceWidth(HDC dc, const wchar_t* text, std::size_t count, int originX = 0) const;
     void DrawPiece(HDC dc, int x, int y, UINT options, const RECT* rect, const wchar_t* text, std::size_t count,
-                   bool selectionColors) const;
+                   bool selectionColors, int originX = 0) const;
 
     // Senkrechte Position: oberste sichtbare Zeile (Index in ActiveLines())
     // und deren oberste sichtbare Teilzeile. Ohne Umbruch ist `row` immer 0;
@@ -542,7 +552,7 @@ private:
     void DrawRow(HDC dc, int y, const DisplayLine& line, int row, int width, bool selected);
     // Zeichen [start, end) einer Zeile mit den Format-Segmenten `segments`
     // (SegmentsOf(), ggf. mit SelectionMatchSegments() ueberlagert) ab x.
-    int DrawStyledRow(HDC dc, int y, const DisplayLine& line, const std::vector<StyledSegment>& segments,
+    int DrawStyledRow(HDC dc, int y, const DisplayLine& line, const std::vector<StyledSegment>& segments, int originX,
                        std::size_t start, std::size_t end, int x, int width);
     // [22] Hervorhebung des im Edit-Modus markierten Texts an anderen
     // Stellen: der markierte Text (genau ein Bereich, nicht nur Leerraum),
@@ -566,7 +576,12 @@ private:
     // eigener Farben.
     // forceBox: immer als Kuerzel-Kaestchen (Zeilenende-Marker, auch im
     // Modus "Replacement").
-    int SpecialWidth(HDC dc, const specialchars::Hit& hit, bool forceBox = false) const;
+    // atX: Position im Zeilentext (Tabstopps).
+    int SpecialWidth(HDC dc, const specialchars::Hit& hit, bool forceBox = false, int atX = 0) const;
+    // [24] Phase 6: Tabstopp-Raster in Pixeln (gecacht) und Anfang einer
+    // Teilzeile im Zeilentext.
+    int TabStopPx() const;
+    int RowOrigin(const DisplayLine& line, int row) const;
     void DrawSpecial(HDC dc, int x, int y, int width, const specialchars::Hit& hit, const RECT* clip,
                      bool selectionColors, bool forceBox = false) const;
     // [24] Phase 3: Zeilenende-Marker in der Grundschrift (font_ muss
@@ -686,6 +701,8 @@ private:
     int wrapIndentChars_ = 2;
     // Siehe SetTabWidthChars().
     int tabWidthChars_ = 4;
+    bool tabStops_ = true;         // [24] Phase 6
+    mutable int tabStopPx_ = -1;  // -1 = neu messen
     bool wholeLineToEdge_ = true;
 
     bool wordWrap_ = false;

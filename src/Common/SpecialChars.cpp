@@ -153,6 +153,16 @@ bool IsValidReplacement(const std::wstring& text) {
              cp == 0x3000);
 }
 
+int TabStopWidth(int x, int stopPx) {
+    if (stopPx <= 0) {
+        return 0;
+    }
+    if (x < 0) {
+        x = 0;
+    }
+    return (x / stopPx + 1) * stopPx - x;
+}
+
 const wchar_t* ModeName(Mode mode) {
     switch (mode) {
         case Mode::Off: return L"Off";

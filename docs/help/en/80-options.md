@@ -41,8 +41,11 @@ before opening them all (default 50).
 Defaults for all tabs whose configuration set does not define them: font
 (Cascadia Mono, Consolas or Courier New), size, extra line spacing, text and
 background color. Also: word wrap in the main view and in the filter results
-for new tabs, the indent of wrapped lines, the width of a tab character (as
-many spaces of its font, 0-24, default 4; 0 hides tabs), the display of
+for new tabs, the indent of wrapped lines, tabs (**Tabs**: up to the next
+tab stop, the default, or a fixed width; **Tab width**: the distance between
+tab stops or the fixed width in spaces, 0-24, default 4; 0 hides tabs). Tab
+stops count from the start of the line text, also across wrapped rows, so
+tab separated columns line up. Then the display of
 [special characters](#views.special-chars) (mode, replacement character,
 invisible Unicode characters, tab arrows, line ends), whole-line
 highlighting up to the right edge, and the alignment of mixed font sizes

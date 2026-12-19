@@ -69,7 +69,8 @@ seit [24] Phase 2 auch die Sonderzeichen (`ControlChars`,
 | Zeilenumbruch beim Öffnen (Hauptansicht) | Checkbox | aus | – | A | neue Tabs |
 | Zeilenumbruch beim Öffnen (Trefferansicht) | Checkbox | aus | – | A | neue Tabs |
 | Einzug der Folgezeilen beim Umbruch | Up/Down | 2 | 0–20 Zeichenbreiten ("W") | A | sofort |
-| Breite eines Tab-Zeichens (`TabWidth`; feste Breite in Leerzeichen der Laufschrift, keine Tabstopps) | Up/Down | 4 | 0–24 Leerzeichen | A | sofort |
+| Tabs (`TabMode`, [24] Phase 6): bis zum nächsten Tabstopp oder feste Breite | Combobox | Tabstopps | Tabstopps / feste Breite | A | sofort (Neuumbruch) |
+| Tab-Breite (`TabWidth`; Abstand der Tabstopps in Leerzeichen der Grundschrift bzw. feste Breite in Leerzeichen der Laufschrift) | Up/Down | 4 | 0–24 Leerzeichen | A | sofort |
 | Darstellung von Steuerzeichen (`ControlChars`, [24]) | Combobox | Kürzel | Aus/Ersatzzeichen/Kürzel | A | sofort (wo weder Satz noch Tab abweichen) |
 | Ersatzzeichen (`ControlCharReplacement`, [24]) | Textbox | `¿` | genau ein sichtbares Zeichen | A | sofort |
 | Unsichtbare Unicode-Zeichen anzeigen (`ShowUnicodeFormatChars`, [24]) | Checkbox | an | – | A | sofort |

@@ -72,6 +72,9 @@ const std::vector<OptionDef> kCatalog = {
      L"2", 0, 20, IDS_SETUNIT_CHARACTERS, {}},
     {L"TabWidth", nullptr, OptionKind::Int, {SettingsGroup::Display}, IDS_OPT_TAB_WIDTH_TITLE, IDS_OPT_TAB_WIDTH_HELP,
      L"4", 0, 24, IDS_SETUNIT_SPACES, {}},
+    // [24] Phase 6: echte Tabstopps (Standard) oder feste Breite.
+    {L"TabMode", nullptr, OptionKind::Choice, {SettingsGroup::Display}, IDS_OPT_TAB_MODE_TITLE, IDS_OPT_TAB_MODE_HELP,
+     L"TabStops", 0, 0, 0, {{L"TabStops", IDS_OPT_TAB_MODE_C0}, {L"FixedWidth", IDS_OPT_TAB_MODE_C1}}},
     // [24] Anzeige von Steuerzeichen.
     {L"ControlChars", nullptr, OptionKind::Choice, {SettingsGroup::Display}, IDS_OPT_CONTROL_CHARS_TITLE, IDS_OPT_CONTROL_CHARS_HELP,
      L"Abbreviation", 0, 0, 0, {{L"Off", IDS_OPT_CONTROL_CHARS_C0}, {L"Replacement", IDS_OPT_CONTROL_CHARS_C1}, {L"Abbreviation", IDS_OPT_CONTROL_CHARS_C2}}},

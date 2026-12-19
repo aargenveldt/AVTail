@@ -56,6 +56,7 @@ struct AppSettings {
     bool filterWordWrap = false;
     int wrapIndentChars = 2;
     int tabWidthChars = 4;  // Tab-Zeichen = so viele Leerzeichen (0-24).
+    bool tabStops = true;   // [24] Phase 6: TabMode "TabStops" (sonst "FixedWidth").
     // [24] Anzeige von Steuerzeichen (Programmstandard; ein
     // Konfigurationssatz und das View-Menue je Tab koennen abweichen).
     int controlCharMode = 2;  // 0 Off, 1 Replacement, 2 Abbreviation.

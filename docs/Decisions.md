@@ -6053,3 +6053,17 @@ Kästchen mit abgerundeten Ecken in kleinerer Schrift.
   selbst (Text-Spalten: binäre Suche nach dem längsten Anfang; Zeit-Spalte:
   Start-Ellipse wie bisher), ohne ein Ersatzpaar zu zerteilen. Zeilenende-
   Marker gibt es in Zellen nicht.
+- **Echte Tabstopps (Phase 6, nachträglich ergänzt):** Option `TabMode`
+  (`TabStops` Standard, `FixedWidth` wie bis 1.7.0). Raster in Pixeln =
+  `TabWidth` × Leerzeichenbreite der Grundschrift (in `TextViewBase`
+  gecacht, neu bei Schrift- oder Breitenwechsel), damit Spalten auch mit
+  hervorgehobenen oder proportionalen Schriften bündig bleiben. Bezugspunkt
+  ist der Anfang des Zeilentexts, auch über Teilzeilen hinweg: so hängen die
+  Zeichenbreiten nicht vom Umbruch ab und `textwrap::ComputeBreaks()`
+  bleibt unverändert. Ein Tab genau auf einem Stopp reicht bis zum nächsten
+  (`specialchars::TabStopWidth()`, Smoke-Test). `PieceWidth()`/`DrawPiece()`
+  bekommen den Startpunkt des Teilstücks im Zeilentext; der Anfang jeder
+  Folge-Teilzeile wird mit den Umbrüchen berechnet
+  (`DisplayLine::wrapOrigins`), `MeasureCharWidths()` setzt die Tab-Breiten
+  in einem zweiten Durchlauf über alle Läufe. Zellen der Spaltenansicht
+  haben eigene Stopps ab ihrem linken Rand.

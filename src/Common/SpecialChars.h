@@ -59,6 +59,12 @@ std::size_t FindFirst(const wchar_t* text, std::size_t count, std::size_t from, 
 // Steuer-, Format- oder Leerzeichen.
 bool IsValidReplacement(const std::wstring& text);
 
+// [24] Phase 6: Breite eines Tabs, der bei `x` (Pixel ab Anfang des
+// Zeilentexts, >= 0) beginnt, bis zum naechsten Tabstopp im Raster
+// `stopPx`. Steht er genau auf einem Stopp, reicht er bis zum naechsten;
+// stopPx <= 0: Breite 0.
+int TabStopWidth(int x, int stopPx);
+
 // Namen der Modi in Registry und TOML ("Off", "Replacement", "Abbreviation"),
 // gross/klein egal beim Lesen.
 const wchar_t* ModeName(Mode mode);

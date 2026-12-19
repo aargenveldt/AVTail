@@ -25,7 +25,8 @@ AVTail ist eine einzelne EXE ohne Installation und ohne zu installierende Laufze
 3. [Bedienung](#bedienung)
 4. [Konfiguration und Diagnose-Logging](#konfiguration-und-diagnose-logging)
 5. [Lizenz](#lizenz)
-6. [Für Entwickler](#für-entwickler)
+6. [Änderungshistorie](#änderungshistorie)
+7. [Für Entwickler](#für-entwickler)
 
 ---
 
@@ -151,6 +152,49 @@ Copyright (c) 2026 aargenveldt (https://github.com/aargenveldt/AVTail)
 ```
 
 AVTail enthält Fremdkomponenten unter ihren eigenen Lizenzen: [PCRE2](https://github.com/PCRE2Project/pcre2) (reguläre Ausdrücke, BSD-3-Clause mit PCRE2-Ausnahme), [toml++](https://github.com/marzer/tomlplusplus) (Konfigurationsdateien, MIT) und Symbole der Symbolleiste aus den [Fugue Icons](https://p.yusukekamiyamane.com/) von Yusuke Kamiyamane (CC BY 3.0). Die Lizenz von AVTail und die Lizenztexte der Fremdkomponenten sind in die EXE eingebettet (**Help › Licenses...**, Button Licenses... im About-Dialog); jedes Release enthält `LICENSE` und `THIRD-PARTY-NOTICES.txt`.
+
+---
+
+## Änderungshistorie
+
+Neueste zuerst. Versionen mit Link wurden als [Release](https://github.com/aargenveldt/AVTail/releases) veröffentlicht; die übrigen sind im jeweils nächsten Release enthalten.
+
+### 1.8.0 – 2026-12-19
+- **Echte Tabstopps:** Ein Tab reicht jetzt bis zum nächsten Tabstopp, tabgetrennte Spalten werden so bündig. Neue Option **Tabs** (Tabstopps als Standard oder feste Breite wie bisher); **Tab width** ist der Abstand der Stopps.
+
+### 1.7.0 – 2026-12-19
+- Die **Spalten der Filteransicht** (Regex-Gruppen, Zeit) zeigen Steuerzeichen wie der Text.
+
+### 1.6.0 – 2026-12-19
+- **Zeilenende-Marker** auch in der Filteransicht.
+- Behoben: Eine leere Trefferzeile erschien als "[Zeile nicht lesbar]".
+
+### 1.5.0 – 2026-12-19
+- **Zeilenende-Marker:** zeigt auf Wunsch hinter jeder Zeile, wie sie in der Datei endete (CR LF, LF oder CR); die Marker werden nicht markiert oder kopiert.
+
+### 1.4.0 – 2026-12-19
+- Die Darstellung von **Sonderzeichen** lässt sich je Konfigurationssatz festlegen (Seite Display).
+
+### 1.3.0 – 2026-12-19
+- **Steuerzeichen sichtbar:** Steuerzeichen (ESC, STX, NUL …) und unsichtbare Unicode-Zeichen (Bidi-Steuerzeichen, Zero-Width-Zeichen, BOM …) erscheinen als kleine Kürzel-Kästchen oder als Ersatzzeichen; der Text selbst bleibt unverändert. Wahlweise orange Pfeile für Tabs. **View › Special Characters** je Tab, optionaler Symbolleisten-Knopf.
+
+### 1.2.0 – 2026-12-19
+- Behoben: Tab-Zeichen hatten keine Breite; sie sind jetzt so breit wie **Tab width** Leerzeichen (neue Option, Standard 4).
+
+### [1.1.1](https://github.com/aargenveldt/AVTail/releases/tag/v1.1.1) – 2026-12-14
+- Der Info-Dialog zeigt die Architektur des Builds (x64, x86, ARM64).
+
+### 1.1.0 – 2026-12-14
+- Filteransicht: **Copy Cell** im Kontextmenü kopiert eine einzelne Zelle der Spalten Zeilennummer, Zeit oder Gruppe.
+
+### 1.0.2 – 2026-12-14
+- Behoben: Follow Tail endete bei schnell wachsenden Logs von selbst; das Kürzen des Follow-Puffers lässt das Fenster nicht mehr einfrieren.
+
+### 1.0.1 – 2026-12-14
+- Behoben: Ein kleines "p" ließ sich in keinem Eingabefeld tippen.
+
+### 1.0.0 – 2026-12-12
+- Erste vollständige Version (V1).
 
 ---
 
@@ -344,7 +388,7 @@ Die Version hat die Form **Major.Minor.Patch** und wird nur in `project(AVTail V
 | **Minor** | ein Feature hinzukommt oder die Überarbeitung eines vorhandenen Features zu einer Verhaltensänderung führt |
 | **Patch** | ein Bugfix, eine Optimierung oder eine sonstige Codeänderung, die kein neues Feature beinhaltet und das Verhalten eines vorhandenen Features nicht grundlegend ändert |
 
-Version 1.0.0 ist die erste vollständige Version (V1).
+Version 1.0.0 ist die erste vollständige Version (V1). Jede Änderung der Versionsnummer bekommt einen kurzen Eintrag in der [Änderungshistorie](#änderungshistorie).
 
 ### Werkzeuge
 
@@ -352,7 +396,7 @@ Version 1.0.0 ist die erste vollständige Version (V1).
 - `python tools/make_icon.py` erzeugt das Anwendungs-Icon `src/AVTail/resources/AVTail.ico` neu (reines Python ohne Zusatzpakete).
 - `python tools/make_toolbar_icons.py` erzeugt `src/AVTail/resources/toolbar/*.ico` aus den Fugue Icons in `third_party/fugue-icons/`.
 - `THIRD-PARTY-NOTICES.txt` erzeugt der Build (`cmake/GenerateThirdPartyNotices.cmake`) aus `third_party/licenses/` und `third_party/fugue-icons/LICENSE-ICONS.md`. Die Texte in `third_party/licenses/` stammen aus den Quellarchiven der eingesetzten Versionen (PCRE2 10.47, toml++) – bei einem Update der vcpkg-Baseline mit aktualisieren.
-- `.github/workflows/release.yml` baut beide Release-EXEs auf GitHub, sobald ein Tag `vX.Y.Z` gepusht wird, führt die Smoke-Tests aus, erstellt eine Build-Attestation und legt einen Release-Entwurf an; `tools/Publish-GitHubRelease.ps1` prüft den Entwurf danach, signiert `SHA256SUMS.txt` lokal und veröffentlicht ihn. Eine heruntergeladene EXE prüft man mit `gh attestation verify AVTail-x64.exe -R aargenveldt/AVTail`.
+- `.github/workflows/release.yml` baut beide Release-EXEs auf GitHub, sobald ein Tag `vX.Y.Z` gepusht wird, führt die Smoke-Tests aus, erstellt eine Build-Attestation und legt einen Release-Entwurf an. Seine Beschreibung beginnt mit den Einträgen der [Änderungshistorie](#änderungshistorie) seit dem vorigen veröffentlichten Release (`tools/Get-ReleaseNotes.ps1`, aus der englischen README); fehlt der Eintrag der getaggten Version, bricht das Release ab. `tools/Publish-GitHubRelease.ps1` prüft den Entwurf danach, signiert `SHA256SUMS.txt` lokal und veröffentlicht ihn. Eine heruntergeladene EXE prüft man mit `gh attestation verify AVTail-x64.exe -R aargenveldt/AVTail`.
 - `tools/Sign-Release.ps1` (Alternative für lokale Builds) sammelt beide Release-EXEs, `LICENSE` und `THIRD-PARTY-NOTICES.txt` in `dist\AVTail-<Version>\`, schreibt und signiert `SHA256SUMS.txt`; `tools/Verify-Release.ps1` prüft einen Release-Ordner (siehe [Download und Voraussetzungen](#download-und-voraussetzungen)).
 
 ### Fehlerbehebung beim Build
