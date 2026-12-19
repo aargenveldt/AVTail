@@ -2434,6 +2434,7 @@ void FileTab::ApplyViewSettings() {
     for (TextViewBase* view : {static_cast<TextViewBase*>(textView_.get()), static_cast<TextViewBase*>(filterView_.get())}) {
         if (view) {
             view->SetWrapIndentChars(settings.wrapIndentChars);
+            view->SetTabWidthChars(settings.tabWidthChars);
             view->SetWholeLineToEdge(settings.wholeLineToEdge);
             view->SetVerticalAlignment(alignment);
             view->RefreshGutter();

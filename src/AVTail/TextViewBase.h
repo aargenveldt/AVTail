@@ -196,6 +196,10 @@ public:
     bool IsWordWrap() const { return wordWrap_; }
     // Einzug der Folgezeilen in Zeichen (Breite von "W"; [14], Standard 2).
     void SetWrapIndentChars(int chars);
+    // Breite eines Tab-Zeichens in Leerzeichen der jeweiligen Schrift
+    // (TabWidth, 0-24, Standard 4; 0 = Tabs unsichtbar). Feste Breite, keine
+    // Tabstopps - der Zeilentext selbst behaelt das Tab-Zeichen.
+    void SetTabWidthChars(int chars);
     // Leiste am linken Rand ([14] Advanced: Colors & Markers) geaendert:
     // neu zeichnen, bei anderer Textposition auch neu umbrechen.
     void RefreshGutter();
@@ -631,6 +635,8 @@ private:
     // "W" in font_ ([12] GUI, Phase 6; [14] konfigurierbar).
     int wrapIndentPx_ = 0;
     int wrapIndentChars_ = 2;
+    // Siehe SetTabWidthChars().
+    int tabWidthChars_ = 4;
     bool wholeLineToEdge_ = true;
 
     bool wordWrap_ = false;

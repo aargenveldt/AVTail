@@ -69,6 +69,8 @@ const std::vector<OptionDef> kCatalog = {
      L"0", 0, 0, 0, {}},
     {L"WrapIndent", nullptr, OptionKind::Int, {SettingsGroup::Display}, IDS_OPT_WRAP_INDENT_TITLE, IDS_OPT_WRAP_INDENT_HELP,
      L"2", 0, 20, IDS_SETUNIT_CHARACTERS, {}},
+    {L"TabWidth", nullptr, OptionKind::Int, {SettingsGroup::Display}, IDS_OPT_TAB_WIDTH_TITLE, IDS_OPT_TAB_WIDTH_HELP,
+     L"4", 0, 24, IDS_SETUNIT_SPACES, {}},
     {L"WholeLineToEdge", nullptr, OptionKind::Bool, {SettingsGroup::Display, SettingsGroup::Highlighting}, IDS_OPT_WHOLE_LINE_TO_EDGE_TITLE, IDS_OPT_WHOLE_LINE_TO_EDGE_HELP,
      L"1", 0, 0, 0, {}},
     {L"VerticalAlignment", nullptr, OptionKind::Choice, {SettingsGroup::Display, SettingsGroup::Highlighting}, IDS_OPT_VERTICAL_ALIGNMENT_TITLE, IDS_OPT_VERTICAL_ALIGNMENT_HELP,

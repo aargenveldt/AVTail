@@ -46,8 +46,10 @@ Standards für alle Tabs, deren Konfigurationssatz sie nicht festlegt: Schrift
 (Cascadia Mono, Consolas oder Courier New), Größe, zusätzlicher
 Zeilenabstand, Text- und Hintergrundfarbe. Außerdem: Zeilenumbruch in der
 Hauptansicht und in den Filterergebnissen für neue Tabs, Einzug umbrochener
-Zeilen, Highlighting ganzer Zeilen bis zum rechten Rand und die Ausrichtung
-gemischter Schriftgrößen (gemeinsame Grundlinie oder zentriert).
+Zeilen, Breite eines Tab-Zeichens (so viele Leerzeichen seiner Schrift,
+0–24, Standard 4; 0 blendet Tabs aus), Highlighting ganzer Zeilen bis zum
+rechten Rand und die Ausrichtung gemischter Schriftgrößen (gemeinsame
+Grundlinie oder zentriert).
 
 ## Follow Tail {#options.follow-tail}
 
