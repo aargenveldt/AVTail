@@ -652,12 +652,12 @@ BoxMetrics MeasureBox(HDC dc, HFONT box, int cellHeight) {
 
 }  // namespace
 
-int TextViewBase::SpecialWidth(HDC dc, const specialchars::Hit& hit) const {
+int TextViewBase::SpecialWidth(HDC dc, const specialchars::Hit& hit, bool forceBox) const {
     using specialchars::Kind;
     if (hit.kind == Kind::Tab) {
         return SpacesWidth(dc, tabWidthChars_);
     }
-    if (special_.mode == specialchars::Mode::Replacement) {
+    if (special_.mode == specialchars::Mode::Replacement && !forceBox) {
         return TextExtentPx(dc, special_.replacement.c_str(), special_.replacement.size());
     }
     // Kuerzel-Kaestchen: ohne den Zeichenabstand "gesperrt" gemessen und
@@ -678,7 +678,7 @@ int TextViewBase::SpecialWidth(HDC dc, const specialchars::Hit& hit) const {
 }
 
 void TextViewBase::DrawSpecial(HDC dc, int x, int y, int width, const specialchars::Hit& hit, const RECT* clip,
-                               bool selectionColors) const {
+                               bool selectionColors, bool forceBox) const {
     using specialchars::Kind;
     const int saved = SaveDC(dc);
     if (clip) {
@@ -717,7 +717,7 @@ void TextViewBase::DrawSpecial(HDC dc, int x, int y, int width, const specialcha
         RestoreDC(dc, saved);
         return;
     }
-    if (special_.mode == specialchars::Mode::Replacement) {
+    if (special_.mode == specialchars::Mode::Replacement && !forceBox) {
         ExtTextOutW(dc, x, y, 0, nullptr, special_.replacement.c_str(),
                     static_cast<UINT>(special_.replacement.size()), nullptr);
         RestoreDC(dc, saved);
@@ -755,6 +755,50 @@ void TextViewBase::DrawSpecial(HDC dc, int x, int y, int width, const specialcha
     DrawTextW(dc, name.c_str(), static_cast<int>(name.size()), &labelRect,
               DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
     RestoreDC(dc, saved);
+}
+
+namespace {
+
+// [24] Phase 3: die Zeichen des Zeilenende-Markers.
+std::wstring LineEndChars(LineEnd lineEnd) {
+    switch (lineEnd) {
+        case LineEnd::Lf: return L"\n";
+        case LineEnd::Cr: return L"\r";
+        case LineEnd::CrLf: return L"\r\n";
+        case LineEnd::None: break;
+    }
+    return {};
+}
+
+}  // namespace
+
+int TextViewBase::LineEndWidth(HDC dc, const DisplayLine& line) const {
+    if (!special_.lineEnds || line.lineEnd == LineEnd::None) {
+        return 0;
+    }
+    int width = 0;
+    for (wchar_t ch : LineEndChars(line.lineEnd)) {
+        width += SpecialWidth(dc, specialchars::Hit{ch, specialchars::Kind::Control, 1}, /*forceBox=*/true);
+    }
+    return width;
+}
+
+void TextViewBase::DrawLineEnd(HDC dc, int x, int y, const DisplayLine& line, const RECT& clip,
+                               bool selectionColors) const {
+    if (!special_.lineEnds || line.lineEnd == LineEnd::None || x >= clip.right) {
+        return;
+    }
+    HGDIOBJ oldFont = SelectObject(dc, font_);
+    const int extra = GetTextCharacterExtra(dc);
+    SetTextCharacterExtra(dc, 0);
+    for (wchar_t ch : LineEndChars(line.lineEnd)) {
+        const specialchars::Hit hit{ch, specialchars::Kind::Control, 1};
+        const int width = SpecialWidth(dc, hit, /*forceBox=*/true);
+        DrawSpecial(dc, x, y, width, hit, &clip, selectionColors, /*forceBox=*/true);
+        x += width;
+    }
+    SetTextCharacterExtra(dc, extra);
+    SelectObject(dc, oldFont);
 }
 
 int TextViewBase::PieceWidth(HDC dc, const wchar_t* text, std::size_t count) const {
@@ -900,8 +944,8 @@ int TextViewBase::MeasureMaxTextWidth(const std::vector<DisplayLine>& lines) con
     HFONT oldFont = static_cast<HFONT>(SelectObject(dc, font_));
     int maxWidth = 0;
     for (const auto& line : lines) {
-        maxWidth = std::max(maxWidth, LinePrefixPx(line) +
-                                          PieceWidth(dc, line.text.c_str(), line.text.size()));
+        maxWidth = std::max(maxWidth, LinePrefixPx(line) + PieceWidth(dc, line.text.c_str(), line.text.size()) +
+                                          LineEndWidth(dc, line));
     }
     SelectObject(dc, oldFont);
     ReleaseDC(hwnd_, dc);
@@ -1046,12 +1090,18 @@ void TextViewBase::EnsureWrapCached(const DisplayLine& line, HDC dc) const {
         // Der haeufige Fall - eine kurze, unformatierte Zeile: eine einzige
         // Messung genuegt, keine Breite je Zeichen.
         HGDIOBJ oldFont = SelectObject(measureDc, font_);
-        fits = PieceWidth(measureDc, line.text.c_str(), line.text.size()) <= firstRowWidth;
+        fits = PieceWidth(measureDc, line.text.c_str(), line.text.size()) + LineEndWidth(measureDc, line) <=
+               firstRowWidth;
         SelectObject(measureDc, oldFont);
     }
     if (!fits) {
-        line.wrapBreaks =
-            textwrap::ComputeBreaks(line.text, MeasureCharWidths(line, measureDc), firstRowWidth, continuationRowWidth);
+        std::vector<int> widths = MeasureCharWidths(line, measureDc);
+        // [24] Phase 3: der Zeilenende-Marker bleibt beim letzten Zeichen -
+        // passt er nicht mehr, kommt das Zeichen mit in die naechste Teilzeile.
+        HGDIOBJ oldFont = SelectObject(measureDc, font_);
+        widths.back() += LineEndWidth(measureDc, line);
+        SelectObject(measureDc, oldFont);
+        line.wrapBreaks = textwrap::ComputeBreaks(line.text, widths, firstRowWidth, continuationRowWidth);
     }
     if (ownDc) {
         ReleaseDC(hwnd_, ownDc);
@@ -2866,6 +2916,10 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
                                   : y + (rowHeight - extraLineSpacingPx_ - fontLineHeightPx_) / 2;
         DrawPiece(dc, x, baselineY, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str() + start, end - start,
                   /*selectionColors=*/true);
+        if (end == line.text.size()) {
+            DrawLineEnd(dc, x + PieceWidth(dc, line.text.c_str() + start, end - start), baselineY, line, rowRect,
+                        /*selectionColors=*/true);
+        }
         if (findMarkKey_ && *findMarkKey_ == line.fileOffset && findMarkSpans_) {
             // [22] Fundstellen der Suche in der Trefferzeile: normale
             // Textfarbe auf eigenem Hintergrund, in der Grundschrift.
@@ -2889,9 +2943,24 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
         }
         return;
     }
+    // [24] Phase 3: Zeilenende-Marker hinter dem letzten Zeichen der
+    // letzten Teilzeile, in der Grundschrift und den Grundfarben.
+    const bool lastRow = end == line.text.size();
+    auto drawLineEnd = [&](int textEndX) {
+        if (!lastRow) {
+            return;
+        }
+        const RECT rowRect{textLeft, y, width, y + rowHeight};
+        const int baselineY = verticalAlignment_ == VerticalAlignment::SharedBaseline
+                                  ? y + LineBaselineOffsetPx(line, dc) - fontAscentPx_
+                                  : y + (rowHeight - extraLineSpacingPx_ - fontLineHeightPx_) / 2;
+        SetBkColor(dc, LineFillOf(line).value_or(backgroundColor_));
+        SetTextColor(dc, textColor_);
+        DrawLineEnd(dc, textEndX, baselineY, line, rowRect, /*selectionColors=*/false);
+    };
     std::vector<StyledSegment> matched;
     if (SelectionMatchSegments(line, matched)) {
-        DrawStyledRow(dc, y, line, matched, start, end, x, width);
+        drawLineEnd(DrawStyledRow(dc, y, line, matched, start, end, x, width));
         return;
     }
     if (SegmentsOf(line).empty() && !LineFillOf(line) && !baseNeedsStyledPath_) {
@@ -2907,9 +2976,15 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
         SetTextColor(dc, textColor_);
         DrawPiece(dc, x, y, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str() + start, end - start,
                   /*selectionColors=*/false);
+        if (lastRow && special_.lineEnds && line.lineEnd != LineEnd::None) {
+            HGDIOBJ oldFont = SelectObject(dc, font_);
+            const int textWidth = PieceWidth(dc, line.text.c_str() + start, end - start);
+            SelectObject(dc, oldFont);
+            drawLineEnd(x + textWidth);
+        }
         return;
     }
-    DrawStyledRow(dc, y, line, SegmentsOf(line), start, end, x, width);
+    drawLineEnd(DrawStyledRow(dc, y, line, SegmentsOf(line), start, end, x, width));
 }
 
 std::wstring TextViewBase::SelectionMatchText() const {
@@ -2967,8 +3042,9 @@ bool TextViewBase::SelectionMatchSegments(const DisplayLine& line, std::vector<S
 // docs/Decisions.md #18) - mit Umbruch gilt sie fuer jede ihrer Teilzeilen
 // (Rueckfrage 5 zu Phase 6: alle Teilzeilen so hoch wie die hoechste Schrift
 // der Zeile).
-void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, const std::vector<StyledSegment>& segments,
-                                 std::size_t start, std::size_t end, int x, int width) {
+// Gibt das x hinter dem letzten gezeichneten Zeichen zurueck ([24] Phase 3).
+int TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, const std::vector<StyledSegment>& segments,
+                                std::size_t start, std::size_t end, int x, int width) {
     const int rowHeight = LineHeightPx(line, dc);
     const int baselineOffsetPx = LineBaselineOffsetPx(line, dc);
     const int textLeft = TextLeftPx();
@@ -3033,6 +3109,7 @@ void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, const s
         xPx += extent.cx;
     };
     ForEachRun(line.text, segments, drawRun);
+    const int textEndX = xPx;
 
     xPx = std::max(xPx, textLeft);
     if (const std::optional<COLORREF> fill = LineFillOf(line); fill && xPx < width) {
@@ -3057,6 +3134,7 @@ void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, const s
         const RECT remainder{xPx, rowRect.top, width, rowRect.bottom};
         ExtTextOutW(dc, xPx, rowRect.top, ETO_OPAQUE, &remainder, nullptr, 0, nullptr);
     }
+    return textEndX;
 }
 
 }  // namespace avtail

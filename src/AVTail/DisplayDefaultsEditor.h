@@ -50,6 +50,7 @@ private:
         kRowReplacement,
         kRowFormatChars,
         kRowTabArrows,
+        kRowLineEnds,  // [24] Phase 3
         kRowCount
     };
 
@@ -89,6 +90,7 @@ private:
     HWND replacementEdit_ = nullptr;
     HWND formatCharsCombo_ = nullptr;  // Shown / Hidden
     HWND tabArrowsCombo_ = nullptr;
+    HWND lineEndsCombo_ = nullptr;
     FontComboSupport fontList_;
 
     // Bearbeitungsstand ausserhalb der Steuerelemente.

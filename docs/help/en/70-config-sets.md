@@ -49,7 +49,7 @@ The dialog is modal; OK saves all changes, Cancel discards them.
 - **Display:** Font, Size, Decoration, Foreground, Background and Encoding,
   and for [special characters](#views.special-chars) Control characters
   (Off / Replacement character / Abbreviations), Replacement character,
-  Unicode format characters and Tab arrows; each can stay unset (then the
+  Unicode format characters, Tab arrows and Line ends; each can stay unset (then the
   options apply). A choice in **View › Special Characters** for one tab
   goes before the set until **Reset to Configuration** or **Reset
   Display**.

@@ -31,6 +31,7 @@ enum : int {
     kIdReplacement,
     kIdFormatChars,
     kIdTabArrows,
+    kIdLineEnds,
 };
 
 // Die Auszeichnungen in der Reihenfolge der Checkboxen.
@@ -41,7 +42,7 @@ constexpr UINT kDecorationTexts[6] = {IDS_CS_BOLD,   IDS_CS_ITALIC,        IDS_C
                                       IDS_CS_STRIKE, IDS_CS_DOUBLE_STRIKE, IDS_CS_LETTER_SPACED};
 constexpr UINT kRowTexts[] = {IDS_CS_FONT,          IDS_CS_SIZE,        IDS_CS_DECORATION,  IDS_CS_FOREGROUND,
                               IDS_CS_BACKGROUND,    IDS_CS_ENCODING,    IDS_CS_CONTROL_CHARS, IDS_CS_REPLACEMENT,
-                              IDS_CS_FORMAT_CHARS,  IDS_CS_TAB_ARROWS};
+                              IDS_CS_FORMAT_CHARS,  IDS_CS_TAB_ARROWS,  IDS_CS_LINE_ENDS};
 // [24] Eintraege der Modus-Auswahl in der Reihenfolge von specialchars::Mode.
 constexpr UINT kModeTexts[] = {IDS_OPT_CONTROL_CHARS_C0, IDS_OPT_CONTROL_CHARS_C1, IDS_OPT_CONTROL_CHARS_C2};
 
@@ -219,6 +220,7 @@ void DisplayDefaultsEditor::CreateControls() {
     };
     formatCharsCombo_ = shownHidden(kRowFormatChars, kIdFormatChars);
     tabArrowsCombo_ = shownHidden(kRowTabArrows, kIdTabArrows);
+    lineEndsCombo_ = shownHidden(kRowLineEnds, kIdLineEnds);
 
     textHeight_ = TextHeight(hwnd_, uiFont_);
     RECT rect{};
@@ -313,6 +315,8 @@ int DisplayDefaultsEditor::Arrange(int width, bool apply) {
     row(kRowFormatChars, formatCharsCombo_, colorWidth);
     y += rowHeight + gap;
     row(kRowTabArrows, tabArrowsCombo_, colorWidth);
+    y += rowHeight + gap;
+    row(kRowLineEnds, lineEndsCombo_, colorWidth);
     y += rowHeight + margin;
     return y;
 }
@@ -335,6 +339,7 @@ void DisplayDefaultsEditor::Load(const DisplayDefaults& display, bool isDefault)
     CheckDlgButton(hwnd_, kIdCheckFirst + kRowFormatChars,
                    shown_.showUnicodeFormatChars ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(hwnd_, kIdCheckFirst + kRowTabArrows, shown_.showTabArrows ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(hwnd_, kIdCheckFirst + kRowLineEnds, shown_.showLineEnds ? BST_CHECKED : BST_UNCHECKED);
     ShowSpecialChars();
     ShowFontFace(shown_.fontFace);
     ShowSize(shown_.fontPointSize);
@@ -390,7 +395,9 @@ DisplayDefaults DisplayDefaultsEditor::Get() const {
     if (checked(kRowTabArrows)) {
         display.showTabArrows = shown_.showTabArrows.value_or(settings.showTabArrows);
     }
-    display.showLineEnds = shown_.showLineEnds;  // [24] Phase 3: noch ohne Zeile.
+    if (checked(kRowLineEnds)) {
+        display.showLineEnds = shown_.showLineEnds.value_or(settings.showLineEnds);
+    }
     return display;
 }
 
@@ -446,6 +453,7 @@ void DisplayDefaultsEditor::ShowSpecialChars() {
     SendMessageW(formatCharsCombo_, CB_SETCURSEL,
                  shown_.showUnicodeFormatChars.value_or(settings.showUnicodeFormatChars) ? 0 : 1, 0);
     SendMessageW(tabArrowsCombo_, CB_SETCURSEL, shown_.showTabArrows.value_or(settings.showTabArrows) ? 0 : 1, 0);
+    SendMessageW(lineEndsCombo_, CB_SETCURSEL, shown_.showLineEnds.value_or(settings.showLineEnds) ? 0 : 1, 0);
 }
 
 void DisplayDefaultsEditor::UpdateStates() {
@@ -469,6 +477,7 @@ void DisplayDefaultsEditor::UpdateStates() {
     enable(replacementEdit_, editable && checked(kRowReplacement));
     enable(formatCharsCombo_, editable && checked(kRowFormatChars));
     enable(tabArrowsCombo_, editable && checked(kRowTabArrows));
+    enable(lineEndsCombo_, editable && checked(kRowLineEnds));
 }
 
 void DisplayDefaultsEditor::NotifyChanged() {
@@ -514,6 +523,7 @@ void DisplayDefaultsEditor::OnCommand(int id, int code) {
                 case kRowReplacement: shown_.controlCharReplacement.reset(); ShowSpecialChars(); break;
                 case kRowFormatChars: shown_.showUnicodeFormatChars.reset(); ShowSpecialChars(); break;
                 case kRowTabArrows: shown_.showTabArrows.reset(); ShowSpecialChars(); break;
+                case kRowLineEnds: shown_.showLineEnds.reset(); ShowSpecialChars(); break;
                 default: break;
             }
             updating_ = false;
@@ -573,10 +583,14 @@ void DisplayDefaultsEditor::OnCommand(int id, int code) {
             return;
         case kIdFormatChars:
         case kIdTabArrows:
+        case kIdLineEnds:
             if (code == CBN_SELCHANGE) {
-                HWND combo = id == kIdFormatChars ? formatCharsCombo_ : tabArrowsCombo_;
+                HWND combo = id == kIdFormatChars ? formatCharsCombo_ : id == kIdTabArrows ? tabArrowsCombo_
+                                                                                           : lineEndsCombo_;
                 const bool shown = SendMessageW(combo, CB_GETCURSEL, 0, 0) == 0;
-                (id == kIdFormatChars ? shown_.showUnicodeFormatChars : shown_.showTabArrows) = shown;
+                (id == kIdFormatChars ? shown_.showUnicodeFormatChars
+                 : id == kIdTabArrows ? shown_.showTabArrows
+                                      : shown_.showLineEnds) = shown;
                 NotifyChanged();
             }
             return;

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.23)
 # Single source of truth for the application version ([12] GUI, Phase 1:
 # "1.0.0 bis zum Abschluss der Basisentwicklung") - flows into the generated
 # AVTailVersion.h, from there into VERSIONINFO and the About dialog.
-project(AVTail VERSION 1.4.0 LANGUAGES CXX)
+project(AVTail VERSION 1.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

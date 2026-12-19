@@ -1020,6 +1020,7 @@ BEGIN
             MENUITEM SEPARATOR
             MENUITEM "&Unicode Format Characters", ID_VIEW_SPECIAL_FORMAT
             MENUITEM "&Tab Arrows", ID_VIEW_SPECIAL_TAB_ARROWS
+            MENUITEM "&Line Ends", ID_VIEW_SPECIAL_LINE_ENDS
             MENUITEM SEPARATOR
             MENUITEM "Reset to &Configuration", ID_VIEW_SPECIAL_RESET
         END

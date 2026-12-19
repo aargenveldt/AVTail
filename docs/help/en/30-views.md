@@ -152,12 +152,17 @@ order it is stored in the file.
 A tab is as wide as the configured number of spaces; **Tab Arrows** draws an
 arrow across it.
 
+**Line Ends** shows behind each line how it ended in the file: `CR` `LF`,
+`LF` or `CR`, always as boxes. A line without an end (the last line while it
+is still being written) has no marker. The markers cannot be selected or
+copied.
+
 Only the display changes: selecting, copying, finding, filtering and the
 highlighting rules still see the original characters (a rule like
 `\x1B\[[0-9;]*m` still matches, and its format also applies to the box).
 
 **View › Special Characters** switches the mode, the Unicode format
-characters and the tab arrows for the active tab (main and filter view
+characters, the tab arrows and the line ends for the active tab (main and filter view
 together); **Reset to Configuration** and **View › Reset Display** return
 to the values of the configuration set and the options. The toolbar button
 **Special Characters** (not on the toolbar by default, see

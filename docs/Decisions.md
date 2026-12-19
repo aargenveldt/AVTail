@@ -6029,3 +6029,13 @@ Kästchen mit abgerundeten Ecken in kleinerer Schrift.
   "Shown"/"Hidden". `MainWindow::ApplyDisplayDefaults()` reicht die Werte an
   `FileTab::SetSpecialCharDefaults()` weiter; die Wahl des Tabs im View-Menü
   bleibt davor.
+- **Zeilenende-Marker (Phase 3):** Der Zeilenscanner
+  (`ScanLineBoundaries()`) kennt das Zeilenende ohnehin und meldet jetzt
+  dessen Art (`LineEnd`: None/Lf/Cr/CrLf) an `TextLine` und `TextLineView`
+  (Smoke-Test je Kodierung, Modus und Weg: Fenster, `Feed()`, `ScanLines()`).
+  `DisplayLine::lineEnd` trägt sie zur Ansicht; der Marker gehört nicht zum
+  Text (nicht markier- oder kopierbar) und wird hinter dem letzten Zeichen
+  der letzten Teilzeile in der Grundschrift gezeichnet, immer als Kästchen
+  (auch im Modus "Replacement"). Breite: in `MeasureMaxTextWidth()`; beim
+  Umbruch zählt sie zum letzten Zeichen, damit der Marker nie allein in eine
+  Teilzeile rutscht. Im Edit-Modus einer Zeile erscheint kein Marker.
