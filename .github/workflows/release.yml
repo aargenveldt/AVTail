@@ -12,7 +12,9 @@
 #
 # Release notes: the entries of the "Version history" in README.md since the
 # previous published release (tools/Get-ReleaseNotes.ps1), then the download
-# table. A missing entry for the tagged version stops the release.
+# table and the build information (MSVC toolset, PCRE2, toml++, vcpkg
+# baseline - from "AVTailSmokeTests --build-info", the same values as in the
+# About dialog). A missing entry for the tagged version stops the release.
 
 name: Release
 
@@ -106,6 +108,10 @@ jobs:
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item $exe out\AVTail-${{ matrix.arch }}.exe
           Copy-Item "build\${{ matrix.preset }}\src\AVTail\generated\THIRD-PARTY-NOTICES.txt" out\
+          $info = & "build\${{ matrix.preset }}\bin\AVTailSmokeTests.exe" --build-info
+          if ($LASTEXITCODE -ne 0 -or -not $info) { throw 'AVTailSmokeTests --build-info failed' }
+          $info
+          ($info -join "`n") | Out-File -FilePath out\BUILD-INFO-${{ matrix.arch }}.md -NoNewline -Encoding ascii
           $version | Out-File -FilePath out\VERSION-${{ matrix.arch }}.txt -NoNewline -Encoding ascii
 
       - name: Upload
@@ -175,6 +181,14 @@ jobs:
             Sort-Object -Descending | Select-Object -First 1
           Write-Host "Previous release: $(if ($previous) { $previous } else { '(none)' })"
           $changes = & tools/Get-ReleaseNotes.ps1 -Version "$version" -PreviousVersion "$previous"
+          # Build information of both builds; listed once when they agree.
+          $infoX64 = (Get-Content artifacts\avtail-x64\BUILD-INFO-x64.md -Raw).Trim()
+          $infoX86 = (Get-Content artifacts\avtail-x86\BUILD-INFO-x86.md -Raw).Trim()
+          if ($infoX64 -eq $infoX86) {
+            $buildInfo = $infoX64
+          } else {
+            $buildInfo = "x64:`n`n$infoX64`n`nx86:`n`n$infoX86"
+          }
           $notes = @"
           ## Changes
 
@@ -191,6 +205,10 @@ jobs:
 
           Verify a download: see the README, section "Download and requirements".
           Build provenance: ``gh attestation verify AVTail-x64.exe -R ${{ github.repository }}``
+
+          ## Build information
+
+          $buildInfo
           "@
           gh release create $tag (Get-ChildItem dist -File).FullName `
             --draft --verify-tag --title "AVTail $($tag.TrimStart('v'))" --notes $notes

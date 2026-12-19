@@ -159,6 +159,10 @@ AVTail enthält Fremdkomponenten unter ihren eigenen Lizenzen: [PCRE2](https://g
 
 Neueste zuerst. Versionen mit Link wurden als [Release](https://github.com/aargenveldt/AVTail/releases) veröffentlicht; die übrigen sind im jeweils nächsten Release enthalten.
 
+### 1.8.1 – 2026-12-19
+- Der About-Dialog zeigt einen Abschnitt **Build information**: die Versionen des MSVC-Toolsets (Compiler und statische C/C++-Laufzeit), von PCRE2 und toml++ sowie die vcpkg-Baseline. Die Release-Notes nennen dieselben Angaben.
+- Ein monatlicher GitHub-Workflow meldet neue Versionen von PCRE2 und toml++ in einem Issue.
+
 ### 1.8.0 – 2026-12-19
 - **Echte Tabstopps:** Ein Tab reicht jetzt bis zum nächsten Tabstopp, tabgetrennte Spalten werden so bündig. Neue Option **Tabs** (Tabstopps als Standard oder feste Breite wie bisher); **Tab width** ist der Abstand der Stopps.
 
@@ -396,7 +400,8 @@ Version 1.0.0 ist die erste vollständige Version (V1). Jede Änderung der Versi
 - `python tools/make_icon.py` erzeugt das Anwendungs-Icon `src/AVTail/resources/AVTail.ico` neu (reines Python ohne Zusatzpakete).
 - `python tools/make_toolbar_icons.py` erzeugt `src/AVTail/resources/toolbar/*.ico` aus den Fugue Icons in `third_party/fugue-icons/`.
 - `THIRD-PARTY-NOTICES.txt` erzeugt der Build (`cmake/GenerateThirdPartyNotices.cmake`) aus `third_party/licenses/` und `third_party/fugue-icons/LICENSE-ICONS.md`. Die Texte in `third_party/licenses/` stammen aus den Quellarchiven der eingesetzten Versionen (PCRE2 10.47, toml++) – bei einem Update der vcpkg-Baseline mit aktualisieren.
-- `.github/workflows/release.yml` baut beide Release-EXEs auf GitHub, sobald ein Tag `vX.Y.Z` gepusht wird, führt die Smoke-Tests aus, erstellt eine Build-Attestation und legt einen Release-Entwurf an. Seine Beschreibung beginnt mit den Einträgen der [Änderungshistorie](#änderungshistorie) seit dem vorigen veröffentlichten Release (`tools/Get-ReleaseNotes.ps1`, aus der englischen README); fehlt der Eintrag der getaggten Version, bricht das Release ab. `tools/Publish-GitHubRelease.ps1` prüft den Entwurf danach, signiert `SHA256SUMS.txt` lokal und veröffentlicht ihn. Eine heruntergeladene EXE prüft man mit `gh attestation verify AVTail-x64.exe -R aargenveldt/AVTail`.
+- `.github/workflows/release.yml` baut beide Release-EXEs auf GitHub, sobald ein Tag `vX.Y.Z` gepusht wird, führt die Smoke-Tests aus, erstellt eine Build-Attestation und legt einen Release-Entwurf an. Seine Beschreibung beginnt mit den Einträgen der [Änderungshistorie](#änderungshistorie) seit dem vorigen veröffentlichten Release (`tools/Get-ReleaseNotes.ps1`, aus der englischen README); fehlt der Eintrag der getaggten Version, bricht das Release ab. Am Ende stehen die Build-Informationen (MSVC-Toolset, PCRE2, toml++, vcpkg-Baseline; aus `AVTailSmokeTests --build-info`, dieselben Werte wie im About-Dialog). `tools/Publish-GitHubRelease.ps1` prüft den Entwurf danach, signiert `SHA256SUMS.txt` lokal und veröffentlicht ihn. Eine heruntergeladene EXE prüft man mit `gh attestation verify AVTail-x64.exe -R aargenveldt/AVTail`.
+- `.github/workflows/deps-check.yml` läuft monatlich (und manuell) und vergleicht die Bibliotheksversionen, die `builtin-baseline` in `vcpkg.json` festlegt, mit dem aktuellen vcpkg-Katalog. Gibt es neuere, legt er ein Issue mit dem Label `dependencies` an (oder aktualisiert das offene). Er ändert nichts im Repository; die Baseline aktualisiert man selbst mit `vcpkg x-update-baseline`.
 - `tools/Sign-Release.ps1` (Alternative für lokale Builds) sammelt beide Release-EXEs, `LICENSE` und `THIRD-PARTY-NOTICES.txt` in `dist\AVTail-<Version>\`, schreibt und signiert `SHA256SUMS.txt`; `tools/Verify-Release.ps1` prüft einen Release-Ordner (siehe [Download und Voraussetzungen](#download-und-voraussetzungen)).
 
 ### Fehlerbehebung beim Build

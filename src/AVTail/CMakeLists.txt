@@ -231,7 +231,7 @@ if(AVTAIL_MIN_WINDOWS_VERSION STREQUAL "0x0601")
 endif()
 
 # PCRE2::16BIT comes in transitively via AVTailCommon (PUBLIC link there,
-# see src/Common/CMakeLists.txt) - AboutDialog.cpp includes pcre2.h itself
-# (version macros), hence PUBLIC there rather than PRIVATE.
+# see src/Common/CMakeLists.txt). The library versions for the About dialog
+# come from src/Common/BuildInfo.cpp.
 # msimg32: AlphaBlend (halbtransparenter Anfasser der Filteransicht).
 target_link_libraries(AVTail PRIVATE AVTailCommon comctl32 msimg32 ole32 shell32 uxtheme)

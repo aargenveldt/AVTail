@@ -3,16 +3,12 @@
 #include <commctrl.h>
 #include <shellapi.h>
 
-#define PCRE2_CODE_UNIT_WIDTH 16
-#include <pcre2.h>
-
-#include <cwchar>
 #include <string>
 
 #include "AVTailVersion.h"
+#include "BuildInfo.h"
 #include "ConfigStore.h"
 #include "Startup.h"
-#include "TomlFormat.h"
 #include "Strings.h"
 #include "ContextHelp.h"
 #include "resource.h"
@@ -46,27 +42,16 @@ constexpr const wchar_t* BuildArchitecture() {
 #endif
 }
 
-std::wstring Pcre2Version() {
-    return std::to_wstring(PCRE2_MAJOR) + L"." + std::to_wstring(PCRE2_MINOR);
-}
-
-std::wstring MsvcVersion() {
-    // _MSC_FULL_VER: z.B. 195136231 -> "19.51.36231".
-    const long full = _MSC_FULL_VER;
-    wchar_t buffer[32];
-    swprintf_s(buffer, L"%ld.%02ld.%ld", full / 10000000, (full / 100000) % 100, full % 100000);
-    return buffer;
-}
-
 // Statisch gebunden bzw. vom System: AVTail hat (docs/Decisions.md #5)
 // ausser den Windows-Systembibliotheken keine Laufzeitabhaengigkeiten.
 Component ComponentAt(int index) {
+    const BuildInfo build = CompiledBuildInfo();
     switch (index) {
         case 0:
-            return {L"PCRE2 (16-bit)", Pcre2Version(), L"BSD-3-Clause WITH PCRE2-exception",
+            return {L"PCRE2 (16-bit)", build.pcre2, L"BSD-3-Clause WITH PCRE2-exception",
                     L"https://github.com/PCRE2Project/pcre2"};
         case 1:
-            return {L"Microsoft C/C++ runtime (static)", MsvcVersion(), L"Microsoft Visual Studio license terms",
+            return {L"Microsoft C/C++ runtime (static)", build.msvc, L"Microsoft Visual Studio license terms",
                     L"https://visualstudio.microsoft.com/license-terms/"};
         case 2:
             return {L"Windows API / Common Controls 6.0", L"\u2013", LoadStr(IDS_ABOUT_SYSTEM),
@@ -78,7 +63,7 @@ Component ComponentAt(int index) {
                     L"https://p.yusukekamiyamane.com/"};
         case 4:
             // [15]: Lesen der Konfigurationsdateien.
-            return {L"toml++", cfg::TomlLibraryVersion(), L"MIT", L"https://github.com/marzer/tomlplusplus"};
+            return {L"toml++", build.toml, L"MIT", L"https://github.com/marzer/tomlplusplus"};
         default:
             return {};
     }
@@ -137,6 +122,10 @@ void InitDialog(HWND dialog, AboutState& state) {
     const std::wstring version = std::wstring(AVTAIL_VERSION_WSTRING) + L" (" + AVTAIL_FILE_VERSION_WSTRING +
                                  L"), " + BuildArchitecture();
     SetDlgItemTextW(dialog, IDC_ABOUT_VERSION, FormatStr(IDS_ABOUT_VERSION, version).c_str());
+    // Build-Informationen: Toolset- und Bibliotheksversionen, vcpkg-Baseline
+    // (dieselben Angaben stehen in den Release-Notes). Schreibgeschuetztes
+    // Eingabefeld, damit sie sich kopieren lassen.
+    SetDlgItemTextW(dialog, IDC_ABOUT_BUILD, FormatBuildInfo(CompiledBuildInfo()).c_str());
     // [15] Phase 2: woher die Konfiguration stammt.
     const ConfigStoreInfo config = ActiveConfigStore().Info();
     std::wstring where = config.file ? config.configPath : LoadStr(IDS_CF_REGISTRY);
