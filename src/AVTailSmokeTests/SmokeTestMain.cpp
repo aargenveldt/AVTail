@@ -77,6 +77,7 @@ int wmain(int argc, wchar_t** argv) {
     const bool helpContentOk = avtail::RunHelpContentSmokeTest(log);
     const bool specialCharsOk = avtail::RunSpecialCharsSmokeTest(log);
     const bool buildInfoOk = avtail::RunBuildInfoSmokeTest(log);
+    const bool win7CompatOk = avtail::RunWin7CompatSmokeTest(log);
     const bool allPassed = longPathOk && fileWindowOk && fileWindowRefreshOk && fileWatchHandlerOk &&
                             textDecoderOk && fileViewManagerOk && truncateRewriteRaceOk &&
                             manualWindowPlannerOk && highlightingOk && filterResultStoreOk &&
@@ -90,7 +91,7 @@ int wmain(int argc, wchar_t** argv) {
                             fastOpenOk && settingsModelOk && configTreeOk &&
                             configExchangeOk && configMergeOk && filterExportOk && filterSpoolOk && scopedGroupOk &&
                             filterEqualityOk && findTextOk && helpDocumentOk && helpContentOk && specialCharsOk &&
-                            buildInfoOk;
+                            buildInfoOk && win7CompatOk;
 
     for (const std::wstring& line : log) {
         std::fwprintf(stdout, L"%ls\n", line.c_str());
@@ -152,6 +153,7 @@ int wmain(int argc, wchar_t** argv) {
         {L"HelpDocument", helpDocumentOk},
         {L"HelpContent", helpContentOk},
         {L"BuildInfo", buildInfoOk},
+        {L"Win7Compat", win7CompatOk},
     };
     std::wstring failed;
     for (const Result& result : results) {

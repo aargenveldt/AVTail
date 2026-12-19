@@ -236,3 +236,8 @@ endif()
 # come from src/Common/BuildInfo.cpp.
 # msimg32: AlphaBlend (halbtransparenter Anfasser der Filteransicht).
 target_link_libraries(AVTail PRIVATE AVTailCommon comctl32 msimg32 ole32 shell32 uxtheme)
+# Windows 7 build: replacements for Windows 8+ imports of the static STL
+# (src/Common/Win7Compat.cpp).
+if(AVTAIL_WIN7_COMPAT)
+    target_link_libraries(AVTail PRIVATE AVTailWin7Compat)
+endif()
