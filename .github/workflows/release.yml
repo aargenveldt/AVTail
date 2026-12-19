@@ -9,6 +9,10 @@
 # Trigger: pushing a tag vMAJOR.MINOR.PATCH whose version matches
 # project(AVTail VERSION ...) in CMakeLists.txt. "Run workflow" (manual) builds
 # and tests only - it never creates a release.
+#
+# Release notes: the entries of the "Version history" in README.md since the
+# previous published release (tools/Get-ReleaseNotes.ps1), then the download
+# table. A missing entry for the tagged version stops the release.
 
 name: Release
 
@@ -162,7 +166,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = '${{ github.ref_name }}'
+          $version = [version]$tag.TrimStart('v')
+          # Vorheriges veroeffentlichtes Release (ohne Entwuerfe): die
+          # hoechste Version unter dieser.
+          $released = gh release list --exclude-drafts --limit 200 --json tagName | ConvertFrom-Json
+          $previous = $released.tagName | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } |
+            ForEach-Object { [version]$_.TrimStart('v') } | Where-Object { $_ -lt $version } |
+            Sort-Object -Descending | Select-Object -First 1
+          Write-Host "Previous release: $(if ($previous) { $previous } else { '(none)' })"
+          $changes = & tools/Get-ReleaseNotes.ps1 -Version "$version" -PreviousVersion "$previous"
           $notes = @"
+          ## Changes
+
+          $changes
+
+          ## Download
+
           AVTail $env:AVTAIL_VERSION
 
           | File | Runs on |

@@ -126,6 +126,22 @@ ConfigSet ReadSet(HKEY key, const std::wstring& id) {
         if (ValueExists(key, L"Encoding")) {
             display.encoding = ParseEncodingChoice(ReadString(key, L"Encoding"));
         }
+        // [24] Phase 2
+        if (ValueExists(key, L"ControlChars")) {
+            display.controlChars = specialchars::ParseModeName(ReadString(key, L"ControlChars"));
+        }
+        if (ValueExists(key, L"ControlCharReplacement")) {
+            const std::wstring replacement = ReadString(key, L"ControlCharReplacement");
+            if (specialchars::IsValidReplacement(replacement)) {
+                display.controlCharReplacement = replacement;
+            }
+        }
+        auto optionalFlag = [key](const wchar_t* name) -> std::optional<bool> {
+            return ValueExists(key, name) ? std::optional<bool>(ReadFlag(key, name)) : std::nullopt;
+        };
+        display.showUnicodeFormatChars = optionalFlag(L"ShowUnicodeFormatChars");
+        display.showTabArrows = optionalFlag(L"ShowTabArrows");
+        display.showLineEnds = optionalFlag(L"ShowLineEnds");
     }
     set.rules = LoadHighlightRules(ConfigSetRulesKey(id));
     set.favorites = LoadFilterFavorites(ConfigSetFavoritesKey(id));
@@ -164,6 +180,21 @@ void WriteSet(const ConfigSet& set) {
         }
         if (display.encoding) {
             WriteString(key, L"Encoding", EncodingChoiceLabel(*display.encoding));
+        }
+        if (display.controlChars) {
+            WriteString(key, L"ControlChars", specialchars::ModeName(*display.controlChars));
+        }
+        if (display.controlCharReplacement) {
+            WriteString(key, L"ControlCharReplacement", *display.controlCharReplacement);
+        }
+        if (display.showUnicodeFormatChars) {
+            WriteFlag(key, L"ShowUnicodeFormatChars", *display.showUnicodeFormatChars);
+        }
+        if (display.showTabArrows) {
+            WriteFlag(key, L"ShowTabArrows", *display.showTabArrows);
+        }
+        if (display.showLineEnds) {
+            WriteFlag(key, L"ShowLineEnds", *display.showLineEnds);
         }
     }
     RegCloseKey(key);

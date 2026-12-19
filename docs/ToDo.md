@@ -114,8 +114,8 @@ bereits eingetragen).
   laut [12] konfigurierbar, ≥ 0.
 - *Umgesetzt (1.2.0): `TabWidth`.* **Breite eines Tab-Zeichens:** GDI zeichnete Tabs ohne Breite;
   jetzt wie n Leerzeichen der Schrift des jeweiligen Laufs (0–24, Standard 4), feste Breite ohne
-  Tabstopps (`TabbedTextOut()`/`TabbedTextWidth()` in `src/AVTail/TextViewBase.cpp`). Kandidat für
-  später: echte Tabstopps (Ausrichtung an Vielfachen von n Spalten).
+  Tabstopps (`TabbedTextOut()`/`TabbedTextWidth()` in `src/AVTail/TextViewBase.cpp`). *Umgesetzt
+  (1.8.0, [24] Phase 6): echte Tabstopps als Standard, Option `TabMode`.*
 - *Umgesetzt mit [14] (Advanced): `GutterColor`, `GutterLineColor`, `MarkerBorderColor`, `MarkerFillColor`, `GutterWidthPx`, `MarkerDiameterPx`, `TextPaddingPx` (die Trennlinie bleibt 1 px).* **Linke Leiste mit Zeilenanfangs-Markierung** (Abschnitt 29), laut [12]
   später konfigurierbar, alle in `src/AVTail/TextViewBase.cpp`: Farben
   (`kGutterColor` RGB 96/96/96, `kGutterLineColor`, `kMarkerBorderColor`,
@@ -672,6 +672,33 @@ docs/Decisions.md #53): `HelpZoomPercent` (Standard 100 %),
 - **Eigene Tasten für einzelne Cheat-Sheets:** heute nur der Menüaufruf.
 - **Kompression der Hilfeinhalte in der EXE:** heute unkomprimiert.
 - **"Open help on first start":** Hilfe beim ersten Programmstart öffnen.
+
+### Steuerzeichen ([24], umgesetzt – Decisions §54)
+
+Aus requirements/[24] Steuerzeichen.md (programmweit, die ersten fünf auch je
+Konfigurationssatz):
+
+- **Darstellung von Steuerzeichen (`ControlChars`):** Aus / Ersatzzeichen /
+  Kürzel, Standard Kürzel.
+- **Ersatzzeichen (`ControlCharReplacement`):** Standard `¿`.
+- **Unsichtbare Unicode-Zeichen anzeigen (`ShowUnicodeFormatChars`):** Standard an.
+- **Tabs mit Pfeil markieren (`ShowTabArrows`):** Standard aus.
+- **Zeilenenden anzeigen (`ShowLineEnds`):** Standard aus.
+- *Advanced:* Schriftgröße im Kürzel-Kästchen (`ControlBoxFontPercent`, 75 %,
+  50–100 %), Kästchen- und Kürzelfarbe (`ControlBoxBackground`/
+  `ControlBoxForeground`, leer = invertierte Lauffarben), Farbe des Tab-Pfeils
+  (`TabArrowColor`, Orange).
+
+Weitere Kandidaten:
+
+- **Besondere Leerzeichen markieren:** U+00A0, U+2000–U+200A, U+202F, U+205F,
+  U+3000 (heute bewusst nicht erfasst).
+- **Leerzeichen als Punkte** wie "Show All Characters" in Notepad++.
+- **NUL beim Kopieren:** ein NUL beendet `CF_UNICODETEXT` in vielen
+  Zielanwendungen; ggf. beim Kopieren ersetzen (Option).
+- **Kopieren mit Kürzeln** statt Originalzeichen.
+- **`TabWidth` je Konfigurationssatz.**
+- **Tastenkürzel** für "View › Special Characters" (zunächst keins).
 
 ### Leistung
 

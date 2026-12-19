@@ -16,6 +16,8 @@
 #include "Highlighting.h"
 #include "LineCaret.h"
 #include "LineSelection.h"
+#include "SpecialChars.h"
+#include "TextDecoder.h"
 
 namespace avtail {
 
@@ -54,6 +56,9 @@ public:
     struct DisplayLine {
         std::int64_t fileOffset = 0;
         std::wstring text;
+        // [24] Phase 3: wie die Zeile in der Datei endete - der Marker
+        // dahinter (ShowLineEnds) gehoert nicht zum Text.
+        LineEnd lineEnd = LineEnd::None;
 
         // Text-Highlighting ([10] AVTail - Text Highlighting.md,
         // docs/Decisions.md #18/#22): die fertig aufgeloesten Format-Segmente
@@ -91,6 +96,10 @@ public:
         // Breite, Schrift oder Highlighting zaehlt jenes hoch, statt alle
         // Puffer zu durchlaufen.
         mutable std::vector<std::size_t> wrapBreaks;
+        // [24] Phase 6: x (ab Anfang des Zeilentexts, ohne Einzug) des
+        // ersten Zeichens jeder Folge-Teilzeile - fuer Tabstopps; gleich
+        // lang wie wrapBreaks, zusammen mit ihnen berechnet.
+        mutable std::vector<int> wrapOrigins;
         mutable int wrapGeneration = -1;
 
         // Markierbar ([12] GUI, Phase 7) - false nur fuer die Marker-Zeilen
@@ -200,6 +209,28 @@ public:
     // (TabWidth, 0-24, Standard 4; 0 = Tabs unsichtbar). Feste Breite, keine
     // Tabstopps - der Zeilentext selbst behaelt das Tab-Zeichen.
     void SetTabWidthChars(int chars);
+    // [24] Phase 6: Tabs bis zum naechsten Tabstopp (Raster TabWidth x
+    // Leerzeichenbreite der Grundschrift, ab Anfang des Zeilentexts) statt
+    // fester Breite.
+    void SetTabStops(bool enabled);
+
+    // [24] Anzeige von Steuerzeichen: wie Steuerzeichen und unsichtbare
+    // Unicode-Zeichen gezeichnet werden, Tab-Pfeil und Zeilenende-Marker.
+    // Der Zeilentext bleibt unveraendert - nur Messen und Zeichnen.
+    struct SpecialCharSettings {
+        specialchars::Mode mode = specialchars::Mode::Abbreviation;
+        std::wstring replacement = specialchars::kDefaultReplacement;
+        bool formatChars = true;  // ShowUnicodeFormatChars.
+        bool tabArrows = false;   // ShowTabArrows.
+        bool lineEnds = false;    // ShowLineEnds.
+        int boxFontPercent = 75;  // ControlBoxFontPercent (50-100).
+        std::optional<COLORREF> boxBackground;  // leer = Textfarbe des Laufs.
+        std::optional<COLORREF> boxForeground;  // leer = Hintergrundfarbe des Laufs.
+        COLORREF tabArrowColor = RGB(0xFF, 0x8C, 0x00);
+        bool operator==(const SpecialCharSettings&) const = default;
+    };
+    void SetSpecialChars(const SpecialCharSettings& settings);
+    const SpecialCharSettings& SpecialChars() const { return special_; }
     // Leiste am linken Rand ([14] Advanced: Colors & Markers) geaendert:
     // neu zeichnen, bei anderer Textposition auch neu umbrechen.
     void RefreshGutter();
@@ -278,6 +309,14 @@ public:
 
 protected:
     TextViewBase();
+
+    // [24] Text mit Sonderzeichen messen bzw. zeichnen (siehe die privaten
+    // Helfer weiter unten); auch fuer die Spaltenzellen der Filteransicht.
+    // `originX`: wo `text` innerhalb des Zeilentexts beginnt (Pixel) - fuer
+    // die Tabstopps ([24] Phase 6).
+    int PieceWidth(HDC dc, const wchar_t* text, std::size_t count, int originX = 0) const;
+    void DrawPiece(HDC dc, int x, int y, UINT options, const RECT* rect, const wchar_t* text, std::size_t count,
+                   bool selectionColors, int originX = 0) const;
 
     // Senkrechte Position: oberste sichtbare Zeile (Index in ActiveLines())
     // und deren oberste sichtbare Teilzeile. Ohne Umbruch ist `row` immer 0;
@@ -513,7 +552,7 @@ private:
     void DrawRow(HDC dc, int y, const DisplayLine& line, int row, int width, bool selected);
     // Zeichen [start, end) einer Zeile mit den Format-Segmenten `segments`
     // (SegmentsOf(), ggf. mit SelectionMatchSegments() ueberlagert) ab x.
-    void DrawStyledRow(HDC dc, int y, const DisplayLine& line, const std::vector<StyledSegment>& segments,
+    int DrawStyledRow(HDC dc, int y, const DisplayLine& line, const std::vector<StyledSegment>& segments, int originX,
                        std::size_t start, std::size_t end, int x, int width);
     // [22] Hervorhebung des im Edit-Modus markierten Texts an anderen
     // Stellen: der markierte Text (genau ein Bereich, nicht nur Leerraum),
@@ -528,6 +567,31 @@ private:
     // jedes Zeichen in der Schrift seines Format-Segments.
     void EnsureWrapCached(const DisplayLine& line, HDC dc) const;
     std::vector<int> MeasureCharWidths(const DisplayLine& line, HDC dc) const;
+
+    // [24] Text mit Sonderzeichen (Tab, Steuerzeichen, unsichtbare
+    // Unicode-Zeichen) in der gerade gewaehlten Schrift messen bzw. zeichnen
+    // - ohne Sonderzeichen genau ein GetTextExtentPoint32W()/ExtTextOutW().
+    // `selectionColors`: die Farben im DC sind Markierungs- bzw.
+    // Fundstellen-Farben - Kaestchen und Tab-Pfeil folgen ihnen dann statt
+    // eigener Farben.
+    // forceBox: immer als Kuerzel-Kaestchen (Zeilenende-Marker, auch im
+    // Modus "Replacement").
+    // atX: Position im Zeilentext (Tabstopps).
+    int SpecialWidth(HDC dc, const specialchars::Hit& hit, bool forceBox = false, int atX = 0) const;
+    // [24] Phase 6: Tabstopp-Raster in Pixeln (gecacht) und Anfang einer
+    // Teilzeile im Zeilentext.
+    int TabStopPx() const;
+    int RowOrigin(const DisplayLine& line, int row) const;
+    void DrawSpecial(HDC dc, int x, int y, int width, const specialchars::Hit& hit, const RECT* clip,
+                     bool selectionColors, bool forceBox = false) const;
+    // [24] Phase 3: Zeilenende-Marker in der Grundschrift (font_ muss
+    // gewaehlt sein); 0 ohne Marker.
+    int LineEndWidth(HDC dc, const DisplayLine& line) const;
+    void DrawLineEnd(HDC dc, int x, int y, const DisplayLine& line, const RECT& clip, bool selectionColors) const;
+    // Kaestchen-Schrift zu `runFont` (ControlBoxFontPercent), gecacht.
+    HFONT BoxFont(HFONT runFont) const;
+    void ClearBoxFonts();
+    specialchars::Options SpecialOptions() const { return {special_.mode, special_.formatChars}; }
     int RowCount(const DisplayLine& line, HDC dc = nullptr) const;
     int LineTotalHeightPx(const DisplayLine& line, HDC dc = nullptr) const;
 
@@ -637,6 +701,8 @@ private:
     int wrapIndentChars_ = 2;
     // Siehe SetTabWidthChars().
     int tabWidthChars_ = 4;
+    bool tabStops_ = true;         // [24] Phase 6
+    mutable int tabStopPx_ = -1;  // -1 = neu messen
     bool wholeLineToEdge_ = true;
 
     bool wordWrap_ = false;
@@ -691,6 +757,9 @@ private:
     SegmentProvider segmentProvider_;
 
     mutable std::map<FontKey, HFONT> highlightFontCache_;
+    // [24] Schriften der Kuerzel-Kaestchen je Laufschrift.
+    mutable std::map<HFONT, HFONT> boxFontCache_;
+    SpecialCharSettings special_;
 
     int clientWidthPx_ = 0;
     int clientHeightPx_ = 0;

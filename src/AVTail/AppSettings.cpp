@@ -99,6 +99,12 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.filterWordWrap = Flag(values, L"FilterWordWrap");
     s.wrapIndentChars = static_cast<int>(Number(values, L"WrapIndent"));
     s.tabWidthChars = static_cast<int>(Number(values, L"TabWidth"));
+    s.tabStops = ChoiceIndex(values, L"TabMode") == 0;
+    s.controlCharMode = ChoiceIndex(values, L"ControlChars");
+    s.controlCharReplacement = Value(values, L"ControlCharReplacement");
+    s.showUnicodeFormatChars = Flag(values, L"ShowUnicodeFormatChars");
+    s.showTabArrows = Flag(values, L"ShowTabArrows");
+    s.showLineEnds = Flag(values, L"ShowLineEnds");  // [24] Phase 3
     s.wholeLineToEdge = Flag(values, L"WholeLineToEdge");
     s.verticalCentered = ChoiceIndex(values, L"VerticalAlignment") == 1;
 
@@ -191,6 +197,10 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     }
 
     s.gutterColor = Color(values, L"GutterColor").value_or(s.gutterColor);
+    s.controlBoxFontPercent = static_cast<int>(Number(values, L"ControlBoxFontPercent"));
+    s.controlBoxBackground = Color(values, L"ControlBoxBackground");
+    s.controlBoxForeground = Color(values, L"ControlBoxForeground");
+    s.tabArrowColor = Color(values, L"TabArrowColor").value_or(s.tabArrowColor);
     s.gutterLineColor = Color(values, L"GutterLineColor").value_or(s.gutterLineColor);
     s.markerBorderColor = Color(values, L"MarkerBorderColor").value_or(s.markerBorderColor);
     s.markerFillColor = Color(values, L"MarkerFillColor").value_or(s.markerFillColor);

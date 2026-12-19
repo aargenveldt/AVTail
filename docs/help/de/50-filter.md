@@ -132,6 +132,8 @@ Die Trefferansicht kann vor dem Zeilentext Spalten zeigen:
 - **Time** - wann der Treffer gefunden wurde,
 - **Groups** - die Werte der Gruppen (Capture groups) des regulären
   Ausdrucks, eine Spalte je Gruppe (benannte Gruppen zeigen ihren Namen).
+  Steuerzeichen in einem Wert erscheinen wie im Text
+  ([Sonderzeichen](#views.special-chars)).
 
 Ein Rechtsklick auf den Spaltenkopf schaltet Spalten an und aus, passt sie
 an oder minimiert sie; <kbd>Ctrl+L</kbd> schaltet **text only** um (blendet

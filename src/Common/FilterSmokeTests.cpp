@@ -22,6 +22,7 @@
 #include "FileViewManager.h"
 #include "FilterGroupColumns.h"
 #include "FilterLineReader.h"
+#include "TextDecoder.h"
 #include "FilterResultStore.h"
 #include "LineFilterEngine.h"
 
@@ -791,6 +792,36 @@ bool RunFilterLineReaderSmokeTest(std::vector<std::wstring>& log) {
               L"distant hits get separate reads; the reader follows file growth");
         check(result.incomplete && result.lines[2].empty(),
               L"a hit beyond the current end of file is reported as incomplete, not an error");
+    }
+
+    // [24] Phase 4: Bytes hinter der Zeile fuer das Zeilenende - auch bei
+    // einer leeren Zeile und am Dateiende (dort weniger als verlangt).
+    WriteWholeFile(path, "ab\r\n\ncd\re");
+    {
+        FilterResultEntry ab;
+        ab.fileOffset = 0;
+        ab.lineLength = 2;
+        FilterResultEntry empty;
+        empty.fileOffset = 4;
+        empty.lineLength = 0;
+        FilterResultEntry cd;
+        cd.fileOffset = 5;
+        cd.lineLength = 2;
+        FilterResultEntry e;
+        e.fileOffset = 8;
+        e.lineLength = 1;
+        const FilterLineReader::Result result = reader.Read({ab, empty, cd, e}, 8);
+        const bool sizesOk = result.tails.size() == 4 && result.tails[0].size() == 7 &&
+                             result.tails[1].size() == 5 && result.tails[2].size() == 2 && result.tails[3].empty();
+        DecoderConfig config;  // UTF-8, CrAndLf
+        const bool endsOk =
+            sizesOk && DetectLineEnd(result.tails[0].data(), result.tails[0].size(), config) == LineEnd::CrLf &&
+            DetectLineEnd(result.tails[1].data(), result.tails[1].size(), config) == LineEnd::Lf &&
+            DetectLineEnd(result.tails[2].data(), result.tails[2].size(), config) == LineEnd::Cr &&
+            DetectLineEnd(result.tails[3].data(), result.tails[3].size(), config) == LineEnd::None;
+        check(endsOk && text(result.lines[0]) == "ab" && result.lines[1].empty() && text(result.lines[2]) == "cd" &&
+                  text(result.lines[3]) == "e",
+              L"tail bytes give the line end of each hit, also of an empty line and at the end of the file");
     }
 
     DeleteFileW(path.c_str());

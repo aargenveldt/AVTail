@@ -70,7 +70,8 @@ const wchar_t* AreaComment(Area area) {
                    L"\"wholeLine\";\n"
                    L"colors \"#RRGGBB\"; fontSize in points or \"+10%\" ... \"+30%\", \"-10%\" ... \"-30%\" (rules);\n"
                    L"decoration: \"bold\", \"italic\", \"underline\", \"strikethrough\", \"doubleStrikethrough\", "
-                   L"\"letterSpaced\".";
+                   L"\"letterSpaced\";\n"
+                   L"controlChars \"off\" | \"replacement\" | \"abbreviation\".";
         case Area::FastOpen:
             return L"Fast Open groups. Entries: kind \"glob\" | \"regex\"; folder and recursive only for \"regex\";\n"
                    L"view 2 opens the entry in the second view (default: the first).";
@@ -235,6 +236,23 @@ Node ExportConfigSet(const ConfigSet& set) {
         }
         if (display.encoding) {
             node.Add(L"encoding", Node::String(EncodingChoiceLabel(*display.encoding)));
+        }
+        // [24] Phase 2
+        if (display.controlChars) {
+            const wchar_t* names[] = {L"off", L"replacement", L"abbreviation"};
+            node.Add(L"controlChars", Node::String(names[static_cast<int>(*display.controlChars)]));
+        }
+        if (display.controlCharReplacement) {
+            node.Add(L"controlCharReplacement", Node::String(*display.controlCharReplacement));
+        }
+        if (display.showUnicodeFormatChars) {
+            node.Add(L"showUnicodeFormatChars", Node::Boolean(*display.showUnicodeFormatChars));
+        }
+        if (display.showTabArrows) {
+            node.Add(L"showTabArrows", Node::Boolean(*display.showTabArrows));
+        }
+        if (display.showLineEnds) {
+            node.Add(L"showLineEnds", Node::Boolean(*display.showLineEnds));
         }
     }
     if (!set.rules.empty()) {
@@ -702,6 +720,21 @@ std::optional<ConfigSet> ImportConfigSet(const Node& node, const std::wstring& p
                 fields.Warn(L"encoding", L"unknown encoding \"" + *encoding + L"\" - ignored");
             }
         }
+        // [24] Phase 2
+        if (const auto mode = fields.Choice(L"controlChars", {L"off", L"replacement", L"abbreviation"})) {
+            display.controlChars = static_cast<specialchars::Mode>(*mode);
+        }
+        if (const auto replacement = fields.String(L"controlCharReplacement")) {
+            if (specialchars::IsValidReplacement(*replacement)) {
+                display.controlCharReplacement = *replacement;
+            } else {
+                fields.Warn(L"controlCharReplacement",
+                            L"not exactly one visible character - ignored");
+            }
+        }
+        display.showUnicodeFormatChars = fields.Bool(L"showUnicodeFormatChars");
+        display.showTabArrows = fields.Bool(L"showTabArrows");
+        display.showLineEnds = fields.Bool(L"showLineEnds");
     }
     if (const Node* rules = fields.List(L"rule")) {
         for (std::size_t i = 0; i < rules->children.size(); ++i) {

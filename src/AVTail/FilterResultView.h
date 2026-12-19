@@ -82,8 +82,10 @@ public:
         virtual Window CopyWindow(std::size_t first, std::size_t count) = 0;
         virtual std::size_t LowerBound(std::int64_t fileOffset) = 0;
         // Dekodierter Text je Treffer (gleiche Reihenfolge, nur echte
-        // Treffer - keine Marker).
-        virtual std::vector<std::wstring> LoadTexts(const std::vector<FilterResultEntry>& hits) = 0;
+        // Treffer - keine Marker). [24] Phase 4: mit `lineEnds` auch die Art
+        // des Zeilenendes je Treffer.
+        virtual std::vector<std::wstring> LoadTexts(const std::vector<FilterResultEntry>& hits,
+                                                    std::vector<LineEnd>* lineEnds = nullptr) = 0;
     };
 
     // Fenster-Grenzen ([14] Advanced: Buffers; Standard 600 Treffer,

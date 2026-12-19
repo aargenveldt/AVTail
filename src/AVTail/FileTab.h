@@ -309,6 +309,32 @@ public:
     bool IsFilterViewWordWrap() const;
     void SetFilterViewWordWrap(bool enabled);
 
+    // [24] Anzeige von Steuerzeichen, fuer Haupt- und Trefferansicht
+    // gemeinsam. Wirksam ist je Wert: die Wahl im View-Menue fuer diesen Tab,
+    // sonst der Wert des Konfigurationssatzes, sonst der Programmstandard.
+    struct SpecialCharChoice {
+        std::optional<specialchars::Mode> mode;
+        std::optional<std::wstring> replacement;
+        std::optional<bool> formatChars;
+        std::optional<bool> tabArrows;
+        std::optional<bool> lineEnds;
+        bool operator==(const SpecialCharChoice&) const = default;
+    };
+    // Werte des Konfigurationssatzes (MainWindow::ApplyDisplayDefaults()).
+    void SetSpecialCharDefaults(const SpecialCharChoice& fromSet);
+    specialchars::Mode SpecialCharMode() const;
+    bool ShowsUnicodeFormatChars() const;
+    bool ShowsTabArrows() const;
+    bool ShowsLineEnds() const;
+    void SetSpecialCharMode(specialchars::Mode mode);
+    void SetShowUnicodeFormatChars(bool show);
+    void SetShowTabArrows(bool show);
+    void SetShowLineEnds(bool show);
+    // Die Wahl dieses Tabs verwerfen (View-Menue "Reset to Configuration",
+    // "Reset Display").
+    void ResetSpecialChars();
+    bool HasSpecialCharOverride() const { return !(specialTab_ == SpecialCharChoice{}); }
+
     // Aktueller Stand der Reiter-Anzeigen; `nowMs` aus GetTickCount64().
     TabIndicators Indicators(std::int64_t nowMs);
     FilterStatus CurrentFilterStatus() const;
@@ -436,6 +462,11 @@ private:
     unsigned logId_ = 0;
     std::wstring logTag_;
     std::wstring configSetId_ = kDefaultConfigSetId;
+    // [24] Siehe SetSpecialCharDefaults().
+    SpecialCharChoice specialSet_;
+    SpecialCharChoice specialTab_;
+    TextViewBase::SpecialCharSettings EffectiveSpecialChars() const;
+    void ApplySpecialChars();
     bool followTail_ = true;
     std::unique_ptr<FollowBanner> banner_;
     bool bannerShown_ = false;

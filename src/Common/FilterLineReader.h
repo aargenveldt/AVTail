@@ -39,12 +39,16 @@ public:
     // Laesst sich eine Zeile nicht (vollstaendig) lesen - Datei inzwischen
     // kuerzer, gerade nicht zugreifbar -, ist ihr Eintrag leer bzw. gekuerzt
     // und `incomplete` wird gesetzt; kein Abbruch.
+    // [24] Phase 4: mit tailBytes > 0 zusaetzlich bis zu so viele Bytes
+    // hinter jeder Zeile (fuer DetectLineEnd()) in `tails`; dann werden auch
+    // leere Zeilen gelesen.
     struct Result {
         std::vector<std::vector<std::byte>> lines;
+        std::vector<std::vector<std::byte>> tails;
         bool incomplete = false;
         std::size_t readCalls = 0;  // Diagnose/Tests: Anzahl tatsaechlicher Lesevorgaenge.
     };
-    Result Read(const std::vector<FilterResultEntry>& hits);
+    Result Read(const std::vector<FilterResultEntry>& hits, std::size_t tailBytes = 0);
 
 private:
     bool EnsureOpen();

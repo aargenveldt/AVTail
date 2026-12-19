@@ -55,7 +55,10 @@ nächsten Programmstart.
 ## 3. Display
 
 Programmstandard; ein Konfigurationssatz kann Schrift, Größe, Farben und
-Kodierung weiterhin selbst festlegen (Seite Display der Konfigurationssätze).
+Kodierung weiterhin selbst festlegen (Seite Display der Konfigurationssätze),
+seit [24] Phase 2 auch die Sonderzeichen (`ControlChars`,
+`ControlCharReplacement`, `ShowUnicodeFormatChars`, `ShowTabArrows`,
+`ShowLineEnds`).
 
 | Option | Control | Standard | Bereich | Stufe | Wirkung |
 |---|---|---|---|---|---|
@@ -66,7 +69,13 @@ Kodierung weiterhin selbst festlegen (Seite Display der Konfigurationssätze).
 | Zeilenumbruch beim Öffnen (Hauptansicht) | Checkbox | aus | – | A | neue Tabs |
 | Zeilenumbruch beim Öffnen (Trefferansicht) | Checkbox | aus | – | A | neue Tabs |
 | Einzug der Folgezeilen beim Umbruch | Up/Down | 2 | 0–20 Zeichenbreiten ("W") | A | sofort |
-| Breite eines Tab-Zeichens (`TabWidth`; feste Breite in Leerzeichen der Laufschrift, keine Tabstopps) | Up/Down | 4 | 0–24 Leerzeichen | A | sofort |
+| Tabs (`TabMode`, [24] Phase 6): bis zum nächsten Tabstopp oder feste Breite | Combobox | Tabstopps | Tabstopps / feste Breite | A | sofort (Neuumbruch) |
+| Tab-Breite (`TabWidth`; Abstand der Tabstopps in Leerzeichen der Grundschrift bzw. feste Breite in Leerzeichen der Laufschrift) | Up/Down | 4 | 0–24 Leerzeichen | A | sofort |
+| Darstellung von Steuerzeichen (`ControlChars`, [24]) | Combobox | Kürzel | Aus/Ersatzzeichen/Kürzel | A | sofort (wo weder Satz noch Tab abweichen) |
+| Ersatzzeichen (`ControlCharReplacement`, [24]) | Textbox | `¿` | genau ein sichtbares Zeichen | A | sofort |
+| Unsichtbare Unicode-Zeichen anzeigen (`ShowUnicodeFormatChars`, [24]) | Checkbox | an | – | A | sofort |
+| Tabs mit Pfeil markieren (`ShowTabArrows`, [24]) | Checkbox | aus | – | A | sofort |
+| Zeilenenden anzeigen (`ShowLineEnds`, [24] Phase 3; Kästchen CR/LF hinter der Zeile, nicht markierbar) | Checkbox | aus | – | A | sofort |
 | Ganzzeilen-Highlighting bis zum rechten Rand | Checkbox | an | – | B | sofort |
 | Ausrichtung gemischter Schriftgrößen | Combobox | gemeinsame Grundlinie | Grundlinie/zentriert | B | sofort |
 
@@ -196,6 +205,9 @@ einen ausführlichen Hilfetext (Wirkung, Folgen von Erhöhen/Senken, wann eine
 | Gutter: line start marker size (`LineMarkerDiameterPx`, [20]: reiner Zeilenanfangskreis der Hauptansicht) | 6 px | 2–48, beim Zeichnen höchstens die Gutterbreite | sofort |
 | Gutter: hit / trigger / terminator symbol (`HitSymbolColor`, `TriggerSymbolColor`, `TerminatorSymbolColor`, [20]) | #4080E0 / #28AA46 / #DC3232 | – | sofort |
 | Space between bar and text (`TextPaddingPx`) | 3 px | 0–20 | sofort (Neuumbruch) |
+| Font size in abbreviation boxes (`ControlBoxFontPercent`, [24]) | 75 % | 50–100 % | sofort (Neuumbruch) |
+| Abbreviation box color / text color (`ControlBoxBackground`, `ControlBoxForeground`, [24]) | leer = invertiert (Text-/Hintergrundfarbe des Laufs) | – | sofort |
+| Tab arrow color (`TabArrowColor`, [24]) | #FF8C00 | – | sofort |
 | Hit view: notice lines (`HitMarkerColor`) | #808080 | – | nächstes Laden |
 | References: symbol colors (`ReferenceSymbolColor`, `ReferencedSymbolColor`) | #195ABE / #A51E8C | – | nächstes Öffnen eines Editierdialogs |
 | References: tints (`ReferenceTint`, `ReferencedTint`) | #DDECFF / #FAE2F6 | – | nächstes Öffnen eines Editierdialogs |
