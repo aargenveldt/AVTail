@@ -259,3 +259,46 @@ Die Version steigt mit jeder abgeschlossenen Phase (neue Funktion: Minor), begin
 
 
 ## Nachtrag nach der Umsetzung
+
+Umgesetzt in fünf Phasen auf dem Branch `feature/24-control-chars`, je Phase
+ein Commit (Version 1.3.0 bis 1.7.0). Details in docs/Decisions.md §54.
+
+**Wie geplant:**
+
+* Modi Aus / Ersatzzeichen / Kürzel (Standard Kürzel), Unicode-Formatzeichen,
+  Tab-Pfeil und Zeilenende-Marker als eigene Schalter; Advanced-Optionen für
+  Schriftgröße und Farben der Kästchen sowie die Farbe des Tab-Pfeils.
+* Text bleibt unverändert: Markieren, Kopieren, Suchen, Filtern und
+  Highlighting sehen die Originalzeichen.
+* Je Konfigurationssatz (Seite Display) und je Tab (View › Special
+  Characters, Symbolleisten-Knopf "Special Characters", nicht in der
+  Standardbelegung).
+
+**Abweichungen und Ergänzungen:**
+
+* **Keine abhängige Ausgrauung im Optionsdialog:** Der Dialog kennt keine
+  Abhängigkeiten zwischen Optionen; "Ersatzzeichen" bleibt auch im Modus
+  "Kürzel" bedienbar (wirkt dann nicht). Im View-Menü ist "Unicode Format
+  Characters" im Modus "Off" ausgegraut.
+* **Kein Zwischenspeicher je Zeile für die Sonderzeichen-Suche:** Statt
+  zwischengespeicherter Positionen sucht eine schnelle Vorprüfung
+  (`specialchars::FindFirst()`, bei Tab-only `wmemchr`) je Zeichnen bzw.
+  Messen; Zeilen ohne Sonderzeichen bleiben bei einem einzigen
+  GDI-Aufruf.
+* **Zeilenende-Marker immer als Kästchen,** auch im Modus "Ersatzzeichen" –
+  ein Ersatzzeichen sagte nichts über CR oder LF.
+* **Im Edit-Modus einer Zeile** (Zeichen markieren) gibt es keinen
+  Zeilenende-Marker.
+* **Zeilenenden in der Filteransicht** ohne zusätzliches Feld je Treffer:
+  `FilterLineReader` liest bis zu 8 Bytes hinter jeder Trefferzeile mit.
+  Dabei behoben: eine leere Trefferzeile erschien als "[Zeile nicht
+  lesbar]".
+* **Quelltext bleibt ASCII:** Sonderzeichen in Literalen als `\u`-Escapes
+  (MSVC liest die Quellen ohne `/utf-8`).
+
+**Offen (manuell zu prüfen):**
+
+* Leistung mit einer großen Datei mit vielen Steuerzeichen je Zeile
+  (Scrollen, Umbruch, Filterlauf) – die Smoke-Tests decken nur Logik ab.
+* Hochkontrast-Farbschema und dunkler Hintergrund eines
+  Konfigurationssatzes.

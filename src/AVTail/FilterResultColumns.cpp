@@ -256,7 +256,8 @@ int FilterResultView::OptimalWidthPx(const Column& column) const {
     int widest = 0;
     for (const DisplayLine& line : lines_) {
         if (const std::vector<std::wstring>* cells = CachedCells(line); cells && columnIndex < cells->size()) {
-            widest = std::max(widest, TextWidth(dc, (*cells)[columnIndex]));
+            const std::wstring& cell = (*cells)[columnIndex];
+            widest = std::max(widest, PieceWidth(dc, cell.c_str(), cell.size()));  // [24] Phase 5
         }
     }
     SelectObject(dc, old);
@@ -419,6 +420,7 @@ void FilterResultView::PaintLinePrefix(HDC dc, const DisplayLine& line, int left
     HGDIOBJ oldFont = SelectObject(dc, TextFont());
     const int oldMode = SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, text);
+    SetBkColor(dc, background);  // [24] Phase 5: Zellen der Kuerzel-Kaestchen.
     HPEN pen = CreatePen(PS_SOLID, 1, Mix(TextColor(), background, 25));
     HGDIOBJ oldPen = SelectObject(dc, pen);
     const int ellipsisWidth = TextWidth(dc, std::wstring(1, kEllipsis));
@@ -429,23 +431,57 @@ void FilterResultView::PaintLinePrefix(HDC dc, const DisplayLine& line, int left
         const std::wstring& value = index < cells->size() ? (*cells)[index] : std::wstring();
         RECT rect{x + kCellPadPx, textY, x + width - kCellPadPx, y + rowHeight};
         if (!value.empty() && rect.right > rect.left) {
+            // [24] Phase 5: Sonderzeichen wie im Text (PieceWidth()/
+            // DrawPiece()); zu lang: Auslassungszeichen, ohne ein Ersatzpaar
+            // zu zerteilen.
+            const int available = rect.right - rect.left;
+            auto width = [&](std::size_t from, std::size_t count) {
+                return PieceWidth(dc, value.c_str() + from, count);
+            };
+            auto isLowSurrogate = [&](std::size_t i) {
+                return i < value.size() && value[i] >= 0xDC00 && value[i] <= 0xDFFF;
+            };
+            const bool fits = width(0, value.size()) <= available;
             if (column.kind == ColumnKind::Time) {
                 // Rechtsbuendig mit Start-Ellipse ([16]).
-                const int available = rect.right - rect.left;
-                std::wstring shown = value;
-                if (TextWidth(dc, value) > available) {
-                    std::size_t skip = 1;
+                std::size_t skip = 0;
+                if (!fits) {
+                    skip = 1;
                     while (skip < value.size() &&
-                           TextWidth(dc, value.substr(skip)) + ellipsisWidth > available) {
+                           (isLowSurrogate(skip) || width(skip, value.size() - skip) + ellipsisWidth > available)) {
                         ++skip;
                     }
-                    shown = std::wstring(1, kEllipsis) + value.substr(std::min(skip, value.size()));
                 }
-                DrawTextW(dc, shown.c_str(), static_cast<int>(shown.size()), &rect,
-                          DT_RIGHT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
+                const int shownWidth = width(skip, value.size() - skip) + (fits ? 0 : ellipsisWidth);
+                int drawX = rect.right - shownWidth;
+                if (!fits) {
+                    ExtTextOutW(dc, drawX, rect.top, 0, nullptr, &kEllipsis, 1, nullptr);
+                    drawX += ellipsisWidth;
+                }
+                DrawPiece(dc, drawX, rect.top, 0, nullptr, value.c_str() + skip, value.size() - skip,
+                          /*selectionColors=*/selected);
             } else {
-                DrawTextW(dc, value.c_str(), static_cast<int>(value.size()), &rect,
-                          DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                std::size_t count = value.size();
+                if (!fits) {
+                    // Laengster Anfang, hinter den das Auslassungszeichen passt.
+                    std::size_t low = 0;
+                    std::size_t high = value.size();
+                    while (low < high) {
+                        const std::size_t mid = (low + high + 1) / 2;
+                        if (width(0, mid) + ellipsisWidth <= available) {
+                            low = mid;
+                        } else {
+                            high = mid - 1;
+                        }
+                    }
+                    count = isLowSurrogate(low) && low > 0 ? low - 1 : low;
+                }
+                DrawPiece(dc, rect.left, rect.top, ETO_CLIPPED, &rect, value.c_str(), count,
+                          /*selectionColors=*/selected);
+                if (!fits) {
+                    ExtTextOutW(dc, rect.left + width(0, count), rect.top, ETO_CLIPPED, &rect, &kEllipsis, 1,
+                                nullptr);
+                }
             }
         }
         MoveToEx(dc, x + width - 1, y, nullptr);
@@ -533,7 +569,7 @@ std::wstring FilterResultView::TooltipAt(int x, int y, RECT& rect) const {
             }
             HDC dc = GetDC(hwnd_);
             HGDIOBJ old = SelectObject(dc, TextFont());
-            const bool truncated = TextWidth(dc, value) > width - 2 * kCellPadPx;
+            const bool truncated = PieceWidth(dc, value.c_str(), value.size()) > width - 2 * kCellPadPx;
             SelectObject(dc, old);
             ReleaseDC(hwnd_, dc);
             if (!truncated) {
