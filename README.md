@@ -159,6 +159,10 @@ AVTail contains third-party components under their own licenses: [PCRE2](https:/
 
 Newest first. Versions with a link were published as a [release](https://github.com/aargenveldt/AVTail/releases); the others are contained in the next release.
 
+### 1.8.2 – 2026-12-19
+- Updated libraries: **PCRE2 10.50** (was 10.47) and **toml++ 3.5.1** (was 3.4.0), vcpkg baseline `27c5bb0`.
+- The third-party notices now also contain the licence of sljit, the JIT compiler of PCRE2.
+
 ### 1.8.1 – 2026-12-19
 - The About dialog shows a section **Build information**: versions of the MSVC toolset (compiler and static C/C++ runtime), PCRE2 and toml++, and the vcpkg baseline. The release notes list the same.
 - A monthly GitHub workflow reports new versions of PCRE2 and toml++ in an issue.

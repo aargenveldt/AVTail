@@ -4,11 +4,13 @@
 #
 # Usage: cmake -DSOURCE_DIR=<repo> -DOUTPUT=<file> -DPCRE2_VERSION=<x.y> -P GenerateThirdPartyNotices.cmake
 #
-# The licence texts come from third_party/ (PCRE2 and toml++ copied from their
-# release sources - update them together with the vcpkg baseline).
+# The licence texts come from third_party/ (PCRE2, its JIT compiler sljit and
+# toml++ copied from their release sources, as vcpkg ships them in
+# share/<port>/copyright - update them together with the vcpkg baseline).
 
 set(licenses "${SOURCE_DIR}/third_party/licenses")
 file(READ "${licenses}/PCRE2-LICENCE.md" pcre2)
+file(READ "${licenses}/sljit-LICENSE.txt" sljit)
 file(READ "${licenses}/tomlplusplus-LICENSE.txt" toml)
 file(READ "${SOURCE_DIR}/third_party/fugue-icons/LICENSE-ICONS.md" fugue)
 
@@ -36,6 +38,9 @@ ${rule}
 
 ${pcre2}
 
+The JIT compiler (deps/sljit, used by AVTail) has its own licence:
+
+${sljit}
 ${rule}
 2. toml++
 ${rule}
