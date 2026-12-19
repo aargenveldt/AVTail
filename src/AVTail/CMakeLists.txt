@@ -163,6 +163,7 @@ set(AVTAIL_NOTICES "${CMAKE_CURRENT_BINARY_DIR}/generated/THIRD-PARTY-NOTICES.tx
 set(AVTAIL_NOTICE_SOURCES
     "${PROJECT_SOURCE_DIR}/cmake/GenerateThirdPartyNotices.cmake"
     "${PROJECT_SOURCE_DIR}/third_party/licenses/PCRE2-LICENCE.md"
+    "${PROJECT_SOURCE_DIR}/third_party/licenses/sljit-LICENSE.txt"
     "${PROJECT_SOURCE_DIR}/third_party/licenses/tomlplusplus-LICENSE.txt"
     "${PROJECT_SOURCE_DIR}/third_party/fugue-icons/LICENSE-ICONS.md"
 )
