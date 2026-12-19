@@ -1,0 +1,149 @@
+# Reports new versions of the vcpkg libraries AVTail is built with.
+#
+# Compares, for every dependency in vcpkg.json, the version the
+# "builtin-baseline" pins (versions/baseline.json of microsoft/vcpkg at that
+# commit) with the version in the current vcpkg catalog (same file at the
+# current HEAD of microsoft/vcpkg). If any is newer, it opens an issue with
+# the label "dependencies" - or, if such an issue is already open, updates
+# it and adds a comment when its content changed. The issue is assigned to
+# the repository owner, so a notification mail is sure to arrive.
+#
+# Nothing is changed in the repository: no edit of vcpkg.json, no pull
+# request. Updating the baseline stays a manual step (see the issue text).
+#
+# Trigger: monthly, plus "Run workflow" (manual).
+
+name: Dependency check
+
+on:
+  schedule:
+    - cron: '17 5 1 * *'   # 1st of each month, 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: deps-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Compare vcpkg baseline with the current catalog
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LABEL: dependencies
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Compare versions
+        id: compare
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline=$(jq -r '."builtin-baseline"' vcpkg.json)
+          if [[ ! "$baseline" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::vcpkg.json has no valid builtin-baseline: '$baseline'"
+            exit 1
+          fi
+          head=$(gh api repos/microsoft/vcpkg/commits/master --jq .sha)
+          echo "Baseline: $baseline"
+          echo "vcpkg HEAD: $head"
+          raw=https://raw.githubusercontent.com/microsoft/vcpkg
+          curl -fsSL "$raw/$baseline/versions/baseline.json" -o old.json
+          curl -fsSL "$raw/$head/versions/baseline.json" -o new.json
+
+          # Version as vcpkg writes it: "10.45", with "#n" for a port version.
+          version() {
+            jq -r --arg p "$1" '.default[$p] | if . == null then "(missing)"
+              elif (.["port-version"] // 0) > 0 then "\(.baseline)#\(.["port-version"])"
+              else .baseline end' "$2"
+          }
+
+          : > updates.md
+          titles=()
+          {
+            echo "| Port | Baseline | Current vcpkg |"
+            echo "|---|---|---|"
+          } > table.md
+          # Dependencies as plain names or as objects {"name": ...}.
+          for port in $(jq -r '.dependencies[] | if type == "string" then . else .name end' vcpkg.json); do
+            old=$(version "$port" old.json)
+            new=$(version "$port" new.json)
+            echo "$port: $old -> $new"
+            if [[ "$old" != "$new" ]]; then
+              echo "| $port | $old | **$new** |" >> table.md
+              titles+=("$port $old → $new")
+            else
+              echo "| $port | $old | $new |" >> table.md
+            fi
+          done
+
+          {
+            echo "## Dependency check"
+            echo
+            echo "Baseline \`$baseline\`, vcpkg HEAD \`$head\`"
+            echo
+            cat table.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ ${#titles[@]} -eq 0 ]]; then
+            echo "updates=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          title=$(printf '%s, ' "${titles[@]}")
+          title="Dependency update available: ${title%, }"
+          cat > body.md <<EOF
+          New versions of the vcpkg libraries are available. The versions AVTail
+          is built with are fixed by \`builtin-baseline\` in \`vcpkg.json\`.
+
+          $(cat table.md)
+
+          - Baseline in \`vcpkg.json\`: \`$baseline\`
+          - Current vcpkg HEAD: \`$head\`
+
+          ### Update
+
+          In the repository root (vcpkg on the PATH, or \`\$env:VCPKG_ROOT\\vcpkg.exe\`):
+
+          \`\`\`powershell
+          vcpkg x-update-baseline
+          \`\`\`
+
+          Alternatively set \`builtin-baseline\` in \`vcpkg.json\` to the HEAD commit
+          above. Then rebuild (presets \`release\` and \`x86-win7-release\`), run
+          AVTailSmokeTests, check the About dialog (Build information) and bump the
+          patch version with an entry in the version history (README, en + de).
+
+          _Created by the workflow "Dependency check" (.github/workflows/deps-check.yml); it never changes the repository._
+          EOF
+          echo "updates=true" >> "$GITHUB_OUTPUT"
+          echo "title=$title" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update the issue
+        if: steps.compare.outputs.updates == 'true'
+        shell: bash
+        env:
+          TITLE: ${{ steps.compare.outputs.title }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          gh label create "$LABEL" --color 0366d6 \
+            --description "Updates of libraries and tools" 2>/dev/null || true
+          number=$(gh issue list --label "$LABEL" --state open --limit 1 \
+            --json number --jq '.[0].number // empty')
+          if [[ -z "$number" ]]; then
+            gh issue create --title "$TITLE" --label "$LABEL" --assignee "$OWNER" --body-file body.md
+            exit 0
+          fi
+          current=$(gh issue view "$number" --json body --jq .body)
+          if [[ "$current" == "$(cat body.md)" ]]; then
+            echo "Issue #$number is already up to date."
+            exit 0
+          fi
+          gh issue edit "$number" --title "$TITLE" --body-file body.md --add-assignee "$OWNER"
+          gh issue comment "$number" --body "Updated by the dependency check: $TITLE"
