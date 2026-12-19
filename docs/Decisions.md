@@ -257,6 +257,20 @@ dieses Zielsystem.
   Windows-Baseline (`0x0A00`), da er nie auf Windows 7 laufen muss – die
   Einschränkung gilt nur für den x86-Build, deshalb ist
   `AVTAIL_MIN_WINDOWS_VERSION` eine Preset-Variable und kein globaler Wert.
+- `_WIN32_WINNT` wirkt nur auf AVTails eigenen Code, nicht auf vorkompilierte
+  Bibliotheken. Seit MSVC 14.50 (Visual Studio 2026) unterstützt die
+  statische STL Windows 7 nicht mehr: `libcpmt.lib(xtime.obj)` – über
+  `std::chrono::steady_clock`, also auch `std::condition_variable::wait_for` –
+  importiert `GetSystemTimePreciseAsFileTime` (Windows 8+) direkt. Der
+  x86-Build definiert diesen Import-Eintrag deshalb selbst
+  (`src/Common/Win7Compat.cpp`, `Win7CompatImports_x86.asm`): Er zeigt auf
+  eine Funktion, die die API zur Laufzeit sucht und unter Windows 7
+  `GetSystemTimeAsFileTime` nimmt. Verworfen: `steady_clock` im eigenen Code
+  meiden (die STL nutzt ihn intern weiter) und das ältere Toolset 14.44 für
+  x86 (zweites Toolset, auch für die vcpkg-Bibliotheken).
+  `cmake/CheckWin7Imports.cmake` prüft nach jedem Linken, dass `AVTail.exe`
+  keine bekannten Windows-8+-Importe hat und die Subsystem-Version 6.01
+  nicht überschreitet.
 
 ## 8. Lange Pfade: konsequent `\\?\`-Notation statt MAX_PATH
 
