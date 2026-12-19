@@ -5983,3 +5983,87 @@ generierte Teile), `HelpTextView` (RichEdit-Anzeige), `HelpPictures`
   (General). Kandidat in docs/ToDo.md.
 - **Hilfe-Knopf der Symbolleiste zurückgestellt:** F1, Shift+F1 und das
   Menü genügen vorerst; Kandidat in docs/ToDo.md.
+
+## 54. Anzeige von Steuerzeichen ([24])
+
+**Entscheidung:** Steuerzeichen (C0 ohne Tab, DEL, C1) und unsichtbare
+Unicode-Zeichen werden beim Zeichnen ersetzt, nicht im Text. Modi
+`ControlChars` = Off / Replacement / Abbreviation (Standard); Kürzel als
+Kästchen mit abgerundeten Ecken in kleinerer Schrift.
+
+- **Text unverändert, nur Messen und Zeichnen:** wie beim Tab (1.2.0).
+  `TextViewBase::PieceWidth()`/`DrawPiece()` ersetzen die Tab-Funktionen;
+  ohne Sonderzeichen bleibt es bei einem `GetTextExtentPoint32W()` bzw.
+  `ExtTextOutW()`. `MeasureCharWidths()` setzt die Breite jedes
+  Sonderzeichens auf die seines Kästchens (zweite Hälfte eines Ersatzpaars:
+  0) – Cursor, Markierung, Umbruch und Rollbalken brauchen keine
+  Sonderfälle. Kopieren, Suche, Filter und Highlighting sehen die
+  Originalzeichen.
+- **Klassifizierung ohne ICU:** feste Tabelle in `src/Common/SpecialChars.*`
+  (Smoke-Test `[SpecialChars]`), läuft ab Windows 7. Variation Selectors
+  und besondere Leerzeichen bewusst nicht erfasst.
+- **Keine Unicode "Control Pictures"** (U+2400 ff.): fehlen in vielen
+  Schriften und sind klein kaum lesbar.
+- **Invertierte Kästchen:** Kästchen in der Textfarbe, Kürzel in der
+  Hintergrundfarbe des Laufs – lesbar in hervorgehobenen Läufen und auf
+  dunklem Hintergrund; feste Farben optional (Advanced). In Markierung und
+  Fundstellen immer deren Farben (`selectionColors`).
+- **Bidi neutralisiert:** als Kästchen gezeichnete Bidi-Steuerzeichen wirken
+  nicht mehr; die Zeile erscheint in logischer Reihenfolge.
+- **ETO_OPAQUE einmal:** enthält ein Stück Sonderzeichen, füllt
+  `DrawPiece()` das Rechteck einmal und zeichnet die Teilstücke danach ohne
+  `ETO_OPAQUE` (sonst würden sie sich gegenseitig übermalen).
+- **Wirksamer Wert je Tab:** Wahl im View-Menü (je Tab, nicht gespeichert),
+  sonst Konfigurationssatz, sonst Programmoption
+  (`FileTab::EffectiveSpecialChars()`). "Reset Display" verwirft auch die
+  Wahl des Tabs. Toolbar-Knopf "Special Characters" mit gezeichnetem Symbol
+  (keine weitere Fugue-Datei).
+- **Je Konfigurationssatz (Phase 2):** `DisplayDefaults` hat fünf weitere
+  optionale Felder (`controlChars`, `controlCharReplacement`,
+  `showUnicodeFormatChars`, `showTabArrows`, `showLineEnds`); Registry-Werte
+  `ControlChars` ("Off"/"Replacement"/"Abbreviation"),
+  `ControlCharReplacement` und die Flags, im TOML-Export dieselben Namen in
+  camelCase (`controlChars` klein geschrieben). Ein ungültiges Ersatzzeichen
+  wird beim Lesen verworfen (Import: Warnung). Die Editor-Seite Display zeigt
+  ungesetzt den Wert der Optionen ausgegraut, Wahrheitswerte als Auswahl
+  "Shown"/"Hidden". `MainWindow::ApplyDisplayDefaults()` reicht die Werte an
+  `FileTab::SetSpecialCharDefaults()` weiter; die Wahl des Tabs im View-Menü
+  bleibt davor.
+- **Zeilenende-Marker (Phase 3):** Der Zeilenscanner
+  (`ScanLineBoundaries()`) kennt das Zeilenende ohnehin und meldet jetzt
+  dessen Art (`LineEnd`: None/Lf/Cr/CrLf) an `TextLine` und `TextLineView`
+  (Smoke-Test je Kodierung, Modus und Weg: Fenster, `Feed()`, `ScanLines()`).
+  `DisplayLine::lineEnd` trägt sie zur Ansicht; der Marker gehört nicht zum
+  Text (nicht markier- oder kopierbar) und wird hinter dem letzten Zeichen
+  der letzten Teilzeile in der Grundschrift gezeichnet, immer als Kästchen
+  (auch im Modus "Replacement"). Breite: in `MeasureMaxTextWidth()`; beim
+  Umbruch zählt sie zum letzten Zeichen, damit der Marker nie allein in eine
+  Teilzeile rutscht. Im Edit-Modus einer Zeile erscheint kein Marker.
+- **Zeilenenden in der Filteransicht (Phase 4):** Die Trefferliste speichert
+  nur Offset und Länge (gepackter `FilterResultEntry`), ein Feld je Treffer
+  würde jeden Treffer größer machen. Stattdessen liest `FilterLineReader`
+  beim Laden der Texte bis zu 8 Bytes hinter jeder Zeile mit (zwei
+  UTF-32-Einheiten; im selben Lesevorgang), `DetectLineEnd()` bestimmt daraus
+  die Art nach denselben Regeln wie der Scanner. Nebenbei: eine leere
+  Trefferzeile erscheint jetzt leer statt als "[Zeile nicht lesbar]".
+- **Spaltenzellen (Phase 5):** Die Zellen der Spaltenansicht ([16])
+  zeichnen mit `PieceWidth()`/`DrawPiece()` (dafür in `TextViewBase`
+  geschützt statt privat) statt `DrawTextW()`; Breitenanpassung und
+  Tooltip-Erkennung messen ebenso. Das Auslassungszeichen setzt die Zelle
+  selbst (Text-Spalten: binäre Suche nach dem längsten Anfang; Zeit-Spalte:
+  Start-Ellipse wie bisher), ohne ein Ersatzpaar zu zerteilen. Zeilenende-
+  Marker gibt es in Zellen nicht.
+- **Echte Tabstopps (Phase 6, nachträglich ergänzt):** Option `TabMode`
+  (`TabStops` Standard, `FixedWidth` wie bis 1.7.0). Raster in Pixeln =
+  `TabWidth` × Leerzeichenbreite der Grundschrift (in `TextViewBase`
+  gecacht, neu bei Schrift- oder Breitenwechsel), damit Spalten auch mit
+  hervorgehobenen oder proportionalen Schriften bündig bleiben. Bezugspunkt
+  ist der Anfang des Zeilentexts, auch über Teilzeilen hinweg: so hängen die
+  Zeichenbreiten nicht vom Umbruch ab und `textwrap::ComputeBreaks()`
+  bleibt unverändert. Ein Tab genau auf einem Stopp reicht bis zum nächsten
+  (`specialchars::TabStopWidth()`, Smoke-Test). `PieceWidth()`/`DrawPiece()`
+  bekommen den Startpunkt des Teilstücks im Zeilentext; der Anfang jeder
+  Folge-Teilzeile wird mit den Umbrüchen berechnet
+  (`DisplayLine::wrapOrigins`), `MeasureCharWidths()` setzt die Tab-Breiten
+  in einem zweiten Durchlauf über alle Läufe. Zellen der Spaltenansicht
+  haben eigene Stopps ab ihrem linken Rand.

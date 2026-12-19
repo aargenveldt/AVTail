@@ -5,7 +5,8 @@ A **configuration set** bundles what belongs to one kind of file:
 - the [highlighting rules](#highlighting),
 - the [favorites](#favorites) of the filter,
 - optionally the display: encoding, font, size, decorations, text and
-  background color.
+  background color, and the display of
+  [special characters](#views.special-chars).
 
 There is always the set **[default]**; it can be changed but not deleted,
 and its display always follows the [options](#options.display). Any number
@@ -45,8 +46,13 @@ The dialog is modal; OK saves all changes, Cancel discards them.
   [highlighting dialog](#highlighting.dialog).
 - **Favorites:** the favorites of the set - the same editor as the
   [favorites dialog](#favorites.dialog).
-- **Display:** Font, Size, Decoration, Foreground, Background and Encoding;
-  each can stay unset (then the options apply).
+- **Display:** Font, Size, Decoration, Foreground, Background and Encoding,
+  and for [special characters](#views.special-chars) Control characters
+  (Off / Replacement character / Abbreviations), Replacement character,
+  Unicode format characters, Tab arrows and Line ends; each can stay unset (then the
+  options apply). A choice in **View › Special Characters** for one tab
+  goes before the set until **Reset to Configuration** or **Reset
+  Display**.
 
 <kbd>Ctrl+Tab</kbd> / <kbd>Ctrl+Shift+Tab</kbd> switch between the pages.
 

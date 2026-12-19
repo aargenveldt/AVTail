@@ -284,6 +284,14 @@ void MainWindow::ApplyDisplayDefaults(FileTab& tab, int spacing, const DisplayDe
     if (tab.CurrentEncodingChoice() != encoding) {
         tab.SetEncodingChoice(encoding);
     }
+    // [24] Phase 2: Sonderzeichen; die Wahl im View-Menue bleibt davor.
+    FileTab::SpecialCharChoice special;
+    special.mode = display.controlChars;
+    special.replacement = display.controlCharReplacement;
+    special.formatChars = display.showUnicodeFormatChars;
+    special.tabArrows = display.showTabArrows;
+    special.lineEnds = display.showLineEnds;
+    tab.SetSpecialCharDefaults(special);
 }
 
 void MainWindow::SyncActiveConfigSet() {
@@ -1712,6 +1720,36 @@ void MainWindow::OnCommand(int id) {
                 tab->SetFilterViewWordWrap(!tab->IsFilterViewWordWrap());
             }
             break;
+        // [24] Sonderzeichen des aktiven Tabs.
+        case ID_VIEW_SPECIAL_OFF:
+        case ID_VIEW_SPECIAL_REPLACEMENT:
+        case ID_VIEW_SPECIAL_ABBREVIATIONS:
+            if (FileTab* tab = ActiveTab()) {
+                tab->SetSpecialCharMode(static_cast<specialchars::Mode>(id - ID_VIEW_SPECIAL_OFF));
+                UpdateToolbar();
+            }
+            break;
+        case ID_VIEW_SPECIAL_FORMAT:
+            if (FileTab* tab = ActiveTab()) {
+                tab->SetShowUnicodeFormatChars(!tab->ShowsUnicodeFormatChars());
+            }
+            break;
+        case ID_VIEW_SPECIAL_TAB_ARROWS:
+            if (FileTab* tab = ActiveTab()) {
+                tab->SetShowTabArrows(!tab->ShowsTabArrows());
+            }
+            break;
+        case ID_VIEW_SPECIAL_LINE_ENDS:
+            if (FileTab* tab = ActiveTab()) {
+                tab->SetShowLineEnds(!tab->ShowsLineEnds());
+            }
+            break;
+        case ID_VIEW_SPECIAL_RESET:
+            if (FileTab* tab = ActiveTab()) {
+                tab->ResetSpecialChars();
+                UpdateToolbar();
+            }
+            break;
         // Gegenstuecke der Symbolleiste (sie ist frei belegbar, das Menue
         // bleibt vollstaendig). Ctrl+Plus/Ctrl+Minus: Schrift groesser/kleiner.
         case ID_VIEW_FILTER_VIEW:
@@ -2200,6 +2238,23 @@ void MainWindow::OnInitMenuPopup(HMENU menu) {
         setItem(ID_VIEW_FILTER_WORD_WRAP, tab && tab->IsFilterViewWordWrap());
         setItem(ID_VIEW_FILTER_VIEW, tab && tab->IsFilterViewVisible());
         setItem(ID_VIEW_RESET_DISPLAY, false);
+        // [24] Untermenue "Special Characters" (die Haken per Befehls-ID).
+        const specialchars::Mode mode = tab ? tab->SpecialCharMode() : specialchars::Mode::Off;
+        for (UINT item = ID_VIEW_SPECIAL_OFF; item <= ID_VIEW_SPECIAL_ABBREVIATIONS; ++item) {
+            EnableMenuItem(menu, item, MF_BYCOMMAND | (tab ? MF_ENABLED : MF_GRAYED));
+        }
+        if (tab) {
+            CheckMenuRadioItem(menu, ID_VIEW_SPECIAL_OFF, ID_VIEW_SPECIAL_ABBREVIATIONS,
+                               ID_VIEW_SPECIAL_OFF + static_cast<UINT>(mode), MF_BYCOMMAND);
+        }
+        setItem(ID_VIEW_SPECIAL_FORMAT, tab && tab->ShowsUnicodeFormatChars());
+        if (tab && mode == specialchars::Mode::Off) {
+            EnableMenuItem(menu, ID_VIEW_SPECIAL_FORMAT, MF_BYCOMMAND | MF_GRAYED);
+        }
+        setItem(ID_VIEW_SPECIAL_TAB_ARROWS, tab && tab->ShowsTabArrows());
+        setItem(ID_VIEW_SPECIAL_LINE_ENDS, tab && tab->ShowsLineEnds());
+        EnableMenuItem(menu, ID_VIEW_SPECIAL_RESET,
+                       MF_BYCOMMAND | (tab && tab->HasSpecialCharOverride() ? MF_ENABLED : MF_GRAYED));
         // [17] Ansichten.
         auto enableItem = [menu](UINT id, bool enabled) {
             EnableMenuItem(menu, id, MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
@@ -3105,6 +3160,7 @@ void MainWindow::UpdateToolbar() {
         state.following = tab->IsFollowing();
         state.filterVisible = tab->IsFilterViewVisible();
         state.wordWrap = tab->IsWordWrap();
+        state.specialChars = tab->SpecialCharMode() != specialchars::Mode::Off;
         state.encoding = tab->CurrentEncodingChoice();
         state.effectiveEncoding = tab->EffectiveEncodingName();
         state.fontFace = tab->FontFace().empty() ? TextViewBase::DefaultFontFace() : tab->FontFace();
@@ -3318,6 +3374,11 @@ void MainWindow::OnToolbarEvent(const MainToolbar::Event& event, bool fromToolba
             // Standardvorgaben - die des Konfigurationssatzes (Phase 13).
             AVTAIL_LOG_DBG(tab->LogTag() + L"Display reset to the defaults of the config set");
             ApplyDisplayDefaults(*tab, CurrentSettings().lineSpacingPx);
+            tab->ResetSpecialChars();  // [24] auch die Sonderzeichen.
+            break;
+        case Kind::SpecialChars:
+            // [24] Umschalten zwischen "Abbreviations" und "Off".
+            tab->SetSpecialCharMode(event.flag ? specialchars::Mode::Abbreviation : specialchars::Mode::Off);
             break;
         case Kind::Open:
             break;

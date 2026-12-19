@@ -8,6 +8,7 @@
 #include <cwchar>
 #include <cwctype>
 
+#include "AppSettings.h"
 #include "HighlightRuleList.h"
 #include "Strings.h"
 #include "TextViewBase.h"
@@ -26,6 +27,11 @@ enum : int {
     kIdSize,
     kIdDecorationFirst = 130,  // + 0..5
     kIdEncoding = 150,
+    kIdControlChars,  // [24]
+    kIdReplacement,
+    kIdFormatChars,
+    kIdTabArrows,
+    kIdLineEnds,
 };
 
 // Die Auszeichnungen in der Reihenfolge der Checkboxen.
@@ -34,8 +40,11 @@ constexpr Decoration kDecorations[6] = {Decoration::Bold,          Decoration::I
                                         Decoration::DoubleStrikethrough, Decoration::LetterSpaced};
 constexpr UINT kDecorationTexts[6] = {IDS_CS_BOLD,   IDS_CS_ITALIC,        IDS_CS_UNDERLINE,
                                       IDS_CS_STRIKE, IDS_CS_DOUBLE_STRIKE, IDS_CS_LETTER_SPACED};
-constexpr UINT kRowTexts[] = {IDS_CS_FONT,       IDS_CS_SIZE,       IDS_CS_DECORATION,
-                              IDS_CS_FOREGROUND, IDS_CS_BACKGROUND, IDS_CS_ENCODING};
+constexpr UINT kRowTexts[] = {IDS_CS_FONT,          IDS_CS_SIZE,        IDS_CS_DECORATION,  IDS_CS_FOREGROUND,
+                              IDS_CS_BACKGROUND,    IDS_CS_ENCODING,    IDS_CS_CONTROL_CHARS, IDS_CS_REPLACEMENT,
+                              IDS_CS_FORMAT_CHARS,  IDS_CS_TAB_ARROWS,  IDS_CS_LINE_ENDS};
+// [24] Eintraege der Modus-Auswahl in der Reihenfolge von specialchars::Mode.
+constexpr UINT kModeTexts[] = {IDS_OPT_CONTROL_CHARS_C0, IDS_OPT_CONTROL_CHARS_C1, IDS_OPT_CONTROL_CHARS_C2};
 
 // Kodierungen der Auswahl (wie die Symbolleiste).
 constexpr EncodingChoice::Kind kEncodingKinds[] = {
@@ -192,6 +201,26 @@ void DisplayDefaultsEditor::CreateControls() {
                      reinterpret_cast<LPARAM>(EncodingChoiceLabel(EncodingChoice{kind, 0}).c_str()));
     }
     SendMessageW(encodingCombo_, WM_SETREDRAW, TRUE, 0);
+    // [24] Sonderzeichen.
+    const DWORD plainList = WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST;
+    check(kRowControlChars);
+    controlCharsCombo_ = create(WC_COMBOBOXW, L"", plainList, kIdControlChars);
+    for (UINT text : kModeTexts) {
+        SendMessageW(controlCharsCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(LoadStr(text).c_str()));
+    }
+    check(kRowReplacement);
+    replacementEdit_ = create(WC_EDITW, L"", WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL, kIdReplacement);
+    SendMessageW(replacementEdit_, EM_SETLIMITTEXT, 2, 0);  // ein Codepunkt, auch ein Ersatzpaar.
+    auto shownHidden = [&](Row row, int id) {
+        check(row);
+        HWND combo = create(WC_COMBOBOXW, L"", plainList, id);
+        SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(LoadStr(IDS_CS_SHOWN).c_str()));
+        SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(LoadStr(IDS_CS_HIDDEN).c_str()));
+        return combo;
+    };
+    formatCharsCombo_ = shownHidden(kRowFormatChars, kIdFormatChars);
+    tabArrowsCombo_ = shownHidden(kRowTabArrows, kIdTabArrows);
+    lineEndsCombo_ = shownHidden(kRowLineEnds, kIdLineEnds);
 
     textHeight_ = TextHeight(hwnd_, uiFont_);
     RECT rect{};
@@ -276,6 +305,18 @@ int DisplayDefaultsEditor::Arrange(int width, bool apply) {
         y += rowHeight + gap;
     }
     row(kRowEncoding, encodingCombo_, encodingWidth);
+    y += rowHeight + gap;
+    // [24]
+    row(kRowControlChars, controlCharsCombo_, colorWidth);
+    y += rowHeight + gap;
+    row(kRowReplacement, nullptr, 0);
+    place(replacementEdit_, controlX, y + (rowHeight - comboHeight_) / 2, smallWidth, comboHeight_);
+    y += rowHeight + gap;
+    row(kRowFormatChars, formatCharsCombo_, colorWidth);
+    y += rowHeight + gap;
+    row(kRowTabArrows, tabArrowsCombo_, colorWidth);
+    y += rowHeight + gap;
+    row(kRowLineEnds, lineEndsCombo_, colorWidth);
     y += rowHeight + margin;
     return y;
 }
@@ -292,6 +333,14 @@ void DisplayDefaultsEditor::Load(const DisplayDefaults& display, bool isDefault)
     CheckDlgButton(hwnd_, kIdCheckFirst + kRowForeground, shown_.foreground ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(hwnd_, kIdCheckFirst + kRowBackground, shown_.background ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(hwnd_, kIdCheckFirst + kRowEncoding, shown_.encoding ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(hwnd_, kIdCheckFirst + kRowControlChars, shown_.controlChars ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(hwnd_, kIdCheckFirst + kRowReplacement,
+                   shown_.controlCharReplacement ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(hwnd_, kIdCheckFirst + kRowFormatChars,
+                   shown_.showUnicodeFormatChars ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(hwnd_, kIdCheckFirst + kRowTabArrows, shown_.showTabArrows ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(hwnd_, kIdCheckFirst + kRowLineEnds, shown_.showLineEnds ? BST_CHECKED : BST_UNCHECKED);
+    ShowSpecialChars();
     ShowFontFace(shown_.fontFace);
     ShowSize(shown_.fontPointSize);
     ShowDecoration(shown_.decoration.value_or(Decoration::None));
@@ -331,6 +380,23 @@ DisplayDefaults DisplayDefaultsEditor::Get() const {
     }
     if (checked(kRowEncoding)) {
         display.encoding = shown_.encoding.value_or(EncodingChoice{});
+    }
+    // [24] Nicht aktiviert: der Wert der Optionen (wie angezeigt).
+    const AppSettings& settings = CurrentSettings();
+    if (checked(kRowControlChars)) {
+        display.controlChars = shown_.controlChars.value_or(static_cast<specialchars::Mode>(settings.controlCharMode));
+    }
+    if (checked(kRowReplacement)) {
+        display.controlCharReplacement = shown_.controlCharReplacement.value_or(settings.controlCharReplacement);
+    }
+    if (checked(kRowFormatChars)) {
+        display.showUnicodeFormatChars = shown_.showUnicodeFormatChars.value_or(settings.showUnicodeFormatChars);
+    }
+    if (checked(kRowTabArrows)) {
+        display.showTabArrows = shown_.showTabArrows.value_or(settings.showTabArrows);
+    }
+    if (checked(kRowLineEnds)) {
+        display.showLineEnds = shown_.showLineEnds.value_or(settings.showLineEnds);
     }
     return display;
 }
@@ -375,6 +441,21 @@ void DisplayDefaultsEditor::ShowEncoding(const std::optional<EncodingChoice>& en
     SendMessageW(encodingCombo_, CB_SETEDITSEL, 0, MAKELPARAM(-1, 0));
 }
 
+// [24] Die Sonderzeichen-Steuerelemente nach shown_; nicht gesetzt = der
+// Wert der Optionen.
+void DisplayDefaultsEditor::ShowSpecialChars() {
+    const AppSettings& settings = CurrentSettings();
+    SendMessageW(controlCharsCombo_, CB_SETCURSEL,
+                 static_cast<WPARAM>(shown_.controlChars ? static_cast<int>(*shown_.controlChars)
+                                                         : std::clamp(settings.controlCharMode, 0, 2)),
+                 0);
+    SetWindowTextW(replacementEdit_, shown_.controlCharReplacement.value_or(settings.controlCharReplacement).c_str());
+    SendMessageW(formatCharsCombo_, CB_SETCURSEL,
+                 shown_.showUnicodeFormatChars.value_or(settings.showUnicodeFormatChars) ? 0 : 1, 0);
+    SendMessageW(tabArrowsCombo_, CB_SETCURSEL, shown_.showTabArrows.value_or(settings.showTabArrows) ? 0 : 1, 0);
+    SendMessageW(lineEndsCombo_, CB_SETCURSEL, shown_.showLineEnds.value_or(settings.showLineEnds) ? 0 : 1, 0);
+}
+
 void DisplayDefaultsEditor::UpdateStates() {
     auto enable = [](HWND hwnd, bool on) { EnableWindow(hwnd, on ? TRUE : FALSE); };
     auto checked = [this](Row row) { return IsDlgButtonChecked(hwnd_, kIdCheckFirst + row) == BST_CHECKED; };
@@ -392,6 +473,11 @@ void DisplayDefaultsEditor::UpdateStates() {
         colors_[pass].Enable(on);
     }
     enable(encodingCombo_, editable && checked(kRowEncoding));
+    enable(controlCharsCombo_, editable && checked(kRowControlChars));
+    enable(replacementEdit_, editable && checked(kRowReplacement));
+    enable(formatCharsCombo_, editable && checked(kRowFormatChars));
+    enable(tabArrowsCombo_, editable && checked(kRowTabArrows));
+    enable(lineEndsCombo_, editable && checked(kRowLineEnds));
 }
 
 void DisplayDefaultsEditor::NotifyChanged() {
@@ -433,6 +519,11 @@ void DisplayDefaultsEditor::OnCommand(int id, int code) {
                 case kRowForeground: ShowColor(true, std::nullopt); break;
                 case kRowBackground: ShowColor(false, std::nullopt); break;
                 case kRowEncoding: shown_.encoding.reset(); ShowEncoding(std::nullopt); break;
+                case kRowControlChars: shown_.controlChars.reset(); ShowSpecialChars(); break;
+                case kRowReplacement: shown_.controlCharReplacement.reset(); ShowSpecialChars(); break;
+                case kRowFormatChars: shown_.showUnicodeFormatChars.reset(); ShowSpecialChars(); break;
+                case kRowTabArrows: shown_.showTabArrows.reset(); ShowSpecialChars(); break;
+                case kRowLineEnds: shown_.showLineEnds.reset(); ShowSpecialChars(); break;
                 default: break;
             }
             updating_ = false;
@@ -478,6 +569,42 @@ void DisplayDefaultsEditor::OnCommand(int id, int code) {
                 // Ungueltige Eingabe: der bisherige Wert erscheint wieder.
                 updating_ = true;
                 ShowSize(shown_.fontPointSize);
+                updating_ = false;
+            }
+            return;
+        case kIdControlChars:
+            if (code == CBN_SELCHANGE) {
+                const int index = static_cast<int>(SendMessageW(controlCharsCombo_, CB_GETCURSEL, 0, 0));
+                if (index >= 0) {
+                    shown_.controlChars = static_cast<specialchars::Mode>(index);
+                    NotifyChanged();
+                }
+            }
+            return;
+        case kIdFormatChars:
+        case kIdTabArrows:
+        case kIdLineEnds:
+            if (code == CBN_SELCHANGE) {
+                HWND combo = id == kIdFormatChars ? formatCharsCombo_ : id == kIdTabArrows ? tabArrowsCombo_
+                                                                                           : lineEndsCombo_;
+                const bool shown = SendMessageW(combo, CB_GETCURSEL, 0, 0) == 0;
+                (id == kIdFormatChars ? shown_.showUnicodeFormatChars
+                 : id == kIdTabArrows ? shown_.showTabArrows
+                                      : shown_.showLineEnds) = shown;
+                NotifyChanged();
+            }
+            return;
+        case kIdReplacement:
+            if (code == EN_CHANGE) {
+                const std::wstring text = WindowText(replacementEdit_);
+                if (specialchars::IsValidReplacement(text)) {
+                    shown_.controlCharReplacement = text;
+                    NotifyChanged();
+                }
+            } else if (code == EN_KILLFOCUS) {
+                // Ungueltige Eingabe: der bisherige Wert erscheint wieder.
+                updating_ = true;
+                ShowSpecialChars();
                 updating_ = false;
             }
             return;

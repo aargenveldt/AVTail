@@ -50,6 +50,9 @@ add_library(AVTailCommon STATIC
     TabStripModel.cpp
     TextWrap.h
     TextWrap.cpp
+    SpecialChars.h
+    SpecialChars.cpp
+    SpecialCharsSmokeTests.cpp
     LineSelection.h
     LineSelection.cpp
     FileLineScanner.h

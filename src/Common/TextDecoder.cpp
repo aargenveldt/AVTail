@@ -394,6 +394,7 @@ bool IsCarriageReturnUnit(const std::byte* p, Encoding encoding) {
 struct LineBoundary {
     std::size_t contentStart;
     std::size_t contentEnd;  // exclusive, terminator(s) excluded.
+    LineEnd lineEnd;         // [24] Phase 3
 };
 
 struct ScanResult {
@@ -413,7 +414,7 @@ std::size_t FindByte(const std::byte* data, std::size_t from, std::size_t length
 // Core, encoding/mode-aware line-terminator scan - shared by
 // DecodeWindowedLines(), FindLineStarts(), StreamingTextDecoder::Feed() and
 // StreamingTextDecoder::ScanLines() ([21] Ansatz 1: dieselbe Grenzfindung).
-// Calls onLine(contentStart, contentEnd) for every complete line, in order,
+// Calls onLine(contentStart, contentEnd, lineEnd) for every complete line, in order,
 // and returns where the next (not yet terminated) line begins. `data`/
 // `length` must already be aligned to a code-unit boundary of `encoding`
 // (callers' responsibility - see AlignmentSkip()).
@@ -452,10 +453,12 @@ std::size_t ScanLineBoundaries(const std::byte* data, std::size_t length, Encodi
             }
             if (pos == nextLf) {
                 std::size_t contentEnd = pos;
+                LineEnd lineEnd = LineEnd::Lf;
                 if (contentEnd >= lineStart + 1 && data[contentEnd - 1] == std::byte{'\r'}) {
                     contentEnd -= 1;
+                    lineEnd = LineEnd::CrLf;
                 }
-                onLine(lineStart, contentEnd);
+                onLine(lineStart, contentEnd, lineEnd);
                 lineStart = pos + 1;
                 continue;
             }
@@ -463,11 +466,13 @@ std::size_t ScanLineBoundaries(const std::byte* data, std::size_t length, Encodi
             if (mode == LineEndingMode::CrAndLf && afterTerminator >= scanLimit && !endIsLineBoundary) {
                 break;  // possibly the first half of a CRLF - see above.
             }
+            LineEnd lineEnd = LineEnd::Cr;
             if (mode == LineEndingMode::CrAndLf && afterTerminator + 1 <= scanLimit &&
                 data[afterTerminator] == std::byte{'\n'}) {
                 afterTerminator += 1;
+                lineEnd = LineEnd::CrLf;
             }
-            onLine(lineStart, pos);
+            onLine(lineStart, pos, lineEnd);
             lineStart = afterTerminator;
         }
         return lineStart;
@@ -477,12 +482,14 @@ std::size_t ScanLineBoundaries(const std::byte* data, std::size_t length, Encodi
     while (pos < scanLimit) {
         if (checkLf && IsLineFeedUnit(data + pos, encoding)) {
             std::size_t contentEnd = pos;
+            LineEnd lineEnd = LineEnd::Lf;
             // A CR immediately preceding a triggering LF is always stripped,
             // regardless of mode - see LineEndingMode's comment.
             if (contentEnd >= lineStart + unit && IsCarriageReturnUnit(data + contentEnd - unit, encoding)) {
                 contentEnd -= unit;
+                lineEnd = LineEnd::CrLf;
             }
-            onLine(lineStart, contentEnd);
+            onLine(lineStart, contentEnd, lineEnd);
             lineStart = pos + unit;
             pos = lineStart;
             continue;
@@ -494,11 +501,13 @@ std::size_t ScanLineBoundaries(const std::byte* data, std::size_t length, Encodi
             }
             // In CrAndLf mode, a following LF is part of the same CRLF
             // terminator, not a second (empty) line.
+            LineEnd lineEnd = LineEnd::Cr;
             if (mode == LineEndingMode::CrAndLf && afterTerminator + unit <= scanLimit &&
                 IsLineFeedUnit(data + afterTerminator, encoding)) {
                 afterTerminator += unit;
+                lineEnd = LineEnd::CrLf;
             }
-            onLine(lineStart, pos);
+            onLine(lineStart, pos, lineEnd);
             lineStart = afterTerminator;
             pos = lineStart;
             continue;
@@ -513,7 +522,9 @@ ScanResult FindLineBoundaries(const std::byte* data, std::size_t length, Encodin
     ScanResult result;
     result.remainderStart =
         ScanLineBoundaries(data, length, encoding, mode, endIsLineBoundary,
-                           [&](std::size_t start, std::size_t end) { result.lines.push_back({start, end}); });
+                           [&](std::size_t start, std::size_t end, LineEnd lineEnd) {
+                               result.lines.push_back({start, end, lineEnd});
+                           });
     return result;
 }
 
@@ -661,6 +672,27 @@ std::wstring DecodeLineText(const TextLine& line, const DecoderConfig& config) {
     return text;
 }
 
+LineEnd DetectLineEnd(const std::byte* data, std::size_t length, const DecoderConfig& config) {
+    const std::size_t unit = CodeUnitSize(config.encoding);
+    if (length < unit) {
+        return LineEnd::None;
+    }
+    const LineEndingMode mode = config.lineEndingMode;
+    if (mode != LineEndingMode::Cr && IsLineFeedUnit(data, config.encoding)) {
+        return LineEnd::Lf;
+    }
+    if (!IsCarriageReturnUnit(data, config.encoding)) {
+        return LineEnd::None;
+    }
+    // Lf-Modus: ein CR zaehlt nur vor einem LF; Cr-Modus: ein LF danach
+    // gehoert schon zur naechsten Zeile.
+    const bool lfFollows = length >= 2 * unit && IsLineFeedUnit(data + unit, config.encoding);
+    if (lfFollows && mode != LineEndingMode::Cr) {
+        return LineEnd::CrLf;
+    }
+    return mode == LineEndingMode::Lf ? LineEnd::None : LineEnd::Cr;
+}
+
 std::vector<TextLine> DecodeWindowedLines(std::int64_t windowStartOffset, const std::byte* data,
                                            std::size_t length, const DecoderConfig& config,
                                            bool endIsLineBoundary) {
@@ -692,6 +724,7 @@ std::vector<TextLine> DecodeWindowedLines(std::int64_t windowStartOffset, const 
         TextLine line;
         line.fileOffset = alignedStart + static_cast<std::int64_t>(boundary.contentStart);
         line.bytes.assign(alignedData + boundary.contentStart, alignedData + boundary.contentEnd);
+        line.lineEnd = boundary.lineEnd;
         result.push_back(std::move(line));
     }
     return result;
@@ -807,6 +840,7 @@ std::vector<TextLine> StreamingTextDecoder::Feed(std::int64_t fileOffset, const 
         line.fileOffset = pendingStartOffset_ + static_cast<std::int64_t>(boundary.contentStart);
         line.bytes.assign(pendingBytes_.begin() + static_cast<std::ptrdiff_t>(boundary.contentStart),
                            pendingBytes_.begin() + static_cast<std::ptrdiff_t>(boundary.contentEnd));
+        line.lineEnd = boundary.lineEnd;
         maxObservedLineBytes_ = std::max<std::int64_t>(maxObservedLineBytes_,
                                                           static_cast<std::int64_t>(line.bytes.size()));
         result.push_back(std::move(line));
@@ -890,21 +924,22 @@ void StreamingTextDecoder::ScanLines(std::int64_t fileOffset, const std::byte* d
     // Wie Feed(): die erste gefundene Zeile eines unbestaetigten Anfangs
     // wird verworfen; "reported" entspricht dort `!result.empty()`.
     bool reported = false;
-    auto emit = [&](std::int64_t offset, const std::byte* bytes, std::size_t count) {
+    auto emit = [&](std::int64_t offset, const std::byte* bytes, std::size_t count, LineEnd lineEnd) {
         if (discardLeadingFragment_) {
             discardLeadingFragment_ = false;
             return;
         }
         maxObservedLineBytes_ = std::max<std::int64_t>(maxObservedLineBytes_, static_cast<std::int64_t>(count));
         reported = true;
-        visitor(TextLineView{offset, bytes, count, false});
+        visitor(TextLineView{offset, bytes, count, false, lineEnd});
     };
     // Zerlegt pendingBytes_ wie Feed() und behaelt den Rest.
     auto scanPending = [&](bool endIsLineBoundary) {
         const std::size_t remainder = ScanLineBoundaries(
             pendingBytes_.data(), pendingBytes_.size(), config_.encoding, config_.lineEndingMode, endIsLineBoundary,
-            [&](std::size_t start, std::size_t end) {
-                emit(pendingStartOffset_ + static_cast<std::int64_t>(start), pendingBytes_.data() + start, end - start);
+            [&](std::size_t start, std::size_t end, LineEnd lineEnd) {
+                emit(pendingStartOffset_ + static_cast<std::int64_t>(start), pendingBytes_.data() + start, end - start,
+                     lineEnd);
             });
         pendingBytes_.erase(pendingBytes_.begin(), pendingBytes_.begin() + static_cast<std::ptrdiff_t>(remainder));
         pendingStartOffset_ += static_cast<std::int64_t>(remainder);
@@ -977,8 +1012,9 @@ void StreamingTextDecoder::ScanLines(std::int64_t fileOffset, const std::byte* d
         const std::int64_t baseOffset = fileOffset + static_cast<std::int64_t>(consumed);
         const std::size_t remainder =
             ScanLineBoundaries(base, count, config_.encoding, config_.lineEndingMode, false,
-                               [&](std::size_t start, std::size_t end) {
-                                   emit(baseOffset + static_cast<std::int64_t>(start), base + start, end - start);
+                               [&](std::size_t start, std::size_t end, LineEnd lineEnd) {
+                                   emit(baseOffset + static_cast<std::int64_t>(start), base + start, end - start,
+                                        lineEnd);
                                });
         pendingStartOffset_ = baseOffset + static_cast<std::int64_t>(remainder);
         pendingBytes_.assign(base + remainder, base + count);

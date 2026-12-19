@@ -163,6 +163,12 @@ std::vector<ConfigSet> SampleSets() {
     server.display.foreground = RGB(10, 20, 30);
     server.display.decoration = Decoration::Underline;
     server.display.encoding = ParseEncodingChoice(L"UTF8");
+    // [24] Phase 2: Sonderzeichen (Ersatzzeichen als Escape, die Quelle bleibt ASCII).
+    server.display.controlChars = specialchars::Mode::Replacement;
+    server.display.controlCharReplacement = L"\u2022";
+    server.display.showUnicodeFormatChars = false;
+    server.display.showTabArrows = true;
+    server.display.showLineEnds = true;
     server.rules.push_back(Rule(L"R2", L"WARN"));
     server.rules.push_back(RuleRef(L"R1", kDefaultConfigSetId));
     FilterGroup favoriteRef;

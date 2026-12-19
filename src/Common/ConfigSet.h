@@ -12,6 +12,7 @@
 #include "FilterInputModel.h"
 #include "HighlightRuleList.h"
 #include "Highlighting.h"
+#include "SpecialChars.h"
 
 namespace avtail {
 
@@ -36,11 +37,22 @@ struct DisplayDefaults {
     std::optional<COLORREF> foreground;
     std::optional<COLORREF> background;
     std::optional<EncodingChoice> encoding;
+    // [24] Phase 2: Sonderzeichen (Optionen ControlChars,
+    // ControlCharReplacement, ShowUnicodeFormatChars, ShowTabArrows,
+    // ShowLineEnds).
+    std::optional<specialchars::Mode> controlChars;
+    std::optional<std::wstring> controlCharReplacement;
+    std::optional<bool> showUnicodeFormatChars;
+    std::optional<bool> showTabArrows;
+    std::optional<bool> showLineEnds;
 
     bool operator==(const DisplayDefaults& other) const {
         return fontFace == other.fontFace && fontPointSize == other.fontPointSize &&
                decoration == other.decoration && foreground == other.foreground &&
-               background == other.background && encoding == other.encoding;
+               background == other.background && encoding == other.encoding &&
+               controlChars == other.controlChars && controlCharReplacement == other.controlCharReplacement &&
+               showUnicodeFormatChars == other.showUnicodeFormatChars && showTabArrows == other.showTabArrows &&
+               showLineEnds == other.showLineEnds;
     }
     bool operator!=(const DisplayDefaults& other) const { return !(*this == other); }
     bool Empty() const { return *this == DisplayDefaults{}; }

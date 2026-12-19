@@ -292,6 +292,13 @@ BEGIN
     IDS_CS_STRIKE "S&trikethrough"
     IDS_CS_DOUBLE_STRIKE "Double stri&kethrough"
     IDS_CS_LETTER_SPACED "Letter-s&paced"
+    IDS_CS_CONTROL_CHARS "Control c&haracters"
+    IDS_CS_REPLACEMENT "Replace&ment character"
+    IDS_CS_FORMAT_CHARS "Unico&de format characters"
+    IDS_CS_TAB_ARROWS "Tab &arrows"
+    IDS_CS_LINE_ENDS "Line end&s"
+    IDS_CS_SHOWN "Shown"
+    IDS_CS_HIDDEN "Hidden"
     IDS_CS_TITLE "Configuration Sets"
     IDS_CS_LIST_LABEL "Configuration sets - in the order the patterns are checked:"
     IDS_CS_NEW "Ne&w"
@@ -515,6 +522,9 @@ BEGIN
     IDS_TB_SPACING_BIGGER_SHORT "Spacing +"
     IDS_TB_SPACING_SMALLER_SHORT "Spacing -"
     IDS_TB_RESET_SHORT "Reset"
+    IDS_TBN_SPECIAL_CHARS "Special Characters"
+    IDS_TB_SPECIAL_CHARS "Special Characters"
+    IDS_TB_TIP_SPECIAL_CHARS "Show control characters as abbreviations in the active tab, or show them as the font does"
     IDS_FOLLOW_BANNER "Follow Tail paused - Ctrl+End or click to resume"
     IDS_FOLLOW_BANNER_NEW_DATA "New data: %ls"
     IDS_TAB_TIP_FOLLOWING "Follow Tail: on"
@@ -588,6 +598,15 @@ BEGIN
     IDS_SETUNIT_MIB "MiB"
     IDS_SETUNIT_CHARACTERS "characters"
     IDS_SETUNIT_SPACES "spaces"
+    IDS_OPT_CONTROL_BOX_FONT_PERCENT_TITLE "Font size in abbreviation boxes"
+    IDS_OPT_CONTROL_BOX_FONT_PERCENT_HELP "Size of the abbreviation (ESC, CR ...) relative to the font of the surrounding text. The box is never taller than the line."
+    IDS_OPT_CONTROL_BOX_BACKGROUND_TITLE "Abbreviation box color"
+    IDS_OPT_CONTROL_BOX_BACKGROUND_HELP "Fill color of the abbreviation boxes. Default: the text color of the surrounding text (inverted display), so the boxes stay readable in highlighted text and on dark backgrounds. Selected text always uses the selection colors."
+    IDS_OPT_CONTROL_BOX_FOREGROUND_TITLE "Abbreviation text color"
+    IDS_OPT_CONTROL_BOX_FOREGROUND_HELP "Color of the abbreviation in the box. Default: the background color of the surrounding text (inverted display)."
+    IDS_OPT_TAB_ARROW_COLOR_TITLE "Tab arrow color"
+    IDS_OPT_TAB_ARROW_COLOR_HELP "Color of the arrow that marks tab characters (""Mark tabs with an arrow"")."
+    IDS_SETERR_REPLACEMENT "Exactly one visible character is required (no space, control or invisible character)."
     IDS_SETUNIT_ENTRIES "entries"
     IDS_SETUNIT_FILES "files"
     IDS_SETUNIT_LINES "lines"
@@ -640,7 +659,24 @@ BEGIN
     IDS_OPT_WRAP_INDENT_TITLE "Indent of wrapped lines"
     IDS_OPT_WRAP_INDENT_HELP "Continuation rows of a wrapped line are indented by this many widths of the letter ""W""."
     IDS_OPT_TAB_WIDTH_TITLE "Tab width"
-    IDS_OPT_TAB_WIDTH_HELP "A tab character is shown as wide as this many spaces of its font (fixed width, no tab stops). 0 hides tabs."
+    IDS_OPT_TAB_WIDTH_HELP "Tab stops: the distance between two tab stops, in spaces of the base font. Fixed width: a tab character is as wide as this many spaces of its font. 0 hides tabs."
+    IDS_OPT_TAB_MODE_TITLE "Tabs"
+    IDS_OPT_TAB_MODE_HELP "Tab stops: a tab reaches to the next tab stop, so tab separated columns line up. The stops are every ""Tab width"" spaces of the base font, counted from the start of the line text (also across wrapped rows).\r\n\r\nFixed width: every tab is ""Tab width"" spaces wide, wherever it is (as up to version 1.7)."
+    IDS_OPT_TAB_MODE_C0 "Tab stops"
+    IDS_OPT_TAB_MODE_C1 "Fixed width"
+    IDS_OPT_CONTROL_CHARS_TITLE "Control characters"
+    IDS_OPT_CONTROL_CHARS_HELP "How control characters (C0, DEL, C1) and, if enabled, invisible Unicode characters are shown.\r\n\r\nOff: as the font draws them (often nothing or an empty box). Replacement character: one fixed character. Abbreviations: the usual short name (ESC, STX, NUL, RLO ...) in a small box with rounded corners.\r\n\r\nThe text itself is not changed: copying, finding and filtering still use the original characters. A configuration set can set its own value; View > Special Characters changes it for the active tab."
+    IDS_OPT_CONTROL_CHARS_C0 "Off"
+    IDS_OPT_CONTROL_CHARS_C1 "Replacement character"
+    IDS_OPT_CONTROL_CHARS_C2 "Abbreviations"
+    IDS_OPT_CONTROL_CHAR_REPLACEMENT_TITLE "Replacement character"
+    IDS_OPT_CONTROL_CHAR_REPLACEMENT_HELP "The character shown for every control character in the mode ""Replacement character"". Exactly one character; not a space, control character or invisible character."
+    IDS_OPT_SHOW_UNICODE_FORMAT_CHARS_TITLE "Show invisible Unicode characters"
+    IDS_OPT_SHOW_UNICODE_FORMAT_CHARS_HELP "Also show invisible Unicode characters like control characters: bidirectional controls (LRM, RLO, ...), zero width characters (ZWSP, ZWJ, ...), a byte order mark inside the text, soft hyphens and tag characters.\r\n\r\nShown as abbreviation boxes they no longer change the display: a line with bidirectional controls appears in its stored order. No effect in the mode ""Off""."
+    IDS_OPT_SHOW_TAB_ARROWS_TITLE "Mark tabs with an arrow"
+    IDS_OPT_SHOW_TAB_ARROWS_HELP "Draws an arrow across the width of each tab character (see ""Tab width"")."
+    IDS_OPT_SHOW_LINE_ENDS_TITLE "Show line endings"
+    IDS_OPT_SHOW_LINE_ENDS_HELP "Shows how each line ended in the file (CR, LF or CR LF) as abbreviation boxes behind the last character. The markers cannot be selected or copied."
     IDS_OPT_WHOLE_LINE_TO_EDGE_TITLE "Whole-line highlighting up to the right edge"
     IDS_OPT_WHOLE_LINE_TO_EDGE_HELP "On: the background of a whole-line highlighting rule fills the full width. Off: it ends with the text of the line."
     IDS_OPT_VERTICAL_ALIGNMENT_TITLE "Alignment of mixed font sizes"
@@ -979,6 +1015,19 @@ BEGIN
         MENUITEM "&Follow Tail\tCtrl+T", ID_VIEW_FOLLOW_TAIL
         MENUITEM "&Word Wrap\tAlt+Z", ID_VIEW_WORD_WRAP
         MENUITEM "Word Wrap in &Filter Results", ID_VIEW_FILTER_WORD_WRAP
+        // [24] Special characters of the active tab (main and filter view).
+        POPUP "S&pecial Characters"
+        BEGIN
+            MENUITEM "&Off", ID_VIEW_SPECIAL_OFF
+            MENUITEM "&Replacement Character", ID_VIEW_SPECIAL_REPLACEMENT
+            MENUITEM "&Abbreviations", ID_VIEW_SPECIAL_ABBREVIATIONS
+            MENUITEM SEPARATOR
+            MENUITEM "&Unicode Format Characters", ID_VIEW_SPECIAL_FORMAT
+            MENUITEM "&Tab Arrows", ID_VIEW_SPECIAL_TAB_ARROWS
+            MENUITEM "&Line Ends", ID_VIEW_SPECIAL_LINE_ENDS
+            MENUITEM SEPARATOR
+            MENUITEM "Reset to &Configuration", ID_VIEW_SPECIAL_RESET
+        END
         MENUITEM "Filter &Results View\tF8", ID_VIEW_FILTER_VIEW
         MENUITEM SEPARATOR
         // Counterparts of the toolbar (encoding, font, line spacing, reset):

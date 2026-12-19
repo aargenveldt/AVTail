@@ -115,6 +115,10 @@ std::wstring DescribeDecoderConfig(const DecoderConfig& config);
 // from is cheap and, unlike referencing that snapshot directly, never pins
 // an old snapshot in memory just because one of its lines is still held
 // (docs/Decisions.md #12).
+// [24] Phase 3: wie eine Zeile endete - fuer die Zeilenende-Marker der
+// Anzeige. None: ohne Abschluss (Rest, abgeschnittene Zeile).
+enum class LineEnd : std::uint8_t { None, Lf, Cr, CrLf };
+
 struct TextLine {
     std::int64_t fileOffset = 0;    // absolute file offset where the content begins (terminator excluded).
     std::vector<std::byte> bytes;   // raw content bytes, in `encoding` - decode with DecodeLineText().
@@ -126,6 +130,7 @@ struct TextLine {
     // any line returned from StreamingTextDecoder::Feed() (those are always
     // confirmed-complete).
     bool isLeftover = false;
+    LineEnd lineEnd = LineEnd::None;  // [24] Phase 3
 
     // Set only on a line StreamingTextDecoder::Feed() was forced to end
     // early because it grew past Config::maxLineBytes without ever finding
@@ -162,6 +167,7 @@ struct TextLineView {
     const std::byte* data = nullptr;
     std::size_t length = 0;
     bool isTruncated = false;  // wie TextLine::isTruncated.
+    LineEnd lineEnd = LineEnd::None;  // [24] Phase 3, wie TextLine::lineEnd.
 };
 
 // Stateless: splits one standalone raw byte window - e.g.
@@ -178,6 +184,12 @@ struct TextLineView {
 // trailing CR terminates the last line even in LineEndingMode::CrAndLf;
 // otherwise it might be the first half of a CRLF and the line counts as an
 // unterminated remainder (docs/Decisions.md #31).
+// [24] Phase 4: Art des Zeilenendes aus den Bytes direkt hinter dem Inhalt
+// einer Zeile (`data`, hoechstens zwei Code-Einheiten noetig) - dieselben
+// Regeln wie der Zeilenscanner. None, wenn dort kein Zeilenende beginnt
+// (Datei zu Ende, abgeschnittene Zeile).
+LineEnd DetectLineEnd(const std::byte* data, std::size_t length, const DecoderConfig& config);
+
 std::vector<TextLine> DecodeWindowedLines(std::int64_t windowStartOffset, const std::byte* data,
                                            std::size_t length, const DecoderConfig& config,
                                            bool endIsLineBoundary = false);

@@ -172,6 +172,9 @@ std::wstring ToolbarLayoutEditor::ItemName(ToolbarItem item) const {
     if (item == ToolbarItem::Separator) {
         return LoadStr(IDS_TBN_SEPARATOR);
     }
+    if (item == ToolbarItem::SpecialChars) {
+        return LoadStr(IDS_TBN_SPECIAL_CHARS);  // [24] nach IDS_TBN_SEPARATOR angefuegt.
+    }
     return LoadStr(IDS_TBN_OPEN + static_cast<UINT>(item) - static_cast<UINT>(ToolbarItem::Open));
 }
 

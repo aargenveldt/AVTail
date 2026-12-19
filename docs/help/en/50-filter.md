@@ -126,7 +126,8 @@ The hit view can show columns before the line text:
   pure tail filter only if "Count the lines for Filter Tail" is on),
 - **Time** - when the hit was found,
 - **Groups** - the values of the capture groups of the regular expression,
-  one column per group (named groups show their name).
+  one column per group (named groups show their name). Control characters
+  in a value appear as in the text ([special characters](#views.special-chars)).
 
 Right-click the column header to switch columns on and off, to fit or
 minimize them; <kbd>Ctrl+L</kbd> toggles **text only** (hides all columns).
