@@ -2517,6 +2517,7 @@ void FileTab::ApplyViewSettings() {
         if (view) {
             view->SetWrapIndentChars(settings.wrapIndentChars);
             view->SetTabWidthChars(settings.tabWidthChars);
+            view->SetTabStops(settings.tabStops);
             view->SetSpecialChars(EffectiveSpecialChars());
             view->SetWholeLineToEdge(settings.wholeLineToEdge);
             view->SetVerticalAlignment(alignment);

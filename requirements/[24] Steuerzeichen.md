@@ -114,6 +114,24 @@ Die Zuordnung Zeichen → Kürzel steht in einer festen Tabelle im Code (keine A
 * Bei `TabWidth` = 0 wird kein Pfeil gezeichnet (der Tab ist dann unsichtbar wie bisher).
 * Der Tab-Pfeil ist vom Modus `ControlChars` unabhängig. Im Modus "Ersatzzeichen" wird ein Tab **nicht** durch das Ersatzzeichen ersetzt.
 
+### Echte Tabstopps (Phase 6, ergänzt am 2026-12-19)
+
+Bis 1.7.0 ist ein Tab immer genau `TabWidth` Leerzeichen breit, egal wo er steht – tabgetrennte Spalten werden so nicht bündig. Neu kommt die Option `TabMode` hinzu:
+
+| Wert | Wirkung |
+|---|---|
+| **Tabstopps** (`TabStops`, **Standard**) | Ein Tab reicht bis zum nächsten Tabstopp. Die Stopps liegen alle `TabWidth` × Leerzeichenbreite der Grundschrift (in Pixeln). |
+| **Feste Breite** (`FixedWidth`) | wie bis 1.7.0: jeder Tab ist `TabWidth` Leerzeichen breit |
+
+Festlegungen:
+
+* **Bezugspunkt** ist der Anfang des Zeilentexts (hinter Gutter bzw. den Spalten der Filteransicht), auch beim Umbruch: Die Stopps laufen über Teilzeilen hinweg weiter, eine Folgezeile beginnt nicht mit neuen Stopps. So bleiben die Zeichenbreiten unabhängig vom Umbruch.
+* **Raster in Pixeln** aus der Leerzeichenbreite der Grundschrift – auch in hervorgehobenen Läufen mit anderer Schrift und bei proportionalen Schriften bleiben die Spalten bündig.
+* Steht ein Tab **genau auf einem Stopp**, reicht er bis zum nächsten (nie Breite 0).
+* Bei `TabWidth` = 0 sind Tabs in beiden Modi unsichtbar (Breite 0).
+* Die Zellen der Spaltenansicht ([16]) haben je Zelle eigene Stopps ab ihrem linken Rand.
+* `TabMode` gilt programmweit (Seite "Display"), nicht je Konfigurationssatz oder Tab – wie `TabWidth`.
+
 
 
 ## Zeilenende-Marker
@@ -152,6 +170,7 @@ Heute schneidet der Zeilen-Scanner ([03], `TextDecoder.cpp`) das Zeilenende ab, 
 | `ShowUnicodeFormatChars`: unsichtbare Unicode-Zeichen anzeigen | Checkbox | an | – | sofort |
 | `ShowTabArrows`: Tabs mit Pfeil markieren | Checkbox | aus | – | sofort |
 | `ShowLineEnds`: Zeilenenden anzeigen | Checkbox | aus | – | sofort (Filteransicht ab Phase 3) |
+| `TabMode`: Tabs bis zum nächsten Tabstopp oder feste Breite (Phase 6) | Combobox | Tabstopps | Tabstopps / feste Breite | sofort |
 
 `ControlCharReplacement` ist nur aktiv, wenn der Modus "Ersatzzeichen" gewählt ist. `ShowUnicodeFormatChars` ist im Modus "Aus" ausgegraut.
 
@@ -217,6 +236,8 @@ Die Einstellung je Tab wird nicht gespeichert; ein neu geöffneter Tab startet m
 4. **Zeilenende-Marker in der Filteransicht:** Ermittlung des Zeilenendes für Treffer (Nachlesen oder Bits im Record, Entscheidung mit Messung), Anzeige wie in Phase 3
 
 5. **Spaltenzellen der Filteransicht ([16]):** Steuerzeichen in den Zellen der Spaltenansicht (heute `DrawTextW` mit Auslassungspunkten) in derselben Darstellung; Zeilenende-Marker gibt es in Zellen nicht
+
+6. **Echte Tabstopps (ergänzt):** Option `TabMode` (siehe "Echte Tabstopps"); Messen und Zeichnen mit dem Startpunkt eines Teilstücks innerhalb der Zeile (`PieceWidth()`/`DrawPiece()`, `MeasureCharWidths()`, alle Zeichenwege, Teilzeilen, Fundstellen, Zeilenende-Marker, Spaltenzellen); Smoke-Test für die Stopp-Rechnung
 
 Die Version steigt mit jeder abgeschlossenen Phase (neue Funktion: Minor), beginnend mit 1.3.0.
 
@@ -302,3 +323,10 @@ ein Commit (Version 1.3.0 bis 1.7.0). Details in docs/Decisions.md §54.
   (Scrollen, Umbruch, Filterlauf) – die Smoke-Tests decken nur Logik ab.
 * Hochkontrast-Farbschema und dunkler Hintergrund eines
   Konfigurationssatzes.
+
+**Phase 6 (echte Tabstopps, nachträglich ergänzt, 1.8.0):** wie unter
+"Echte Tabstopps" festgelegt umgesetzt. Bei kleinem `TabWidth` (Standard 4)
+werden nur Spalten bündig, deren Inhalte kürzer als der Stopp-Abstand sind –
+wie in jedem Editor; für breite Spalten `TabWidth` erhöhen. Im
+Edit-Modus einer Zeile gelten dieselben Stopps (Breiten aus
+`MeasureCharWidths()`).

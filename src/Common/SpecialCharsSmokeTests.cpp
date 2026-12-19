@@ -172,6 +172,14 @@ bool RunSpecialCharsSmokeTest(std::vector<std::wstring>& log) {
         }
     }
 
+    // [24] Phase 6: Tabstopps.
+    ok &= Check(log, L"tab stop from 0", TabStopWidth(0, 32) == 32);
+    ok &= Check(log, L"tab stop mid", TabStopWidth(10, 32) == 22);
+    ok &= Check(log, L"tab stop on stop = next", TabStopWidth(32, 32) == 32);
+    ok &= Check(log, L"tab stop just before", TabStopWidth(63, 32) == 1);
+    ok &= Check(log, L"tab stop raster 0", TabStopWidth(5, 0) == 0);
+    ok &= Check(log, L"tab stop negative x", TabStopWidth(-4, 8) == 8);
+
     // [24] Phase 4: DetectLineEnd() - dieselben Regeln wie der Scanner.
     {
         DecoderConfig config;

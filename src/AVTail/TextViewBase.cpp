@@ -490,6 +490,7 @@ void TextViewBase::ResetFontCaches() {
     }
     highlightFontCache_.clear();
     ClearBoxFonts();
+    tabStopPx_ = -1;  // [24] Phase 6: Raster aus der Grundschrift.
     ForEachLineBuffer([](std::vector<DisplayLine>& lines) {
         for (DisplayLine& line : lines) {
             line.cachedHeightPx = -1;
@@ -586,9 +587,40 @@ void TextViewBase::SetTabWidthChars(int chars) {
         return;
     }
     tabWidthChars_ = chars;
+    tabStopPx_ = -1;
     // Breiten und Umbrueche aller Zeilen aendern sich - wie bei einer
     // geaenderten Leiste (InvalidateLinePrefixes()).
     InvalidateLinePrefixes(true);
+}
+
+void TextViewBase::SetTabStops(bool enabled) {
+    if (enabled == tabStops_) {
+        return;
+    }
+    tabStops_ = enabled;
+    InvalidateLinePrefixes(true);
+}
+
+int TextViewBase::TabStopPx() const {
+    if (tabStopPx_ >= 0) {
+        return tabStopPx_;
+    }
+    if (!font_ || !hwnd_) {
+        return tabWidthChars_ * std::max(1, charWidthPx_);  // noch ohne Schrift - nicht merken.
+    }
+    HDC dc = GetDC(hwnd_);
+    HGDIOBJ old = SelectObject(dc, font_);
+    tabStopPx_ = SpacesWidth(dc, tabWidthChars_);
+    SelectObject(dc, old);
+    ReleaseDC(hwnd_, dc);
+    return tabStopPx_;
+}
+
+int TextViewBase::RowOrigin(const DisplayLine& line, int row) const {
+    if (row <= 0 || static_cast<std::size_t>(row) > line.wrapOrigins.size()) {
+        return 0;
+    }
+    return line.wrapOrigins[static_cast<std::size_t>(row) - 1];
 }
 
 void TextViewBase::SetSpecialChars(const SpecialCharSettings& settings) {
@@ -652,10 +684,10 @@ BoxMetrics MeasureBox(HDC dc, HFONT box, int cellHeight) {
 
 }  // namespace
 
-int TextViewBase::SpecialWidth(HDC dc, const specialchars::Hit& hit, bool forceBox) const {
+int TextViewBase::SpecialWidth(HDC dc, const specialchars::Hit& hit, bool forceBox, int atX) const {
     using specialchars::Kind;
     if (hit.kind == Kind::Tab) {
-        return SpacesWidth(dc, tabWidthChars_);
+        return tabStops_ ? specialchars::TabStopWidth(atX, TabStopPx()) : SpacesWidth(dc, tabWidthChars_);
     }
     if (special_.mode == specialchars::Mode::Replacement && !forceBox) {
         return TextExtentPx(dc, special_.replacement.c_str(), special_.replacement.size());
@@ -801,7 +833,7 @@ void TextViewBase::DrawLineEnd(HDC dc, int x, int y, const DisplayLine& line, co
     SelectObject(dc, oldFont);
 }
 
-int TextViewBase::PieceWidth(HDC dc, const wchar_t* text, std::size_t count) const {
+int TextViewBase::PieceWidth(HDC dc, const wchar_t* text, std::size_t count, int originX) const {
     const specialchars::Options options = SpecialOptions();
     std::size_t next = specialchars::FindFirst(text, count, 0, options);
     if (next >= count) {
@@ -816,7 +848,7 @@ int TextViewBase::PieceWidth(HDC dc, const wchar_t* text, std::size_t count) con
             continue;
         }
         const specialchars::Hit hit = specialchars::At(text, count, i, options);
-        width += SpecialWidth(dc, hit);
+        width += SpecialWidth(dc, hit, false, originX + width);
         i += hit.units;
         next = specialchars::FindFirst(text, count, i, options);
     }
@@ -824,7 +856,7 @@ int TextViewBase::PieceWidth(HDC dc, const wchar_t* text, std::size_t count) con
 }
 
 void TextViewBase::DrawPiece(HDC dc, int x, int y, UINT options, const RECT* rect, const wchar_t* text,
-                             std::size_t count, bool selectionColors) const {
+                             std::size_t count, bool selectionColors, int originX) const {
     const specialchars::Options special = SpecialOptions();
     std::size_t next = specialchars::FindFirst(text, count, 0, special);
     if (next >= count) {
@@ -850,7 +882,7 @@ void TextViewBase::DrawPiece(HDC dc, int x, int y, UINT options, const RECT* rec
             continue;
         }
         const specialchars::Hit hit = specialchars::At(text, count, i, special);
-        const int width = SpecialWidth(dc, hit);
+        const int width = SpecialWidth(dc, hit, false, originX + (px - x));
         if (!rect || px + width > rect->left) {
             DrawSpecial(dc, px, y, width, hit, (options & ETO_CLIPPED) ? rect : nullptr, selectionColors);
         }
@@ -1077,6 +1109,7 @@ void TextViewBase::EnsureWrapCached(const DisplayLine& line, HDC dc) const {
     }
     line.wrapGeneration = wrapGeneration_;
     line.wrapBreaks.clear();
+    line.wrapOrigins.clear();
     if (line.text.empty()) {
         return;
     }
@@ -1102,6 +1135,17 @@ void TextViewBase::EnsureWrapCached(const DisplayLine& line, HDC dc) const {
         widths.back() += LineEndWidth(measureDc, line);
         SelectObject(measureDc, oldFont);
         line.wrapBreaks = textwrap::ComputeBreaks(line.text, widths, firstRowWidth, continuationRowWidth);
+        // [24] Phase 6: Anfang jeder Folge-Teilzeile im Zeilentext (fuer
+        // Tabstopps); das letzte Zeichen (mit dem Marker) liegt nie davor.
+        line.wrapOrigins.reserve(line.wrapBreaks.size());
+        int x = 0;
+        std::size_t done = 0;
+        for (std::size_t breakAt : line.wrapBreaks) {
+            for (; done < breakAt && done < widths.size(); ++done) {
+                x += widths[done];
+            }
+            line.wrapOrigins.push_back(x);
+        }
     }
     if (ownDc) {
         ReleaseDC(hwnd_, ownDc);
@@ -1151,6 +1195,18 @@ std::vector<int> TextViewBase::MeasureCharWidths(const DisplayLine& line, HDC dc
         }
     });
     SelectObject(dc, oldFont);
+    if (tabStops_) {
+        // [24] Phase 6: ein Tab reicht bis zum naechsten Stopp - dafuer
+        // zaehlt, wo er in der ganzen Zeile steht (ueber alle Laeufe).
+        const int stop = TabStopPx();
+        int x = 0;
+        for (std::size_t i = 0; i < widths.size(); ++i) {
+            if (line.text[i] == L'\t') {
+                widths[i] = specialchars::TabStopWidth(x, stop);
+            }
+            x += widths[i];
+        }
+    }
     return widths;
 }
 
@@ -2676,7 +2732,7 @@ void TextViewBase::PaintEditOverlay(HDC dc, int lineY, const DisplayLine& line, 
                 SetBkColor(dc, background);
                 SetTextColor(dc, foreground);
                 DrawPiece(dc, box.left, runY, ETO_OPAQUE | ETO_CLIPPED, &box, line.text.c_str() + a, b - a,
-                          /*selectionColors=*/true);
+                          /*selectionColors=*/true, charX[a]);
                 if (letterSpaced) {
                     SetTextCharacterExtra(dc, 0);
                 }
@@ -2901,6 +2957,8 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
         }
         x = textLeft + prefix + (row > 0 ? wrapIndentPx_ : 0);
     }
+    // [24] Phase 6: wo diese Teilzeile im Zeilentext beginnt (Tabstopps).
+    const int origin = wordWrap_ ? RowOrigin(line, row) : 0;
     if (selected) {
         // Markierte Zeile ([12] Phase 7, Rueckfrage 5): Systemfarben ueber die
         // volle Zeile, das Highlighting tritt zurueck - ohne Fokus heller
@@ -2915,10 +2973,10 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
                                   ? y + LineBaselineOffsetPx(line, dc) - fontAscentPx_
                                   : y + (rowHeight - extraLineSpacingPx_ - fontLineHeightPx_) / 2;
         DrawPiece(dc, x, baselineY, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str() + start, end - start,
-                  /*selectionColors=*/true);
+                  /*selectionColors=*/true, origin);
         if (end == line.text.size()) {
-            DrawLineEnd(dc, x + PieceWidth(dc, line.text.c_str() + start, end - start), baselineY, line, rowRect,
-                        /*selectionColors=*/true);
+            DrawLineEnd(dc, x + PieceWidth(dc, line.text.c_str() + start, end - start, origin), baselineY, line,
+                        rowRect, /*selectionColors=*/true);
         }
         if (findMarkKey_ && *findMarkKey_ == line.fileOffset && findMarkSpans_) {
             // [22] Fundstellen der Suche in der Trefferzeile: normale
@@ -2931,8 +2989,8 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
                 if (from >= to) {
                     continue;
                 }
-                const int before = PieceWidth(dc, line.text.c_str() + start, from - start);
-                const int extent = PieceWidth(dc, line.text.c_str() + from, to - from);
+                const int before = PieceWidth(dc, line.text.c_str() + start, from - start, origin);
+                const int extent = PieceWidth(dc, line.text.c_str() + from, to - from, origin + before);
                 const int spanX = x + before;
                 RECT spanRect{std::max<int>(spanX, textLeft), y, std::min<int>(spanX + extent, width), y + rowHeight};
                 if (spanRect.left < spanRect.right) {
@@ -2960,7 +3018,7 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
     };
     std::vector<StyledSegment> matched;
     if (SelectionMatchSegments(line, matched)) {
-        drawLineEnd(DrawStyledRow(dc, y, line, matched, start, end, x, width));
+        drawLineEnd(DrawStyledRow(dc, y, line, matched, origin, start, end, x, width));
         return;
     }
     if (SegmentsOf(line).empty() && !LineFillOf(line) && !baseNeedsStyledPath_) {
@@ -2975,16 +3033,16 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
         SetBkColor(dc, backgroundColor_);
         SetTextColor(dc, textColor_);
         DrawPiece(dc, x, y, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str() + start, end - start,
-                  /*selectionColors=*/false);
+                  /*selectionColors=*/false, origin);
         if (lastRow && special_.lineEnds && line.lineEnd != LineEnd::None) {
             HGDIOBJ oldFont = SelectObject(dc, font_);
-            const int textWidth = PieceWidth(dc, line.text.c_str() + start, end - start);
+            const int textWidth = PieceWidth(dc, line.text.c_str() + start, end - start, origin);
             SelectObject(dc, oldFont);
             drawLineEnd(x + textWidth);
         }
         return;
     }
-    drawLineEnd(DrawStyledRow(dc, y, line, SegmentsOf(line), start, end, x, width));
+    drawLineEnd(DrawStyledRow(dc, y, line, SegmentsOf(line), origin, start, end, x, width));
 }
 
 std::wstring TextViewBase::SelectionMatchText() const {
@@ -3044,7 +3102,7 @@ bool TextViewBase::SelectionMatchSegments(const DisplayLine& line, std::vector<S
 // der Zeile).
 // Gibt das x hinter dem letzten gezeichneten Zeichen zurueck ([24] Phase 3).
 int TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, const std::vector<StyledSegment>& segments,
-                                std::size_t start, std::size_t end, int x, int width) {
+                                int originX, std::size_t start, std::size_t end, int x, int width) {
     const int rowHeight = LineHeightPx(line, dc);
     const int baselineOffsetPx = LineBaselineOffsetPx(line, dc);
     const int textLeft = TextLeftPx();
@@ -3086,9 +3144,11 @@ int TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, const st
 
         const wchar_t* runText = line.text.c_str() + from;
         SIZE extent{};
-        extent.cx = PieceWidth(dc, runText, length);
+        const int runOrigin = originX + (xPx - x);  // [24] Phase 6: Tabstopps.
+        extent.cx = PieceWidth(dc, runText, length, runOrigin);
         const RECT runRect{xPx, rowRect.top, xPx + extent.cx, rowRect.bottom};
-        DrawPiece(dc, xPx, runY, ETO_OPAQUE | ETO_CLIPPED, &runRect, runText, length, /*selectionColors=*/false);
+        DrawPiece(dc, xPx, runY, ETO_OPAQUE | ETO_CLIPPED, &runRect, runText, length, /*selectionColors=*/false,
+                  runOrigin);
 
         if (HasDecoration(decoration, Decoration::DoubleStrikethrough)) {
             const int midY = rowRect.top + rowHeight / 2;

@@ -99,6 +99,7 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.filterWordWrap = Flag(values, L"FilterWordWrap");
     s.wrapIndentChars = static_cast<int>(Number(values, L"WrapIndent"));
     s.tabWidthChars = static_cast<int>(Number(values, L"TabWidth"));
+    s.tabStops = ChoiceIndex(values, L"TabMode") == 0;
     s.controlCharMode = ChoiceIndex(values, L"ControlChars");
     s.controlCharReplacement = Value(values, L"ControlCharReplacement");
     s.showUnicodeFormatChars = Flag(values, L"ShowUnicodeFormatChars");
