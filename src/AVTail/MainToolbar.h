@@ -57,6 +57,7 @@ public:
             Reset,
             ConfigSet,       // `text`: Id des gewaehlten Satzes (Phase 13)
             EditConfigSets,  // letzter Eintrag der Satz-Auswahl
+            SpecialChars,    // `flag` - [24] Kuerzel an/aus im aktiven Tab
         };
         Kind kind = Kind::Open;
         bool flag = false;
@@ -72,6 +73,7 @@ public:
         bool following = true;
         bool filterVisible = false;
         bool wordWrap = false;           // Hauptansicht des aktiven Tabs.
+        bool specialChars = false;       // [24] Sonderzeichen sichtbar (Modus nicht "Off").
         EncodingChoice encoding;
         std::wstring effectiveEncoding;  // fuer "Auto (UTF-8)".
         std::wstring fontFace;           // tatsaechlich verwendete Schrift.
@@ -165,6 +167,7 @@ private:
     HIMAGELIST images_ = nullptr;
     int iconSize_ = 16;
     int followImage_ = -1;  // Bilder des Follow-Schalters in images_.
+    int specialImage_ = -1;  // [24] "Special Characters" (gezeichnetes Pilcrow).
     int pauseImage_ = -1;
     HBITMAP followGlyph_ = nullptr;  // schwarz, fuer die eigene Darstellung.
     HBITMAP pauseGlyph_ = nullptr;

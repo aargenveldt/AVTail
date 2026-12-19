@@ -63,6 +63,7 @@ Tasten des Hilfefensters und der Cheat-Sheets in `HelpWindow.cpp`
 | View → Filter Results View (Alt+V, R) | Filteransicht ein-/ausklappen (wie F8 und Symbolleiste "Filter"; Haken = ausgeklappt) |
 | View → Encoding (Alt+V, N) → Eintrag | Kodierung des aktiven Tabs (die Einträge der Kodierungsauswahl der Symbolleiste, Optionspunkt am aktuellen) |
 | View → Encoding → Code Page... (Alt+V, N, P) | Codepage-Nummer eingeben (wie Eingabe in der Kodierungsauswahl); ENTER = OK, ESC = Cancel; ungültige Nummer: Meldung, Dialog bleibt offen |
+| View → Special Characters (Alt+V, P) | [24], #54: Off (O) / Replacement Character (R) / Abbreviations (A) als Optionsgruppe, Unicode Format Characters (U), Tab Arrows (T), Reset to Configuration (C) – für den aktiven Tab, Haupt- und Trefferansicht gemeinsam; ohne Tastenkürzel. Symbolleisten-Knopf "Special Characters" (nicht in der Standardbelegung) schaltet Abbreviations ↔ Off |
 | View → Font (Alt+V, O) | Larger (L), Smaller (S), Font Size (Z) → Größe, Font... (F: Standarddialog für Schriftart und -größe), Line Spacing Larger (A) / Smaller (M) |
 | View → Reset Display (Alt+V, D) | Kodierung, Schrift, Größe und Zeilenabstand auf die Vorgaben des Konfigurationssatzes (wie Symbolleiste "Reset") |
 | Edit → Copy Full Path (Alt+E, P) | vollständigen Pfad der Datei des aktiven Tabs kopieren (Gegenstück zum Pfadfeld der Symbolleiste) |

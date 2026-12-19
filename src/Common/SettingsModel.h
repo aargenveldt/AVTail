@@ -66,6 +66,7 @@ enum class ToolbarItem {
     SpacingSmaller,
     Reset,
     Path,
+    SpecialChars,  // [24]
 };
 
 enum class ToolbarItemKind { Separator, Button, Combo, Path };

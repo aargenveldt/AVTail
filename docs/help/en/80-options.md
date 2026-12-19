@@ -42,7 +42,9 @@ Defaults for all tabs whose configuration set does not define them: font
 (Cascadia Mono, Consolas or Courier New), size, extra line spacing, text and
 background color. Also: word wrap in the main view and in the filter results
 for new tabs, the indent of wrapped lines, the width of a tab character (as
-many spaces of its font, 0-24, default 4; 0 hides tabs), whole-line
+many spaces of its font, 0-24, default 4; 0 hides tabs), the display of
+[special characters](#views.special-chars) (mode, replacement character,
+invisible Unicode characters, tab arrows), whole-line
 highlighting up to the right edge, and the alignment of mixed font sizes
 (common baseline or centered).
 
@@ -120,7 +122,8 @@ almost every case.
   <kbd>Esc</kbd> twice and three times, the levels of the activity meters.
 - **Advanced: Colors & Markers** - colors and sizes of the bar at the left
   edge (gutter), the hit, trigger and terminator symbols, notice lines of the
-  hit view and the reference symbols.
+  hit view and the reference symbols, and the abbreviation boxes and tab
+  arrows of [special characters](#views.special-chars).
 
 ## Export and import {#options.transfer}
 

@@ -2195,6 +2195,78 @@ void FileTab::ShowFilterView() {
     SetFilterViewVisible(true);
 }
 
+TextViewBase::SpecialCharSettings FileTab::EffectiveSpecialChars() const {
+    const AppSettings& settings = CurrentSettings();
+    TextViewBase::SpecialCharSettings result;
+    result.mode = specialTab_.mode.value_or(
+        specialSet_.mode.value_or(static_cast<specialchars::Mode>(std::clamp(settings.controlCharMode, 0, 2))));
+    result.replacement = specialTab_.replacement.value_or(specialSet_.replacement.value_or(settings.controlCharReplacement));
+    result.formatChars = specialTab_.formatChars.value_or(specialSet_.formatChars.value_or(settings.showUnicodeFormatChars));
+    result.tabArrows = specialTab_.tabArrows.value_or(specialSet_.tabArrows.value_or(settings.showTabArrows));
+    result.lineEnds = specialTab_.lineEnds.value_or(specialSet_.lineEnds.value_or(settings.showLineEnds));
+    result.boxFontPercent = settings.controlBoxFontPercent;
+    result.boxBackground = settings.controlBoxBackground;
+    result.boxForeground = settings.controlBoxForeground;
+    result.tabArrowColor = settings.tabArrowColor;
+    return result;
+}
+
+void FileTab::ApplySpecialChars() {
+    const TextViewBase::SpecialCharSettings effective = EffectiveSpecialChars();
+    for (TextViewBase* view : {static_cast<TextViewBase*>(textView_.get()), static_cast<TextViewBase*>(filterView_.get())}) {
+        if (view) {
+            view->SetSpecialChars(effective);
+        }
+    }
+    NotifyChanged();
+}
+
+void FileTab::SetSpecialCharDefaults(const SpecialCharChoice& fromSet) {
+    if (fromSet == specialSet_) {
+        return;
+    }
+    specialSet_ = fromSet;
+    ApplySpecialChars();
+}
+
+specialchars::Mode FileTab::SpecialCharMode() const { return EffectiveSpecialChars().mode; }
+bool FileTab::ShowsUnicodeFormatChars() const { return EffectiveSpecialChars().formatChars; }
+bool FileTab::ShowsTabArrows() const { return EffectiveSpecialChars().tabArrows; }
+bool FileTab::ShowsLineEnds() const { return EffectiveSpecialChars().lineEnds; }
+
+void FileTab::SetSpecialCharMode(specialchars::Mode mode) {
+    specialTab_.mode = mode;
+    AVTAIL_LOG_DBG(logTag_ + L"Special characters: mode " + std::to_wstring(static_cast<int>(mode)));
+    ApplySpecialChars();
+}
+
+void FileTab::SetShowUnicodeFormatChars(bool show) {
+    specialTab_.formatChars = show;
+    AVTAIL_LOG_DBG(logTag_ + L"Special characters: Unicode format characters " + log::OnOff(show));
+    ApplySpecialChars();
+}
+
+void FileTab::SetShowTabArrows(bool show) {
+    specialTab_.tabArrows = show;
+    AVTAIL_LOG_DBG(logTag_ + L"Special characters: tab arrows " + log::OnOff(show));
+    ApplySpecialChars();
+}
+
+void FileTab::SetShowLineEnds(bool show) {
+    specialTab_.lineEnds = show;
+    AVTAIL_LOG_DBG(logTag_ + L"Special characters: line endings " + log::OnOff(show));
+    ApplySpecialChars();
+}
+
+void FileTab::ResetSpecialChars() {
+    if (!HasSpecialCharOverride()) {
+        return;
+    }
+    specialTab_ = SpecialCharChoice{};
+    AVTAIL_LOG_DBG(logTag_ + L"Special characters: back to the configuration");
+    ApplySpecialChars();
+}
+
 bool FileTab::IsWordWrap() const {
     return textView_ && textView_->IsWordWrap();
 }
@@ -2435,6 +2507,7 @@ void FileTab::ApplyViewSettings() {
         if (view) {
             view->SetWrapIndentChars(settings.wrapIndentChars);
             view->SetTabWidthChars(settings.tabWidthChars);
+            view->SetSpecialChars(EffectiveSpecialChars());
             view->SetWholeLineToEdge(settings.wholeLineToEdge);
             view->SetVerticalAlignment(alignment);
             view->RefreshGutter();

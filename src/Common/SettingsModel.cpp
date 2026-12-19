@@ -58,6 +58,7 @@ constexpr ItemInfo kItems[] = {
     {ToolbarItem::SpacingBigger, L"SpacingBigger", ToolbarItemKind::Button},
     {ToolbarItem::SpacingSmaller, L"SpacingSmaller", ToolbarItemKind::Button},
     {ToolbarItem::Reset, L"Reset", ToolbarItemKind::Button},
+    {ToolbarItem::SpecialChars, L"SpecialChars", ToolbarItemKind::Button},
     {ToolbarItem::Path, L"Path", ToolbarItemKind::Path},
 };
 

@@ -673,7 +673,7 @@ docs/Decisions.md #53): `HelpZoomPercent` (Standard 100 %),
 - **Kompression der Hilfeinhalte in der EXE:** heute unkomprimiert.
 - **"Open help on first start":** Hilfe beim ersten Programmstart öffnen.
 
-### Steuerzeichen ([24], noch nicht umgesetzt)
+### Steuerzeichen ([24], umgesetzt – Decisions §54)
 
 Aus requirements/[24] Steuerzeichen.md (programmweit, die ersten fünf auch je
 Konfigurationssatz):

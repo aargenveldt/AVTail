@@ -6,6 +6,7 @@
 #include "LogOptions.h"
 #include "Logging.h"
 #include "RegistryValues.h"
+#include "SpecialChars.h"
 #include "Strings.h"
 #include "resource.h"
 
@@ -71,6 +72,15 @@ const std::vector<OptionDef> kCatalog = {
      L"2", 0, 20, IDS_SETUNIT_CHARACTERS, {}},
     {L"TabWidth", nullptr, OptionKind::Int, {SettingsGroup::Display}, IDS_OPT_TAB_WIDTH_TITLE, IDS_OPT_TAB_WIDTH_HELP,
      L"4", 0, 24, IDS_SETUNIT_SPACES, {}},
+    // [24] Anzeige von Steuerzeichen.
+    {L"ControlChars", nullptr, OptionKind::Choice, {SettingsGroup::Display}, IDS_OPT_CONTROL_CHARS_TITLE, IDS_OPT_CONTROL_CHARS_HELP,
+     L"Abbreviation", 0, 0, 0, {{L"Off", IDS_OPT_CONTROL_CHARS_C0}, {L"Replacement", IDS_OPT_CONTROL_CHARS_C1}, {L"Abbreviation", IDS_OPT_CONTROL_CHARS_C2}}},
+    {L"ControlCharReplacement", nullptr, OptionKind::Text, {SettingsGroup::Display}, IDS_OPT_CONTROL_CHAR_REPLACEMENT_TITLE, IDS_OPT_CONTROL_CHAR_REPLACEMENT_HELP,
+     L"\u00BF", 0, 0, 0, {}},
+    {L"ShowUnicodeFormatChars", nullptr, OptionKind::Bool, {SettingsGroup::Display}, IDS_OPT_SHOW_UNICODE_FORMAT_CHARS_TITLE, IDS_OPT_SHOW_UNICODE_FORMAT_CHARS_HELP,
+     L"1", 0, 0, 0, {}},
+    {L"ShowTabArrows", nullptr, OptionKind::Bool, {SettingsGroup::Display}, IDS_OPT_SHOW_TAB_ARROWS_TITLE, IDS_OPT_SHOW_TAB_ARROWS_HELP,
+     L"0", 0, 0, 0, {}},
     {L"WholeLineToEdge", nullptr, OptionKind::Bool, {SettingsGroup::Display, SettingsGroup::Highlighting}, IDS_OPT_WHOLE_LINE_TO_EDGE_TITLE, IDS_OPT_WHOLE_LINE_TO_EDGE_HELP,
      L"1", 0, 0, 0, {}},
     {L"VerticalAlignment", nullptr, OptionKind::Choice, {SettingsGroup::Display, SettingsGroup::Highlighting}, IDS_OPT_VERTICAL_ALIGNMENT_TITLE, IDS_OPT_VERTICAL_ALIGNMENT_HELP,
@@ -260,6 +270,15 @@ const std::vector<OptionDef> kCatalog = {
      L"6", 2, 48, IDS_SETUNIT_PX, {}},
     {L"TextPaddingPx", nullptr, OptionKind::Int, {SettingsGroup::AdvancedAppearance}, IDS_OPT_TEXT_PADDING_PX_TITLE, IDS_OPT_TEXT_PADDING_PX_HELP,
      L"3", 0, 20, IDS_SETUNIT_PX, {}},
+    // [24] Kuerzel-Kaestchen und Tab-Pfeil.
+    {L"ControlBoxFontPercent", nullptr, OptionKind::Int, {SettingsGroup::AdvancedAppearance}, IDS_OPT_CONTROL_BOX_FONT_PERCENT_TITLE, IDS_OPT_CONTROL_BOX_FONT_PERCENT_HELP,
+     L"75", 50, 100, IDS_SETUNIT_PERCENT, {}},
+    {L"ControlBoxBackground", nullptr, OptionKind::OptColor, {SettingsGroup::AdvancedAppearance}, IDS_OPT_CONTROL_BOX_BACKGROUND_TITLE, IDS_OPT_CONTROL_BOX_BACKGROUND_HELP,
+     L"", 0, 0, 0, {}},
+    {L"ControlBoxForeground", nullptr, OptionKind::OptColor, {SettingsGroup::AdvancedAppearance}, IDS_OPT_CONTROL_BOX_FOREGROUND_TITLE, IDS_OPT_CONTROL_BOX_FOREGROUND_HELP,
+     L"", 0, 0, 0, {}},
+    {L"TabArrowColor", nullptr, OptionKind::Color, {SettingsGroup::AdvancedAppearance}, IDS_OPT_TAB_ARROW_COLOR_TITLE, IDS_OPT_TAB_ARROW_COLOR_HELP,
+     L"#FF8C00", 0, 0, 0, {}},
     {L"HitMarkerColor", nullptr, OptionKind::Color, {SettingsGroup::AdvancedAppearance}, IDS_OPT_HIT_MARKER_COLOR_TITLE, IDS_OPT_HIT_MARKER_COLOR_HELP,
      L"#808080", 0, 0, 0, {}},
     {L"HitSymbolColor", nullptr, OptionKind::Color, {SettingsGroup::AdvancedAppearance}, IDS_OPT_HIT_SYMBOL_COLOR_TITLE, IDS_OPT_HIT_SYMBOL_COLOR_HELP,
@@ -452,6 +471,13 @@ std::optional<std::wstring> ValidateOptionValue(const OptionDef& option, const s
             }
             return std::nullopt;
         case OptionKind::Text:
+            // [24] Ersatzzeichen: genau ein sichtbares Zeichen.
+            if (std::wstring(option.key) == L"ControlCharReplacement") {
+                if (!specialchars::IsValidReplacement(value)) {
+                    return LoadStr(IDS_SETERR_REPLACEMENT);
+                }
+                return std::nullopt;
+            }
             for (wchar_t c : value) {
                 if (c < 0x20) {
                     return LoadStr(IDS_SETERR_CONTROL_CHAR);

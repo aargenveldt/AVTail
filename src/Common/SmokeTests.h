@@ -79,4 +79,7 @@ bool RunHelpDocumentSmokeTest(std::vector<std::wstring>& log);
 // [23] Hilfeinhalte (docs/help/en): Pruefung und Abdeckung der Kontexthilfe.
 bool RunHelpContentSmokeTest(std::vector<std::wstring>& log);
 
+// [24] Steuerzeichen: Klassifizierung, Kuerzel, Ersatzzeichen.
+bool RunSpecialCharsSmokeTest(std::vector<std::wstring>& log);
+
 }  // namespace avtail

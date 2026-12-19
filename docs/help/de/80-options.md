@@ -47,7 +47,9 @@ Standards für alle Tabs, deren Konfigurationssatz sie nicht festlegt: Schrift
 Zeilenabstand, Text- und Hintergrundfarbe. Außerdem: Zeilenumbruch in der
 Hauptansicht und in den Filterergebnissen für neue Tabs, Einzug umbrochener
 Zeilen, Breite eines Tab-Zeichens (so viele Leerzeichen seiner Schrift,
-0–24, Standard 4; 0 blendet Tabs aus), Highlighting ganzer Zeilen bis zum
+0–24, Standard 4; 0 blendet Tabs aus), die Darstellung von
+[Sonderzeichen](#views.special-chars) (Modus, Ersatzzeichen, unsichtbare
+Unicode-Zeichen, Tab-Pfeile), Highlighting ganzer Zeilen bis zum
 rechten Rand und die Ausrichtung gemischter Schriftgrößen (gemeinsame
 Grundlinie oder zentriert).
 
@@ -132,7 +134,8 @@ passen in fast allen Fällen.
   die Stufen der Aktivitätsanzeigen.
 - **Advanced: Colors & Markers** - Farben und Größen der Leiste am linken
   Rand (Gutter), der Symbole für Treffer, Trigger und Terminator, der
-  Hinweiszeilen der Trefferansicht und der Referenzsymbole.
+  Hinweiszeilen der Trefferansicht und der Referenzsymbole sowie der
+  Kürzel-Kästchen und Tab-Pfeile der [Sonderzeichen](#views.special-chars).
 
 ## Export und Import {#options.transfer}
 
