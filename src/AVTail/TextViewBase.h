@@ -16,6 +16,7 @@
 #include "Highlighting.h"
 #include "LineCaret.h"
 #include "LineSelection.h"
+#include "SpecialChars.h"
 
 namespace avtail {
 
@@ -200,6 +201,24 @@ public:
     // (TabWidth, 0-24, Standard 4; 0 = Tabs unsichtbar). Feste Breite, keine
     // Tabstopps - der Zeilentext selbst behaelt das Tab-Zeichen.
     void SetTabWidthChars(int chars);
+
+    // [24] Anzeige von Steuerzeichen: wie Steuerzeichen und unsichtbare
+    // Unicode-Zeichen gezeichnet werden, Tab-Pfeil und Zeilenende-Marker.
+    // Der Zeilentext bleibt unveraendert - nur Messen und Zeichnen.
+    struct SpecialCharSettings {
+        specialchars::Mode mode = specialchars::Mode::Abbreviation;
+        std::wstring replacement = specialchars::kDefaultReplacement;
+        bool formatChars = true;  // ShowUnicodeFormatChars.
+        bool tabArrows = false;   // ShowTabArrows.
+        bool lineEnds = false;    // ShowLineEnds.
+        int boxFontPercent = 75;  // ControlBoxFontPercent (50-100).
+        std::optional<COLORREF> boxBackground;  // leer = Textfarbe des Laufs.
+        std::optional<COLORREF> boxForeground;  // leer = Hintergrundfarbe des Laufs.
+        COLORREF tabArrowColor = RGB(0xFF, 0x8C, 0x00);
+        bool operator==(const SpecialCharSettings&) const = default;
+    };
+    void SetSpecialChars(const SpecialCharSettings& settings);
+    const SpecialCharSettings& SpecialChars() const { return special_; }
     // Leiste am linken Rand ([14] Advanced: Colors & Markers) geaendert:
     // neu zeichnen, bei anderer Textposition auch neu umbrechen.
     void RefreshGutter();
@@ -528,6 +547,23 @@ private:
     // jedes Zeichen in der Schrift seines Format-Segments.
     void EnsureWrapCached(const DisplayLine& line, HDC dc) const;
     std::vector<int> MeasureCharWidths(const DisplayLine& line, HDC dc) const;
+
+    // [24] Text mit Sonderzeichen (Tab, Steuerzeichen, unsichtbare
+    // Unicode-Zeichen) in der gerade gewaehlten Schrift messen bzw. zeichnen
+    // - ohne Sonderzeichen genau ein GetTextExtentPoint32W()/ExtTextOutW().
+    // `selectionColors`: die Farben im DC sind Markierungs- bzw.
+    // Fundstellen-Farben - Kaestchen und Tab-Pfeil folgen ihnen dann statt
+    // eigener Farben.
+    int PieceWidth(HDC dc, const wchar_t* text, std::size_t count) const;
+    void DrawPiece(HDC dc, int x, int y, UINT options, const RECT* rect, const wchar_t* text, std::size_t count,
+                   bool selectionColors) const;
+    int SpecialWidth(HDC dc, const specialchars::Hit& hit) const;
+    void DrawSpecial(HDC dc, int x, int y, int width, const specialchars::Hit& hit, const RECT* clip,
+                     bool selectionColors) const;
+    // Kaestchen-Schrift zu `runFont` (ControlBoxFontPercent), gecacht.
+    HFONT BoxFont(HFONT runFont) const;
+    void ClearBoxFonts();
+    specialchars::Options SpecialOptions() const { return {special_.mode, special_.formatChars}; }
     int RowCount(const DisplayLine& line, HDC dc = nullptr) const;
     int LineTotalHeightPx(const DisplayLine& line, HDC dc = nullptr) const;
 
@@ -691,6 +727,9 @@ private:
     SegmentProvider segmentProvider_;
 
     mutable std::map<FontKey, HFONT> highlightFontCache_;
+    // [24] Schriften der Kuerzel-Kaestchen je Laufschrift.
+    mutable std::map<HFONT, HFONT> boxFontCache_;
+    SpecialCharSettings special_;
 
     int clientWidthPx_ = 0;
     int clientHeightPx_ = 0;

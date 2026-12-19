@@ -53,6 +53,8 @@ constexpr ButtonInfo kButtons[] = {
     {ToolbarItem::SpacingSmaller, IDI_TB_SPACING_SMALLER, IDS_TB_SPACING_SMALLER_SHORT, IDS_TB_SPACING_SMALLER,
      false},
     {ToolbarItem::Reset, IDI_TB_RESET, IDS_TB_RESET_SHORT, IDS_TB_RESET, false},
+    // [24] gezeichnet (Pilcrow), siehe CreateImages().
+    {ToolbarItem::SpecialChars, 0, IDS_TB_SPECIAL_CHARS, IDS_TB_TIP_SPECIAL_CHARS, true},
 };
 
 const ButtonInfo* FindButton(ToolbarItem item) {
@@ -259,6 +261,12 @@ void MainToolbar::CreateToolbar() {
     HBITMAP pause = RenderGlyph(iconSize_, RGB(90, 90, 90), drawPause);
     pauseImage_ = ImageList_Add(images_, pause, nullptr);
     DeleteObject(pause);
+    // [24] "Special Characters": ein Pilcrow wie "Show All Characters"
+    // anderer Editoren - gezeichnet, keine weitere Bilddatei.
+    HBITMAP special = RenderGlyph(iconSize_, RGB(0x20, 0x50, 0x90),
+                                  [](HDC glyphDc, int size) { DrawGlyphText(glyphDc, size, L"\u00B6"); });
+    specialImage_ = ImageList_Add(images_, special, nullptr);
+    DeleteObject(special);
     followGlyph_ = RenderGlyph(iconSize_, RGB(0, 0, 0), drawFollow);
     pauseGlyph_ = RenderGlyph(iconSize_, RGB(0, 0, 0), drawPause);
     SendMessageW(toolbar_, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images_));
@@ -328,6 +336,7 @@ void MainToolbar::SetLayout(const ToolbarLayout& layout) {
         }
     }
     images[ToolbarItem::FollowTail] = followImage_;
+    images[ToolbarItem::SpecialChars] = specialImage_;
     // Beschriftung des Follow-Schalters: so breit wie die laengste der drei.
     const std::wstring followTexts[] = {LoadStr(IDS_TB_FOLLOWING), LoadStr(IDS_TB_PAUSED),
                                         LoadStr(IDS_OPEN_FOLLOW_TAIL)};
@@ -619,6 +628,12 @@ void MainToolbar::OnCommand(int id, int code, HWND control) {
             Fire(event);
             return;
         }
+        case CommandOf(ToolbarItem::SpecialChars): {
+            Event event{Event::Kind::SpecialChars};
+            event.flag = SendMessageW(toolbar_, TB_ISBUTTONCHECKED, id, 0) != 0;
+            Fire(event);
+            return;
+        }
         case CommandOf(ToolbarItem::FollowTail): {
             // Kein Umschalt-Button mehr ([14]): der Zustand kommt aus State.
             Event event{Event::Kind::Follow};
@@ -895,6 +910,7 @@ void MainToolbar::Update(const State& state) {
     enable(ToolbarItem::Close, tab);
     enable(ToolbarItem::Filter, tab);
     enable(ToolbarItem::WordWrap, tab);
+    enable(ToolbarItem::SpecialChars, tab);
     // Die Highlighting-Regeln gelten fuer alle Tabs - auch ohne Tab bearbeitbar.
     enable(ToolbarItem::Highlighting, true);
     enable(ToolbarItem::FontBigger, tab && state.canFontBigger);
@@ -904,6 +920,7 @@ void MainToolbar::Update(const State& state) {
     enable(ToolbarItem::Reset, tab);
     check(ToolbarItem::Filter, tab && state.filterVisible);
     check(ToolbarItem::WordWrap, tab && state.wordWrap);
+    check(ToolbarItem::SpecialChars, tab && state.specialChars);
     enable(ToolbarItem::FollowTail, tab);
     for (HWND control : {encodingCombo_, fontCombo_, sizeCombo_}) {
         if ((IsWindowEnabled(control) != FALSE) != tab) {

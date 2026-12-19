@@ -129,3 +129,36 @@ Font, size, line spacing, colors and encoding are set per tab:
 Defaults come from the configuration set (page Display of the
 [configuration sets dialog](#config-sets.dialog)) and, where the set does
 not define them, from the page [Display](#options.display) of the options.
+
+## Special characters {#views.special-chars}
+
+Logs sometimes contain control characters, for example when protocol data is
+logged. AVTail shows them in a defined way instead of leaving it to the font:
+
+- **Abbreviations** (default): the usual short name in a small box with
+  rounded corners, for example `ESC`, `STX`, `NUL`, `CR` or `DEL`. The box has
+  the text color of the surrounding text and the abbreviation its background
+  color, so it stays readable in highlighted and selected text.
+- **Replacement character**: one fixed character, `¿` by default.
+- **Off**: as the font draws them.
+
+Covered are the control characters C0, DEL and C1 and, unless switched off,
+invisible Unicode characters: bidirectional controls (`LRM`, `RLO`, ...),
+zero width characters (`ZWSP`, `ZWJ`, ...), a byte order mark inside the
+text (`BOM`), soft hyphens (`SHY`) and tag characters (`TAG A`). Shown as
+boxes, bidirectional controls no longer reorder the line: it appears in the
+order it is stored in the file.
+
+A tab is as wide as the configured number of spaces; **Tab Arrows** draws an
+arrow across it.
+
+Only the display changes: selecting, copying, finding, filtering and the
+highlighting rules still see the original characters (a rule like
+`\x1B\[[0-9;]*m` still matches, and its format also applies to the box).
+
+**View › Special Characters** switches the mode, the Unicode format
+characters and the tab arrows for the active tab (main and filter view
+together); **Reset to Configuration** and **View › Reset Display** return
+to the values of the configuration set and the options. The toolbar button
+**Special Characters** (not on the toolbar by default, see
+[Toolbar](#options.toolbar)) switches between Abbreviations and Off.

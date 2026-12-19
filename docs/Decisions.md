@@ -5983,3 +5983,38 @@ generierte Teile), `HelpTextView` (RichEdit-Anzeige), `HelpPictures`
   (General). Kandidat in docs/ToDo.md.
 - **Hilfe-Knopf der Symbolleiste zurückgestellt:** F1, Shift+F1 und das
   Menü genügen vorerst; Kandidat in docs/ToDo.md.
+
+## 54. Anzeige von Steuerzeichen ([24])
+
+**Entscheidung:** Steuerzeichen (C0 ohne Tab, DEL, C1) und unsichtbare
+Unicode-Zeichen werden beim Zeichnen ersetzt, nicht im Text. Modi
+`ControlChars` = Off / Replacement / Abbreviation (Standard); Kürzel als
+Kästchen mit abgerundeten Ecken in kleinerer Schrift.
+
+- **Text unverändert, nur Messen und Zeichnen:** wie beim Tab (1.2.0).
+  `TextViewBase::PieceWidth()`/`DrawPiece()` ersetzen die Tab-Funktionen;
+  ohne Sonderzeichen bleibt es bei einem `GetTextExtentPoint32W()` bzw.
+  `ExtTextOutW()`. `MeasureCharWidths()` setzt die Breite jedes
+  Sonderzeichens auf die seines Kästchens (zweite Hälfte eines Ersatzpaars:
+  0) – Cursor, Markierung, Umbruch und Rollbalken brauchen keine
+  Sonderfälle. Kopieren, Suche, Filter und Highlighting sehen die
+  Originalzeichen.
+- **Klassifizierung ohne ICU:** feste Tabelle in `src/Common/SpecialChars.*`
+  (Smoke-Test `[SpecialChars]`), läuft ab Windows 7. Variation Selectors
+  und besondere Leerzeichen bewusst nicht erfasst.
+- **Keine Unicode "Control Pictures"** (U+2400 ff.): fehlen in vielen
+  Schriften und sind klein kaum lesbar.
+- **Invertierte Kästchen:** Kästchen in der Textfarbe, Kürzel in der
+  Hintergrundfarbe des Laufs – lesbar in hervorgehobenen Läufen und auf
+  dunklem Hintergrund; feste Farben optional (Advanced). In Markierung und
+  Fundstellen immer deren Farben (`selectionColors`).
+- **Bidi neutralisiert:** als Kästchen gezeichnete Bidi-Steuerzeichen wirken
+  nicht mehr; die Zeile erscheint in logischer Reihenfolge.
+- **ETO_OPAQUE einmal:** enthält ein Stück Sonderzeichen, füllt
+  `DrawPiece()` das Rechteck einmal und zeichnet die Teilstücke danach ohne
+  `ETO_OPAQUE` (sonst würden sie sich gegenseitig übermalen).
+- **Wirksamer Wert je Tab:** Wahl im View-Menü (je Tab, nicht gespeichert),
+  sonst Konfigurationssatz, sonst Programmoption
+  (`FileTab::EffectiveSpecialChars()`). "Reset Display" verwirft auch die
+  Wahl des Tabs. Toolbar-Knopf "Special Characters" mit gezeichnetem Symbol
+  (keine weitere Fugue-Datei).
