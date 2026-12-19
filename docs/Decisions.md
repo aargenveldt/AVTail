@@ -6039,3 +6039,10 @@ Kästchen mit abgerundeten Ecken in kleinerer Schrift.
   (auch im Modus "Replacement"). Breite: in `MeasureMaxTextWidth()`; beim
   Umbruch zählt sie zum letzten Zeichen, damit der Marker nie allein in eine
   Teilzeile rutscht. Im Edit-Modus einer Zeile erscheint kein Marker.
+- **Zeilenenden in der Filteransicht (Phase 4):** Die Trefferliste speichert
+  nur Offset und Länge (gepackter `FilterResultEntry`), ein Feld je Treffer
+  würde jeden Treffer größer machen. Stattdessen liest `FilterLineReader`
+  beim Laden der Texte bis zu 8 Bytes hinter jeder Zeile mit (zwei
+  UTF-32-Einheiten; im selben Lesevorgang), `DetectLineEnd()` bestimmt daraus
+  die Art nach denselben Regeln wie der Scanner. Nebenbei: eine leere
+  Trefferzeile erscheint jetzt leer statt als "[Zeile nicht lesbar]".

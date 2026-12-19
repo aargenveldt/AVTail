@@ -159,8 +159,11 @@ void FilterResultView::LoadHits(std::size_t hitFirst, std::size_t count, std::si
             toReadIndex.push_back(i);
         }
     }
-    std::vector<std::wstring> texts = toRead.empty() ? std::vector<std::wstring>{} : source_->LoadTexts(toRead);
+    std::vector<LineEnd> lineEnds;
+    std::vector<std::wstring> texts =
+        toRead.empty() ? std::vector<std::wstring>{} : source_->LoadTexts(toRead, &lineEnds);
     texts.resize(toRead.size());
+    lineEnds.resize(toRead.size(), LineEnd::None);
 
     std::vector<DisplayLine> newLines;
     newLines.reserve(hits.size() + 2);
@@ -179,6 +182,7 @@ void FilterResultView::LoadHits(std::size_t hitFirst, std::size_t count, std::si
             DisplayLine line;
             line.fileOffset = hit.fileOffset;
             line.text = std::move(texts[readCursor]);
+            line.lineEnd = lineEnds[readCursor];  // [24] Phase 4
             newLines.push_back(std::move(line));
             ++readCursor;
         }

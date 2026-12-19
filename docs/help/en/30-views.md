@@ -154,8 +154,8 @@ arrow across it.
 
 **Line Ends** shows behind each line how it ended in the file: `CR` `LF`,
 `LF` or `CR`, always as boxes. A line without an end (the last line while it
-is still being written) has no marker. The markers cannot be selected or
-copied.
+is still being written) has no marker. The markers appear in the main view
+and in the filter view; they cannot be selected or copied.
 
 Only the display changes: selecting, copying, finding, filtering and the
 highlighting rules still see the original characters (a rule like

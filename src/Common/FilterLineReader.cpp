@@ -20,9 +20,16 @@ bool FilterLineReader::EnsureOpen() {
     return true;
 }
 
-FilterLineReader::Result FilterLineReader::Read(const std::vector<FilterResultEntry>& hits) {
+FilterLineReader::Result FilterLineReader::Read(const std::vector<FilterResultEntry>& hits, std::size_t tailBytes) {
     Result result;
     result.lines.resize(hits.size());
+    if (tailBytes > 0) {
+        result.tails.resize(hits.size());
+    }
+    // Zu lesende Bytes je Treffer: die Zeile und ggf. ihr Ende.
+    auto span = [tailBytes](const FilterResultEntry& hit) {
+        return hit.IsMarker() ? std::int64_t{0} : static_cast<std::int64_t>(hit.lineLength + tailBytes);
+    };
     if (hits.empty()) {
         return result;
     }
@@ -33,20 +40,20 @@ FilterLineReader::Result FilterLineReader::Read(const std::vector<FilterResultEn
 
     std::size_t i = 0;
     while (i < hits.size()) {
-        if (hits[i].IsMarker() || hits[i].lineLength == 0) {
+        if (span(hits[i]) == 0) {
             ++i;
             continue;
         }
         // Block [runStart, runEnd) aus aufeinanderfolgenden, dicht
         // beieinanderliegenden Zeilen bilden.
         const std::int64_t runStart = hits[i].fileOffset;
-        std::int64_t runEnd = runStart + hits[i].lineLength;
+        std::int64_t runEnd = runStart + span(hits[i]);
         std::size_t last = i;
         for (std::size_t j = i + 1; j < hits.size(); ++j) {
-            if (hits[j].IsMarker() || hits[j].lineLength == 0) {
+            if (span(hits[j]) == 0) {
                 continue;
             }
-            const std::int64_t end = hits[j].fileOffset + hits[j].lineLength;
+            const std::int64_t end = hits[j].fileOffset + span(hits[j]);
             if (hits[j].fileOffset - runEnd > static_cast<std::int64_t>(kMaxGapBytes) ||
                 end - runStart > static_cast<std::int64_t>(kMaxRunBytes)) {
                 break;
@@ -60,10 +67,16 @@ FilterLineReader::Result FilterLineReader::Read(const std::vector<FilterResultEn
         const std::int64_t gotEnd = ok ? window_.WindowStart() + static_cast<std::int64_t>(window_.Size()) : runStart;
         for (std::size_t k = i; k <= last; ++k) {
             const FilterResultEntry& hit = hits[k];
-            if (hit.IsMarker() || hit.lineLength == 0) {
+            if (span(hit) == 0) {
                 continue;
             }
             const std::int64_t lineEnd = hit.fileOffset + hit.lineLength;
+            if (tailBytes > 0 && gotEnd > lineEnd) {
+                // Hinter der Zeile: hoechstens tailBytes, das Dateiende kann frueher kommen.
+                const std::byte* tail = window_.Data() + (lineEnd - runStart);
+                result.tails[k].assign(tail, tail + std::min<std::int64_t>(gotEnd - lineEnd,
+                                                                           static_cast<std::int64_t>(tailBytes)));
+            }
             const std::int64_t available = std::min(lineEnd, gotEnd) - hit.fileOffset;
             if (available < static_cast<std::int64_t>(hit.lineLength)) {
                 result.incomplete = true;

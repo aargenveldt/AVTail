@@ -172,6 +172,26 @@ bool RunSpecialCharsSmokeTest(std::vector<std::wstring>& log) {
         }
     }
 
+    // [24] Phase 4: DetectLineEnd() - dieselben Regeln wie der Scanner.
+    {
+        DecoderConfig config;
+        auto detect = [&](const std::string& ascii, Encoding encoding, LineEndingMode mode) {
+            config.encoding = encoding;
+            config.lineEndingMode = mode;
+            const std::vector<std::byte> bytes = encode(ascii, encoding);
+            return ends({DetectLineEnd(bytes.data(), bytes.size(), config)});
+        };
+        for (Encoding encoding : {Encoding::Utf8, Encoding::Utf16LE, Encoding::Utf16BE, Encoding::Utf32LE}) {
+            const std::wstring name = std::wstring(L"detect ") + EncodingName(encoding);
+            std::wstring got;
+            for (LineEndingMode mode : {LineEndingMode::CrAndLf, LineEndingMode::Lf, LineEndingMode::Cr}) {
+                got += detect("\r\nx", encoding, mode) + detect("\nx", encoding, mode) + detect("\rx", encoding, mode) +
+                       detect("\r", encoding, mode) + detect("x", encoding, mode) + detect("", encoding, mode) + L"|";
+            }
+            ok &= Expect(log, name, got, L"WLCC--|WL----|C-CC--|");
+        }
+    }
+
     log.push_back(ok ? L"  OK" : L"  FAILED");
     return ok;
 }
