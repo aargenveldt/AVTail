@@ -78,6 +78,8 @@ bool RunFindTextSmokeTest(std::vector<std::wstring>& log);
 bool RunHelpDocumentSmokeTest(std::vector<std::wstring>& log);
 // [23] Hilfeinhalte (docs/help/en): Pruefung und Abdeckung der Kontexthilfe.
 bool RunHelpContentSmokeTest(std::vector<std::wstring>& log);
+// Build-Informationen: Makros der Uebersetzung gleich den von CMake gelesenen.
+bool RunBuildInfoSmokeTest(std::vector<std::wstring>& log);
 
 // [24] Steuerzeichen: Klassifizierung, Kuerzel, Ersatzzeichen.
 bool RunSpecialCharsSmokeTest(std::vector<std::wstring>& log);

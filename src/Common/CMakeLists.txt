@@ -121,6 +121,9 @@ add_library(AVTailCommon STATIC
     HelpDocument.h
     HelpDocument.cpp
     HelpDocumentSmokeTests.cpp
+    BuildInfo.h
+    BuildInfo.cpp
+    BuildInfoSmokeTests.cpp
 )
 
 target_include_directories(AVTailCommon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -142,6 +145,12 @@ get_target_property(AVTAIL_TOML_INCLUDE tomlplusplus::tomlplusplus INTERFACE_INC
 # shlwapi: StrCmpLogicalW (natuerliche Sortierung, Glob.cpp).
 target_link_libraries(AVTailCommon PUBLIC PCRE2::16BIT shlwapi)
 target_include_directories(AVTailCommon PRIVATE ${AVTAIL_TOML_INCLUDE})
+
+# Build information (About dialog, release notes): versions of the toolset
+# and the libraries, vcpkg baseline - see cmake/BuildInfo.cmake.
+set(AVTAIL_BUILD_INFO_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+include("${PROJECT_SOURCE_DIR}/cmake/BuildInfo.cmake")
+target_include_directories(AVTailCommon PRIVATE "${AVTAIL_BUILD_INFO_DIR}")
 
 target_compile_definitions(AVTailCommon PUBLIC
     UNICODE

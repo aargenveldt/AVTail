@@ -1172,6 +1172,9 @@
 #define ID_HELP_LICENSES 40090
 #define IDC_ABOUT_LICENSES 376
 #define IDC_ABOUT_REPO 377
+// Build information in the About dialog (versions of toolset and libraries).
+#define IDC_ABOUT_BUILD_LABEL 378
+#define IDC_ABOUT_BUILD 379
 #define IDS_LICENSES_TITLE 2680
 #define IDS_LICENSES_MISSING 2681
 
