@@ -302,6 +302,12 @@ public:
 protected:
     TextViewBase();
 
+    // [24] Text mit Sonderzeichen messen bzw. zeichnen (siehe die privaten
+    // Helfer weiter unten); auch fuer die Spaltenzellen der Filteransicht.
+    int PieceWidth(HDC dc, const wchar_t* text, std::size_t count) const;
+    void DrawPiece(HDC dc, int x, int y, UINT options, const RECT* rect, const wchar_t* text, std::size_t count,
+                   bool selectionColors) const;
+
     // Senkrechte Position: oberste sichtbare Zeile (Index in ActiveLines())
     // und deren oberste sichtbare Teilzeile. Ohne Umbruch ist `row` immer 0;
     // mit Umbruch wird teilzeilenweise gerollt (Rueckfrage 1 zu Phase 6) -
@@ -558,9 +564,6 @@ private:
     // `selectionColors`: die Farben im DC sind Markierungs- bzw.
     // Fundstellen-Farben - Kaestchen und Tab-Pfeil folgen ihnen dann statt
     // eigener Farben.
-    int PieceWidth(HDC dc, const wchar_t* text, std::size_t count) const;
-    void DrawPiece(HDC dc, int x, int y, UINT options, const RECT* rect, const wchar_t* text, std::size_t count,
-                   bool selectionColors) const;
     // forceBox: immer als Kuerzel-Kaestchen (Zeilenende-Marker, auch im
     // Modus "Replacement").
     int SpecialWidth(HDC dc, const specialchars::Hit& hit, bool forceBox = false) const;

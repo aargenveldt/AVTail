@@ -6046,3 +6046,10 @@ Kästchen mit abgerundeten Ecken in kleinerer Schrift.
   UTF-32-Einheiten; im selben Lesevorgang), `DetectLineEnd()` bestimmt daraus
   die Art nach denselben Regeln wie der Scanner. Nebenbei: eine leere
   Trefferzeile erscheint jetzt leer statt als "[Zeile nicht lesbar]".
+- **Spaltenzellen (Phase 5):** Die Zellen der Spaltenansicht ([16])
+  zeichnen mit `PieceWidth()`/`DrawPiece()` (dafür in `TextViewBase`
+  geschützt statt privat) statt `DrawTextW()`; Breitenanpassung und
+  Tooltip-Erkennung messen ebenso. Das Auslassungszeichen setzt die Zelle
+  selbst (Text-Spalten: binäre Suche nach dem längsten Anfang; Zeit-Spalte:
+  Start-Ellipse wie bisher), ohne ein Ersatzpaar zu zerteilen. Zeilenende-
+  Marker gibt es in Zellen nicht.
