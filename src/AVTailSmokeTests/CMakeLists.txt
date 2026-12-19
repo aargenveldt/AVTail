@@ -8,6 +8,11 @@ add_executable(AVTailSmokeTests
 )
 
 target_link_libraries(AVTailSmokeTests PRIVATE AVTailCommon)
+# Windows 7 build: same replacements as AVTail (src/Common/Win7Compat.cpp),
+# so Win7CompatSmokeTests.cpp runs through them.
+if(AVTAIL_WIN7_COMPAT)
+    target_link_libraries(AVTailSmokeTests PRIVATE AVTailWin7Compat)
+endif()
 
 # [23] HelpContentSmokeTests: liest docs/help/en aus dem Quellbaum und prueft
 # die Zuordnung der Kontexthilfe (src/AVTail/HelpContextTable.h, resource.h).

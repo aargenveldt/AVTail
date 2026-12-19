@@ -159,6 +159,10 @@ AVTail contains third-party components under their own licenses: [PCRE2](https:/
 
 Newest first. Versions with a link were published as a [release](https://github.com/aargenveldt/AVTail/releases); the others are contained in the next release.
 
+### 1.8.3 – 2026-12-19
+- Fix: **AVTail-x86.exe** did not start on Windows 7. The static C++ runtime of the MSVC toolset (since Visual Studio 2026) imports `GetSystemTimePreciseAsFileTime`, which only exists from Windows 8 on. The x86 build now looks the function up at runtime and falls back to `GetSystemTimeAsFileTime` on Windows 7. Affected were all x86 builds since 1.0.0.
+- The x86 build now fails if `AVTail.exe` imports a known Windows 8+ function or asks for a newer Windows version than 7 in its header.
+
 ### 1.8.2 – 2026-12-19
 - Updated libraries: **PCRE2 10.50** (was 10.47) and **toml++ 3.5.1** (was 3.4.0), vcpkg baseline `27c5bb0`.
 - The third-party notices now also contain the licence of sljit, the JIT compiler of PCRE2.
