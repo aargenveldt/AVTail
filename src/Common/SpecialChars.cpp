@@ -153,6 +153,24 @@ bool IsValidReplacement(const std::wstring& text) {
              cp == 0x3000);
 }
 
+const wchar_t* ModeName(Mode mode) {
+    switch (mode) {
+        case Mode::Off: return L"Off";
+        case Mode::Replacement: return L"Replacement";
+        case Mode::Abbreviation: return L"Abbreviation";
+    }
+    return L"Abbreviation";
+}
+
+std::optional<Mode> ParseModeName(const std::wstring& name) {
+    for (Mode mode : {Mode::Off, Mode::Replacement, Mode::Abbreviation}) {
+        if (_wcsicmp(name.c_str(), ModeName(mode)) == 0) {
+            return mode;
+        }
+    }
+    return std::nullopt;
+}
+
 }  // namespace specialchars
 
 }  // namespace avtail

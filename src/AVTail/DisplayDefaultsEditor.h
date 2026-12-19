@@ -38,7 +38,20 @@ public:
     DisplayDefaults Get() const;
 
 private:
-    enum Row { kRowFont, kRowSize, kRowDecoration, kRowForeground, kRowBackground, kRowEncoding, kRowCount };
+    enum Row {
+        kRowFont,
+        kRowSize,
+        kRowDecoration,
+        kRowForeground,
+        kRowBackground,
+        kRowEncoding,
+        // [24] Phase 2
+        kRowControlChars,
+        kRowReplacement,
+        kRowFormatChars,
+        kRowTabArrows,
+        kRowCount
+    };
 
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT WndProc(UINT msg, WPARAM wParam, LPARAM lParam);
@@ -56,6 +69,7 @@ private:
     void ShowEncoding(const std::optional<EncodingChoice>& encoding);
     void CommitSize();
     void CommitEncoding();
+    void ShowSpecialChars();
 
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
@@ -71,6 +85,10 @@ private:
     HWND decorations_[6] = {};
     ColorChooser colors_[2];
     HWND encodingCombo_ = nullptr;
+    HWND controlCharsCombo_ = nullptr;  // [24] Off / Replacement / Abbreviations
+    HWND replacementEdit_ = nullptr;
+    HWND formatCharsCombo_ = nullptr;  // Shown / Hidden
+    HWND tabArrowsCombo_ = nullptr;
     FontComboSupport fontList_;
 
     // Bearbeitungsstand ausserhalb der Steuerelemente.

@@ -6018,3 +6018,14 @@ Kästchen mit abgerundeten Ecken in kleinerer Schrift.
   (`FileTab::EffectiveSpecialChars()`). "Reset Display" verwirft auch die
   Wahl des Tabs. Toolbar-Knopf "Special Characters" mit gezeichnetem Symbol
   (keine weitere Fugue-Datei).
+- **Je Konfigurationssatz (Phase 2):** `DisplayDefaults` hat fünf weitere
+  optionale Felder (`controlChars`, `controlCharReplacement`,
+  `showUnicodeFormatChars`, `showTabArrows`, `showLineEnds`); Registry-Werte
+  `ControlChars` ("Off"/"Replacement"/"Abbreviation"),
+  `ControlCharReplacement` und die Flags, im TOML-Export dieselben Namen in
+  camelCase (`controlChars` klein geschrieben). Ein ungültiges Ersatzzeichen
+  wird beim Lesen verworfen (Import: Warnung). Die Editor-Seite Display zeigt
+  ungesetzt den Wert der Optionen ausgegraut, Wahrheitswerte als Auswahl
+  "Shown"/"Hidden". `MainWindow::ApplyDisplayDefaults()` reicht die Werte an
+  `FileTab::SetSpecialCharDefaults()` weiter; die Wahl des Tabs im View-Menü
+  bleibt davor.

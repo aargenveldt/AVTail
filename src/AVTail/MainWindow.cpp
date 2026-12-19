@@ -284,6 +284,14 @@ void MainWindow::ApplyDisplayDefaults(FileTab& tab, int spacing, const DisplayDe
     if (tab.CurrentEncodingChoice() != encoding) {
         tab.SetEncodingChoice(encoding);
     }
+    // [24] Phase 2: Sonderzeichen; die Wahl im View-Menue bleibt davor.
+    FileTab::SpecialCharChoice special;
+    special.mode = display.controlChars;
+    special.replacement = display.controlCharReplacement;
+    special.formatChars = display.showUnicodeFormatChars;
+    special.tabArrows = display.showTabArrows;
+    special.lineEnds = display.showLineEnds;
+    tab.SetSpecialCharDefaults(special);
 }
 
 void MainWindow::SyncActiveConfigSet() {
