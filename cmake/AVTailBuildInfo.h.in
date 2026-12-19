@@ -1,0 +1,7 @@
+#pragma once
+
+// Generated from cmake/AVTailBuildInfo.h.in by cmake/BuildInfo.cmake at
+// configure time - do not edit the generated copy. "builtin-baseline" from
+// vcpkg.json: the vcpkg commit that fixes the library versions.
+
+#define AVTAIL_VCPKG_BASELINE L"@AVTAIL_VCPKG_BASELINE@"

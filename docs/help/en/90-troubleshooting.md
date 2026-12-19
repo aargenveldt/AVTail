@@ -54,7 +54,10 @@ In every dialog, <kbd>F1</kbd> shows its topic.
 **Help › About** shows the version of AVTail (with the build number and the
 architecture of the build, x64 or x86), a link
 to the project page on GitHub and the versions of the components it
-contains. **Help › Licenses...** (also the
+contains. The section **Build information** names the versions AVTail was
+built with - MSVC toolset (compiler and static C/C++ runtime), PCRE2,
+toml++ - and the vcpkg baseline (the commit that fixes the library
+versions); the text can be selected and copied. **Help › Licenses...** (also the
 button Licenses... in the About dialog) shows the license of AVTail and the
 license texts of the included components.
 
