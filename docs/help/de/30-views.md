@@ -165,12 +165,17 @@ in der Reihenfolge, in der sie in der Datei steht.
 Ein Tab ist so breit wie die eingestellte Zahl Leerzeichen; **Tab Arrows**
 zeichnet einen Pfeil darüber.
 
+**Line Ends** zeigt hinter jeder Zeile, wie sie in der Datei endete: `CR`
+`LF`, `LF` oder `CR`, immer als Kästchen. Eine Zeile ohne Ende (die letzte,
+solange sie noch geschrieben wird) hat keinen Marker. Die Marker lassen sich
+weder markieren noch kopieren.
+
 Nur die Anzeige ändert sich: Markieren, Kopieren, Suchen, Filtern und die
 Highlighting-Regeln sehen weiterhin die Originalzeichen (eine Regel wie
 `\x1B\[[0-9;]*m` trifft weiter, und ihr Format gilt auch für das Kästchen).
 
-**View › Special Characters** schaltet Modus, Unicode-Formatzeichen und
-Tab-Pfeile für den aktiven Tab um (Haupt- und Filteransicht gemeinsam);
+**View › Special Characters** schaltet Modus, Unicode-Formatzeichen,
+Tab-Pfeile und Zeilenenden für den aktiven Tab um (Haupt- und Filteransicht gemeinsam);
 **Reset to Configuration** und **View › Reset Display** kehren zu den Werten
 von Konfigurationssatz und Optionen zurück. Der Symbolleisten-Knopf
 **Special Characters** (standardmäßig nicht in der Symbolleiste, siehe

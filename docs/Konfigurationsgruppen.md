@@ -74,6 +74,7 @@ seit [24] Phase 2 auch die Sonderzeichen (`ControlChars`,
 | Ersatzzeichen (`ControlCharReplacement`, [24]) | Textbox | `¿` | genau ein sichtbares Zeichen | A | sofort |
 | Unsichtbare Unicode-Zeichen anzeigen (`ShowUnicodeFormatChars`, [24]) | Checkbox | an | – | A | sofort |
 | Tabs mit Pfeil markieren (`ShowTabArrows`, [24]) | Checkbox | aus | – | A | sofort |
+| Zeilenenden anzeigen (`ShowLineEnds`, [24] Phase 3; Kästchen CR/LF hinter der Zeile, nicht markierbar) | Checkbox | aus | – | A | sofort |
 | Ganzzeilen-Highlighting bis zum rechten Rand | Checkbox | an | – | B | sofort |
 | Ausrichtung gemischter Schriftgrößen | Combobox | gemeinsame Grundlinie | Grundlinie/zentriert | B | sofort |
 

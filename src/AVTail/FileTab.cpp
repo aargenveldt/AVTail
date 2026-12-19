@@ -2747,6 +2747,7 @@ std::vector<TextViewControl::DisplayLine> FileTab::DecodeDisplayLines(const std:
         TextViewControl::DisplayLine displayLine;
         displayLine.fileOffset = line.fileOffset;
         displayLine.text = DecodeLineText(line, config);
+        displayLine.lineEnd = line.lineEnd;  // [24] Phase 3
         decoded.push_back(std::move(displayLine));
     }
     return decoded;

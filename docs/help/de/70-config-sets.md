@@ -51,7 +51,7 @@ sie.
 - **Display:** Font, Size, Decoration, Foreground, Background und Encoding
   sowie für [Sonderzeichen](#views.special-chars) Control characters
   (Off / Replacement character / Abbreviations), Replacement character,
-  Unicode format characters und Tab arrows; jedes davon kann ungesetzt
+  Unicode format characters, Tab arrows und Line ends; jedes davon kann ungesetzt
   bleiben (dann gelten die Optionen). Eine Wahl in **View › Special
   Characters** für einen Tab geht dem Satz vor, bis **Reset to
   Configuration** oder **Reset Display**.

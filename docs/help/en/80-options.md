@@ -44,7 +44,7 @@ background color. Also: word wrap in the main view and in the filter results
 for new tabs, the indent of wrapped lines, the width of a tab character (as
 many spaces of its font, 0-24, default 4; 0 hides tabs), the display of
 [special characters](#views.special-chars) (mode, replacement character,
-invisible Unicode characters, tab arrows), whole-line
+invisible Unicode characters, tab arrows, line ends), whole-line
 highlighting up to the right edge, and the alignment of mixed font sizes
 (common baseline or centered).
 

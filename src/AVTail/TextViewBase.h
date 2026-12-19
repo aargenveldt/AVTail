@@ -17,6 +17,7 @@
 #include "LineCaret.h"
 #include "LineSelection.h"
 #include "SpecialChars.h"
+#include "TextDecoder.h"
 
 namespace avtail {
 
@@ -55,6 +56,9 @@ public:
     struct DisplayLine {
         std::int64_t fileOffset = 0;
         std::wstring text;
+        // [24] Phase 3: wie die Zeile in der Datei endete - der Marker
+        // dahinter (ShowLineEnds) gehoert nicht zum Text.
+        LineEnd lineEnd = LineEnd::None;
 
         // Text-Highlighting ([10] AVTail - Text Highlighting.md,
         // docs/Decisions.md #18/#22): die fertig aufgeloesten Format-Segmente
@@ -532,7 +536,7 @@ private:
     void DrawRow(HDC dc, int y, const DisplayLine& line, int row, int width, bool selected);
     // Zeichen [start, end) einer Zeile mit den Format-Segmenten `segments`
     // (SegmentsOf(), ggf. mit SelectionMatchSegments() ueberlagert) ab x.
-    void DrawStyledRow(HDC dc, int y, const DisplayLine& line, const std::vector<StyledSegment>& segments,
+    int DrawStyledRow(HDC dc, int y, const DisplayLine& line, const std::vector<StyledSegment>& segments,
                        std::size_t start, std::size_t end, int x, int width);
     // [22] Hervorhebung des im Edit-Modus markierten Texts an anderen
     // Stellen: der markierte Text (genau ein Bereich, nicht nur Leerraum),
@@ -557,9 +561,15 @@ private:
     int PieceWidth(HDC dc, const wchar_t* text, std::size_t count) const;
     void DrawPiece(HDC dc, int x, int y, UINT options, const RECT* rect, const wchar_t* text, std::size_t count,
                    bool selectionColors) const;
-    int SpecialWidth(HDC dc, const specialchars::Hit& hit) const;
+    // forceBox: immer als Kuerzel-Kaestchen (Zeilenende-Marker, auch im
+    // Modus "Replacement").
+    int SpecialWidth(HDC dc, const specialchars::Hit& hit, bool forceBox = false) const;
     void DrawSpecial(HDC dc, int x, int y, int width, const specialchars::Hit& hit, const RECT* clip,
-                     bool selectionColors) const;
+                     bool selectionColors, bool forceBox = false) const;
+    // [24] Phase 3: Zeilenende-Marker in der Grundschrift (font_ muss
+    // gewaehlt sein); 0 ohne Marker.
+    int LineEndWidth(HDC dc, const DisplayLine& line) const;
+    void DrawLineEnd(HDC dc, int x, int y, const DisplayLine& line, const RECT& clip, bool selectionColors) const;
     // Kaestchen-Schrift zu `runFont` (ControlBoxFontPercent), gecacht.
     HFONT BoxFont(HFONT runFont) const;
     void ClearBoxFonts();

@@ -4,6 +4,7 @@
 
 #include "SmokeTests.h"
 #include "SpecialChars.h"
+#include "TextDecoder.h"
 
 namespace avtail {
 
@@ -16,6 +17,15 @@ bool Check(std::vector<std::wstring>& log, const wchar_t* what, bool ok) {
         log.push_back(std::wstring(L"  FAIL ") + what);
     }
     return ok;
+}
+
+bool Expect(std::vector<std::wstring>& log, const std::wstring& what, const std::wstring& actual,
+            const std::wstring& expected) {
+    if (actual == expected) {
+        return true;
+    }
+    log.push_back(L"  FAIL " + what + L": got \"" + actual + L"\", expected \"" + expected + L"\"");
+    return false;
 }
 
 bool CheckLabel(std::vector<std::wstring>& log, char32_t cp, const wchar_t* expected) {
@@ -103,6 +113,64 @@ bool RunSpecialCharsSmokeTest(std::vector<std::wstring>& log) {
     ok &= Check(log, L"ESC invalid", !IsValidReplacement(L"\x1B"));
     ok &= Check(log, L"ZWSP invalid", !IsValidReplacement(L"\u200B"));
     ok &= Check(log, L"lone surrogate invalid", !IsValidReplacement(L"\xD83D"));
+
+    // [24] Phase 3: Art des Zeilenendes aus dem Scanner, je Kodierung,
+    // Modus und Weg (Fenster, Feed, ScanLines).
+    auto encode = [](const std::string& ascii, Encoding encoding) {
+        std::vector<std::byte> bytes;
+        for (char ch : ascii) {
+            const auto b = static_cast<std::byte>(ch);
+            switch (encoding) {
+                case Encoding::Utf16LE: bytes.insert(bytes.end(), {b, std::byte{0}}); break;
+                case Encoding::Utf16BE: bytes.insert(bytes.end(), {std::byte{0}, b}); break;
+                case Encoding::Utf32LE:
+                    bytes.insert(bytes.end(), {b, std::byte{0}, std::byte{0}, std::byte{0}});
+                    break;
+                default: bytes.push_back(b); break;
+            }
+        }
+        return bytes;
+    };
+    auto ends = [](const std::vector<LineEnd>& list) {
+        std::wstring text;
+        for (LineEnd end : list) {
+            text += end == LineEnd::Lf ? L"L" : end == LineEnd::Cr ? L"C" : end == LineEnd::CrLf ? L"W" : L"-";
+        }
+        return text;
+    };
+    const std::string sample = "a\r\nb\nc\rd\r\n";
+    struct Case {
+        LineEndingMode mode;
+        const wchar_t* expected;
+    };
+    // Lf-Modus: ein CR vor dem LF gehoert dazu, ein einzelnes CR ist Inhalt.
+    const Case cases[] = {{LineEndingMode::CrAndLf, L"WLCW"}, {LineEndingMode::Lf, L"WLW"}, {LineEndingMode::Cr, L"CCC"}};
+    for (Encoding encoding : {Encoding::Utf8, Encoding::Utf16LE, Encoding::Utf16BE, Encoding::Utf32LE}) {
+        const std::vector<std::byte> bytes = encode(sample, encoding);
+        for (const Case& c : cases) {
+            DecoderConfig config;
+            config.encoding = encoding;
+            config.lineEndingMode = c.mode;
+            const std::wstring name = std::wstring(L"line ends ") + EncodingName(encoding) + L" mode " +
+                                      std::to_wstring(static_cast<int>(c.mode));
+            std::vector<LineEnd> windowed;
+            for (const TextLine& line : DecodeWindowedLines(0, bytes.data(), bytes.size(), config, true)) {
+                windowed.push_back(line.lineEnd);
+            }
+            ok &= Expect(log, name + L" window", ends(windowed), c.expected);
+            StreamingTextDecoder fed(config, 1 << 20);
+            std::vector<LineEnd> streamed;
+            for (const TextLine& line : fed.Feed(0, bytes.data(), bytes.size())) {
+                streamed.push_back(line.lineEnd);
+            }
+            // Feed() haelt ein CR am Ende zurueck (halbes CR/LF?) - nur im Cr-Modus nicht.
+            ok &= Expect(log, name + L" feed", ends(streamed), c.expected);
+            StreamingTextDecoder scanned(config, 1 << 20);
+            std::vector<LineEnd> viewed;
+            scanned.ScanLines(0, bytes.data(), bytes.size(), [&](const TextLineView& line) { viewed.push_back(line.lineEnd); });
+            ok &= Expect(log, name + L" scan", ends(viewed), c.expected);
+        }
+    }
 
     log.push_back(ok ? L"  OK" : L"  FAILED");
     return ok;

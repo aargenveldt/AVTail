@@ -81,6 +81,8 @@ const std::vector<OptionDef> kCatalog = {
      L"1", 0, 0, 0, {}},
     {L"ShowTabArrows", nullptr, OptionKind::Bool, {SettingsGroup::Display}, IDS_OPT_SHOW_TAB_ARROWS_TITLE, IDS_OPT_SHOW_TAB_ARROWS_HELP,
      L"0", 0, 0, 0, {}},
+    {L"ShowLineEnds", nullptr, OptionKind::Bool, {SettingsGroup::Display}, IDS_OPT_SHOW_LINE_ENDS_TITLE, IDS_OPT_SHOW_LINE_ENDS_HELP,
+     L"0", 0, 0, 0, {}},
     {L"WholeLineToEdge", nullptr, OptionKind::Bool, {SettingsGroup::Display, SettingsGroup::Highlighting}, IDS_OPT_WHOLE_LINE_TO_EDGE_TITLE, IDS_OPT_WHOLE_LINE_TO_EDGE_HELP,
      L"1", 0, 0, 0, {}},
     {L"VerticalAlignment", nullptr, OptionKind::Choice, {SettingsGroup::Display, SettingsGroup::Highlighting}, IDS_OPT_VERTICAL_ALIGNMENT_TITLE, IDS_OPT_VERTICAL_ALIGNMENT_HELP,

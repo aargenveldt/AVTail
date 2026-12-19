@@ -103,6 +103,7 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.controlCharReplacement = Value(values, L"ControlCharReplacement");
     s.showUnicodeFormatChars = Flag(values, L"ShowUnicodeFormatChars");
     s.showTabArrows = Flag(values, L"ShowTabArrows");
+    s.showLineEnds = Flag(values, L"ShowLineEnds");  // [24] Phase 3
     s.wholeLineToEdge = Flag(values, L"WholeLineToEdge");
     s.verticalCentered = ChoiceIndex(values, L"VerticalAlignment") == 1;
 
