@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.23)
 # Single source of truth for the application version ([12] GUI, Phase 1:
 # "1.0.0 bis zum Abschluss der Basisentwicklung") - flows into the generated
 # AVTailVersion.h, from there into VERSIONINFO and the About dialog.
-project(AVTail VERSION 1.8.2 LANGUAGES CXX)
+project(AVTail VERSION 1.8.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,6 +20,17 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(AVTAIL_MIN_WINDOWS_VERSION "0x0A00" CACHE STRING
     "_WIN32_WINNT/WINVER value: gates which Win32 APIs are visible at compile time")
 
+# _WIN32_WINNT does not reach precompiled libraries: since MSVC 14.50 the
+# static STL imports Windows 8+ APIs directly. The x86/Windows 7 build links
+# replacements for them (src/Common/Win7Compat.cpp, partly MASM) and checks
+# its imports after linking (cmake/CheckWin7Imports.cmake, below).
+if(AVTAIL_MIN_WINDOWS_VERSION STREQUAL "0x0601" AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+    set(AVTAIL_WIN7_COMPAT ON)
+    enable_language(ASM_MASM)
+else()
+    set(AVTAIL_WIN7_COMPAT OFF)
+endif()
+
 # Without this, add_subdirectory() mirrors each target's source path under
 # the build tree (e.g. build/<preset>/src/AVTail/AVTail.exe) - put every
 # executable in one place instead, matching a conventional bin/ layout.
@@ -32,7 +43,7 @@ set(CMAKE_PDB_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 # checked after linking (cmake/CheckNoLocalTraces.cmake, below).
 if(MSVC)
     add_link_options("/PDBALTPATH:%_PDB%")
-    add_compile_options("$<$<NOT:$<CONFIG:Debug>>:/Brepro>")
+    add_compile_options("$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<CONFIG:Debug>>>:/Brepro>")
     add_link_options("$<$<NOT:$<CONFIG:Debug>>:/Brepro>")
 endif()
 
@@ -58,6 +69,21 @@ if(CMAKE_BUILD_TYPE MATCHES "^(Release|MinSizeRel)$")
             -P ${CMAKE_SOURCE_DIR}/cmake/CheckNoLocalTraces.cmake
         DEPENDS AVTail
         COMMENT "Checking AVTail.exe for local traces"
+        VERBATIM)
+endif()
+
+# Windows 7 build (every configuration): fail the build if AVTail.exe imports
+# a Windows 8+ API or asks for a newer subsystem version than 6.01.
+if(AVTAIL_WIN7_COMPAT)
+    get_filename_component(AVTAIL_LINKER_DIR "${CMAKE_LINKER}" DIRECTORY)
+    find_program(AVTAIL_DUMPBIN dumpbin HINTS "${AVTAIL_LINKER_DIR}" REQUIRED)
+    add_custom_target(CheckWin7Imports ALL
+        COMMAND ${CMAKE_COMMAND}
+            -DBINARY=$<TARGET_FILE:AVTail>
+            -DDUMPBIN=${AVTAIL_DUMPBIN}
+            -P ${CMAKE_SOURCE_DIR}/cmake/CheckWin7Imports.cmake
+        DEPENDS AVTail
+        COMMENT "Checking AVTail.exe for Windows 8+ imports"
         VERBATIM)
 endif()
 

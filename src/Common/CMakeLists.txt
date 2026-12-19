@@ -124,6 +124,7 @@ add_library(AVTailCommon STATIC
     BuildInfo.h
     BuildInfo.cpp
     BuildInfoSmokeTests.cpp
+    Win7CompatSmokeTests.cpp
 )
 
 target_include_directories(AVTailCommon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -160,3 +161,25 @@ target_compile_definitions(AVTailCommon PUBLIC
     _WIN32_WINNT=${AVTAIL_MIN_WINDOWS_VERSION}
     WINVER=${AVTAIL_MIN_WINDOWS_VERSION}
 )
+
+# Windows 7 build (x86, AVTAIL_MIN_WINDOWS_VERSION 0x0601): replacements for
+# Windows 8+ APIs the static STL imports directly - see Win7Compat.cpp. An
+# OBJECT library, not part of AVTailCommon.lib: the replacement import slots
+# must come from object files, which always win over kernel32.lib, while
+# from a static library the linker might take kernel32.lib's instead.
+# /safeseh: x86 objects without it make the linker refuse /SAFESEH.
+if(AVTAIL_WIN7_COMPAT)
+    add_library(AVTailWin7Compat OBJECT
+        Win7Compat.cpp
+        Win7CompatImports_x86.asm
+    )
+    target_compile_definitions(AVTailWin7Compat PRIVATE
+        UNICODE
+        _UNICODE
+        WIN32_LEAN_AND_MEAN
+        NOMINMAX
+        _WIN32_WINNT=${AVTAIL_MIN_WINDOWS_VERSION}
+        WINVER=${AVTAIL_MIN_WINDOWS_VERSION}
+    )
+    target_compile_options(AVTailWin7Compat PRIVATE "$<$<COMPILE_LANGUAGE:ASM_MASM>:/nologo;/safeseh>")
+endif()
