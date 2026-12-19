@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string>
 
 namespace avtail {
@@ -57,6 +58,11 @@ std::size_t FindFirst(const wchar_t* text, std::size_t count, std::size_t from, 
 // Ersatzzeichen (ControlCharReplacement): genau ein Codepunkt, kein
 // Steuer-, Format- oder Leerzeichen.
 bool IsValidReplacement(const std::wstring& text);
+
+// Namen der Modi in Registry und TOML ("Off", "Replacement", "Abbreviation"),
+// gross/klein egal beim Lesen.
+const wchar_t* ModeName(Mode mode);
+std::optional<Mode> ParseModeName(const std::wstring& name);
 constexpr wchar_t kDefaultReplacement[] = L"\u00BF";
 
 }  // namespace specialchars

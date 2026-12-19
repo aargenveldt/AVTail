@@ -155,6 +155,11 @@ std::wstring DescribeConfigSet(const ConfigSet& set) {
         text += L" background " + std::wstring(color);
     }
     if (display.encoding) text += L" encoding " + EncodingChoiceLabel(*display.encoding);
+    if (display.controlChars) text += std::wstring(L" control chars ") + specialchars::ModeName(*display.controlChars);
+    if (display.controlCharReplacement) text += L" replacement \"" + *display.controlCharReplacement + L"\"";
+    if (display.showUnicodeFormatChars) text += *display.showUnicodeFormatChars ? L" format chars on" : L" format chars off";
+    if (display.showTabArrows) text += *display.showTabArrows ? L" tab arrows on" : L" tab arrows off";
+    if (display.showLineEnds) text += *display.showLineEnds ? L" line ends on" : L" line ends off";
     return text;
 }
 

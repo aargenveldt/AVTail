@@ -55,7 +55,10 @@ nächsten Programmstart.
 ## 3. Display
 
 Programmstandard; ein Konfigurationssatz kann Schrift, Größe, Farben und
-Kodierung weiterhin selbst festlegen (Seite Display der Konfigurationssätze).
+Kodierung weiterhin selbst festlegen (Seite Display der Konfigurationssätze),
+seit [24] Phase 2 auch die Sonderzeichen (`ControlChars`,
+`ControlCharReplacement`, `ShowUnicodeFormatChars`, `ShowTabArrows`,
+`ShowLineEnds`).
 
 | Option | Control | Standard | Bereich | Stufe | Wirkung |
 |---|---|---|---|---|---|

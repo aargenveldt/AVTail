@@ -5,7 +5,8 @@ Ein **Konfigurationssatz** bündelt, was zu einer Art von Datei gehört:
 - die [Highlighting-Regeln](#highlighting),
 - die [Favoriten](#favorites) des Filters,
 - optional die Darstellung: Kodierung, Schrift, Größe, Auszeichnung, Text-
-  und Hintergrundfarbe.
+  und Hintergrundfarbe sowie die Anzeige von
+  [Sonderzeichen](#views.special-chars).
 
 Es gibt immer den Satz **[default]**; er lässt sich ändern, aber nicht
 löschen, und seine Darstellung folgt immer den
@@ -47,8 +48,13 @@ sie.
   [Highlighting-Dialog](#highlighting.dialog).
 - **Favorites:** die Favoriten des Satzes - derselbe Editor wie im
   [Favoriten-Dialog](#favorites.dialog).
-- **Display:** Font, Size, Decoration, Foreground, Background und Encoding;
-  jedes davon kann ungesetzt bleiben (dann gelten die Optionen).
+- **Display:** Font, Size, Decoration, Foreground, Background und Encoding
+  sowie für [Sonderzeichen](#views.special-chars) Control characters
+  (Off / Replacement character / Abbreviations), Replacement character,
+  Unicode format characters und Tab arrows; jedes davon kann ungesetzt
+  bleiben (dann gelten die Optionen). Eine Wahl in **View › Special
+  Characters** für einen Tab geht dem Satz vor, bis **Reset to
+  Configuration** oder **Reset Display**.
 
 <kbd>Ctrl+Tab</kbd> / <kbd>Ctrl+Shift+Tab</kbd> wechseln zwischen den
 Seiten.
