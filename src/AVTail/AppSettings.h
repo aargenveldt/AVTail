@@ -55,6 +55,7 @@ struct AppSettings {
     bool wordWrap = false;
     bool filterWordWrap = false;
     int wrapIndentChars = 2;
+    int tabWidthChars = 4;  // Tab-Zeichen = so viele Leerzeichen (0-24).
     bool wholeLineToEdge = true;
     bool verticalCentered = false;
 

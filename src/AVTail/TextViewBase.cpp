@@ -84,6 +84,52 @@ int MeasureTextWidth(HDC dc, const std::wstring& text) {
     return static_cast<int>(size.cx);
 }
 
+// Tabulatoren: GDI zeichnet ein Tab-Zeichen mit ExtTextOutW() ohne Breite.
+// Angezeigt wird es deshalb wie `tabChars` Leerzeichen in der Schrift seines
+// Laufs (TabWidth, 0-24) - feste Breite, keine Tabstopps. Der Text selbst
+// (Markieren, Kopieren, Suchen, Highlighting) behaelt das Tab-Zeichen; nur
+// Messen und Zeichnen sehen die Leerzeichen.
+bool ContainsTab(const wchar_t* text, std::size_t count) {
+    return count > 0 && std::wmemchr(text, L'\t', count) != nullptr;
+}
+
+std::wstring ExpandTabs(const wchar_t* text, std::size_t count, int tabChars) {
+    std::wstring expanded;
+    expanded.reserve(count + 8);
+    for (std::size_t i = 0; i < count; ++i) {
+        if (text[i] == L'\t') {
+            expanded.append(static_cast<std::size_t>(std::max(0, tabChars)), L' ');
+        } else {
+            expanded.push_back(text[i]);
+        }
+    }
+    return expanded;
+}
+
+// Breite von `count` Zeichen ab `text` in der gewaehlten Schrift, Tabs als
+// `tabChars` Leerzeichen.
+int TabbedTextWidth(HDC dc, const wchar_t* text, std::size_t count, int tabChars) {
+    SIZE size{};
+    if (ContainsTab(text, count)) {
+        const std::wstring expanded = ExpandTabs(text, count, tabChars);
+        GetTextExtentPoint32W(dc, expanded.c_str(), static_cast<int>(expanded.size()), &size);
+    } else {
+        GetTextExtentPoint32W(dc, text, static_cast<int>(count), &size);
+    }
+    return static_cast<int>(size.cx);
+}
+
+// ExtTextOutW() mit Tabs als `tabChars` Leerzeichen.
+void TabbedTextOut(HDC dc, int x, int y, UINT options, const RECT* rect, const wchar_t* text, std::size_t count,
+                   int tabChars) {
+    if (ContainsTab(text, count)) {
+        const std::wstring expanded = ExpandTabs(text, count, tabChars);
+        ExtTextOutW(dc, x, y, options, rect, expanded.c_str(), static_cast<UINT>(expanded.size()), nullptr);
+    } else {
+        ExtTextOutW(dc, x, y, options, rect, text, static_cast<UINT>(count), nullptr);
+    }
+}
+
 // Ruft fn(start, length, style) fuer jeden Lauf einer Zeile auf - die
 // Format-Segmente und die unformatierten Stuecke dazwischen (leerer Stil).
 template <typename Fn>
@@ -531,6 +577,17 @@ void TextViewBase::RefreshGutter() {
     }
 }
 
+void TextViewBase::SetTabWidthChars(int chars) {
+    chars = std::clamp(chars, 0, 24);
+    if (chars == tabWidthChars_) {
+        return;
+    }
+    tabWidthChars_ = chars;
+    // Breiten und Umbrueche aller Zeilen aendern sich - wie bei einer
+    // geaenderten Leiste (InvalidateLinePrefixes()).
+    InvalidateLinePrefixes(true);
+}
+
 void TextViewBase::SetWrapIndentChars(int chars) {
     chars = std::max(0, chars);
     if (chars == wrapIndentChars_) {
@@ -615,7 +672,8 @@ int TextViewBase::MeasureMaxTextWidth(const std::vector<DisplayLine>& lines) con
     HFONT oldFont = static_cast<HFONT>(SelectObject(dc, font_));
     int maxWidth = 0;
     for (const auto& line : lines) {
-        maxWidth = std::max(maxWidth, LinePrefixPx(line) + MeasureTextWidth(dc, line.text));
+        maxWidth = std::max(maxWidth, LinePrefixPx(line) +
+                                          TabbedTextWidth(dc, line.text.c_str(), line.text.size(), tabWidthChars_));
     }
     SelectObject(dc, oldFont);
     ReleaseDC(hwnd_, dc);
@@ -760,7 +818,7 @@ void TextViewBase::EnsureWrapCached(const DisplayLine& line, HDC dc) const {
         // Der haeufige Fall - eine kurze, unformatierte Zeile: eine einzige
         // Messung genuegt, keine Breite je Zeichen.
         HGDIOBJ oldFont = SelectObject(measureDc, font_);
-        fits = MeasureTextWidth(measureDc, line.text) <= firstRowWidth;
+        fits = TabbedTextWidth(measureDc, line.text.c_str(), line.text.size(), tabWidthChars_) <= firstRowWidth;
         SelectObject(measureDc, oldFont);
     }
     if (!fits) {
@@ -786,14 +844,25 @@ std::vector<int> TextViewBase::MeasureCharWidths(const DisplayLine& line, HDC dc
         if (letterSpaced) {
             SetTextCharacterExtra(dc, MulDiv(charWidthPx_, 1, 2));
         }
+        // Ein Tab zaehlt wie tabWidthChars_ Leerzeichen dieser Schrift
+        // (TabbedTextOut()); erst bei Bedarf gemessen.
+        int tabWidth = -1;
         for (std::size_t offset = 0; offset < length; offset += kChunkChars) {
             const int count = static_cast<int>(std::min(kChunkChars, length - offset));
+            const wchar_t* chunk = line.text.c_str() + start + offset;
             SIZE size{};
-            GetTextExtentExPointW(dc, line.text.c_str() + start + offset, count, 0, nullptr, cumulative.data(), &size);
+            GetTextExtentExPointW(dc, chunk, count, 0, nullptr, cumulative.data(), &size);
             int previous = 0;
             for (int i = 0; i < count; ++i) {
-                widths[start + offset + static_cast<std::size_t>(i)] = cumulative[static_cast<std::size_t>(i)] - previous;
+                int& width = widths[start + offset + static_cast<std::size_t>(i)];
+                width = cumulative[static_cast<std::size_t>(i)] - previous;
                 previous = cumulative[static_cast<std::size_t>(i)];
+                if (chunk[i] == L'\t') {
+                    if (tabWidth < 0) {
+                        tabWidth = TabbedTextWidth(dc, L"\t", 1, tabWidthChars_);
+                    }
+                    width = tabWidth;
+                }
             }
         }
         if (letterSpaced) {
@@ -2325,8 +2394,8 @@ void TextViewBase::PaintEditOverlay(HDC dc, int lineY, const DisplayLine& line, 
                 const RECT box{rowOriginX + charX[a], rowY, rowOriginX + charX[b], rowY + rowHeight};
                 SetBkColor(dc, background);
                 SetTextColor(dc, foreground);
-                ExtTextOutW(dc, box.left, runY, ETO_OPAQUE | ETO_CLIPPED, &box, line.text.c_str() + a,
-                            static_cast<UINT>(b - a), nullptr);
+                TabbedTextOut(dc, box.left, runY, ETO_OPAQUE | ETO_CLIPPED, &box, line.text.c_str() + a, b - a,
+                              tabWidthChars_);
                 if (letterSpaced) {
                     SetTextCharacterExtra(dc, 0);
                 }
@@ -2564,8 +2633,8 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
         const int baselineY = verticalAlignment_ == VerticalAlignment::SharedBaseline
                                   ? y + LineBaselineOffsetPx(line, dc) - fontAscentPx_
                                   : y + (rowHeight - extraLineSpacingPx_ - fontLineHeightPx_) / 2;
-        ExtTextOutW(dc, x, baselineY, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str() + start,
-                    static_cast<UINT>(end - start), nullptr);
+        TabbedTextOut(dc, x, baselineY, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str() + start, end - start,
+                      tabWidthChars_);
         if (findMarkKey_ && *findMarkKey_ == line.fileOffset && findMarkSpans_) {
             // [22] Fundstellen der Suche in der Trefferzeile: normale
             // Textfarbe auf eigenem Hintergrund, in der Grundschrift.
@@ -2577,15 +2646,13 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
                 if (from >= to) {
                     continue;
                 }
-                SIZE before{};
-                SIZE extent{};
-                GetTextExtentPoint32W(dc, line.text.c_str() + start, static_cast<int>(from - start), &before);
-                GetTextExtentPoint32W(dc, line.text.c_str() + from, static_cast<int>(to - from), &extent);
-                const int spanX = x + before.cx;
-                RECT spanRect{std::max<int>(spanX, textLeft), y, std::min<int>(spanX + extent.cx, width), y + rowHeight};
+                const int before = TabbedTextWidth(dc, line.text.c_str() + start, from - start, tabWidthChars_);
+                const int extent = TabbedTextWidth(dc, line.text.c_str() + from, to - from, tabWidthChars_);
+                const int spanX = x + before;
+                RECT spanRect{std::max<int>(spanX, textLeft), y, std::min<int>(spanX + extent, width), y + rowHeight};
                 if (spanRect.left < spanRect.right) {
-                    ExtTextOutW(dc, spanX, baselineY, ETO_OPAQUE | ETO_CLIPPED, &spanRect, line.text.c_str() + from,
-                                static_cast<UINT>(to - from), nullptr);
+                    TabbedTextOut(dc, spanX, baselineY, ETO_OPAQUE | ETO_CLIPPED, &spanRect, line.text.c_str() + from,
+                                  to - from, tabWidthChars_);
                 }
             }
         }
@@ -2607,8 +2674,8 @@ void TextViewBase::DrawRow(HDC dc, int y, const DisplayLine& line, int row, int 
         const RECT rowRect{textLeft, y, width, y + rowHeight};
         SetBkColor(dc, backgroundColor_);
         SetTextColor(dc, textColor_);
-        ExtTextOutW(dc, x, y, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str() + start,
-                    static_cast<UINT>(end - start), nullptr);
+        TabbedTextOut(dc, x, y, ETO_OPAQUE | ETO_CLIPPED, &rowRect, line.text.c_str() + start, end - start,
+                      tabWidthChars_);
         return;
     }
     DrawStyledRow(dc, y, line, SegmentsOf(line), start, end, x, width);
@@ -2712,9 +2779,9 @@ void TextViewBase::DrawStyledRow(HDC dc, int y, const DisplayLine& line, const s
 
         const wchar_t* runText = line.text.c_str() + from;
         SIZE extent{};
-        GetTextExtentPoint32W(dc, runText, static_cast<int>(length), &extent);
+        extent.cx = TabbedTextWidth(dc, runText, length, tabWidthChars_);
         const RECT runRect{xPx, rowRect.top, xPx + extent.cx, rowRect.bottom};
-        ExtTextOutW(dc, xPx, runY, ETO_OPAQUE | ETO_CLIPPED, &runRect, runText, static_cast<UINT>(length), nullptr);
+        TabbedTextOut(dc, xPx, runY, ETO_OPAQUE | ETO_CLIPPED, &runRect, runText, length, tabWidthChars_);
 
         if (HasDecoration(decoration, Decoration::DoubleStrikethrough)) {
             const int midY = rowRect.top + rowHeight / 2;

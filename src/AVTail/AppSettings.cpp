@@ -98,6 +98,7 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.wordWrap = Flag(values, L"WordWrap");
     s.filterWordWrap = Flag(values, L"FilterWordWrap");
     s.wrapIndentChars = static_cast<int>(Number(values, L"WrapIndent"));
+    s.tabWidthChars = static_cast<int>(Number(values, L"TabWidth"));
     s.wholeLineToEdge = Flag(values, L"WholeLineToEdge");
     s.verticalCentered = ChoiceIndex(values, L"VerticalAlignment") == 1;
 

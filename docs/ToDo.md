@@ -112,6 +112,10 @@ bereits eingetragen).
 - *Umgesetzt mit [14]: `WrapIndent`.* **Einzug der Folgezeilen beim Umbruch:** 2× die Breite von "W" der
   eingestellten Schrift (`wrapIndentPx_`, `TextViewBase::EnsureFont()`),
   laut [12] konfigurierbar, ≥ 0.
+- *Umgesetzt (1.2.0): `TabWidth`.* **Breite eines Tab-Zeichens:** GDI zeichnete Tabs ohne Breite;
+  jetzt wie n Leerzeichen der Schrift des jeweiligen Laufs (0–24, Standard 4), feste Breite ohne
+  Tabstopps (`TabbedTextOut()`/`TabbedTextWidth()` in `src/AVTail/TextViewBase.cpp`). Kandidat für
+  später: echte Tabstopps (Ausrichtung an Vielfachen von n Spalten).
 - *Umgesetzt mit [14] (Advanced): `GutterColor`, `GutterLineColor`, `MarkerBorderColor`, `MarkerFillColor`, `GutterWidthPx`, `MarkerDiameterPx`, `TextPaddingPx` (die Trennlinie bleibt 1 px).* **Linke Leiste mit Zeilenanfangs-Markierung** (Abschnitt 29), laut [12]
   später konfigurierbar, alle in `src/AVTail/TextViewBase.cpp`: Farben
   (`kGutterColor` RGB 96/96/96, `kGutterLineColor`, `kMarkerBorderColor`,

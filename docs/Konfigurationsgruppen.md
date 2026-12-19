@@ -66,6 +66,7 @@ Kodierung weiterhin selbst festlegen (Seite Display der Konfigurationssätze).
 | Zeilenumbruch beim Öffnen (Hauptansicht) | Checkbox | aus | – | A | neue Tabs |
 | Zeilenumbruch beim Öffnen (Trefferansicht) | Checkbox | aus | – | A | neue Tabs |
 | Einzug der Folgezeilen beim Umbruch | Up/Down | 2 | 0–20 Zeichenbreiten ("W") | A | sofort |
+| Breite eines Tab-Zeichens (`TabWidth`; feste Breite in Leerzeichen der Laufschrift, keine Tabstopps) | Up/Down | 4 | 0–24 Leerzeichen | A | sofort |
 | Ganzzeilen-Highlighting bis zum rechten Rand | Checkbox | an | – | B | sofort |
 | Ausrichtung gemischter Schriftgrößen | Combobox | gemeinsame Grundlinie | Grundlinie/zentriert | B | sofort |
 
