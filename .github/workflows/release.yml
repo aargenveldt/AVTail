@@ -50,7 +50,7 @@ jobs:
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
     steps:
       - name: Check out (full history - the build number is the commit count)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -71,23 +71,77 @@ jobs:
           $root = $env:VCPKG_INSTALLATION_ROOT
           "VCPKG_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
-          # builtin-baseline comes from the vcpkg bundled with Visual Studio;
-          # make sure the runner's clone knows that commit.
+          # vcpkg reads the version database from the working tree of its clone,
+          # which on the runner can be older than builtin-baseline. So check
+          # out exactly that commit and load the vcpkg.exe that belongs to it.
           $baseline = (Get-Content vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
           git -C $root cat-file -e "$baseline^{commit}" 2>$null
           if ($LASTEXITCODE -ne 0) { git -C $root fetch --quiet origin }
+          git -C $root checkout --quiet --detach $baseline
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg baseline $baseline could not be checked out" }
+          & "$root\bootstrap-vcpkg.bat" -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw 'bootstrap-vcpkg.bat failed' }
 
       - name: Cache vcpkg binaries
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
           key: vcpkg-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}
           restore-keys: vcpkg-${{ matrix.triplet }}-
 
       - name: Load the MSVC environment (${{ matrix.arch }})
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: ${{ matrix.msvc }}
+        shell: pwsh
+        run: |
+          $arch = '${{ matrix.msvc }}'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) { throw "vswhere.exe not found: $vswhere" }
+          $vs = & $vswhere -latest -products * -property installationPath `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 | Select-Object -First 1
+          if (-not $vs) { throw 'No Visual Studio with the C++ build tools found' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvarsall.bat'
+          if (-not (Test-Path $vcvars)) { throw "vcvarsall.bat not found: $vcvars" }
+          Write-Host "$vcvars $arch"
+
+          # A batch file avoids the quoting rules of cmd /c. The marker
+          # separates the output of vcvarsall.bat from that of "set".
+          $marker = '--- environment ---'
+          $batch = Join-Path $env:RUNNER_TEMP 'load-msvc.cmd'
+          Set-Content -Path $batch -Encoding ascii -Value @(
+            '@echo off'
+            "call `"$vcvars`" $arch"
+            'if errorlevel 1 exit /b 1'
+            "echo $marker"
+            'set'
+            'exit /b 0'
+          )
+          $output = @(& $env:ComSpec /d /c $batch)
+          $exitCode = $LASTEXITCODE
+          $start = [array]::IndexOf($output, $marker)
+          if ($exitCode -ne 0 -or $start -lt 0) {
+            $output | Write-Host
+            throw "vcvarsall.bat $arch failed (exit code $exitCode)"
+          }
+          $output | Select-Object -First $start | Write-Host
+
+          # Export new and changed variables. VCPKG_ROOT stays as set above:
+          # vcvarsall.bat points it to the vcpkg bundled with Visual Studio.
+          $loaded = @{}
+          foreach ($line in ($output | Select-Object -Skip ($start + 1))) {
+            if ($line -notmatch '^([^=]+)=(.*)$') { continue }
+            $name, $value = $Matches[1], $Matches[2]
+            $loaded[$name] = $value
+            if ($name -in 'VCPKG_ROOT', 'PROMPT') { continue }
+            if ([Environment]::GetEnvironmentVariable($name) -ceq $value) { continue }
+            "$name=$value" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+          # vcvarsall.bat does not report every problem by its exit code.
+          $target = if ($arch -eq 'amd64') { 'x64' } else { 'x86' }
+          $cl = "$($loaded['VCToolsInstallDir'])bin\Hostx64\$target\cl.exe"
+          if ($loaded['VSCMD_ARG_TGT_ARCH'] -ne $target -or -not (Test-Path $cl)) {
+            throw "vcvarsall.bat $arch did not set up the $target compiler ($cl)"
+          }
+          Write-Host "MSVC toolset $($loaded['VCToolsVersion']), target $target"
 
       - name: Configure
         run: cmake --preset ${{ matrix.preset }}
@@ -115,7 +169,7 @@ jobs:
           $version | Out-File -FilePath out\VERSION-${{ matrix.arch }}.txt -NoNewline -Encoding ascii
 
       - name: Upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: avtail-${{ matrix.arch }}
           path: out\
@@ -132,10 +186,10 @@ jobs:
       attestations: write
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download builds
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: artifacts
 
@@ -160,7 +214,7 @@ jobs:
           "AVTAIL_VERSION=$x64" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             dist/AVTail-x64.exe
