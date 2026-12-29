@@ -4877,6 +4877,16 @@ Datum/Zeit-Werte formatiert der Reader selbst. Das spart ca. 190 KiB, vor
 allem die Ryu-Tabellen von `std::to_chars` (`docs/ToDo.md`,
 „Programmgröße – Nachtrag [15]“).
 
+**Nachtrag (2026-12-29, 1.8.4):** Gelesen wird jetzt mit toml++ 3.5.2 (1.8.2:
+3.5.1, davor 3.4.0). Der Writer schreibt weiterhin TOML 1.0, der Reader
+nimmt auch TOML 1.1 an, z. B. Zeilenumbrüche und ein Komma am Ende in
+Inline-Tabellen, `\e` und `\xHH` in Strings, Uhrzeiten ohne Sekunden.
+Grund: toml++ unterstützt TOML 1.1 seit 3.5.0 und hat es als Standard
+eingestellt; AVTail übernimmt diesen Standard. Seit 3.5.2 ließe sich der
+Reader mit `TOML_LANG_MINOR=0` vor dem Include in `TomlFormat.cpp` auf
+TOML 1.0 beschränken (nicht gesetzt). Geprüft mit einem kleinen
+Testprogramm gegen toml++ 3.5.2, mit und ohne diese Einstellung.
+
 - **Zwischenmodell:** `cfg::Node` (`src/Common/ConfigTree.*`) – Tabelle,
   Liste, String, Integer, Boolean, Datum/Zeit, je mit Kommentar und
   Position (Zeile/Spalte für Warnungen). Ein weiteres Format (vorgemerkt:
