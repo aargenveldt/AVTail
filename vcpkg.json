@@ -1,6 +1,6 @@
 {
   "name": "avtail",
-  "version": "1.8.4",
+  "version": "1.9.0",
   "builtin-baseline": "2d936b0c73f29bed136514e801335c74c2779203",
   "dependencies": [
     "pcre2",

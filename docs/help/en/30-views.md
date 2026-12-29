@@ -13,7 +13,9 @@ wrap) and the lines that are filter hits.
 - The vertical scroll bar represents the file size, not the line count; drag
   it to jump anywhere in a large file.
 - **Word wrap** (<kbd>Alt+Z</kbd>) wraps long lines; continuation lines are
-  indented.
+  indented. The button **Word Wrap** of the toolbar does the same; the filter
+  results have their own switch (**View › Word Wrap in Filter Results** or
+  the same button in the [filter header](#filter.panel)).
 - Only the area around the visible part is read. Jumping to the middle of a
   file of several gigabytes takes no noticeable time.
 
@@ -165,5 +167,4 @@ highlighting rules still see the original characters (a rule like
 characters, the tab arrows and the line ends for the active tab (main and filter view
 together); **Reset to Configuration** and **View › Reset Display** return
 to the values of the configuration set and the options. The toolbar button
-**Special Characters** (not on the toolbar by default, see
-[Toolbar](#options.toolbar)) switches between Abbreviations and Off.
+**Special Characters** (¶) switches between Abbreviations and Off.

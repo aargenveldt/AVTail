@@ -72,6 +72,9 @@ struct OptionDef {
     long long maxValue;
     UINT unitId;  // 0 = ohne Einheit.
     std::vector<OptionChoice> choices;
+    // Frueherer Schluessel (gleicher subkey): sein Wert gilt, solange der
+    // eigene fehlt - in der Registry und in importierten Dateien.
+    const wchar_t* legacyKey = nullptr;
 };
 
 const std::vector<OptionDef>& SettingsCatalog();

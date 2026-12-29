@@ -168,6 +168,7 @@ private:
     int iconSize_ = 16;
     int followImage_ = -1;  // Bilder des Follow-Schalters in images_.
     int specialImage_ = -1;  // [24] "Special Characters" (gezeichnetes Pilcrow).
+    int specialDisabledImage_ = -1;  // Dasselbe in hellem Grau (ausgegraut).
     int pauseImage_ = -1;
     HBITMAP followGlyph_ = nullptr;  // schwarz, fuer die eigene Darstellung.
     HBITMAP pauseGlyph_ = nullptr;

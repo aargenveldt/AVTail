@@ -76,7 +76,19 @@ struct AppSettings {
 
     // Toolbar.
     ToolbarLayout toolbar = DefaultToolbarLayout();
-    ButtonLabel filterHeaderLabels = ButtonLabel::IconAndText;
+    // Kopfzeile der Filteransicht, je Button.
+    struct FilterHeaderLabels {
+        ButtonLabel start = ButtonLabel::IconAndText;
+        ButtonLabel pause = ButtonLabel::IconAndText;
+        ButtonLabel stop = ButtonLabel::IconAndText;
+        ButtonLabel clear = ButtonLabel::IconAndText;
+        ButtonLabel tail = ButtonLabel::IconAndText;
+        ButtonLabel follow = ButtonLabel::IconAndText;
+        ButtonLabel wordWrap = ButtonLabel::Icon;
+
+        bool operator==(const FilterHeaderLabels&) const = default;
+    };
+    FilterHeaderLabels filterHeaderLabels;
     ButtonLabel filterInputLabels = ButtonLabel::Icon;
 
     // Filter.

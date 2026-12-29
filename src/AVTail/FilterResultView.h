@@ -251,6 +251,9 @@ private:
         std::size_t group = 0;  // Index in FilterGroupLayout::columns.
         std::wstring key;       // Schluessel der Breite.
     };
+    // Abstand ueber der ersten Zeile (rein optisch).
+    static constexpr int kTopPaddingPx = 1;
+    void PaintTopPadding() const;
     void RebuildColumns();
     int WidthOf(const Column& column) const;
     std::wstring TitleOf(const Column& column) const;

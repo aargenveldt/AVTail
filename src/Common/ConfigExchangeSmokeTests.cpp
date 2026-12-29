@@ -71,6 +71,14 @@ std::vector<OptionSpec> TestSpecs() {
     level.type = OptionSpec::Type::Text;
     level.defaultValue = L"Inf";
     specs.push_back(level);
+    // Zwei Optionen, die aus einer frueheren gemeinsamen hervorgingen.
+    for (const wchar_t* key : {L"ButtonA", L"ButtonB"}) {
+        OptionSpec button;
+        button.key = key;
+        button.defaultValue = L"both";
+        button.legacyKey = L"Buttons";
+        specs.push_back(button);
+    }
     return specs;
 }
 
@@ -257,7 +265,8 @@ bool RunConfigExchangeSmokeTest(std::vector<std::wstring>& log) {
     const std::vector<OptionSpec> specs = TestSpecs();
 
     // --- Hin und zurueck ---
-    SettingsValues options = {{L"TabPosition", L"Bottom"}, {L"FontSize", L"12"}, {L"WordWrap", L"1"}, {L"Level", L"Dbg"}};
+    SettingsValues options = {{L"TabPosition", L"Bottom"}, {L"FontSize", L"12"}, {L"WordWrap", L"1"}, {L"Level", L"Dbg"},
+                              {L"ButtonA", L"icon"}, {L"ButtonB", L"both"}};
     const std::vector<ConfigSet> sets = SampleSets();
     const std::vector<FastOpenGroup> groups = SampleFastOpen();
     ExportContent content;
@@ -394,6 +403,18 @@ bool RunConfigExchangeSmokeTest(std::vector<std::wstring>& log) {
         ok &= Expect(log, L"hand: options merged",
                      current[L"TabPosition"] == L"Bottom" && current[L"WordWrap"] == L"1" &&
                          current[L"FontSize"] == L"99" && current[L"Level"] == L"Wrn");
+    }
+
+    // --- Frueherer Schluessel gilt fuer die Nachfolger, deren eigener fehlt ---
+    {
+        ImportData data;
+        std::wstring error;
+        ok &= Expect(log, L"legacy key: parses",
+                     Parse("[options]\nButtonB = 'text'\nButtons = 'icon'\n", data, error));
+        ok &= ExpectText(log, L"legacy key: used", data.options[L"ButtonA"], L"icon");
+        ok &= ExpectText(log, L"legacy key: own value wins", data.options[L"ButtonB"], L"text");
+        ok &= Expect(log, L"legacy key: not imported itself", data.options.count(L"Buttons") == 0);
+        ok &= Expect(log, L"legacy key: no warning", !HasWarning(data.warnings, L"Buttons"));
     }
 
     // --- Formatversion ---

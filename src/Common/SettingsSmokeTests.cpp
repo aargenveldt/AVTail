@@ -61,16 +61,15 @@ bool RunSettingsModelSmokeTest(std::vector<std::wstring>& log) {
     const std::wstring serialized = SerializeToolbarLayout(standard);
     ok &= ExpectText(log, L"default layout",
                      serialized,
-                     L"Open:both;Close:both;|;FollowTail:both;|;Filter:both;WordWrap:both;Highlighting:both;|;"
-                     L"ConfigSet;Encoding;FontBigger:icon;FontSmaller:icon;SpacingBigger:icon;SpacingSmaller:icon;"
+                     L"Open:both;Close:both;|;FollowTail:both;|;Filter:both;Highlighting:both;|;"
+                     L"ConfigSet;Encoding;WordWrap:icon;SpecialChars:icon;FontBigger:icon;FontSmaller:icon;SpacingBigger:icon;SpacingSmaller:icon;"
                      L"Reset:icon;|;Path:spring");
     ok &= ExpectFlag(log, L"round trip", *ParseToolbarLayout(serialized) == standard, true);
     const std::vector<ToolbarItem> pool = ToolbarPool(standard);
     ok &= ExpectText(log, L"default pool",
-                     pool.size() == 3 ? std::wstring(ToolbarItemName(pool[0])) + L"," + ToolbarItemName(pool[1]) +
-                                            L"," + ToolbarItemName(pool[2])
+                     pool.size() == 2 ? std::wstring(ToolbarItemName(pool[0])) + L"," + ToolbarItemName(pool[1])
                                       : std::to_wstring(pool.size()),
-                     L"FontFace,FontSize,SpecialChars");
+                     L"FontFace,FontSize");
     const std::optional<ToolbarLayout> parsed = ParseToolbarLayout(L"open:text;bogus;Open:icon;|;|;path:250;Reset");
     ok &= ExpectText(log, L"parse: duplicates and unknown dropped",
                      parsed ? SerializeToolbarLayout(*parsed) : L"<none>", L"Open:text;|;|;Path:250;Reset:both");

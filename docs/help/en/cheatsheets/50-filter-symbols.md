@@ -38,6 +38,7 @@ counts hits. The levels are options on the page
 | ![favorites](avtail:button/favorites) | favorites dialog | <kbd>Ctrl+Shift+D</kbd> |
 | ![add](avtail:button/add) | add the input to the favorites | <kbd>Ctrl+D</kbd> |
 | ![collapse](avtail:button/collapse) ![expand](avtail:button/expand) | collapse / expand the hit view | <kbd>F8</kbd> |
+| ![wrap](avtail:button/word-wrap) | word wrap in the hit view | |
 
 ### Input line {#cheat.filter-symbols.input}
 

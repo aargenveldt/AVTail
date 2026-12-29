@@ -159,6 +159,14 @@ AVTail contains third-party components under their own licenses: [PCRE2](https:/
 
 Newest first. Versions with a link were published as a [release](https://github.com/aargenveldt/AVTail/releases); the others are contained in the next release.
 
+### 1.9.0 – 2026-12-29
+- **Toolbar:** **Word Wrap** and **Special Characters** (¶) are now shown by default, as symbols to the left of the font size buttons. A toolbar you have configured yourself stays as it is.
+- Clearer symbols: a bolder, centered ¶, and a plus and minus instead of the small triangles on the font size buttons.
+- **Filter header:** whether a button shows a symbol, text or both can now be set for each button. The previous common setting is taken over.
+- New button **Word Wrap** in the filter header for the word wrap of the filter results.
+- Filter results: a little space above the first line.
+- Fix: with "Text only", **Filter Tail** and **Follow** still showed a symbol.
+
 ### 1.8.4 – 2026-12-29
 - Updated library: **toml++ 3.5.2** (was 3.5.1), vcpkg baseline `2d936b0`. PCRE2 stays at 10.50.
 

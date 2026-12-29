@@ -1667,7 +1667,7 @@ const std::vector<std::wstring>& PictureNames() {
         // Knoepfe im Filterkopf.
         L"button/start", L"button/pause", L"button/stop", L"button/restart", L"button/clear", L"button/favorites",
         L"button/add", L"button/collapse", L"button/expand", L"button/follow-auto", L"button/follow-always",
-        L"button/follow-never",
+        L"button/follow-never", L"button/word-wrap",
         // Eingabezeile.
         L"input/regex", L"input/text", L"input/ignore-case", L"input/whole-word", L"input/invert", L"input/list",
         L"input/group-list", L"input/group-scoped", L"input/edit-group", L"input/favorite",

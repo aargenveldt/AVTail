@@ -263,10 +263,16 @@ void MainToolbar::CreateToolbar() {
     DeleteObject(pause);
     // [24] "Special Characters": ein Pilcrow wie "Show All Characters"
     // anderer Editoren - gezeichnet, keine weitere Bilddatei.
-    HBITMAP special = RenderGlyph(iconSize_, RGB(0x20, 0x50, 0x90),
-                                  [](HDC glyphDc, int size) { DrawGlyphText(glyphDc, size, L"\u00B6"); });
+    auto drawSpecial = [](HDC glyphDc, int size) { DrawGlyphPilcrow(glyphDc, size); };
+    HBITMAP special = RenderGlyphSmooth(iconSize_, RGB(0x20, 0x50, 0x90), drawSpecial);
     specialImage_ = ImageList_Add(images_, special, nullptr);
     DeleteObject(special);
+    // Ausgegraut entsaettigt die Toolbar das Bild nur - das dunkle Blau wird
+    // ein fast ebenso dunkles Grau und wirkt aktiv. Deshalb ein eigenes,
+    // helles Bild (SetState()).
+    HBITMAP specialDisabled = RenderGlyphSmooth(iconSize_, RGB(160, 160, 160), drawSpecial);
+    specialDisabledImage_ = ImageList_Add(images_, specialDisabled, nullptr);
+    DeleteObject(specialDisabled);
     followGlyph_ = RenderGlyph(iconSize_, RGB(0, 0, 0), drawFollow);
     pauseGlyph_ = RenderGlyph(iconSize_, RGB(0, 0, 0), drawPause);
     SendMessageW(toolbar_, TB_SETIMAGELIST, 0, reinterpret_cast<LPARAM>(images_));
@@ -911,6 +917,12 @@ void MainToolbar::Update(const State& state) {
     enable(ToolbarItem::Filter, tab);
     enable(ToolbarItem::WordWrap, tab);
     enable(ToolbarItem::SpecialChars, tab);
+    if (const auto it = std::find_if(layout_.begin(), layout_.end(),
+                                     [](const auto& entry) { return entry.item == ToolbarItem::SpecialChars; });
+        it != layout_.end() && it->label != ButtonLabel::Text) {
+        SendMessageW(toolbar_, TB_CHANGEBITMAP, CommandOf(ToolbarItem::SpecialChars),
+                     MAKELPARAM(tab ? specialImage_ : specialDisabledImage_, 0));
+    }
     // Die Highlighting-Regeln gelten fuer alle Tabs - auch ohne Tab bearbeitbar.
     enable(ToolbarItem::Highlighting, true);
     enable(ToolbarItem::FontBigger, tab && state.canFontBigger);

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "ActivityMeter.h"
+#include "AppSettings.h"
 #include "FileTab.h"
 #include "FilterDropDown.h"
 #include "FilterInputModel.h"
@@ -27,7 +28,8 @@ namespace avtail {
 // Trefferansicht mit zwei Zeilen:
 // - Kopfzeile: Statussymbol und Aktivitaetsanzeige (gezeichnet, 30 % groesser
 //   als im Reiter), Start/Neu starten, Pause/Fortsetzen, Stopp, Clear,
-//   "Filter Tail", das Statuslabel (fuellt den Rest; Tooltip, Kontextmenue
+//   "Filter Tail", "Follow", nach einem Trenner "Word Wrap" (Umbruch der
+//   Trefferansicht), das Statuslabel (fuellt den Rest; Tooltip, Kontextmenue
 //   "Copy") und rechts der Button zum Ein-/Ausklappen.
 // - Eingabezeile: Favorites..., Add, die Eingabezeile (fuellt den Rest) mit
 //   Stift und Listen-Button, rechts davon Regex|Textsearch, Ignore Case,
@@ -51,6 +53,7 @@ public:
         EditGroup,
         DropDown,
         InputChanged,    // Text oder Option geaendert.
+        WordWrapToggled, // Umbruch der Trefferansicht umgeschaltet.
         SpoolClicked,    // [18] Klick auf die Spool-Anzeige (quittiert "gestoppt").
     };
     using CommandCallback = std::function<void(Command command)>;
@@ -69,6 +72,7 @@ public:
         bool statusError = false;      // rote Fehleranzeige.
         bool expanded = false;
         bool addEnabled = false;
+        bool wordWrap = false;         // Umbruch der Trefferansicht.
         // [18] Spool-Anzeige rechts in der Kopfzeile - leer: kein Spool.
         std::wstring spoolText;
         std::wstring spoolTip;
@@ -83,7 +87,7 @@ public:
     enum class Option { Regex, Text, IgnoreCase, WholeWord, Invert };
 
     // Beschriftung der Buttons: Symbol, Text oder beides - eine
-    // Konfigurationsoption ([12]), Standard: beides (wie die Symbolleiste).
+    // Konfigurationsoption ([12]), in der Kopfzeile je Button.
     enum class Labels { Icon, Text, Both };
 
     FilterPanel() = default;
@@ -164,7 +168,10 @@ private:
     HIMAGELIST images_ = nullptr;
     int iconSize_ = 16;
 
-    Labels labels_ = Labels::Both;        // Kopfzeile ([14]).
+    Labels LabelOf(int command) const;  // Kopfzeile: Beschriftung eines Buttons.
+    int HeaderRowHeight() const;        // Hoehe der Kopfzeile nach ihren Buttonleisten.
+
+    AppSettings::FilterHeaderLabels headerLabels_;  // Kopfzeile, je Button ([14]).
     Labels inputLabels_ = Labels::Icon;  // Eingabezeile ([14]).
     // Kopfzeile.
     HWND headerBar_ = nullptr;    // Start, Pause, Stopp, Clear.
@@ -173,6 +180,7 @@ private:
     bool tailChecked_ = false;    // [12] Rueckfrage 1: Standard kein Tail.
     Follow follow_ = Follow::Auto;
     HWND collapseBar_ = nullptr;  // Ein-/Ausklappen.
+    HWND wrapBar_ = nullptr;      // Trenner, Word Wrap.
     // Eingabezeile.
     HWND favoritesBar_ = nullptr; // Favorites..., Add.
     std::unique_ptr<SearchInput> input_;  // Eingabezeile mit Stift, Liste und Optionen.

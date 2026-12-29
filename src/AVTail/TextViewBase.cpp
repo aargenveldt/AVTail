@@ -44,7 +44,6 @@ COLORREF SelectionForeground(bool focused, COLORREF text) {
 // Breite der Leiste, Abstand zum Text, Markierung und Farben: [14]
 // Advanced: Colors & Markers (CurrentSettings()). Fest bleibt nur die
 // Trennlinie.
-constexpr int kGutterLinePx = 1;
 
 // Ziehen ueber den Fensterrand hinaus (Phase 7): Takt des automatischen
 // Rollens. Zeilen je Takt wachsen quadratisch mit dem Abstand zum Rand (in

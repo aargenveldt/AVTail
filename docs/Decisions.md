@@ -6091,3 +6091,44 @@ Kästchen mit abgerundeten Ecken in kleinerer Schrift.
   (`DisplayLine::wrapOrigins`), `MeasureCharWidths()` setzt die Tab-Breiten
   in einem zweiten Durchlauf über alle Läufe. Zellen der Spaltenansicht
   haben eigene Stopps ab ihrem linken Rand.
+
+## 55. Symbolleiste und Filter-Kopfzeile: neue Buttons, Beschriftung je Button
+
+**Anforderung (Version 1.9.0, ohne eigene Anforderungsdatei):** Pilcrow
+kräftiger und mittig, "+"/"−" statt Dreieck bei der Schriftgröße, "Word Wrap"
+und "Special Characters" standardmäßig in der Symbolleiste, Beschriftung der
+Kopfzeilen-Buttons einzeln wählbar, Umbruch der Trefferansicht als Button.
+
+- **Pilcrow als Form** (`DrawGlyphPilcrow()`, mit `RenderGlyphSmooth()`)
+  statt aus der Schrift: dort reicht das Zeichen unter die Grundlinie, und
+  die Zentrierung der Schriftzelle setzt es zu tief. Strichstärke
+  anderthalb Pixel (bei 16 Pixeln): zwei Pixel wirkten zu wuchtig, das
+  Schriftzeichen zu fein.
+- **Pilcrow ausgegraut:** Die Toolbar entsättigt Bilder nur; aus dem dunklen
+  Blau wurde ein fast ebenso dunkles Grau. Ohne Tab zeigt der Button deshalb
+  ein eigenes hellgraues Bild (`specialDisabledImage_`).
+- **Trefferansicht, 1 Pixel Abstand oben** (`kTopPaddingPx`): als Streifen
+  außerhalb des Client-Bereichs (`WM_NCCALCSIZE`), damit Rollen, Treffertest
+  und Caret unverändert bei y = 0 beginnen.
+- **Schriftgröße:** `tools/make_toolbar_icons.py` schneidet das Dreieck von
+  `edit-size-up/-down` ab und legt dieselben Overlays darüber wie beim
+  Zeilenabstand (grünes Plus, rotes Minus).
+- **Standardbelegung:** "Word Wrap" (bisher Symbol und Text neben "Filter")
+  und "Special Characters" stehen nur mit Symbol links der Schriftgröße. Wer
+  eine eigene Belegung gespeichert hat, behält sie.
+- **Je Button eine Option** (`FilterButtonStart`, `-Pause`, `-Stop`,
+  `-Clear`, `-Tail`, `-Follow`, `-WordWrap`) statt eines eigenen Editors: so
+  gelten Suche, Reset, Infotext und Export ohne Sonderfall.
+- **Übernahme von `FilterHeaderLabels`:** `OptionDef::legacyKey` bzw.
+  `OptionSpec::legacyKey` – der alte Wert gilt, solange der eigene fehlt
+  (Registry, Konfigurationsdatei, Import). Beim ersten Speichern löscht
+  `SaveSettingsValues()` den alten Registry-Wert; sonst lebte er wieder auf,
+  sobald ein Button auf den Standard zurückgesetzt (= gelöscht) wird.
+- **"Nur Text" ohne Symbol:** `SyncTailButtons()` setzte bei "Filter Tail"
+  und "Follow" bisher auch bei "nur Text" ein Symbol. Jetzt nicht mehr; den
+  Modus von "Follow" nennt dann der Tooltip.
+- **Platz des Umbruch-Buttons:** rechts von "Follow", nach einem Trenner;
+  das Dreieck zum Ein-/Ausklappen bleibt rechtsbündig. Zuerst war der Button
+  rechtsbündig neben dem Dreieck umgesetzt – als mögliche Variante in
+  `docs/ToDo.md` vermerkt. "Favorites"/"Add" gehören zur Eingabezeile und
+  behalten ihre gemeinsame Option.

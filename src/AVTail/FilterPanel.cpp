@@ -20,8 +20,8 @@ namespace {
 constexpr wchar_t kClassName[] = L"AVTailFilterPanel";
 
 // Beschriftung der Buttons ([12] Phase 9): Konfigurationsoptionen ([14])
-// fuer die Kopfzeile (Standard Symbol + Text) und die Eingabezeile
-// (Favorites, Add; Standard nur Symbol).
+// je Button der Kopfzeile (Standard Symbol + Text, Word Wrap nur Symbol) und
+// gemeinsam fuer die Eingabezeile (Favorites, Add; Standard nur Symbol).
 FilterPanel::Labels ToLabels(ButtonLabel label) {
     switch (label) {
         case ButtonLabel::Icon: return FilterPanel::Labels::Icon;
@@ -62,6 +62,7 @@ enum : int {
     kCmdAdd,
     kCmdTail,
     kCmdFollow,
+    kCmdWordWrap,
 };
 
 // Indizes in der Image-Liste.
@@ -80,6 +81,7 @@ enum : int {
     kImgFollowAlways,  // "Follow Filter Tail": Pfeil auf Strich, blau.
     kImgFollowAuto,    // ... blau mit kleinem "A".
     kImgFollowNever,   // ... grau mit rotem Querstrich.
+    kImgWordWrap,      // wie in der Symbolleiste.
 };
 
 constexpr COLORREF kErrorColor = RGB(200, 0, 0);
@@ -146,14 +148,14 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
               L"",                   LoadStr(IDS_FP_FAVORITES), LoadStr(IDS_FP_ADD), L"", L"",
               LoadStr(IDS_FP_REGEX), LoadStr(IDS_FP_TEXT), LoadStr(IDS_FP_IGNORE_CASE),
               LoadStr(IDS_FP_WHOLE_WORD), LoadStr(IDS_FP_INVERT), LoadStr(IDS_FP_TAIL),
-              LoadStr(IDS_FP_FOLLOW)};
-    labels_ = ToLabels(CurrentSettings().filterHeaderLabels);
+              LoadStr(IDS_FP_FOLLOW), LoadStr(IDS_FP_WORD_WRAP)};
+    headerLabels_ = CurrentSettings().filterHeaderLabels;
     inputLabels_ = ToLabels(CurrentSettings().filterInputLabels);
     // [14]: Startzustand von "Follow Filter Tail" (Konfigurationsoption).
     follow_ = static_cast<Follow>(std::clamp(CurrentSettings().followFilterTail, 0, 2));
     CreateButtonBars();
     // Die Dreiecke sind reine Symbole ([12]: nie mit Text).
-    collapseBar_ = CreateToolbar({MakeButton(labels_, kImgExpand, kCmdCollapse, 0, texts_[4], true)});
+    collapseBar_ = CreateToolbar({MakeButton(Labels::Icon, kImgExpand, kCmdCollapse, 0, texts_[4], true)});
     // Eingabezeile mit Stift, Liste und Optionen (gemeinsam mit dem
     // Highlighting-Dialog, Phase 10).
     input_ = std::make_unique<SearchInput>();
@@ -186,24 +188,45 @@ bool FilterPanel::Create(HWND parent, HINSTANCE instance, HFONT uiFont, HFONT in
         SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
     }
     // Hoehen: die der Buttons plus etwas Rand.
-    const DWORD buttonSize = static_cast<DWORD>(SendMessageW(headerBar_, TB_GETBUTTONSIZE, 0, 0));
-    const int buttonHeight = HIWORD(buttonSize);
-    headerHeight_ = buttonHeight + 6;
+    headerHeight_ = HeaderRowHeight();
     inputHeight_ = input_->RowHeight();
 
     Update(HeaderState{});
     return true;
 }
 
-// Kopfzeile (Start ... Clear, Filter Tail, Follow) und die Buttons der
-// Eingabezeile - nach labels_/inputLabels_.
+FilterPanel::Labels FilterPanel::LabelOf(int command) const {
+    switch (command) {
+        case kCmdStart: return ToLabels(headerLabels_.start);
+        case kCmdPause: return ToLabels(headerLabels_.pause);
+        case kCmdStop: return ToLabels(headerLabels_.stop);
+        case kCmdClear: return ToLabels(headerLabels_.clear);
+        case kCmdTail: return ToLabels(headerLabels_.tail);
+        case kCmdFollow: return ToLabels(headerLabels_.follow);
+        case kCmdWordWrap: return ToLabels(headerLabels_.wordWrap);
+        default: return Labels::Icon;
+    }
+}
+
+// Die Leisten koennen je nach Beschriftung verschieden hoch sein.
+int FilterPanel::HeaderRowHeight() const {
+    int height = 0;
+    for (HWND bar : {headerBar_, tailBar_, wrapBar_}) {
+        const DWORD size = static_cast<DWORD>(SendMessageW(bar, TB_GETBUTTONSIZE, 0, 0));
+        height = std::max(height, static_cast<int>(HIWORD(size)));
+    }
+    return height + 6;
+}
+
+// Kopfzeile (Start ... Clear, Filter Tail, Follow, Word Wrap) und die Buttons
+// der Eingabezeile - nach headerLabels_/inputLabels_.
 void FilterPanel::CreateButtonBars() {
     TBBUTTON separator{};
     separator.fsStyle = BTNS_SEP;
-    headerBar_ = CreateToolbar({MakeButton(labels_, kImgStart, kCmdStart, 0, texts_[0]),
-                                MakeButton(labels_, kImgPause, kCmdPause, BTNS_CHECK, texts_[1]),
-                                MakeButton(labels_, kImgStop, kCmdStop, 0, texts_[2]), separator,
-                                MakeButton(labels_, kImgClear, kCmdClear, 0, texts_[3])});
+    headerBar_ = CreateToolbar({MakeButton(LabelOf(kCmdStart), kImgStart, kCmdStart, 0, texts_[0]),
+                                MakeButton(LabelOf(kCmdPause), kImgPause, kCmdPause, BTNS_CHECK, texts_[1]),
+                                MakeButton(LabelOf(kCmdStop), kImgStop, kCmdStop, 0, texts_[2]), separator,
+                                MakeButton(LabelOf(kCmdClear), kImgClear, kCmdClear, 0, texts_[3])});
     // "Filter Tail" und "Follow Filter Tail" als Buttons wie die uebrigen
     // (einheitliche Formensprache, Rueckmeldung zur Pruefung). Das Symbol
     // zeigt den Zustand (SyncTailButtons()).
@@ -212,8 +235,10 @@ void FilterPanel::CreateButtonBars() {
     fixedWidths_.clear();
     FixButtonWidth(headerBar_, kCmdStart, {{kImgStart, IDS_FP_START}, {kImgRestart, IDS_FP_RESTART}});
     FixButtonWidth(headerBar_, kCmdPause, {{kImgPause, IDS_FP_PAUSE}, {kImgStart, IDS_FP_RESUME}});
-    tailBar_ = CreateToolbar({MakeButton(labels_, kImgTailOff, kCmdTail, BTNS_CHECK, texts_[14]),
-                              MakeButton(labels_, kImgFollowAuto, kCmdFollow, 0, texts_[15])});
+    tailBar_ = CreateToolbar({MakeButton(LabelOf(kCmdTail), kImgTailOff, kCmdTail, BTNS_CHECK, texts_[14]),
+                              MakeButton(LabelOf(kCmdFollow), kImgFollowAuto, kCmdFollow, 0, texts_[15])});
+    wrapBar_ = CreateToolbar(
+        {separator, MakeButton(LabelOf(kCmdWordWrap), kImgWordWrap, kCmdWordWrap, BTNS_CHECK, texts_[16])});
     SyncTailButtons();
     favoritesBar_ = CreateToolbar({MakeButton(inputLabels_, kImgFavorites, kCmdFavorites, 0, texts_[5]),
                                    MakeButton(inputLabels_, kImgAdd, kCmdAdd, 0, texts_[6])});
@@ -222,20 +247,19 @@ void FilterPanel::CreateButtonBars() {
 // [14]: geaenderte Beschriftung - die Buttonleisten neu aufbauen, mit dem
 // bisherigen Zustand.
 void FilterPanel::RefreshSettings() {
-    const Labels labels = ToLabels(CurrentSettings().filterHeaderLabels);
+    const AppSettings::FilterHeaderLabels& headerLabels = CurrentSettings().filterHeaderLabels;
     const Labels inputLabels = ToLabels(CurrentSettings().filterInputLabels);
-    if (!hwnd_ || (labels == labels_ && inputLabels == inputLabels_)) {
+    if (!hwnd_ || (headerLabels == headerLabels_ && inputLabels == inputLabels_)) {
         return;
     }
-    labels_ = labels;
+    headerLabels_ = headerLabels;
     inputLabels_ = inputLabels;
-    for (HWND* bar : {&headerBar_, &tailBar_, &favoritesBar_}) {
+    for (HWND* bar : {&headerBar_, &tailBar_, &wrapBar_, &favoritesBar_}) {
         DestroyWindow(*bar);
         *bar = nullptr;
     }
     CreateButtonBars();
-    const DWORD buttonSize = static_cast<DWORD>(SendMessageW(headerBar_, TB_GETBUTTONSIZE, 0, 0));
-    headerHeight_ = HIWORD(buttonSize) + 6;
+    headerHeight_ = HeaderRowHeight();
     initialized_ = false;
     Update(state_);
     layoutDone_ = false;
@@ -256,12 +280,15 @@ void FilterPanel::CreateImages() {
 HIMAGELIST FilterPanel::BuildImageList() const {
     const COLORREF glyph = RGB(30, 30, 30);
     HIMAGELIST images = ImageList_Create(iconSize_, iconSize_, ILC_COLOR32, 16, 0);
-    for (int id : {IDI_TB_FILTER_START, IDI_TB_FILTER_PAUSE, IDI_TB_FILTER_STOP, IDI_TB_FILTER_RESTART,
-                   IDI_TB_FILTER_CLEAR, IDI_TB_FAVORITES, IDI_TB_FAVORITE_ADD}) {
+    auto addIcon = [this, images](int id) {
         HICON icon = static_cast<HICON>(
             LoadImageW(instance_, MAKEINTRESOURCEW(id), IMAGE_ICON, iconSize_, iconSize_, LR_DEFAULTCOLOR));
         ImageList_AddIcon(images, icon);
         DestroyIcon(icon);
+    };
+    for (int id : {IDI_TB_FILTER_START, IDI_TB_FILTER_PAUSE, IDI_TB_FILTER_STOP, IDI_TB_FILTER_RESTART,
+                   IDI_TB_FILTER_CLEAR, IDI_TB_FAVORITES, IDI_TB_FAVORITE_ADD}) {
+        addIcon(id);
     }
     auto add = [images](HBITMAP bitmap) {
         ImageList_Add(images, bitmap, nullptr);
@@ -286,6 +313,7 @@ HIMAGELIST FilterPanel::BuildImageList() const {
     add(RenderGlyphLayers(iconSize_,
                           {GlyphLayer{offColor, [](HDC dc, int size) { DrawGlyphFollow(dc, size, size); }},
                            GlyphLayer{slashColor, [](HDC dc, int size) { DrawGlyphSlash(dc, size); }}}));
+    addIcon(IDI_TB_WORD_WRAP);
     return images;
 }
 
@@ -370,7 +398,12 @@ void FilterPanel::Layout() {
     const IntSize tailSize = ToolbarSize(tailBar_);
     SetWindowPos(tailBar_, nullptr, x, (headerHeight_ - tailSize.cy) / 2, tailSize.cx, tailSize.cy,
                  SWP_NOZORDER | SWP_NOACTIVATE);
-    x += tailSize.cx + 10;
+    x += tailSize.cx;
+    // "Word Wrap" schliesst sich an (die Leiste beginnt mit dem Trenner).
+    const IntSize wrapSize = ToolbarSize(wrapBar_);
+    SetWindowPos(wrapBar_, nullptr, x, (headerHeight_ - wrapSize.cy) / 2, wrapSize.cx, wrapSize.cy,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+    x += wrapSize.cx + 10;
     const IntSize collapseSize = ToolbarSize(collapseBar_);
     const int collapseX = std::max(x, width - collapseSize.cx - 4);
     SetWindowPos(collapseBar_, nullptr, collapseX, (headerHeight_ - collapseSize.cy) / 2, collapseSize.cx,
@@ -415,7 +448,7 @@ void FilterPanel::Layout() {
 }
 
 void FilterPanel::FixButtonWidth(HWND toolbar, int command, std::initializer_list<std::pair<int, UINT>> looks) {
-    if (labels_ == Labels::Icon) {
+    if (LabelOf(command) == Labels::Icon) {
         return;  // nur Symbole: immer gleich breit.
     }
     // Breite des Buttons mit der ersten Fassung plus der Unterschied zur
@@ -437,7 +470,7 @@ void FilterPanel::FixButtonWidth(HWND toolbar, int command, std::initializer_lis
 void FilterPanel::SetButton(HWND toolbar, int command, int image, UINT textId) {
     TBBUTTONINFOW info{};
     info.cbSize = sizeof(info);
-    info.dwMask = TBIF_TEXT | (labels_ != Labels::Text ? TBIF_IMAGE : 0);
+    info.dwMask = TBIF_TEXT | (LabelOf(command) != Labels::Text ? TBIF_IMAGE : 0);
     info.iImage = image;
     std::wstring text = LoadStr(textId);
     info.pszText = text.data();
@@ -450,8 +483,13 @@ void FilterPanel::SetButton(HWND toolbar, int command, int image, UINT textId) {
         size.cbSize = sizeof(size);
         size.dwMask = TBIF_STYLE;
         SendMessageW(toolbar, TB_GETBUTTONINFOW, command, reinterpret_cast<LPARAM>(&size));
-        size.dwMask = TBIF_STYLE | TBIF_SIZE;
-        size.fsStyle = static_cast<BYTE>(size.fsStyle & ~BTNS_AUTOSIZE);
+        size.dwMask = TBIF_SIZE;
+        // Ohne AUTOSIZE haelt die Toolbar auch bei "nur Text" Platz fuer ein
+        // Symbol frei und kuerzt den Text ("Pau...") - dort bleibt es gesetzt.
+        if (LabelOf(command) != Labels::Text) {
+            size.dwMask |= TBIF_STYLE;
+            size.fsStyle = static_cast<BYTE>(size.fsStyle & ~BTNS_AUTOSIZE);
+        }
         size.cx = static_cast<WORD>(fixed->second);
         SendMessageW(toolbar, TB_SETBUTTONINFOW, command, reinterpret_cast<LPARAM>(&size));
     }
@@ -491,6 +529,9 @@ void FilterPanel::Update(const HeaderState& state) {
     if (first || previous.addEnabled != state.addEnabled) {
         SendMessageW(favoritesBar_, TB_ENABLEBUTTON, kCmdAdd, MAKELPARAM(state.addEnabled, 0));
     }
+    if (first || previous.wordWrap != state.wordWrap) {
+        SendMessageW(wrapBar_, TB_CHECKBUTTON, kCmdWordWrap, MAKELPARAM(state.wordWrap, 0));
+    }
     if (first || previous.expanded != state.expanded) {
         TBBUTTONINFOW info{};
         info.cbSize = sizeof(info);
@@ -499,7 +540,7 @@ void FilterPanel::Update(const HeaderState& state) {
         SendMessageW(collapseBar_, TB_SETBUTTONINFOW, kCmdCollapse, reinterpret_cast<LPARAM>(&info));
     }
     updating_ = false;
-    if (labels_ != Labels::Icon && (first || previous.run != state.run)) {
+    if (first || previous.run != state.run) {
         Layout();  // Beschriftungen aendern die Breite.
     }
     // Nur die gezeichneten Teile neu, und nur wenn sie sich geaendert haben.
@@ -541,13 +582,19 @@ void FilterPanel::SetTailChecked(bool checked) {
 void FilterPanel::SyncTailButtons() {
     updating_ = true;
     SendMessageW(tailBar_, TB_CHECKBUTTON, kCmdTail, MAKELPARAM(tailChecked_, 0));
-    SendMessageW(tailBar_, TB_CHANGEBITMAP, kCmdTail, MAKELPARAM(tailChecked_ ? kImgTailOn : kImgTailOff, 0));
+    // "Nur Text" bekommt kein Symbol - dort zeigt nur der gedrueckte Button
+    // den Zustand (und der Tooltip).
+    if (LabelOf(kCmdTail) != Labels::Text) {
+        SendMessageW(tailBar_, TB_CHANGEBITMAP, kCmdTail, MAKELPARAM(tailChecked_ ? kImgTailOn : kImgTailOff, 0));
+    }
     // "Immer" erscheint gedrueckt, "nie" mit Querstrich, die Automatik mit "A".
     SendMessageW(tailBar_, TB_CHECKBUTTON, kCmdFollow, MAKELPARAM(follow_ == Follow::Always, 0));
     const int image = follow_ == Follow::Always  ? kImgFollowAlways
                       : follow_ == Follow::Never ? kImgFollowNever
                                                  : kImgFollowAuto;
-    SendMessageW(tailBar_, TB_CHANGEBITMAP, kCmdFollow, MAKELPARAM(image, 0));
+    if (LabelOf(kCmdFollow) != Labels::Text) {
+        SendMessageW(tailBar_, TB_CHANGEBITMAP, kCmdFollow, MAKELPARAM(image, 0));
+    }
     updating_ = false;
 }
 
@@ -600,6 +647,7 @@ std::wstring FilterPanel::TooltipFor(int command) const {
         case kCmdFavorites: return LoadStr(IDS_FP_FAVORITES_TIP);
         case kCmdAdd: return LoadStr(IDS_FP_ADD_TIP);
         case kCmdTail: return LoadStr(IDS_FP_TAIL_TIP);
+        case kCmdWordWrap: return LoadStr(IDS_FP_WORD_WRAP_TIP);
         case kCmdFollow:
             return LoadStr(follow_ == Follow::Always  ? IDS_FP_FOLLOW_TIP_ALWAYS
                            : follow_ == Follow::Never ? IDS_FP_FOLLOW_TIP_NEVER
@@ -618,6 +666,7 @@ void FilterPanel::OnCommand(int id) {
         case kCmdStop: Fire(Command::Stop); return;
         case kCmdClear: Fire(Command::Clear); return;
         case kCmdCollapse: Fire(Command::Collapse); return;
+        case kCmdWordWrap: Fire(Command::WordWrapToggled); return;
         case kCmdFavorites: Fire(Command::Favorites); return;
         case kCmdAdd: Fire(Command::AddFavorite); return;
         case kCmdTail:

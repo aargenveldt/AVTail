@@ -431,6 +431,7 @@ protected:
     // Trennlinie und Abstand ([12] GUI, Phase 6) - und die Breite, die
     // rechts davon fuer Text bleibt.
     int TextLeftPx() const;
+    static constexpr int kGutterLinePx = 1;  // Trennlinie rechts der linken Leiste.
     int lastTextLeftPx_ = -1;
     // Index der Zeile unter y (Client-Koordinate) in ActiveLines(); unterhalb
     // der letzten Zeile die letzte, -1 ohne Zeilen.
