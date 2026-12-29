@@ -70,8 +70,11 @@ toolbar**. Doppelklick oder **Add >** / **< Remove** verschieben Einträge,
 (oder <kbd>Space</kbd>) zeigt den Button als Symbol, Text oder beides.
 Trenner lassen sich beliebig oft einfügen.
 
-Ebenfalls hier: ob die Buttons der Filter-Kopfzeile und neben der
-Filtereingabe Symbole, Text oder beides zeigen.
+Ebenfalls hier: ob die Buttons der Filteransicht Symbol, Text oder beides
+zeigen - für jeden Button der Filter-Kopfzeile einzeln (Standard: Symbol und
+Text, **Word Wrap** nur Symbol) und gemeinsam für die Buttons neben der
+Filtereingabe. **Follow** zeigt seinen Modus (automatisch, immer, nie) mit
+dem Symbol; bei "nur Text" nennt ihn der Tooltip.
 
 ## Filter {#options.filter}
 

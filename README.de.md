@@ -159,6 +159,14 @@ AVTail enthält Fremdkomponenten unter ihren eigenen Lizenzen: [PCRE2](https://g
 
 Neueste zuerst. Versionen mit Link wurden als [Release](https://github.com/aargenveldt/AVTail/releases) veröffentlicht; die übrigen sind im jeweils nächsten Release enthalten.
 
+### 1.9.0 – 2026-12-29
+- **Symbolleiste:** **Word Wrap** und **Special Characters** (¶) werden jetzt standardmäßig angezeigt, als Symbole links von den Buttons für die Schriftgröße. Eine selbst eingerichtete Symbolleiste bleibt, wie sie ist.
+- Besser lesbare Symbole: ein kräftigeres, zentriertes ¶ sowie Plus und Minus statt der kleinen Dreiecke bei der Schriftgröße.
+- **Filter-Kopfzeile:** Ob ein Button Symbol, Text oder beides zeigt, lässt sich jetzt für jeden Button einzeln wählen. Die bisherige gemeinsame Einstellung wird übernommen.
+- Neuer Button **Word Wrap** in der Filter-Kopfzeile für den Zeilenumbruch der Trefferansicht.
+- Trefferansicht: etwas Abstand über der ersten Zeile.
+- Fehlerbehebung: Bei "Text only" zeigten **Filter Tail** und **Follow** trotzdem ein Symbol.
+
 ### 1.8.4 – 2026-12-29
 - Bibliothek aktualisiert: **toml++ 3.5.2** (bisher 3.5.1), vcpkg-Baseline `2d936b0`. PCRE2 bleibt bei 10.50.
 

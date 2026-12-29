@@ -33,14 +33,15 @@ input line. Drag the separator to change the height.
 | ![clear](avtail:button/clear) Clear | discard the results; a running filter continues (<kbd>Ctrl+Shift+F9</kbd>) |
 | Filter Tail | also filter the lines appended later (<kbd>F7</kbd>) |
 | Follow | Follow Filter Tail: automatic, always, never (<kbd>Shift+F7</kbd>) |
+| ![wrap](avtail:button/word-wrap) Word Wrap | word wrap in the hit view (also **View › Word Wrap in Filter Results**) |
 | ![collapse](avtail:button/collapse) | collapse or expand the hit view (<kbd>F8</kbd>) |
 
 The header also shows the state of a running spool and the error text of an
 invalid expression. All symbols are explained on the
 [filter area symbols cheat sheet](#cheat.filter-symbols).
 
-Whether the header buttons show symbols, text or both is set on the page
-[Toolbar](#options.toolbar).
+Whether a header button shows a symbol, text or both is set for each button
+on the page [Toolbar](#options.toolbar).
 
 ## Filter input {#filter.input}
 

@@ -41,6 +41,11 @@ void DrawGlyphWholeWord(HDC dc, int size);
 void DrawGlyphMatchOnly(HDC dc, int size);
 void DrawGlyphWholeLine(HDC dc, int size);
 
+// "Special Characters" ([24]): Absatzzeichen (Pilcrow), als Form
+// gezeichnet statt aus der Schrift - so ist es halbfett und sitzt genau mittig
+// (in der Schrift reicht es unter die Grundlinie). Fuer RenderGlyphSmooth().
+void DrawGlyphPilcrow(HDC dc, int size);
+
 // Farbkreis (Farbauswahl): Tortenstueck `slice` (0..5) von sechs - jedes
 // als eigene Ebene in seiner Grundfarbe.
 void DrawGlyphPieSlice(HDC dc, int size, int slice);

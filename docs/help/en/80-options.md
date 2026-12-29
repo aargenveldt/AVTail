@@ -64,8 +64,11 @@ Double-click or use **Add >** / **< Remove** to move items, **Move up** /
 <kbd>Space</kbd>) to show the button as symbol, text, or both. Separators
 can be added any number of times.
 
-Also here: whether the buttons of the filter header and next to the filter
-input show symbols, text or both.
+Also here: whether the buttons of the filter view show a symbol, text or
+both - for each button of the filter header on its own (default: symbol and
+text, **Word Wrap** symbol only), and together for the buttons next to the
+filter input. **Follow** shows its mode (automatic, always, never) with the
+symbol; with text only, the tooltip names it.
 
 ## Filter {#options.filter}
 

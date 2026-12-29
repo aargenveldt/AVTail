@@ -15,7 +15,10 @@ die Filtertreffer sind.
 - Der senkrechte Rollbalken steht für die Dateigröße, nicht für die
   Zeilenzahl; durch Ziehen springst du an jede Stelle einer großen Datei.
 - **Word wrap** (<kbd>Alt+Z</kbd>) bricht lange Zeilen um; Folgezeilen
-  werden eingerückt.
+  werden eingerückt. Der Button **Word Wrap** der Symbolleiste tut dasselbe;
+  die Trefferansicht hat einen eigenen Schalter (**View › Word Wrap in Filter
+  Results** oder derselbe Button in der
+  [Filter-Kopfzeile](#filter.panel)).
 - Gelesen wird nur der Bereich um den sichtbaren Teil. Ein Sprung in die
   Mitte einer Datei von mehreren Gigabyte dauert nicht spürbar.
 
@@ -179,5 +182,4 @@ Highlighting-Regeln sehen weiterhin die Originalzeichen (eine Regel wie
 Tab-Pfeile und Zeilenenden für den aktiven Tab um (Haupt- und Filteransicht gemeinsam);
 **Reset to Configuration** und **View › Reset Display** kehren zu den Werten
 von Konfigurationssatz und Optionen zurück. Der Symbolleisten-Knopf
-**Special Characters** (standardmäßig nicht in der Symbolleiste, siehe
-[Toolbar](#options.toolbar)) schaltet zwischen Abbreviations und Off um.
+**Special Characters** (¶) schaltet zwischen Abbreviations und Off um.

@@ -16,7 +16,9 @@ is a 2x2 rebin, which the fugue-2x README describes as near-identical to the
 original 16 px icons; 20/24 px are area-averaged. The two line-spacing icons
 do not exist in the set and are composed the way Fugue builds its own
 "--plus"/"--minus" variants: the matching overlay alpha-composited into the
-bottom right corner of the base icon. "Word Wrap" (phase 6) is composed the
+bottom right corner of the base icon. The two font-size icons use the same
+overlays: their base is the "A" of edit-size-up/-down without the small blue
+triangle beside it (BASE_WIDTH), which was hard to read at 16 px. "Word Wrap" (phase 6) is composed the
 same way: the text lines of edit-alignment with the return arrow
 arrow-return-180, scaled down to 20 px, in the bottom right corner.
 """
@@ -41,8 +43,8 @@ ICONS = {
     "close": ("cross", None),
     "filter": ("funnel", None),
     "highlighting": ("highlighter-color", None),
-    "font-bigger": ("edit-size-up", None),
-    "font-smaller": ("edit-size-down", None),
+    "font-bigger": ("edit-size-up", "plus"),
+    "font-smaller": ("edit-size-down", "minus"),
     "spacing-bigger": ("edit-line-spacing", "plus"),
     "spacing-smaller": ("edit-line-spacing", "minus"),
     "reset": ("arrow-circle-225-left", None),
@@ -58,6 +60,10 @@ ICONS = {
     "favorite-add": ("star--plus", None),
     "edit-group": ("pencil", None),
 }
+
+# Base icons of which only the left part is used (px of the 32 px source): the
+# "A" without the triangle to its right.
+BASE_WIDTH = {"edit-size-up": 22, "edit-size-down": 22}
 
 
 def read_png(path):
@@ -125,6 +131,11 @@ def read_png(path):
     return rows
 
 
+def crop_right(rows, width):
+    """Makes everything from column `width` on transparent."""
+    return [[pixel if x < width else (0, 0, 0, 0) for x, pixel in enumerate(row)] for row in rows]
+
+
 def composite(base, overlay):
     """Alpha-composites `overlay` (source-over) into the bottom right corner."""
     out = [list(row) for row in base]
@@ -185,6 +196,8 @@ def main():
     os.makedirs(TARGET, exist_ok=True)
     for name, (base_name, overlay_name) in ICONS.items():
         image = read_png(os.path.join(SOURCE, "icons-2x", base_name + ".png"))
+        if base_name in BASE_WIDTH:
+            image = crop_right(image, BASE_WIDTH[base_name])
         if isinstance(overlay_name, tuple):
             overlay_icon, overlay_size = overlay_name
             overlay = resample(read_png(os.path.join(SOURCE, "icons-2x", overlay_icon + ".png")), overlay_size)

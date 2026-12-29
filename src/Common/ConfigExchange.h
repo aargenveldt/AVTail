@@ -52,6 +52,9 @@ struct OptionSpec {
     // und die vereinheitlichte Schreibweise; leer = jeder Wert gilt.
     std::function<std::optional<std::wstring>(const std::wstring&)> validate;
     std::function<std::wstring(const std::wstring&)> normalize;
+    // Frueherer Schluessel (gleiche Tabelle): sein Wert gilt beim Import,
+    // wenn der eigene fehlt; leer = keiner.
+    std::wstring legacyKey;
 };
 
 // --- Export ---

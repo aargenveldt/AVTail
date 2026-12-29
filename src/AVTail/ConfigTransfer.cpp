@@ -94,6 +94,7 @@ const std::vector<exchange::OptionSpec>& CatalogOptionSpecs() {
             exchange::OptionSpec spec;
             spec.key = option.key;
             spec.subkey = option.subkey ? option.subkey : L"";
+            spec.legacyKey = option.legacyKey ? option.legacyKey : L"";
             spec.defaultValue = option.defaultValue;
             spec.minValue = option.minValue;
             spec.maxValue = option.maxValue;

@@ -100,7 +100,8 @@ struct ToolbarEntry {
 using ToolbarLayout = std::vector<ToolbarEntry>;
 
 // Standard ([14] "Standard"): wie bis [13] fest, ohne Schriftauswahl und
-// Groessenauswahl, "Follow Tail" in einer eigenen Gruppe.
+// Groessenauswahl, "Follow Tail" in einer eigenen Gruppe. Seit 1.9.0 stehen
+// "Word Wrap" und "Special Characters" (nur Symbol) links der Schriftgroesse.
 ToolbarLayout DefaultToolbarLayout();
 // Gespeicherte Form: Eintraege durch ";" getrennt, je "Name" bzw.
 // "Name:Anzeige" (Buttons) / "Path:spring" bzw. "Path:<px>"; Trenner "|";

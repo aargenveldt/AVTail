@@ -92,10 +92,11 @@ jeder Befehl der Symbolleiste steht auch im Menü.
 | Open, Close | Datei öffnen, aktiven Tab schließen |
 | Following / Paused | Follow Tail des aktiven Tabs an oder aus (<kbd>Ctrl+T</kbd>); grün = folgt, bernstein = pausiert |
 | Filter | Filterbereich ein- oder ausblenden (<kbd>F8</kbd>) |
-| Word wrap | Zeilenumbruch in der Hauptansicht (<kbd>Alt+Z</kbd>) |
 | Highlighting, Favorites | [Highlighting-Dialog](#highlighting.dialog) oder [Favoriten-Dialog](#favorites.dialog) öffnen |
 | Configuration set | Konfigurationssatz des aktiven Tabs wählen; der letzte Eintrag öffnet den [Dialog der Konfigurationssätze](#config-sets.dialog) |
 | Encoding | Kodierung des aktiven Tabs (Auto oder eine feste Kodierung; eine eingetippte Zahl wählt eine Codepage) |
+| Word wrap | Zeilenumbruch in der Hauptansicht (<kbd>Alt+Z</kbd>) |
+| Special Characters (¶) | Steuerzeichen als Kürzel oder wie in der Schrift zeigen, siehe [Sonderzeichen](#views.special-chars) |
 | Font, Size, Font +/-, Spacing +/-, Reset | Darstellung des aktiven Tabs, siehe [Darstellung](#views.display) |
 | Path | der vollständige Pfad der Datei im aktiven Tab (schreibgeschützt, kopierbar) |
 

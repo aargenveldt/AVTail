@@ -1,6 +1,8 @@
 #include "SettingsCatalog.h"
 
 #include <algorithm>
+#include <set>
+#include <utility>
 
 #include "EncodingChoice.h"
 #include "LogOptions.h"
@@ -102,8 +104,22 @@ const std::vector<OptionDef> kCatalog = {
      L"Auto", 0, 0, 0, {{L"Auto", IDS_OPT_FOLLOW_FILTER_TAIL_C0}, {L"Always", IDS_OPT_FOLLOW_FILTER_TAIL_C1}, {L"Never", IDS_OPT_FOLLOW_FILTER_TAIL_C2}}},
     {L"ToolbarLayout", nullptr, OptionKind::Toolbar, {SettingsGroup::Toolbar}, IDS_OPT_TOOLBAR_LAYOUT_TITLE, IDS_OPT_TOOLBAR_LAYOUT_HELP,
      L"", 0, 0, 0, {}},
-    {L"FilterHeaderLabels", nullptr, OptionKind::Choice, {SettingsGroup::Toolbar, SettingsGroup::Filter}, IDS_OPT_FILTER_HEADER_LABELS_TITLE, IDS_OPT_FILTER_HEADER_LABELS_HELP,
-     L"both", 0, 0, 0, {{L"icon", IDS_OPT_FILTER_HEADER_LABELS_C0}, {L"text", IDS_OPT_FILTER_HEADER_LABELS_C1}, {L"both", IDS_OPT_FILTER_HEADER_LABELS_C2}}},
+    // Kopfzeile der Filteransicht: je Button (bis 1.8.3 gemeinsam:
+    // FilterHeaderLabels).
+    {L"FilterButtonStart", nullptr, OptionKind::Choice, {SettingsGroup::Toolbar, SettingsGroup::Filter}, IDS_OPT_FILTER_BUTTON_START_TITLE, IDS_OPT_FILTER_BUTTON_START_HELP,
+     L"both", 0, 0, 0, {{L"icon", IDS_OPT_FILTER_HEADER_LABELS_C0}, {L"text", IDS_OPT_FILTER_HEADER_LABELS_C1}, {L"both", IDS_OPT_FILTER_HEADER_LABELS_C2}}, L"FilterHeaderLabels"},
+    {L"FilterButtonPause", nullptr, OptionKind::Choice, {SettingsGroup::Toolbar, SettingsGroup::Filter}, IDS_OPT_FILTER_BUTTON_PAUSE_TITLE, IDS_OPT_FILTER_BUTTON_PAUSE_HELP,
+     L"both", 0, 0, 0, {{L"icon", IDS_OPT_FILTER_HEADER_LABELS_C0}, {L"text", IDS_OPT_FILTER_HEADER_LABELS_C1}, {L"both", IDS_OPT_FILTER_HEADER_LABELS_C2}}, L"FilterHeaderLabels"},
+    {L"FilterButtonStop", nullptr, OptionKind::Choice, {SettingsGroup::Toolbar, SettingsGroup::Filter}, IDS_OPT_FILTER_BUTTON_STOP_TITLE, IDS_OPT_FILTER_BUTTON_STOP_HELP,
+     L"both", 0, 0, 0, {{L"icon", IDS_OPT_FILTER_HEADER_LABELS_C0}, {L"text", IDS_OPT_FILTER_HEADER_LABELS_C1}, {L"both", IDS_OPT_FILTER_HEADER_LABELS_C2}}, L"FilterHeaderLabels"},
+    {L"FilterButtonClear", nullptr, OptionKind::Choice, {SettingsGroup::Toolbar, SettingsGroup::Filter}, IDS_OPT_FILTER_BUTTON_CLEAR_TITLE, IDS_OPT_FILTER_BUTTON_CLEAR_HELP,
+     L"both", 0, 0, 0, {{L"icon", IDS_OPT_FILTER_HEADER_LABELS_C0}, {L"text", IDS_OPT_FILTER_HEADER_LABELS_C1}, {L"both", IDS_OPT_FILTER_HEADER_LABELS_C2}}, L"FilterHeaderLabels"},
+    {L"FilterButtonTail", nullptr, OptionKind::Choice, {SettingsGroup::Toolbar, SettingsGroup::Filter}, IDS_OPT_FILTER_BUTTON_TAIL_TITLE, IDS_OPT_FILTER_BUTTON_TAIL_HELP,
+     L"both", 0, 0, 0, {{L"icon", IDS_OPT_FILTER_HEADER_LABELS_C0}, {L"text", IDS_OPT_FILTER_HEADER_LABELS_C1}, {L"both", IDS_OPT_FILTER_HEADER_LABELS_C2}}, L"FilterHeaderLabels"},
+    {L"FilterButtonFollow", nullptr, OptionKind::Choice, {SettingsGroup::Toolbar, SettingsGroup::Filter}, IDS_OPT_FILTER_BUTTON_FOLLOW_TITLE, IDS_OPT_FILTER_BUTTON_FOLLOW_HELP,
+     L"both", 0, 0, 0, {{L"icon", IDS_OPT_FILTER_HEADER_LABELS_C0}, {L"text", IDS_OPT_FILTER_HEADER_LABELS_C1}, {L"both", IDS_OPT_FILTER_HEADER_LABELS_C2}}, L"FilterHeaderLabels"},
+    {L"FilterButtonWordWrap", nullptr, OptionKind::Choice, {SettingsGroup::Toolbar, SettingsGroup::Filter}, IDS_OPT_FILTER_BUTTON_WORD_WRAP_TITLE, IDS_OPT_FILTER_BUTTON_WORD_WRAP_HELP,
+     L"icon", 0, 0, 0, {{L"icon", IDS_OPT_FILTER_HEADER_LABELS_C0}, {L"text", IDS_OPT_FILTER_HEADER_LABELS_C1}, {L"both", IDS_OPT_FILTER_HEADER_LABELS_C2}}},
     {L"FilterInputLabels", nullptr, OptionKind::Choice, {SettingsGroup::Toolbar, SettingsGroup::Filter}, IDS_OPT_FILTER_INPUT_LABELS_TITLE, IDS_OPT_FILTER_INPUT_LABELS_HELP,
      L"icon", 0, 0, 0, {{L"icon", IDS_OPT_FILTER_INPUT_LABELS_C0}, {L"text", IDS_OPT_FILTER_INPUT_LABELS_C1}, {L"both", IDS_OPT_FILTER_INPUT_LABELS_C2}}},
     {L"FilterHistorySize", nullptr, OptionKind::Int, {SettingsGroup::Filter}, IDS_OPT_FILTER_HISTORY_SIZE_TITLE, IDS_OPT_FILTER_HISTORY_SIZE_HELP,
@@ -337,6 +353,24 @@ bool StoredAsDword(const OptionDef& option) {
     return option.kind == OptionKind::Bool || option.kind == OptionKind::Int;
 }
 
+// Textwert aus der Registry; ERROR_FILE_NOT_FOUND = nicht vorhanden.
+LSTATUS ReadTextValue(const std::wstring& path, const wchar_t* key, std::wstring& text) {
+    constexpr DWORD kFlags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND;
+    DWORD bytes = 0;
+    LSTATUS status = RegGetValueW(HKEY_CURRENT_USER, path.c_str(), key, kFlags, nullptr, nullptr, &bytes);
+    if (status != ERROR_SUCCESS) {
+        return status;
+    }
+    std::wstring buffer(bytes / sizeof(wchar_t) + 1, L'\0');
+    bytes = static_cast<DWORD>(buffer.size() * sizeof(wchar_t));
+    status = RegGetValueW(HKEY_CURRENT_USER, path.c_str(), key, kFlags, nullptr, buffer.data(), &bytes);
+    if (status == ERROR_SUCCESS) {
+        buffer.resize(wcsnlen(buffer.c_str(), buffer.size()));
+        text = buffer;
+    }
+    return status;
+}
+
 }  // namespace
 
 UINT SettingsGroupTitleId(SettingsGroup group) {
@@ -565,20 +599,12 @@ SettingsValues LoadSettingsValues() {
                 AVTAIL_LOG_WRN(L"Setting " + path + L"\\" + option.key + L" has the wrong type, default used");
             }
         } else {
-            DWORD bytes = 0;
-            LSTATUS status = RegGetValueW(HKEY_CURRENT_USER, path.c_str(), option.key,
-                                          RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, nullptr, nullptr, &bytes);
+            LSTATUS status = ReadTextValue(path, option.key, text);
+            if (status == ERROR_FILE_NOT_FOUND && option.legacyKey) {
+                status = ReadTextValue(path, option.legacyKey, text);
+            }
             if (status == ERROR_SUCCESS) {
-                std::wstring buffer(bytes / sizeof(wchar_t) + 1, L'\0');
-                bytes = static_cast<DWORD>(buffer.size() * sizeof(wchar_t));
-                status = RegGetValueW(HKEY_CURRENT_USER, path.c_str(), option.key,
-                                      RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, nullptr, buffer.data(),
-                                      &bytes);
-                if (status == ERROR_SUCCESS) {
-                    buffer.resize(wcsnlen(buffer.c_str(), buffer.size()));
-                    present = true;
-                    text = buffer;
-                }
+                present = true;
             } else if (status != ERROR_FILE_NOT_FOUND) {
                 AVTAIL_LOG_WRN(L"Setting " + path + L"\\" + option.key + L" has the wrong type, default used");
             }
@@ -598,6 +624,7 @@ SettingsValues LoadSettingsValues() {
 
 bool SaveSettingsValues(const SettingsValues& values) {
     bool ok = true;
+    std::set<std::pair<std::wstring, std::wstring>> legacyKeys;
     for (const OptionDef& option : kCatalog) {
         const auto it = values.find(option.key);
         if (it == values.end()) {
@@ -623,6 +650,17 @@ bool SaveSettingsValues(const SettingsValues& values) {
             AVTAIL_LOG_ERR(L"Setting " + path + L"\\" + option.key + L" could not be saved (error " +
                            std::to_wstring(status) + L")");
             ok = false;
+        }
+        // Der fruehere Wert ist jetzt uebernommen - er darf einen auf den
+        // Standard zurueckgesetzten (also geloeschten) nicht wieder aufleben
+        // lassen (geloescht wird erst, wenn alles gespeichert ist).
+        if (option.legacyKey) {
+            legacyKeys.emplace(path, option.legacyKey);
+        }
+    }
+    if (ok) {
+        for (const auto& [path, key] : legacyKeys) {
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, path.c_str(), key.c_str());
         }
     }
     return ok;

@@ -180,6 +180,27 @@ void DrawGlyphReferenced(HDC dc, int size) {
     }
 }
 
+void DrawGlyphPilcrow(HDC dc, int size) {
+    // In Vierundsechzigsteln der Kantenlaenge; oben und unten derselbe
+    // Abstand (8). Staemme anderthalb Pixel breit (bei 16 Pixeln): kraeftiger
+    // als das Schriftzeichen, ohne die Nachbarsymbole zu erschlagen.
+    auto part = [size](int units) { return size * units / 64; };
+    const HBRUSH black = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+    // Gefuellter Bauch links, darueber der Querbalken bis zum rechten Stamm.
+    HGDIOBJ oldBrush = SelectObject(dc, black);
+    HGDIOBJ oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
+    Ellipse(dc, part(12), part(8), part(38) + 1, part(32) + 1);
+    SelectObject(dc, oldPen);
+    SelectObject(dc, oldBrush);
+    const RECT bar{part(25), part(8), part(52), part(13)};
+    const RECT belly{part(25), part(8), part(34), part(32)};
+    const RECT leftStem{part(28), part(8), part(34), part(56)};
+    const RECT rightStem{part(42), part(8), part(48), part(56)};
+    for (const RECT& r : {bar, belly, leftStem, rightStem}) {
+        FillRect(dc, &r, black);
+    }
+}
+
 // Ein von der Anwendung gezeichnetes Symbol ([12] Rueckfrage 10: Text-
 // Symbole und Dreiecke): schwarz auf weiss gezeichnet (Schrift mit
 // Graustufen-Glaettung), daraus ein vormultiplizierter Alphakanal - so

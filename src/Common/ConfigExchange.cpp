@@ -445,6 +445,21 @@ private:
 
 void ImportOptionTable(const Node& table, const std::wstring& subkey, const std::vector<OptionSpec>& specs,
                        Context& context, SettingsValues& values) {
+    // Fruehere Schluessel zuerst, als stuenden dort die heutigen - ein
+    // zugleich vorhandener eigener Wert ueberschreibt sie danach.
+    Node renamed = Node::Table();
+    for (const Node& child : table.children) {
+        for (const OptionSpec& spec : specs) {
+            if (spec.subkey == subkey && !spec.legacyKey.empty() && spec.legacyKey == child.key) {
+                Node copy = child;
+                copy.key = spec.key;
+                renamed.children.push_back(std::move(copy));
+            }
+        }
+    }
+    if (!renamed.children.empty()) {
+        ImportOptionTable(renamed, subkey, specs, context, values);
+    }
     const std::wstring path = subkey.empty() ? std::wstring(kOptionsKey) : Join(kOptionsKey, subkey);
     for (const Node& child : table.children) {
         const std::wstring keyPath = Join(path, child.key);
@@ -464,7 +479,13 @@ void ImportOptionTable(const Node& table, const std::wstring& subkey, const std:
                     continue;
                 }
             }
-            context.Warn(child, keyPath, L"unknown option - ignored");
+            // Fruehere Schluessel: siehe unten.
+            const bool legacy = std::any_of(specs.begin(), specs.end(), [&](const OptionSpec& s) {
+                return s.subkey == subkey && !s.legacyKey.empty() && s.legacyKey == child.key;
+            });
+            if (!legacy) {
+                context.Warn(child, keyPath, L"unknown option - ignored");
+            }
             continue;
         }
         switch (spec->type) {

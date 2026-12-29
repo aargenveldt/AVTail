@@ -115,7 +115,13 @@ AppSettings ToAppSettings(const SettingsValues& values) {
     s.followFilterTail = ChoiceIndex(values, L"FollowFilterTail");
 
     s.toolbar = ParseToolbarLayout(Value(values, L"ToolbarLayout")).value_or(DefaultToolbarLayout());
-    s.filterHeaderLabels = Label(values, L"FilterHeaderLabels");
+    s.filterHeaderLabels.start = Label(values, L"FilterButtonStart");
+    s.filterHeaderLabels.pause = Label(values, L"FilterButtonPause");
+    s.filterHeaderLabels.stop = Label(values, L"FilterButtonStop");
+    s.filterHeaderLabels.clear = Label(values, L"FilterButtonClear");
+    s.filterHeaderLabels.tail = Label(values, L"FilterButtonTail");
+    s.filterHeaderLabels.follow = Label(values, L"FilterButtonFollow");
+    s.filterHeaderLabels.wordWrap = Label(values, L"FilterButtonWordWrap");
     s.filterInputLabels = Label(values, L"FilterInputLabels");
 
     s.filterHistorySize = static_cast<int>(Number(values, L"FilterHistorySize"));

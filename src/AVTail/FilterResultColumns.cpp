@@ -632,8 +632,58 @@ void FilterResultView::UpdateTip(int x, int y) {
     SendMessageW(tip_, TTM_NEWTOOLRECTW, 0, reinterpret_cast<LPARAM>(&tool));
 }
 
+// Schmaler Streifen ueber der ersten Zeile (kTopPaddingPx): ausserhalb des
+// Client-Bereichs, damit Rollen, Treffertest und Caret unveraendert bei y = 0
+// beginnen. Gezeichnet wie die Ansicht darunter, samt linker Leiste.
+void FilterResultView::PaintTopPadding() const {
+    RECT client{};
+    RECT window{};
+    GetClientRect(hwnd_, &client);
+    GetWindowRect(hwnd_, &window);
+    POINT origin{0, 0};
+    ClientToScreen(hwnd_, &origin);
+    const int left = origin.x - window.left;
+    const int bottom = origin.y - window.top;
+    HDC dc = GetWindowDC(hwnd_);
+    if (!dc) {
+        return;
+    }
+    // Bis zum rechten Rahmen (so breit wie der linke) - ueber dem
+    // Bildlaufbalken zeichnet Windows den Streifen nicht.
+    const int width = window.right - window.left - 2 * left;
+    auto fill = [&](int from, int to, COLORREF color) {
+        const RECT rect{left + from, bottom - kTopPaddingPx, left + std::min(to, width), bottom};
+        if (rect.right > rect.left) {
+            SetBkColor(dc, color);
+            ExtTextOutW(dc, 0, 0, ETO_OPAQUE, &rect, nullptr, 0, nullptr);
+        }
+    };
+    const AppSettings& settings = CurrentSettings();
+    const int gutterWidth = GutterWidthPx();
+    fill(0, client.right, BackgroundColor());
+    fill(client.right, width, GetSysColor(COLOR_BTNFACE));
+    fill(0, gutterWidth, settings.gutterColor);
+    fill(gutterWidth, gutterWidth + kGutterLinePx, settings.gutterLineColor);
+    ReleaseDC(hwnd_, dc);
+}
+
 bool FilterResultView::PreviewMessage(UINT msg, WPARAM wParam, LPARAM lParam, LRESULT& result) {
     switch (msg) {
+        case WM_NCCALCSIZE: {
+            result = DefWindowProcW(hwnd_, msg, wParam, lParam);
+            // Beide Formen beginnen mit dem Rechteck des Client-Bereichs.
+            RECT& client = *reinterpret_cast<RECT*>(lParam);
+            client.top = std::min(client.top + kTopPaddingPx, client.bottom);
+            return true;
+        }
+        case WM_NCPAINT:
+            result = DefWindowProcW(hwnd_, msg, wParam, lParam);
+            PaintTopPadding();
+            return true;
+        case WM_PAINT:
+            // Farben und Breite der Leiste koennen sich geaendert haben.
+            PaintTopPadding();
+            return false;
         case WM_MOUSEMOVE:
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP:

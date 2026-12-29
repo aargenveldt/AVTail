@@ -352,12 +352,18 @@ Konfigurationseinstellung genannt (sofern nicht anders vermerkt):
 
 ### Filteransicht (GUI Phase 9, Abschnitt 33)
 
-- *Umgesetzt mit [14]: `FilterHeaderLabels`/`FilterInputLabels`.* **Beschriftung der Buttons (Symbol, Text oder beides):** je Bereich –
+- *Umgesetzt mit [14]: `FilterInputLabels` und `FilterHeaderLabels`, seit 1.9.0 je Button der Kopfzeile (`FilterButtonStart` … `FilterButtonWordWrap`).* **Beschriftung der Buttons (Symbol, Text oder beides):** je Bereich –
   Kopfzeile `kLabels` (Standard Symbol und Text wie die Symbolleiste),
   Eingabebereich `kInputLabels` (Standard nur Symbol), beide
   `src/AVTail/FilterPanel.cpp` – in [12] ausdrücklich als
   Konfigurationsoption genannt. Denkbar auch für die Symbolleiste des
   Hauptfensters (heute fest Symbol und Text bzw. nur Symbol je Button).
+- **Platz von "Word Wrap" in der Kopfzeile:** heute fest rechts von "Follow"
+  nach einem Trenner (`FilterPanel::Layout()`, `src/AVTail/FilterPanel.cpp`,
+  `docs/Decisions.md` #55). Variante mit Reiz: rechtsbündig, nach einem
+  Trenner rechts vom Dreieck zum Ein-/Ausklappen.
+- **Abstand über der ersten Zeile der Trefferansicht:** `kTopPaddingPx`
+  (Standard 1 Pixel, nicht DPI-skaliert; `src/AVTail/FilterResultView.h`).
 - *Umgesetzt mit [14]: `CollapsedKeepsHeader`.* **Eingeklappte Darstellung:** Kopfzeile bleibt unten sichtbar oder nur
   ein Anfasser auf der Hauptansicht – `kCollapsedKeepsHeader` (Standard
   `true`, `src/AVTail/FileTab.cpp`); beide Varianten sind umgesetzt.

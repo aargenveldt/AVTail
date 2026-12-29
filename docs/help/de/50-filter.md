@@ -35,14 +35,15 @@ Trenners änderst du die Höhe.
 | ![clear](avtail:button/clear) Clear | Ergebnisse verwerfen; ein laufender Filter läuft weiter (<kbd>Ctrl+Shift+F9</kbd>) |
 | Filter Tail | auch die später angehängten Zeilen filtern (<kbd>F7</kbd>) |
 | Follow | Follow Filter Tail: automatisch, immer, nie (<kbd>Shift+F7</kbd>) |
+| ![wrap](avtail:button/word-wrap) Word Wrap | Zeilenumbruch in der Trefferansicht (auch **View › Word Wrap in Filter Results**) |
 | ![collapse](avtail:button/collapse) | Trefferansicht ein- oder ausklappen (<kbd>F8</kbd>) |
 
 Die Kopfzeile zeigt außerdem den Zustand eines laufenden Spools und den
 Fehlertext eines ungültigen Ausdrucks. Alle Symbole erklärt das
 [Cheat-Sheet Symbole des Filterbereichs](#cheat.filter-symbols).
 
-Ob die Buttons der Kopfzeile Symbole, Text oder beides zeigen, wird auf der
-Seite [Toolbar](#options.toolbar) eingestellt.
+Ob ein Button der Kopfzeile Symbol, Text oder beides zeigt, wird für jeden
+Button einzeln auf der Seite [Toolbar](#options.toolbar) eingestellt.
 
 ## Filtereingabe {#filter.input}
 

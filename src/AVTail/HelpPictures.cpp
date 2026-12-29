@@ -203,6 +203,8 @@ const std::map<std::wstring, PictureDef>& Pictures() {
         {L"button/clear", {18, 18, [](Canvas& c, HINSTANCE i, int dpi) { c.Icon(i, IDI_TB_FILTER_CLEAR, IconSize(dpi)); }}},
         {L"button/favorites", {18, 18, [](Canvas& c, HINSTANCE i, int dpi) { c.Icon(i, IDI_TB_FAVORITES, IconSize(dpi)); }}},
         {L"button/add", {18, 18, [](Canvas& c, HINSTANCE i, int dpi) { c.Icon(i, IDI_TB_FAVORITE_ADD, IconSize(dpi)); }}},
+        {L"button/word-wrap",
+         {18, 18, [](Canvas& c, HINSTANCE i, int dpi) { c.Icon(i, IDI_TB_WORD_WRAP, IconSize(dpi)); }}},
         {L"button/collapse",
          {18, 18, [](Canvas& c, HINSTANCE, int dpi) {
               GlyphPicture(c, dpi, RGB(0, 0, 0), [](HDC dc, int size) { DrawGlyphTriangle(dc, size, false, size / 5); });

@@ -88,10 +88,11 @@ command also exists in the menu.
 | Open, Close | open a file, close the active tab |
 | Following / Paused | Follow Tail of the active tab on or off (<kbd>Ctrl+T</kbd>); green = following, amber = paused |
 | Filter | show or hide the filter area (<kbd>F8</kbd>) |
-| Word wrap | word wrap in the main view (<kbd>Alt+Z</kbd>) |
 | Highlighting, Favorites | open the [highlighting dialog](#highlighting.dialog) or the [favorites dialog](#favorites.dialog) |
 | Configuration set | choose the configuration set of the active tab; the last entry opens the [configuration sets dialog](#config-sets.dialog) |
 | Encoding | encoding of the active tab (Auto or a fixed encoding; typing a number selects a code page) |
+| Word wrap | word wrap in the main view (<kbd>Alt+Z</kbd>) |
+| Special Characters (¶) | show control characters as abbreviations or as the font does, see [Special characters](#views.special-chars) |
 | Font, Size, Font +/-, Spacing +/-, Reset | display of the active tab, see [Display](#views.display) |
 | Path | the full path of the file in the active tab (read-only, can be copied) |
 

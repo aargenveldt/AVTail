@@ -840,6 +840,9 @@ void FileTab::OnPanelCommand(int command) {
         case FilterPanel::Command::Collapse:
             SetFilterViewVisible(!filterViewVisible_);
             break;
+        case FilterPanel::Command::WordWrapToggled:
+            SetFilterViewWordWrap(!IsFilterViewWordWrap());
+            break;
         case FilterPanel::Command::AddFavorite:
             AddCurrentToFavorites();
             break;
@@ -1230,6 +1233,7 @@ void FileTab::UpdateFilterHeader() {
     }
     state.expanded = filterViewVisible_;
     state.addEnabled = !panel_->Entry().text.empty();
+    state.wordWrap = IsFilterViewWordWrap();
     FillSpoolHeader(spool_.get(), state);
     panel_->Update(state);
 }
@@ -2300,6 +2304,7 @@ void FileTab::SetFilterViewWordWrap(bool enabled) {
     }
     filterView_->SetWordWrap(enabled);
     AVTAIL_LOG_DBG(logTag_ + L"Word wrap (filter results) " + log::OnOff(enabled));
+    UpdateFilterHeader();  // Button "Word Wrap" (auch beim Weg ueber das Menue).
     NotifyChanged();
 }
 

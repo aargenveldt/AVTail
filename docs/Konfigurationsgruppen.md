@@ -96,8 +96,8 @@ Spring/Breite für das Pfadfeld – [14] "Konfiguration der Symbolleiste".
 
 | Option | Control | Standard | Bereich | Stufe | Wirkung |
 |---|---|---|---|---|---|
-| Inhalt und Reihenfolge der Symbolleiste | Listenpaar | wie heute ohne Schriftauswahl/-größe, Follow Tail in eigener Gruppe | – | A | sofort |
-| Beschriftung Kopfzeile der Filteransicht | Combobox | Symbol+Text | Symbol/Text/beides | A | sofort |
+| Inhalt und Reihenfolge der Symbolleiste | Listenpaar | wie heute ohne Schriftauswahl/-größe, Follow Tail in eigener Gruppe; seit 1.9.0 Word Wrap und Special Characters (nur Symbol) links der Schriftgröße | – | A | sofort |
+| Beschriftung Kopfzeile der Filteransicht, je Button (Start, Pause, Stop, Clear, Filter Tail, Follow, Word Wrap) | 7 Comboboxen | Symbol+Text; Word Wrap nur Symbol | Symbol/Text/beides | A | sofort |
 | Beschriftung Eingabebereich der Filteransicht | Combobox | nur Symbol | Symbol/Text/beides | A | sofort |
 
 ## 6. Filter

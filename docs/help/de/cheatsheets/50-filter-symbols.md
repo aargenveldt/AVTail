@@ -37,6 +37,7 @@ Treffer. Die Stufen sind Optionen auf der Seite [Advanced](#options.advanced).
 | ![favorites](avtail:button/favorites) | Favoriten-Dialog | <kbd>Ctrl+Shift+D</kbd> |
 | ![add](avtail:button/add) | die Eingabe zu den Favoriten hinzufügen | <kbd>Ctrl+D</kbd> |
 | ![collapse](avtail:button/collapse) ![expand](avtail:button/expand) | Trefferansicht ein- / ausklappen | <kbd>F8</kbd> |
+| ![wrap](avtail:button/word-wrap) | Zeilenumbruch in der Trefferansicht | |
 
 ### Eingabezeile {#cheat.filter-symbols.input}
 
