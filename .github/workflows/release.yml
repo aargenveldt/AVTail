@@ -8,7 +8,9 @@
 #
 # Trigger: pushing a tag vMAJOR.MINOR.PATCH whose version matches
 # project(AVTail VERSION ...) in CMakeLists.txt. "Run workflow" (manual) builds
-# and tests only - it never creates a release.
+# and tests only - it never creates a release. The tag of an immutable release
+# can never be used again, not even after deleting the release; the lowest
+# version still available is 1.9.2.
 #
 # Release notes: the entries of the "Version history" in README.md since the
 # previous published release (tools/Get-ReleaseNotes.ps1), then the download
