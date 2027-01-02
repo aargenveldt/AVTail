@@ -1181,7 +1181,7 @@ BEGIN
     ICON IDI_APP, IDC_ABOUT_ICON, 10, 10, 21, 20
     LTEXT "AVTail", IDC_ABOUT_NAME, 42, 7, 388, 16
     LTEXT "", IDC_ABOUT_VERSION, 42, 25, 388, 10
-    LTEXT "by Aargenveldt 2026 - free software under the MIT License", IDC_ABOUT_AUTHOR, 42, 37, 388, 10
+    LTEXT "by Aargenveldt 2026-2027 - free software under the MIT License", IDC_ABOUT_AUTHOR, 42, 37, 388, 10
     LTEXT "Developed with the assistance of Claude, an AI model by Anthropic.", IDC_ABOUT_CREDIT, 42, 49, 388, 10
     CONTROL "Project page: <a href=""https://github.com/aargenveldt/AVTail"">github.com/aargenveldt/AVTail</a>",
             IDC_ABOUT_REPO, "SysLink", WS_TABSTOP, 42, 61, 388, 10
