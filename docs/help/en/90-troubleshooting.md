@@ -64,7 +64,7 @@ license texts of the included components.
 AVTail is free software under the MIT License: it may be used, copied,
 changed and passed on, also in modified versions, as long as the copyright
 notice and the license text are kept
-(`Copyright (c) 2026 aargenveldt (https://github.com/aargenveldt/AVTail)`).
+(`Copyright (c) 2026-2027 aargenveldt (https://github.com/aargenveldt/AVTail)`).
 
 Included components:
 

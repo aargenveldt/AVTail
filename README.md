@@ -148,7 +148,7 @@ Details: [Options](docs/help/en/80-options.md), [Troubleshooting](docs/help/en/9
 AVTail is free software under the [MIT License](LICENSE): anyone may use, copy, change and pass it on – also in forks and modified versions – as long as the copyright notice and the license text are kept. The copyright notice names the author and links to this repository:
 
 ```
-Copyright (c) 2026 aargenveldt (https://github.com/aargenveldt/AVTail)
+Copyright (c) 2026-2027 aargenveldt (https://github.com/aargenveldt/AVTail)
 ```
 
 AVTail contains third-party components under their own licenses: [PCRE2](https://github.com/PCRE2Project/pcre2) (regular expressions, BSD-3-Clause with PCRE2 exception), [toml++](https://github.com/marzer/tomlplusplus) (configuration files, MIT) and toolbar symbols from the [Fugue Icons](https://p.yusukekamiyamane.com/) by Yusuke Kamiyamane (CC BY 3.0). AVTail's license and the third-party license texts are embedded in the EXE (**Help › Licenses...**, button Licenses... in the About dialog); every release contains `LICENSE` and `THIRD-PARTY-NOTICES.txt`.
