@@ -1,4 +1,4 @@
-# AVTail – GUI-Baseline (Stand 2026-10-25, Commit `0cf50c4`)
+# AVTail – GUI-Baseline (Stand 2026-10-25, Commit `1fe88d0`)
 
 Bestandsaufnahme des Hauptfensters **vor** der Arbeit an der ersten
 benutzertauglichen GUI-Fassung. Dieses Dokument beschreibt nur, was der Code

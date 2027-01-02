@@ -71,7 +71,7 @@
 - **`--help`** über Pipe, `/?`, Umleitung in eine Datei (48 Zeilen) und Konsole (Terminal-Tab mit `cmd /c`).
 - **`--help-panel`:** Fenster per `PrintWindow` abgebildet, Text vollständig, Schließen per `WM_CLOSE`.
 - **Edit-Modus:** Auf `alpha beta.gamma/delta epsilon zeta` markierte ein Doppelklick „gamma“, ein Dreifachklick „beta.gamma/delta“ (per PostMessage, Bilder per `PrintWindow`).
-- **About:** Der erzeugte Header enthält `1.0.0.29ef4e+` und `1.0.0.223`.
+- **About:** Der erzeugte Header enthält `1.0.0.b6f385+` und `1.0.0.223`.
 - **Von Hand** (Projektverantwortlicher): Schriftliste im Configuration-Sets-Dialog und der Button „Copy“ in Ordnung.
 
 ### Nachtrag (05.12.2026): Enter im Konfigurationsdialog

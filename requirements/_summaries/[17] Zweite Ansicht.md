@@ -14,7 +14,7 @@
 
 ### Umgesetzt
 
-1. **`dedeead` – Zweite Ansicht:**
+1. **`1298200` – Zweite Ansicht:**
    - **Ansichtseinheit `TabView`** (neu): Reiterleiste, Tabs, aktiver Tab und ein Platzhalter mit Hinweistext für die leere Ansicht. `MainWindow` hält zwei davon (`views_`) und die fokussierte (`focused_`). Symbolleiste, Status, Menü, Tastenkürzel und nicht modale Dialoge folgen dem aktiven Tab der fokussierten Ansicht.
    - **Trenner** senkrecht und ziehbar: das Verhältnis bleibt beim Vergrößern, Mindestbreite 150 px, Doppelklick setzt auf die Mitte.
    - **Fokus:** Rahmen in `FocusFrameColor`, nur bei zwei Ansichten. Der aktive Tab der anderen Ansicht wird abgeschwächt. Wechsel per Klick oder Ctrl+Shift+F6; Ctrl+Tab bleibt in der Ansicht.
@@ -29,7 +29,7 @@
      - Die Dublettenerkennung gilt je Ansicht.
    - **Smoke-Tests:** Kommandozeile (Präfixe, Wildcards, ungültige Präfixe, Laufwerksbuchstabe, `--`), Fast Open (Zielansicht, dieselbe Datei in beiden Ansichten), Export/Import mit Warnung bei `view = 3`.
    - **Doku:** Decisions §48, Tastenbelegung, GUI-Baseline, ToDo.
-2. **`cec8bbb` – Nachbesserungen nach der Prüfung von Hand:**
+2. **`4e78c9a` – Nachbesserungen nach der Prüfung von Hand:**
    - **Trenner flackerte und ruckelte:**
      - Beim Ziehen wird nur noch neu gezeichnet, was das Verschieben ungültig gemacht hat.
      - Das Hauptfenster zeichnet seinen Hintergrund doppelt gepuffert in `WM_PAINT` (`WM_ERASEBKGND` liefert 1).
@@ -42,7 +42,7 @@
    - **Gemeinsame Leiste:** grauer Balken in der Lücke zwischen den Hälften (12 px).
    - **Aktiver Tab:** Rand an den Seiten und eine 1,5-fach so dicke Akzentleiste. Abgeschwächt: graue Schrift, Füllung nur leicht heller als die Leiste, schmale graue Akzentleiste.
    - **Duplikat:** übernimmt auch, ob die Filteransicht ausgeklappt ist, und die Lage ihres Trenners (`FileTab::PresetFilterLayout`).
-3. **`edd3d45` – Merge** von `feature/17-second-view` nach `master` (`--no-ff`).
+3. **`65c9a02` – Merge** von `feature/17-second-view` nach `master` (`--no-ff`).
 
 ### Rückmeldung der Prüfung von Hand (erste Runde)
 

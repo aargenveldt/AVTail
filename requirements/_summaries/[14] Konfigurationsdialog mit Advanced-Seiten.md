@@ -22,32 +22,32 @@
 
 **Stufe A und B:**
 
-1. **`9d6d434`:** Anforderung [14] und ein erster Entwurf der Gruppen (`docs/Konfigurationsgruppen.md`).
-2. **`80dc3fc` – Phase 1, Einstellungsmodell:**
+1. **`d2c61cc`:** Anforderung [14] und ein erster Entwurf der Gruppen (`docs/Konfigurationsgruppen.md`).
+2. **`cb0fd9c` – Phase 1, Einstellungsmodell:**
    - Der Katalog `SettingsCatalog.*` beschreibt jede Option einmal: Schlüssel, Registry-Unterschlüssel, Art, Gruppen, Standard, Grenzen, Einheit und Texte (`IDS_OPT_*`).
    - Die Werte liegen als Text in `SettingsValues`; `ToAppSettings()` macht daraus die typisierte Form `AppSettings` (`CurrentSettings()`).
    - Ein Wert gleich dem Standard wird nicht gespeichert.
-3. **`4045e7a` – Phase 2, „Follow Tail“ hervorgehoben:**
+3. **`fc9f872` – Phase 2, „Follow Tail“ hervorgehoben:**
    - Der Schalter in der Symbolleiste ist farbig: grün „Following“, bernstein „Paused“.
    - Hinweiszeile „Follow Tail paused“, Pausen-Markierung am Reiter, Ctrl+T.
    - Die Symbolleiste wird aus einem Layout aufgebaut.
-4. **`a8d2c1a` – Phase 3:** Die Schrift-Combobox hat aufklappbare Gruppen Monospaced/Proportional.
-5. **`510269a` – Phase 4, Dialog Tools → Options:**
+4. **`fd1f7a2` – Phase 3:** Die Schrift-Combobox hat aufklappbare Gruppen Monospaced/Proportional.
+5. **`2384616` – Phase 4, Dialog Tools → Options:**
    - Links die Gruppen mit Trefferzahl bei der Suche.
    - Je Option eine Zeile mit Titel, Control, Bereich, Info (nicht modales Fenster) und Reset.
    - Ungültige Werte werden rot markiert.
    - Reset und Undo gibt es je Seite und global, jeweils mit Rückfrage.
    - OK/Apply/Cancel; Cancel warnt vor nicht übernommenen Änderungen.
-6. **`e7b7d50` – Phase 5:** Editor der Symbolleiste:
+6. **`07bd0d8` – Phase 5:** Editor der Symbolleiste:
    - links der Pool, rechts die Einträge der Leiste;
    - je Button die Anzeigeart Symbol, Text oder beides;
    - Breite des Pfadfelds.
-7. **`d592214` / `ed4b1d8` – Phase 6:** Alle Optionen der Stufen A und B sind verdrahtet. Wortgrenzen und Trefferspeicher der Filter gelten ab jedem Filterstart (`LineFilterEngine::SetConfig`, `FilterResultStore::Reconfigure`). Ein laufendes Log wird bei Änderungen neu geöffnet.
-8. **`5d594ca` – Phase 7, Doku:** `docs/Decisions.md` §45, Markierungen „Umgesetzt mit [14]“ in `docs/ToDo.md`, `docs/Tastenbelegung.md`, README.
+7. **`92f9a8b` / `e30f8ab` – Phase 6:** Alle Optionen der Stufen A und B sind verdrahtet. Wortgrenzen und Trefferspeicher der Filter gelten ab jedem Filterstart (`LineFilterEngine::SetConfig`, `FilterResultStore::Reconfigure`). Ein laufendes Log wird bei Änderungen neu geöffnet.
+8. **`bdc0cac` – Phase 7, Doku:** `docs/Decisions.md` §45, Markierungen „Umgesetzt mit [14]“ in `docs/ToDo.md`, `docs/Tastenbelegung.md`, README.
 
 **Korrekturen nach dem Test durch den Projektverantwortlichen:**
 
-9. **`6072622` – Follow Tail synchron, Button-Breite stabil:**
+9. **`f832b0b` – Follow Tail synchron, Button-Breite stabil:**
    - **Fehler:** Pause, letzte Zeile im Edit-Modus, dann Wiederaufnahme per Hinweiszeile. Die Hinweiszeile verschwand, die Symbolleiste blieb aber auf „Paused“, und Ctrl+T und der Button wirkten nicht mehr.
    - **Ursache:** Beim Wiederaufnehmen wird die Hinweiszeile ausgeblendet, und die Ansicht wird größer. `OnLayoutChanged()` rastete über `ScrollVerticalTo()` neu am Ende ein; die dadurch kleinere Endposition galt als „nach oben gescrollt“, und das Folgen endete sofort wieder.
    - **Korrektur:**
@@ -55,26 +55,26 @@
      - Ein Zustandswechsel wird erst gemeldet, wenn er vollständig ist.
      - `FileTab::UpdateBanner()` ist gegen Wiedereintritt geschützt.
    - **Button-Breite:** Sie wird jetzt nach dem Text gesetzt. Vorher berechnete die Leiste sie aus der Beschriftung neu, deshalb war „Paused“ schmaler.
-10. **`b14e90b` – Edit-Modus und Follow Tail:**
+10. **`ee4a8a9` – Edit-Modus und Follow Tail:**
     - Das Wiederaufnehmen des Folgens beendet den Edit-Modus; die Zeile bleibt die aktuelle Zeile.
     - F2 hält wieder an und holt die Zeile ins Bild (`TextViewControl::DeferEditMode()`): Liegt sie im Follow-Puffer, wird angehalten und nach dem Laden des Manual-Fensters der Edit-Modus begonnen. Sonst springt die Ansicht mittig auf die Zeile.
 
 **Stufe C (Advanced):**
 
-11. **`c66e3b0` – C1:**
+11. **`16521b4` – C1:**
     - Seite „Advanced: Buffers“: Follow-Fenster, Zeilenbudget beim Folgen, Manual-Fenster, Nachladeabstand, Versuche bis zum Zeilenumbruch, maximale Zeilenlänge, Fenster der Trefferansicht (Treffer, Text, Nachladeabstand).
     - Der Warnhinweis wird selbst gezeichnet (`SS_OWNERDRAW`): `IDI_WARNING`, fetter Text, bernsteinfarbener Grund mit Rahmen; bei hohem Kontrast in den Systemfarben.
-12. **`af19da3` – C2:** Seite „Advanced: Timing & Activity“:
+12. **`a175d92` – C2:** Seite „Advanced: Timing & Activity“:
     - Polling-Takt und Prüfungen bis „gelöscht“;
     - Takt der Reiter-Anzeigen und Anzeigedauer der Hinweise;
     - Rolltakte beim Markieren und beim Ziehen eines Reiters;
     - Zeitfenster für 2× und 3× Esc;
     - Zeitspanne und Leerlaufzeit der Aktivitätsanzeigen, je vier Stufen für Reiter und Filteransicht.
-13. **`b3ea5ca` – C3:** Seite „Advanced: Colors & Markers“:
+13. **`d39256f` – C3:** Seite „Advanced: Colors & Markers“:
     - Farben und Maße der linken Leiste und der Zeilenanfangs-Markierung;
     - Farbe der Hinweiszeilen in der Trefferansicht;
     - Symbolfarben und Tönungen der Referenzen.
-14. **`7a57fd2` – Doku:** Abschnitt „Stufe C“ in `docs/Decisions.md` §45, Tabellen in `docs/Konfigurationsgruppen.md` §11, 21 Markierungen „Umgesetzt mit [14] (Advanced)“ in `docs/ToDo.md`, README.
+14. **`9838a15` – Doku:** Abschnitt „Stufe C“ in `docs/Decisions.md` §45, Tabellen in `docs/Konfigurationsgruppen.md` §11, 21 Markierungen „Umgesetzt mit [14] (Advanced)“ in `docs/ToDo.md`, README.
 
 **Wirkung der Advanced-Optionen:**
 

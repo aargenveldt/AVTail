@@ -16,7 +16,7 @@
 - Der Projektverantwortliche prüft von Hand, danach folgen Korrekturen.
 - Der Abschnitt "Phase Z" wird stets ignoriert, bleibt aber erhalten. Am Ende ist er nach `requirements/[ZZ] - Umbauten.md` ausgelagert.
 
-### Umgesetzt (120 Commits auf `master`, `40846b1` … `9dfb0d1`; Phasen 1–13 gepusht, Phase 14 – 10 Commits – noch nicht)
+### Umgesetzt (120 Commits auf `master`, `73d720a` … `9f7dade`; Phasen 1–13 gepusht, Phase 14 – 10 Commits – noch nicht)
 
 1. **Phase 1 – Hauptfenster (§24):**
    - Icon und Versionsressource.

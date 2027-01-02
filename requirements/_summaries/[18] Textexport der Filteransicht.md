@@ -21,13 +21,13 @@ Zur Diskussion standen außerdem Menüpunkte gegenüber Dialogsteuerung, ein ech
   - bei Kriterienwechsel und Rollover läuft der Spool weiter und schreibt eine Abschnittsmarke.
 - Plan bestätigt. Danach entstand `requirements/[18] Textexport der Filteransicht.md`. Der Projektverantwortliche setzte darin den Mindestwert für freien Platz von 500 MiB auf 10 GiB.
 - Branch `feature/18-filter-export`. Phase 1 wurde umgesetzt und geprüft, nach Freigabe committet, danach folgte Phase 2.
-- Zwischen den Phasen kam auf Wunsch einer anderen Sitzung ein Rebase auf `master` statt eines Merges. Grund war der neue Commit `8d7291f` „Keep local traces out of the release builds“.
+- Zwischen den Phasen kam auf Wunsch einer anderen Sitzung ein Rebase auf `master` statt eines Merges. Grund war der neue Commit `d60f844` „Keep local traces out of the release builds“.
 - Builds: x64 und x86-win7 (statisch, /MT), jeweils mit Smoke-Tests. Dazu ein Release-Build mit der neuen Prüfung auf lokale Spuren.
 - GUI-Tests nur per PostMessage bzw. Fenstermeldungen an das Testfenster und den Dateidialog, ohne globale Tasten.
 
 ### Umgesetzt
 
-1. **`6efaa25` – Phase 1: Select All und Export**
+1. **`b7b6d9c` – Phase 1: Select All und Export**
    - **Ctrl+A** („Edit → Select All“, auch in den Kontextmenüs der Ansichten):
      - Hauptansicht: ein Bereich von Offset 0 bis zur letzten Zeile.
      - Trefferansicht: vom ersten bis zum letzten Treffer.
@@ -45,7 +45,7 @@ Zur Diskussion standen außerdem Menüpunkte gegenüber Dialogsteuerung, ein ech
      - Der Export läuft in einem Worker-Thread mit Fortschrittsdialog; `RunWithProgress` wurde aus `RunSearchWithProgress` verallgemeinert.
      - JSON-Escaping ist selbst geschrieben, die Zeit steht als ISO 8601 mit UTC-Abstand.
    - **`HitWindow`** liefert zusätzlich `generation`, `clearCount` und `evictedHitCount`.
-2. **`4a21df4` – Phase 2: Spool**
+2. **`cce8e01` – Phase 2: Spool**
    - **Ctrl+Shift+S „File → Start Spooling...“** bzw. „Stop Spooling (Name)“, auch im Kontextmenü.
      - Derselbe Dialog wie beim Export: Append ist vorausgewählt, dazu die Checkbox „Write current results first“.
    - **Erster Ansatz verworfen:** Zuerst war ein Spool geplant, der wie der Export aus der Liste nachliest. Das scheitert am Rollover: Die Offsets zeigen dann auf eine andere Datei, und noch nicht geschriebene Treffer wären verloren.
@@ -72,8 +72,8 @@ Zur Diskussion standen außerdem Menüpunkte gegenüber Dialogsteuerung, ein ech
      - Hinweis beim selbständigen Stopp; „Spool stopped: Grund“ bleibt, bis ein Klick quittiert;
      - Eintrag in „Write Diagnostic State to Log“.
    - **Nachbesserung nach der Prüfung von Hand** (in denselben Commit aufgenommen): Der Punkt am Reiter saß zuerst oben über der Ecke und wurde dort von der Akzentleiste des aktiven Reiters fast verdeckt. Jetzt sitzt er rechtsbündig und vertikal mittig; der Reiter wird dafür breiter, solange der Spool läuft.
-3. **`b0e2497` – Merge** von `feature/18-filter-export` nach `master` (`--no-ff`).
-4. **`6ef7265`** – In `docs/ToDo.md` die offenen Prüfungen von Hand als erledigt markiert, bis auf hohe DPI.
+3. **`ea6b983` – Merge** von `feature/18-filter-export` nach `master` (`--no-ff`).
+4. **`3fee4fb`** – In `docs/ToDo.md` die offenen Prüfungen von Hand als erledigt markiert, bis auf hohe DPI.
 
 ### Stolpersteine
 

@@ -14,7 +14,7 @@
 
 ### Umgesetzt (1 Commit)
 
-**`efceac7` – Fix stale line display on in-place truncate+rewrite races.**
+**`00f416b` – Fix stale line display on in-place truncate+rewrite races.**
 - Neu `FileWatchHandler::PreviousFollowWindowStillMatches()`: Bevor ein Größenanstieg als Wachstum gilt, wird der Byte-Bereich des zuletzt veröffentlichten Follow-Fensters frisch gelesen und verglichen. Bei Abweichung (oder nicht mehr vollständig lesbar) → Behandlung wie ein beobachteter Schrumpf über das neu herausgezogene `FireTruncatedInPlace()`. Kosten: ein Re-Read von bis zu `followWindowSize` Bytes, nur bei tatsächlichem Wachstum.
 - Kommentar zu `FileChangeKind::TruncatedInPlace` verallgemeinert ("Inhalt an bekannten Offsets stimmt nicht mehr").
 - Neuer Smoke-Test `RunTruncateRewriteRaceSmokeTest`: echter Poll-Thread (5 ms), echte Datei-I/O, 60 Speicherzyklen, jeweils in zwei `WriteFile`-Aufrufe mit versetztem Sleep geteilt, teils mit Änderung einer früheren Zeile. Vor dem Fix zuverlässig rot, danach in 10+ Läufen grün; gesamte Suite grün auf x64 und x86-win7.
@@ -22,5 +22,5 @@
 
 ### Abschluss
 
-- Auf Wunsch per Fast-Forward nach `master` gemergt und nach `origin/master` gepusht (`2a74b17` → `efceac7`, 6 Commits inkl. der Highlighting-Commits aus [09]).
+- Auf Wunsch per Fast-Forward nach `master` gemergt und nach `origin/master` gepusht (`2a74b17` → `00f416b`, 6 Commits inkl. der Highlighting-Commits aus [09]).
 - Der Worktree-Branch `claude/reverent-taussig-ee5859` existiert lokal weiterhin (vollständig in `master` enthalten).

@@ -16,19 +16,19 @@
 
 1. **Branch** `feature/22-find-text`. Vorgabe des Projektverantwortlichen: nur [22] committen. Seine nicht committete [23]-Änderung in `docs/ToDo.md` und die neue Datei `requirements/[23] Hilfe und Cheat-Sheets.md` blieben außen vor (nur der eigene Teil von `docs/ToDo.md` per `git update-index --cacheinfo` gestaged).
 2. **Abschnitt „Zur Diskussion“:** erst bewerten, bei geringem Aufwand gleich umsetzen und den Vermerk entfernen. Bewertung: günstig, umgesetzt.
-3. **Unterbrechung** wegen des 5h-Limits an einem stabilen Punkt (WIP-Commit, später in `de57ed1` zusammengefasst).
+3. **Unterbrechung** wegen des 5h-Limits an einem stabilen Punkt (WIP-Commit, später in `44ef31b` zusammengefasst).
 4. **Entscheidungen während der Umsetzung**, vom Projektverantwortlichen bestätigt:
    - Auch Favoriten mit genau einem Ausdruck stehen in der Liste des Dialogs, nicht nur der Verlauf.
    - Eine Suche landet im gemeinsamen Filterverlauf.
    - Die Aktivitätsanzeige erscheint erst nach 200 ms.
    - Ein Treffer der Filteransicht führt die Hauptansicht mit.
    - Die Suchbefehle stehen auch in den Kontextmenüs.
-5. **Abnahme:** „Festgelegtes Regelwerk ok. Funktion ok.“ Danach die Frage, ob auch die Fundstelle in der Trefferzeile hervorgehoben werden kann → Vorschlag, auf Wunsch umgesetzt (`cf5481a`).
+5. **Abnahme:** „Festgelegtes Regelwerk ok. Funktion ok.“ Danach die Frage, ob auch die Fundstelle in der Trefferzeile hervorgehoben werden kann → Vorschlag, auf Wunsch umgesetzt (`c4a2071`).
 6. **Merge** nach master (`cb00500`), nicht gepusht.
 
 ### Umgesetzt
 
-1. **Suche** (`de57ed1`):
+1. **Suche** (`44ef31b`):
    - `src/Common/FindText.*`: `FindMatcher` (ein Ausdruck mit Optionen, Invert match, Wortgrenzen) und der Cache.
    - **Hauptansicht:** Die Suche läuft in einem Thread in der Datei selbst (`FileLineScanner`), nicht im geladenen Fenster. Vorwärts geht sie bis zur Dateigröße beim Start. Rückwärts sucht sie in Abschnitten von 4096 Zeilen. Ist die Zeilennummer unbekannt, zeigt die Aktivitätsanzeige eine relative Zahl (+x / -x).
    - **Filteransicht:** Die Suche läuft in den Treffern der Filterengine (in Stücken von 512 kopiert); Marker werden übersprungen.
@@ -36,10 +36,10 @@
    - **Dialog** `FindDialog`: nutzt die Eingabezeile der Filteransicht (`SearchInput`) mit Optionen und Makros. Die Prüfung ist dieselbe wie beim Filter (`CheckFilterProgram`). Mnemonics: Alt+F/B/A/E für die Startpunkte, R/T/C/W/I für die Optionen, Alt+Down für die Liste.
    - **Aktivitätsanzeige** `FindActivity`: ein Kindfenster oben rechts über der durchsuchten Ansicht mit Spinner, Text alle 300 ms und „Cancel“. Es nimmt nie den Fokus; ESC bricht über das Hauptfenster ab. Die Ansichten haben dafür `WS_CLIPSIBLINGS`.
    - **Tasten:** Ctrl+F, F3 und Shift+F3. Die Filteransicht wechselt auf F8 (bisher F4), Shift+F8 (bisher F3) und Ctrl+Shift+F9 (bisher Ctrl+F8). F4 gibt es zusätzlich per Option `FilterViewKeyF4` (Standard aus).
-2. **Hervorhebung des markierten Texts** (`de57ed1`): Im Edit-Modus erhalten alle anderen Stellen mit genau dem markierten Text einen eigenen Hintergrund (Option `SelectionMatchBackground`, Standard `#E2F5A3`).
+2. **Hervorhebung des markierten Texts** (`44ef31b`): Im Edit-Modus erhalten alle anderen Stellen mit genau dem markierten Text einen eigenen Hintergrund (Option `SelectionMatchBackground`, Standard `#E2F5A3`).
    - Umgesetzt als Überlagerung beim Zeichnen (`TextViewBase::SelectionMatchSegments`); `DrawStyledRow` nimmt dafür die Segmente als Parameter.
    - Regeln: Es gilt nur bei genau einem markierten Bereich und nicht bei reinem Leerraum. Groß-/Kleinschreibung zählt, Fundstellen überlappen nicht. Es wirkt nur in der Ansicht mit dem Edit-Modus.
-3. **Fundstellen in der Trefferzeile** (`cf5481a`): In der gefundenen Zeile sind alle Fundstellen hinterlegt (Option `FindMatchBackground`, Standard helles Orange `#FFC87A`, normale Textfarbe).
+3. **Fundstellen in der Trefferzeile** (`c4a2071`): In der gefundenen Zeile sind alle Fundstellen hinterlegt (Option `FindMatchBackground`, Standard helles Orange `#FFC87A`, normale Textfarbe).
    - `TextViewBase::SetFindMark` und `ClearFindMark`: Die Ansicht wendet beim Zeichnen den Suchausdruck noch einmal auf die eine Zeile an (`FindMatcher::Spans`). Die Suche selbst liefert keine Positionen.
    - Bei einem Treffer der Filteransicht erscheint die Hervorhebung auch in der mitgeführten Zeile der Hauptansicht. Bei Invert match wird nichts hervorgehoben.
    - Sie endet, sobald eine andere Zeile die aktuelle wird oder der Edit-Modus beginnt, sowie bei neuer Suche, Abbruch und Neuladen. F3/Shift+F3 setzen sie auf den nächsten Treffer.

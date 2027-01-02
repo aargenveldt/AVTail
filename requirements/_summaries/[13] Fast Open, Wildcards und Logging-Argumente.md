@@ -17,7 +17,7 @@
 - **Glob:** Zeichenklassen in der gemeinsamen Implementierung; ein wörtliches `[` schreibt man `[[]`.
 - **Muster ohne Treffer und fehlende Dateien:** Toast statt Dialog.
 
-### Umgesetzt (7 Commits auf `master`, `e343086` … `922ab59`, dazu der Dokumentations-Commit; nicht gepusht)
+### Umgesetzt (7 Commits auf `master`, `3f38470` … `3b61aab`, dazu der Dokumentations-Commit; nicht gepusht)
 
 1. **Phase 1 – Kommandozeile** (`src/Common/CommandLine.*`, `LogConfig.*`):
    - Parameter mit `--` oder `/`; Werte mit `=` bzw. `:`.
@@ -48,8 +48,8 @@
 ### Stolpersteine
 
 - **Backslashes:** C++-Quelltext mit Backslashes, über Python oder ein Bash-Heredoc geschrieben, verlor Backslashes.
-  - Betroffen: `L'\\'` in FastOpen.cpp und der Registry-Pfad in `FastOpenRegistry.cpp`; dieser ging so in Commit `90b3bb7` ein, verraten hat ihn erst die Warnung C4129.
-  - Korrigiert in `922ab59`; es war kein falscher Registry-Schlüssel entstanden.
+  - Betroffen: `L'\\'` in FastOpen.cpp und der Registry-Pfad in `FastOpenRegistry.cpp`; dieser ging so in Commit `7f648f9` ein, verraten hat ihn erst die Warnung C4129.
+  - Korrigiert in `3b61aab`; es war kein falscher Registry-Schlüssel entstanden.
   - Lehre: solche Dateien nur mit den Edit-/Write-Werkzeugen ändern.
 - **Gesperrte EXE:** Die x64-`AVTail.exe` war durch laufende Instanzen des Benutzers gesperrt.
   - GUI-Tests liefen deshalb mit dem x86-Build.

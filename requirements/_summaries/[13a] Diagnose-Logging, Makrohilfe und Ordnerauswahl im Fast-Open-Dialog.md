@@ -7,10 +7,10 @@
 **Ausgangspunkt:** Nacharbeiten zu [13] (Fast Open) sowie das Diagnose-Logging nach den Vorgaben aus [08].
 ### Umgesetzt (4 Commits auf `master`, nicht gepusht)
 
-1. **`5824989` – Abschluss [13]:**
+1. **`c1695ea` – Abschluss [13]:**
    - Die Handprüfungen von [13] sind in `docs/ToDo.md` und `docs/Decisions.md` §44 als erledigt vermerkt.
    - Die Programmgröße ist als Folgepunkt in `docs/ToDo.md` aufgenommen (nur Messung und Optionen).
-2. **`6177acb` – Diagnose-Logging:**
+2. **`4e50816` – Diagnose-Logging:**
    - Alle Logmeldungen sind jetzt englisch und nach Stufen (ERR/WRN/INF/DBG/VBS) gestaffelt.
    - Protokolliert werden:
      - Startumgebung
@@ -30,7 +30,7 @@
    - `OutputDebugStringW` ist entfallen.
    - Dateiinhalte werden nie geloggt.
    - Abnahme: „Logging ok“.
-3. **`c4123da` – Makrohilfe im Fast-Open-Dialog** ([13] „Makrohilfe im Bearbeitungsdialog“):
+3. **`bd03486` – Makrohilfe im Fast-Open-Dialog** ([13] „Makrohilfe im Bearbeitungsdialog“):
    - Die Zeile „Insert macro:“ besteht aus einer Combobox, einem Info-Button (Windows-Informationssymbol) und „Insert“.
    - „Insert“ fügt das Makro an der Cursorposition des zuletzt benutzten Makrofelds ein (Pattern, Folder, Base folder).
    - Der Tooltip und ein nicht modales Infofenster zeigen Parameter, Formatelemente und Beispiele mit ihrem aktuellen Wert.

@@ -749,8 +749,8 @@ außerhalb des Projekts), MSVC 14.52:
 | Stand | AVTail.exe |
 |---|---|
 | 2026-11-08 (oben) | ca. 1,2 MB |
-| vor [13] (`53167e1`, nach GUI-Phase 14) | 1,75 MB |
-| nach [13] (`cac0d6b`) | 2,01 MB |
+| vor [13] (`841eb85`, nach GUI-Phase 14) | 1,75 MB |
+| nach [13] (`86ac1a5`) | 2,01 MB |
 
 - **GUI-Phasen 10–14 (ca. +550 KB):** Highlighting-Dialog, Favoriten,
   Konfigurationssätze, Referenzen. Heute die größten Teile davon:
@@ -802,7 +802,7 @@ außerhalb des Projekts), MSVC 14.52:
 
 ### Programmgröße – Nachtrag [15] (Stand 2026-11-28, nur dokumentiert – nichts umgesetzt)
 
-Release-Builds von `085726e` (vor [15]) und `02cafb2` (nach S6), beide neu
+Release-Builds von `5542e71` (vor [15]) und `46134fd` (nach S6), beide neu
 gebaut mit denselben Presets, MSVC 14.52:
 
 | Build | vor [15] | nach [15] | Zuwachs |

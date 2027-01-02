@@ -19,12 +19,12 @@ Grundsatz für alle Ansätze: dieselben Ergebnisse wie vorher (Zeilengrenzen, Tr
 
 ### Umgesetzt
 
-1. **Ansatz 1 – Ansicht statt Kopie** (`5db939d`):
+1. **Ansatz 1 – Ansicht statt Kopie** (`e5fcf56`):
    - `StreamingTextDecoder::ScanLines()` liefert Zeilen als Ansicht direkt auf den Block; zwischengespeichert wird nur die angefangene Zeile am Blockende.
    - Ein gemeinsamer Kern für die Zeilengrenzen (`ScanLineBoundaries`), bei Byte-Kodierungen per `memchr`.
    - `DecodeBytesToWide(..., out)` dekodiert in einen wiederverwendeten Puffer; ASCII-Abkürzungen für UTF-8 und ANSI.
    - `CompiledMatcher::HasMatch(text, length, ...)` sucht ohne Kopie und ohne Ergebnisvektor.
-2. **Ansatz 2 – Byte-Vorfilter** (`b190bf9`):
+2. **Ansatz 2 – Byte-Vorfilter** (`adf8e6d`):
    - `BytePrefilter`: Ein Literal, das jeder Treffer enthalten muss, wird in den Bytes des Blocks gesucht (Horspool ab drei Bytes, sonst `memchr`). Zeilen ohne Literal werden nur gezählt.
    - Nur wo sicher: CF-Suche einer List of expressions, UTF-8 oder ANSI mit Ein-Byte-Codepage, jeder Ausdruck mit Literal. Regex-Literale werden konservativ ermittelt.
    - Ignore case nur für ASCII-Zeichen, bei denen die Faltung kein anderes Zeichen einschließt (`CaseInsensitiveAsciiIsClosed`; z.B. „k“ und „s“ im Regex wegen Kelvin-Zeichen und langem s).

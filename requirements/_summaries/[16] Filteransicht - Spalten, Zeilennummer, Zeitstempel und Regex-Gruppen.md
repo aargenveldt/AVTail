@@ -45,7 +45,7 @@ Der Zählpass ist rund 2,8-mal so schnell wie CF und bleibt standardmäßig an (
 - **„Immer .5“ bei 100 ms** (vom Projektverantwortlichen gemeldet): Die Zehntel der Zeitspalte folgten sofort der Option, der Ergebnisspeicher übernimmt den Zählschritt aber erst beim Filterstart. Nach einem Wechsel während eines Laufs rechnete er weiter in ganzen Sekunden ab dem Anker, alle Treffer zeigten das Zehntel des Ankers. Die Anzeige folgt jetzt dem Lauf. In der GUI geprüft: Nach einem Start mit 100 ms wechseln die Zehntel bei unregelmäßig angehängten Zeilen. Ein Schreiber mit festem Takt ergibt weiter gleiche Zehntel, weil die Erkennungszeit gemessen wird (§47).
 - **Randfall `StopTail` + `EnableTail`** in §47 präzisiert: nur über die Engine-Schnittstelle erreichbar, nicht aus der GUI.
 
-### Programmgröße (Release, gegen `efbcf2f`)
+### Programmgröße (Release, gegen `f0370f1`)
 
 | Build | vorher | nachher |
 |---|---|---|

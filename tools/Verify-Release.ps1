@@ -14,7 +14,7 @@
     Default: tools\release-signing\AVTail-codesign.cer (if present).
 
 .EXAMPLE
-    .\tools\Verify-Release.ps1 -Path .\dist\AVTail-1.0.0.250-8d7291f
+    .\tools\Verify-Release.ps1 -Path .\dist\AVTail-1.0.0.250-d60f844
 #>
 [CmdletBinding()]
 param(

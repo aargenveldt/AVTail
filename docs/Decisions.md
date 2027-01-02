@@ -2137,10 +2137,10 @@ synchron im UI-Thread –
 
 | Stand | Build | Highlighting | Dekodieren + Highlighting |
 |---|---|---|---|
-| `efceac7` (vor Abschnitt 20/21) | Debug | an | 958 ms |
-| `8fd0f17` (nach Abschnitt 21) | Debug | an | 965 ms |
-| `efceac7` | Debug | aus | 84 ms |
-| `8fd0f17` | Release | an | 115 ms |
+| `00f416b` (vor Abschnitt 20/21) | Debug | an | 958 ms |
+| `a0165cc` (nach Abschnitt 21) | Debug | an | 965 ms |
+| `00f416b` | Debug | aus | 84 ms |
+| `a0165cc` | Release | an | 115 ms |
 
 Die Filter-Engine war dabei nicht aktiv (ihre Ausgaben entstehen nur bei
 laufender Filterung); Abschnitte 20/21 sind nicht die Ursache. Die
@@ -4319,7 +4319,7 @@ TaskDialog-Buttons per `TDM_CLICK_BUTTON`, Registry gesichert):
 Das Diagnose-Logging aus [13] steht bei Abschnitt 10 ("Aktivierung über
 Kommandozeile und Registry").
 
-**Umfang (2026-11-22, Commits `e343086` … `922ab59`):** Kommandozeile
+**Umfang (2026-11-22, Commits `3f38470` … `3b61aab`):** Kommandozeile
 (`--`/`/`-Parameter, `--no-glob`, `--fast-open`, `--`), Logging-Aktivierung,
 eine gemeinsame Glob-Implementierung mit Zeichenklassen, Wildcards beim
 Öffnen mit Toast statt Fehlermeldungen, Makros für Datum und Uhrzeit,
@@ -4634,12 +4634,12 @@ Rückfrage. Der „...“-Button (Shell-Dialog) wurde von Hand geprüft
 
 ## 45. Konfigurationsdialog ([14])
 
-**Umfang (2026-11-28, Commits `80dc3fc` … `ed4b1d8`, eine Phase je
+**Umfang (2026-11-28, Commits `cb0fd9c` … `e30f8ab`, eine Phase je
 Commit):** Hervorhebung von „Follow Tail“, Schriftauswahl mit Gruppen,
 der Dialog Tools → Options mit den Optionen der Stufen A und B aus
 `docs/Konfigurationsgruppen.md`, der Editor der Symbolleiste und die
 Verdrahtung aller Optionen. Die Stufe C (Gruppe „Advanced“) kam danach
-(`c66e3b0`, `af19da3`, `b3ea5ca`, Abschnitt „Stufe C“ unten). Tasten:
+(`16521b4`, `a175d92`, `d39256f`, Abschnitt „Stufe C“ unten). Tasten:
 `docs/Tastenbelegung.md`; erledigte Kandidaten sind in `docs/ToDo.md` als
 „Umgesetzt mit [14]“ markiert.
 
@@ -4849,7 +4849,7 @@ nicht per echter Tastatureingabe geprüft.
 
 ## 46. Export, Import und Konfigurationsdatei ([15])
 
-**Umfang (2026-11-28, Commits `35a7250` … `02cafb2`, eine Stufe je
+**Umfang (2026-11-28, Commits `ee2f45d` … `46134fd`, eine Stufe je
 Commit):** Phase 1 (Export und Import als TOML-Datei, Menü und
 Kommandozeile) in S1–S3, Phase 2 (Konfiguration in einer Datei statt in der
 Registry) in S4–S6, Phase 3 (Zusammenführen je Wert, Neuladen) am
@@ -4858,12 +4858,12 @@ Programmgröße: `docs/ToDo.md`.
 
 | Stufe | Commit | Inhalt |
 |---|---|---|
-| S1 | `35a7250` | formatneutraler Baum, TOML-Writer, toml++-Reader |
-| S2 | `02d1dba` | Zuordnung, Prüfung, Versionen, Zusammenführen |
-| S3 | `48f3668` | Auswahl- und Importdialog, Menü, `--export-config`/`--import-config` |
-| S4 | `13000bc` | `ConfigStore` – alle Zugriffe über den Speicher, keine Verhaltensänderung |
-| S5 | `0d7c265` | Datei-Backend, Auswahl beim Start, State-Datei, Startpuffer des Logs |
-| S6 | `02cafb2` | Umschalten zur Laufzeit, Registry löschen, About, Tooltip |
+| S1 | `ee2f45d` | formatneutraler Baum, TOML-Writer, toml++-Reader |
+| S2 | `39e08fb` | Zuordnung, Prüfung, Versionen, Zusammenführen |
+| S3 | `bc8b30b` | Auswahl- und Importdialog, Menü, `--export-config`/`--import-config` |
+| S4 | `b17ebfa` | `ConfigStore` – alle Zugriffe über den Speicher, keine Verhaltensänderung |
+| S5 | `c2a8f65` | Datei-Backend, Auswahl beim Start, State-Datei, Startpuffer des Logs |
+| S6 | `46134fd` | Umschalten zur Laufzeit, Registry löschen, About, Tooltip |
 
 ### Format und Bibliothek (Phase 1)
 
@@ -5183,8 +5183,8 @@ erste ist der kalte):
 und läuft nur, solange die Basis noch unbekannt ist; wer ihn nicht will,
 schaltet ihn ab und bekommt die Basis dann mit CF.
 
-**Programmgröße** (Release, `AVTail.exe`, gegen `efbcf2f`, den Stand nach
-[15]; der Fix `faab29e` dazwischen ist vernachlässigbar): x64 2.873.856 →
+**Programmgröße** (Release, `AVTail.exe`, gegen `f0370f1`, den Stand nach
+[15]; der Fix `b3e98e1` dazwischen ist vernachlässigbar): x64 2.873.856 →
 2.967.040 B (+3,2 %), x86 2.606.080 → 2.685.952 B (+3,1 %).
 
 ### Regex-Gruppen

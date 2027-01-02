@@ -8,7 +8,7 @@
 
 ### Festlegungen des Projektverantwortlichen
 
-**Phase 2 (in drei Fragerunden geklärt, im Anforderungsdokument ausformuliert, Commit `f27146a`):**
+**Phase 2 (in drei Fragerunden geklärt, im Anforderungsdokument ausformuliert, Commit `95d26c5`):**
 
 - **Was in die Datei kommt:** Verläufe, Recent-Liste und Dialogzustand liegen in einer eigenen State-Datei `<ExeName>.state.toml` neben der Konfiguration.
 - **Merken der Wahl im Menü:** Checkbox „Remember this file“ im Öffnen-Dialog, Standard aus. Ist sie an, wird ein Zeiger in der Registry gespeichert. Bei einer impliziten Datei ist sie gesperrt.
@@ -34,46 +34,46 @@
 
 ### Umgesetzt (Commits auf `master`, nicht gepusht)
 
-1. **`35a7250` – S1:**
+1. **`ee2f45d` – S1:**
    - formatneutraler Baum `cfg::Node` mit Kommentaren und Positionen;
    - eigener TOML-Writer: Literal-Strings für reguläre Ausdrücke und Pfade, Erläuterungen aus dem Katalog des Konfigurationsdialogs;
    - Reader mit toml++ 3.4 (vcpkg, MIT).
-2. **`02d1dba` – S2:** `ConfigExchange` in `AVTailCommon`:
+2. **`39e08fb` – S2:** `ConfigExchange` in `AVTailCommon`:
    - Zuordnung und Prüfung (Warnungen statt Abbruch, Klemmen von Zahlen);
    - `formatVersion` mit Migration;
    - Ersetzen oder Zusammenführen mit Namenskonflikten (überschreiben, umbenennen, überspringen; „für alle weiteren“);
    - Neuvergabe kollidierender Ids samt Referenzen.
-3. **`48f3668` – S3:**
+3. **`bc8b30b` – S3:**
    - Auswahl- und Importdialog, Menü Tools → Export/Import Configuration;
    - Kommandozeile `--export-config` und `--import-config`;
    - Zusammenfassung mit höchstens 30 Warnungen.
-4. **`13000bc` – S4:** `ConfigStore`:
+4. **`b17ebfa` – S4:** `ConfigStore`:
    - Alle Zugriffe laufen über den aktiven Speicher.
    - Der Registry-Code liegt im Namensraum `avtail::reg`, der Root-Schlüssel ist nur noch in `RegistryValues.h` definiert.
    - Keine Verhaltensänderung.
-5. **`0d7c265` – S5:** Datei-Backend `ConfigFile`:
+5. **`c2a8f65` – S5:** Datei-Backend `ConfigFile`:
    - Mutex je Datei, Erkennen externer Änderungen über Zeitstempel und Größe, Lesen-Mischen-Schreiben;
    - atomares Schreiben mit `.bak`, Nur-Lesen-Betrieb mit Toast, State-Datei;
    - Auswahl beim Start, Fehlerdialog mit „Exit“ oder „Use the registry“;
    - Startpuffer des Logs, damit die Meldungen vor dem Log-Start nicht verloren gehen.
-6. **`02cafb2` – S6:**
+6. **`46134fd` – S6:**
    - Tools → Configuration from File… / from Registry, mit Haken für die aktive Quelle und Tooltip;
    - Clear Configuration from Registry über Menü und Kommandozeile;
    - About zeigt die Konfigurations- und die State-Datei sowie die Version von toml++;
    - Hilfetext der Kommandozeile und `docs/Tastenbelegung.md` nachgezogen.
-7. **`22bf148` – S7:**
+7. **`722a725` – S7:**
    - `docs/Decisions.md` §46;
    - in `docs/ToDo.md` Kandidaten für spätere Optionen: Mutex-Wartezeit 10 s, Lesegrenze 64 MiB, Kommentarbreite 100, `.bak` der State-Datei;
    - Größenmessung.
-8. **`42394e3` – Aufschlüsselung per Linker-Map** (auf Wunsch): toml++ machte samt den mitgezogenen Ryu-Tabellen von `std::to_chars` ca. 235 KB aus, rund 40 % des Zuwachses.
-9. **`efbcf2f` – Einsparung bei toml++** (auf Wunsch ausprobiert und nachgemessen):
+8. **`5543cf4` – Aufschlüsselung per Linker-Map** (auf Wunsch): toml++ machte samt den mitgezogenen Ryu-Tabellen von `std::to_chars` ca. 235 KB aus, rund 40 % des Zuwachses.
+9. **`f0370f1` – Einsparung bei toml++** (auf Wunsch ausprobiert und nachgemessen):
    - toml++ ist header-only mit `TOML_ENABLE_FORMATTERS=0` eingebunden; CMake nimmt nur den Include-Pfad, nicht das Target.
    - Gleitkomma- und Datum/Zeit-Werte formatiert der Reader selbst, mit neuen Smoke-Tests.
-10. **`faab29e` – Fix „Clear Configuration from Registry“** (vom Projektverantwortlichen gemeldet): Die Meldung lautete „could not be deleted … (2)“. Ursache: `RegDeleteTreeW` mit Unterschlüssel löscht den Schlüssel bereits selbst, das zusätzliche `RegDeleteKeyW` fand ihn dann nicht mehr.
-11. **`2f8995e`** – erste Fassung dieser Zusammenfassung.
-12. **`23d3cd3`** – Phase 3 im Anforderungsdokument [15].
-13. **`e6e6acb` – Importdialog:** Zeitstempel des Exports in lokaler Zeit (`exchange::ParseTimestamp()`, Smoke-Tests), Änderungszeit der Datei zusätzlich bei mehr als 2 s Abweichung; „Choose what to import“ in eigener Zeile (das Pfadfeld mit `SS_PATHELLIPSIS` ist einzeilig und verschluckte den Umbruch). Im Exportdialog sind beide Zeilen ausgeblendet.
-14. **`d2a2c7f` – Phase 3:**
+10. **`b3e98e1` – Fix „Clear Configuration from Registry“** (vom Projektverantwortlichen gemeldet): Die Meldung lautete „could not be deleted … (2)“. Ursache: `RegDeleteTreeW` mit Unterschlüssel löscht den Schlüssel bereits selbst, das zusätzliche `RegDeleteKeyW` fand ihn dann nicht mehr.
+11. **`72fcd45`** – erste Fassung dieser Zusammenfassung.
+12. **`ecbd624`** – Phase 3 im Anforderungsdokument [15].
+13. **`72a1a20` – Importdialog:** Zeitstempel des Exports in lokaler Zeit (`exchange::ParseTimestamp()`, Smoke-Tests), Änderungszeit der Datei zusätzlich bei mehr als 2 s Abweichung; „Choose what to import“ in eigener Zeile (das Pfadfeld mit `SS_PATHELLIPSIS` ist einzeilig und verschluckte den Umbruch). Im Exportdialog sind beide Zeilen ausgeblendet.
+14. **`2472168` – Phase 3:**
     - `src/Common/ConfigMerge.*`: Dreiwege-Abgleich aus Basis, eigenem Stand und Datei – Optionen je Schlüssel, Konfigurationssätze und Fast-Open-Gruppen je Id; bei Konflikt gewinnt der eigene Stand (WRN im Log).
     - `FileConfigStore` merkt sich die Basis je Bereich; Exporte lesen über `ReadSnapshot()`, damit die Basis bleibt.
     - `ConfigFileWatcher` (`FindFirstChangeNotificationW` in eigenem Thread), Prüfung nach `ConfigReloadDelayMs` und beim Aktivieren der Anwendung; offene Dialoge sperren ihre Bereiche, die dann beim Schließen folgen.
@@ -89,7 +89,7 @@
 
 ### Programmgröße (Release)
 
-| Build | vor [15] (`085726e`) | nach S6 | nach `efbcf2f` |
+| Build | vor [15] (`5542e71`) | nach S6 | nach `f0370f1` |
 |---|---|---|---|
 | x64 | 2.465.280 B | 3.071.488 B (+24,6 %) | 2.873.856 B (+16,6 %) |
 | x86 | 2.242.560 B | 2.798.592 B (+24,8 %) | 2.606.080 B (+16,2 %) |

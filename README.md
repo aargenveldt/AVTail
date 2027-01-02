@@ -208,7 +208,7 @@ Newest first. Versions with a link were published as a [release](https://github.
 ### 1.2.0 – 2026-12-19
 - Fix: tab characters had no width; they are now as wide as **Tab width** spaces (new option, default 4).
 
-### [1.1.1](https://github.com/aargenveldt/AVTail/releases/tag/v1.1.1) – 2026-12-14
+### 1.1.1 – 2026-12-14
 - The About dialog shows the architecture of the build (x64, x86, ARM64).
 
 ### 1.1.0 – 2026-12-14
@@ -407,7 +407,7 @@ build\default\bin\AVTailSmokeTests.exe
 
 ### Versioning
 
-The version has the form **major.minor.patch** and is defined only in `project(AVTail VERSION …)` of the root `CMakeLists.txt`. From there it flows into the generated `AVTailVersion.h`, the VERSIONINFO resource and the About dialog, together with the Git state: the build number is the commit count, the product version shows the short commit hash and a trailing `+` for uncommitted changes (e.g. `1.0.0.2c3dcb+`).
+The version has the form **major.minor.patch** and is defined only in `project(AVTail VERSION …)` of the root `CMakeLists.txt`. From there it flows into the generated `AVTailVersion.h`, the VERSIONINFO resource and the About dialog, together with the Git state: the build number is the commit count, the product version shows the short commit hash and a trailing `+` for uncommitted changes (e.g. `1.0.0.a4b29e+`).
 
 | Part | Raised when |
 |---|---|
