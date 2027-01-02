@@ -9,7 +9,8 @@
 # the repository owner, so a notification mail is sure to arrive.
 #
 # Nothing is changed in the repository: no edit of vcpkg.json, no pull
-# request. Updating the baseline stays a manual step (see the issue text).
+# request. Updating the baseline stays a manual step (see the issue text, or
+# the Claude Code skill in .claude/skills/update-deps/).
 #
 # Trigger: monthly, plus "Run workflow" (manual).
 
