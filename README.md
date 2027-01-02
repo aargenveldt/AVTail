@@ -159,6 +159,10 @@ AVTail contains third-party components under their own licenses: [PCRE2](https:/
 
 Newest first. Versions with a link were published as a [release](https://github.com/aargenveldt/AVTail/releases); the others are contained in the next release.
 
+### 1.9.1 – 2027-01-02
+- Updated library: **toml++ 3.5.3** (was 3.5.2), vcpkg baseline `358e9ec`. PCRE2 stays at 10.50.
+- The About dialog shows the years 2026-2027.
+
 ### 1.9.0 – 2026-12-29
 - **Toolbar:** **Word Wrap** and **Special Characters** (¶) are now shown by default, as symbols to the left of the font size buttons. A toolbar you have configured yourself stays as it is.
 - Clearer symbols: a bolder, centered ¶, and a plus and minus instead of the small triangles on the font size buttons.

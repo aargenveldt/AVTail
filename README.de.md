@@ -159,6 +159,10 @@ AVTail enthält Fremdkomponenten unter ihren eigenen Lizenzen: [PCRE2](https://g
 
 Neueste zuerst. Versionen mit Link wurden als [Release](https://github.com/aargenveldt/AVTail/releases) veröffentlicht; die übrigen sind im jeweils nächsten Release enthalten.
 
+### 1.9.1 – 2027-01-02
+- Bibliothek aktualisiert: **toml++ 3.5.3** (bisher 3.5.2), vcpkg-Baseline `358e9ec`. PCRE2 bleibt bei 10.50.
+- Der About-Dialog nennt die Jahre 2026-2027.
+
 ### 1.9.0 – 2026-12-29
 - **Symbolleiste:** **Word Wrap** und **Special Characters** (¶) werden jetzt standardmäßig angezeigt, als Symbole links von den Buttons für die Schriftgröße. Eine selbst eingerichtete Symbolleiste bleibt, wie sie ist.
 - Besser lesbare Symbole: ein kräftigeres, zentriertes ¶ sowie Plus und Minus statt der kleinen Dreiecke bei der Schriftgröße.
